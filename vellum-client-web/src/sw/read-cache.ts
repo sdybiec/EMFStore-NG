@@ -21,6 +21,9 @@ export const READ_CACHE_PREFIX = "vellum-read-cache";
 /** `postMessage({ type })` to the active worker to drop the cache (see {@link clearReadCache}). */
 export const READ_CACHE_CLEAR_MESSAGE = "vellum-read-cache:clear";
 
+/** Default entry cap: the read cache holds at most this many responses, evicting least-recently-refreshed ones (ADR 0016 phase 5). */
+export const DEFAULT_READ_CACHE_MAX_ENTRIES = 64;
+
 const SEG = "[^/]+";
 
 /**
@@ -58,6 +61,10 @@ export interface ResponseLike {
 export interface CacheLike {
   match(request: RequestLike | string): Promise<ResponseLike | undefined>;
   put(request: RequestLike | string, response: ResponseLike): Promise<void>;
+  /** The cached requests, oldest first (a real `Cache.keys()`). Needed for entry-cap eviction and usage. */
+  keys?(): Promise<readonly RequestLike[]>;
+  /** Drops one cached request (a real `Cache.delete()`). Needed for entry-cap eviction. */
+  delete?(request: RequestLike | string): Promise<boolean>;
 }
 
 /** The subset of `CacheStorage` the module uses (a real `caches` satisfies it). */
@@ -75,6 +82,8 @@ export interface ReadCacheDeps {
   fetch: ReadCacheFetch;
   caches: CacheStorageLike;
   cacheName?: string;
+  /** Max cached responses before least-recently-refreshed eviction; defaults to {@link DEFAULT_READ_CACHE_MAX_ENTRIES}. `0` disables the cap. */
+  maxEntries?: number;
 }
 
 /**
@@ -107,11 +116,13 @@ export function isCacheableReadRequest(request: RequestLike): boolean {
  */
 export async function readCacheRespond(request: RequestLike, deps: ReadCacheDeps): Promise<ResponseLike> {
   const cacheName = deps.cacheName ?? READ_CACHE_NAME;
+  const maxEntries = deps.maxEntries ?? DEFAULT_READ_CACHE_MAX_ENTRIES;
   try {
     const response = await deps.fetch(request);
     if (response.ok) {
       const cache = await deps.caches.open(cacheName);
       await cache.put(request, response.clone());
+      await trimReadCache(cache, maxEntries); // hold the cache under its entry cap
     }
     return response;
   } catch (networkError) {
@@ -124,6 +135,39 @@ export async function readCacheRespond(request: RequestLike, deps: ReadCacheDeps
   }
 }
 
+/**
+ * Evicts the least-recently-refreshed entries so the cache holds at most `maxEntries` (ADR 0016 phase 5). A successful
+ * network-first `put` re-inserts the request (moving it to the end of `keys()`), so the oldest keys are the ones least
+ * recently refreshed — trimming from the front is an access-ordered LRU. A no-op when the cache is within the cap, when
+ * `maxEntries` is `0` (cap disabled), or when the backing `Cache` exposes no `keys`/`delete`. Returns how many it
+ * evicted.
+ */
+export async function trimReadCache(cache: CacheLike, maxEntries: number): Promise<number> {
+  if (maxEntries <= 0 || !cache.keys || !cache.delete) {
+    return 0;
+  }
+  const keys = await cache.keys();
+  const overflow = keys.length - maxEntries;
+  if (overflow <= 0) {
+    return 0;
+  }
+  const victims = keys.slice(0, overflow); // oldest first
+  for (const victim of victims) {
+    await cache.delete(victim);
+  }
+  return victims.length;
+}
+
+/** The read cache's current entry count (page-side introspection, ADR 0016 phase 5). Bytes come from `workspaceUsage`'s `navigator.storage.estimate()`. */
+export async function readCacheUsage(
+  caches: CacheStorageLike,
+  cacheName: string = READ_CACHE_NAME,
+): Promise<{ entries: number }> {
+  const cache = await caches.open(cacheName);
+  const keys = cache.keys ? await cache.keys() : [];
+  return { entries: keys.length };
+}
+
 /** Deletes every read-cache bucket except the current one — run on `activate` to retire a bumped cache version. */
 export async function purgeSupersededCaches(caches: CacheStorageLike, keep: string): Promise<void> {
   const names = await caches.keys();
@@ -132,12 +176,14 @@ export async function purgeSupersededCaches(caches: CacheStorageLike, keep: stri
   );
 }
 
-/** Options for {@link installReadCache} — override the cache name, the predicate, or the injected `fetch`/`caches`. */
+/** Options for {@link installReadCache} — override the cache name, the predicate, the entry cap, or the injected `fetch`/`caches`. */
 export interface ReadCacheOptions {
   cacheName?: string;
   cacheable?: (request: RequestLike) => boolean;
   fetch?: ReadCacheFetch;
   caches?: CacheStorageLike;
+  /** Max cached responses before eviction; defaults to {@link DEFAULT_READ_CACHE_MAX_ENTRIES}. `0` disables the cap. */
+  maxEntries?: number;
 }
 
 /** A service-worker `fetch` event (structural subset). */
@@ -193,7 +239,14 @@ export function installReadCache(scope: ServiceWorkerScopeLike, options: ReadCac
     if (!cacheable(event.request)) {
       return; // not a safe read — leave it to the default network handling
     }
-    event.respondWith(readCacheRespond(event.request, { fetch: fetchImpl, caches: cacheStorage, cacheName }));
+    event.respondWith(
+      readCacheRespond(event.request, {
+        fetch: fetchImpl,
+        caches: cacheStorage,
+        cacheName,
+        ...(options.maxEntries !== undefined ? { maxEntries: options.maxEntries } : {}),
+      }),
+    );
   }) as (event: never) => void);
 
   scope.addEventListener("message", ((event: ExtendableEventLike) => {

@@ -190,6 +190,14 @@ network-first strategy over the exported `READ_ENDPOINT_PATTERNS` allowlist (see
 predicate (`isCacheableReadRequest`), the strategy (`readCacheRespond`), and the install wiring are all exported and
 injectable, so they unit-test in Node against fakes.
 
+**Bounded (ADR 0016 phase 5).** The cache holds at most `maxEntries` responses (default `DEFAULT_READ_CACHE_MAX_ENTRIES`
+= 64; `installReadCache(self, { maxEntries })` to tune, `0` to disable). Because a network-first `put` re-inserts the
+request — moving it to the end of `keys()` — evicting the oldest keys is an access-ordered LRU: a frequently-refreshed
+read survives, a stale one is dropped first. `readCacheUsage(caches)` reports the current entry count for a "manage
+storage" view (origin bytes come from `workspaceUsage`'s `navigator.storage.estimate()`); `trimReadCache(cache, max)` is
+the exported eviction step. The Java kit's in-memory attachment cache (`LocalBlobCache`) is bounded the same way — a
+byte budget with LRU eviction, `bytes()` for accounting, and `clear()`/`evict()`.
+
 ## Offline engine surface — `WorkspaceFacade` (✅ engine)
 
 The `WorkspaceSdk` verbs that touch a local workspace are provided by the **offline engine**: the J2CL transpile of the

@@ -9,6 +9,8 @@ import {
   readCacheRespond,
   registerReadCache,
   serviceWorkerSupported,
+  trimReadCache,
+  readCacheUsage,
 } from "../src/sw/read-cache.js";
 import type {
   CacheLike,
@@ -47,10 +49,10 @@ function res(ok = true, label = "net"): ResponseLike & { label: string; clones: 
   return r;
 }
 
-/** An in-memory CacheStorage/Cache pair keyed by request URL. */
-function fakeCaches(): CacheStorageLike & { buckets: Map<string, Map<string, ResponseLike>> } {
-  const buckets = new Map<string, Map<string, ResponseLike>>();
-  const bucket = (name: string): Map<string, ResponseLike> => {
+/** An in-memory CacheStorage/Cache pair keyed by request URL — models the real Cache's access-ordered keys(). */
+function fakeCaches(): CacheStorageLike & { buckets: Map<string, Map<string, { request: RequestLike | string; response: ResponseLike }>> } {
+  const buckets = new Map<string, Map<string, { request: RequestLike | string; response: ResponseLike }>>();
+  const bucket = (name: string): Map<string, { request: RequestLike | string; response: ResponseLike }> => {
     let b = buckets.get(name);
     if (!b) buckets.set(name, (b = new Map()));
     return b;
@@ -62,10 +64,18 @@ function fakeCaches(): CacheStorageLike & { buckets: Map<string, Map<string, Res
       const b = bucket(name);
       return {
         async match(request) {
-          return b.get(keyOf(request));
+          return b.get(keyOf(request))?.response;
         },
         async put(request, response) {
-          b.set(keyOf(request), response);
+          // A real Cache.put replaces a matching entry, moving it to the end of keys() — model that (delete-then-set).
+          b.delete(keyOf(request));
+          b.set(keyOf(request), { request, response });
+        },
+        async keys() {
+          return [...b.values()].map((e) => e.request as RequestLike);
+        },
+        async delete(request) {
+          return b.delete(keyOf(request));
         },
       };
     },
@@ -177,6 +187,63 @@ describe("readCacheRespond (network-first)", () => {
     await readCacheRespond(req("/projects"), { fetch: async () => res(), caches, cacheName: "custom-v9" });
     expect(caches.buckets.has("custom-v9")).toBe(true);
     expect(caches.buckets.has(READ_CACHE_NAME)).toBe(false);
+  });
+
+  it("caps the cache at maxEntries, evicting the least-recently-refreshed reads", async () => {
+    const caches = fakeCaches();
+    // Fill five distinct reads with a cap of 3 — the two oldest should be evicted.
+    for (const p of ["/projects", "/projects/a/head", "/projects/b/head", "/projects/c/head", "/projects/d/head"]) {
+      await readCacheRespond(req(p), { fetch: async () => res(), caches, maxEntries: 3 });
+    }
+    const bucket = caches.buckets.get(READ_CACHE_NAME)!;
+    expect(bucket.size).toBe(3);
+    expect([...bucket.keys()]).toEqual([
+      `${BASE}/projects/b/head`,
+      `${BASE}/projects/c/head`,
+      `${BASE}/projects/d/head`,
+    ]);
+  });
+
+  it("refreshing a read moves it to the end, so a stale one is evicted first (access-ordered LRU)", async () => {
+    const caches = fakeCaches();
+    const deps = { fetch: async () => res(), caches, maxEntries: 2 };
+    await readCacheRespond(req("/projects/a/head"), deps);
+    await readCacheRespond(req("/projects/b/head"), deps);
+    await readCacheRespond(req("/projects/a/head"), deps); // refresh "a" — now "b" is the LRU
+    await readCacheRespond(req("/projects/c/head"), deps); // over cap → evict "b"
+
+    const keys = [...caches.buckets.get(READ_CACHE_NAME)!.keys()];
+    expect(keys).toContain(`${BASE}/projects/a/head`);
+    expect(keys).toContain(`${BASE}/projects/c/head`);
+    expect(keys).not.toContain(`${BASE}/projects/b/head`);
+  });
+
+  it("maxEntries 0 disables the cap", async () => {
+    const caches = fakeCaches();
+    for (const p of ["/projects", "/projects/a/head", "/projects/b/head"]) {
+      await readCacheRespond(req(p), { fetch: async () => res(), caches, maxEntries: 0 });
+    }
+    expect(caches.buckets.get(READ_CACHE_NAME)!.size).toBe(3);
+  });
+});
+
+describe("trimReadCache / readCacheUsage", () => {
+  it("trimReadCache evicts the overflow oldest-first and reports the count", async () => {
+    const caches = fakeCaches();
+    const cache = await caches.open(READ_CACHE_NAME);
+    for (const p of ["/projects", "/projects/a/head", "/projects/b/head"]) await cache.put(req(p), res());
+    expect(await trimReadCache(cache, 2)).toBe(1); // one over the cap
+    expect((await cache.keys!()).map((r) => r.url)).toEqual([`${BASE}/projects/a/head`, `${BASE}/projects/b/head`]);
+    expect(await trimReadCache(cache, 2)).toBe(0); // within cap now — no-op
+  });
+
+  it("readCacheUsage reports the entry count", async () => {
+    const caches = fakeCaches();
+    expect(await readCacheUsage(caches)).toEqual({ entries: 0 });
+    const cache = await caches.open(READ_CACHE_NAME);
+    await cache.put(req("/projects"), res());
+    await cache.put(req("/projects/a/head"), res());
+    expect(await readCacheUsage(caches)).toEqual({ entries: 2 });
   });
 });
 

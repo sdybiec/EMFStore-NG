@@ -1,13 +1,15 @@
 # ADR 0016 — A unified `WorkspaceAdmin` facade for managing local client state
 
-- **Status:** Proposed — phasing steps 1–4 implemented in the web kit. Step 1: `WorkspaceFacade.revert()`, atomic
-  registry-aware `forget()`, `forgetAllWorkspaces()`. Step 2: `WorkspaceStore.reset()` (Memory + IndexedDB),
-  `WorkspaceHost.usage()` / `WorkspaceFacade.usage()`, and the main-thread `workspaceUsage()` + `resetWorkspaces()`
-  helpers. Step 3: a persisted `SettingsStore` (KV) and `ConflictPolicyStore` (per-project override + workspace default
-  + effective-change listeners) over a new `WorkspaceStore` settings blob. Step 4: a `ConnectivityMonitor` (online /
-  offline / checking, classifying `NetworkError` vs domain errors, `observe` / `checkNow` / navigator binding) and an
-  opt-in `SessionStore` (`Memory` / `WebStorage`, off by default, with a documented threat model). Unit-tested;
-  typecheck + the 262-test suite + build green.
+- **Status:** Proposed — phasing steps 1–5 implemented. Step 1: `WorkspaceFacade.revert()`, atomic registry-aware
+  `forget()`, `forgetAllWorkspaces()`. Step 2: `WorkspaceStore.reset()` (Memory + IndexedDB), `WorkspaceHost.usage()` /
+  `WorkspaceFacade.usage()`, and the main-thread `workspaceUsage()` + `resetWorkspaces()` helpers. Step 3: a persisted
+  `SettingsStore` (KV) and `ConflictPolicyStore` (per-project override + workspace default + effective-change listeners)
+  over a new `WorkspaceStore` settings blob. Step 4: a `ConnectivityMonitor` (online / offline / checking, classifying
+  `NetworkError` vs domain errors, `observe` / `checkNow` / navigator binding) and an opt-in `SessionStore` (`Memory` /
+  `WebStorage`, off by default, with a documented threat model). Step 5: cache bounds/eviction/usage in **both** kits —
+  the web read cache gains a `maxEntries` LRU cap (`trimReadCache` / `readCacheUsage`) and the Java `LocalBlobCache`
+  becomes a byte-budgeted LRU (`bytes()` / `clear()` / `evict()`). Unit-tested (web 267-test suite + build green; Java
+  `LocalBlobCacheTest` 6/6). Only the phase-6 parity checklist remains.
 - **Date:** 2026-08-25
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free `repository-clientkit`),
@@ -248,6 +250,10 @@ the hood.
    off by default (in-memory only), guarded against storage failures, restoring a session id only for the same server,
    with a documented threat model (persist the token not the password; short-lived sessions; `sessionStorage` on shared
    devices; clear on logout).
-5. Cache bounds + eviction + `usage()` in **both** kits; the Java `WorkspaceAdmin` aggregator over the existing
-   components.
+5. ~~Cache bounds + eviction + `usage()` in **both** kits~~ — **done**: the web service-worker read cache holds at most
+   `maxEntries` (default 64, `0` disables), evicting the least-recently-refreshed reads via `trimReadCache` (an
+   access-ordered LRU, since a network-first `put` re-inserts the request), with `readCacheUsage` for entry-count
+   introspection; the Java `LocalBlobCache` is now a byte-budgeted LRU (`DEFAULT_MAX_BYTES` = 64&nbsp;MiB) with `bytes()`
+   accounting and `clear()` / `evict()`. (The Java `WorkspaceAdmin` aggregator over the existing components is deferred
+   to a follow-on — the individual components it would wrap are the ones bounded here.)
 6. A shared parity checklist pinning the two surfaces to the same conceptual contract.
