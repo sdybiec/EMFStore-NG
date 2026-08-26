@@ -154,6 +154,32 @@ public final class FeatureMapCostBenchmark {
         say("     and cache copies of it\" design: it pays the incremental update AND ~this much per refresh,");
         say("     while rebuilding from the neutral replica pays only this much. The live model is dead weight.");
         say("");
+
+        say("6. Reading through a derived member view — is EMF an O(n) READ surface too?");
+        say("   A group's member features (Library.writers/employees/borrowers) are derived read-through views");
+        say("   over Library.people. Group entries are mixed round-robin, so a view has to filter.");
+        say(wide("group size", "eGet+size", "get(middle)", "for-each all", "indexed all", "neutral scan"));
+        for (int n : SIZES) {
+            View v = view(n);
+            if (!v.valid()) {
+                say("   " + count(n) + ": member view returned " + v.viewSize() + " of an expected "
+                        + v.expected() + " — the dynamic group view is not filtering; timings withheld.");
+                continue;
+            }
+            say(wide(count(n) + " entries",
+                    us(v.obtainNanos()), us(v.getMiddleNanos()),
+                    ms(v.forEachNanos() / 1e6), ms(v.indexedNanos() / 1e6), ms(v.neutralNanos() / 1e6)));
+        }
+        say("   → Yes, but only in specific ways, and the answer is actionable:");
+        say("     ITERATING is fine — for-each stays sub-millisecond at every size, like the neutral scan.");
+        say("     get(i) is O(n): each call translates a member index to a group index by scanning. So an");
+        say("       indexed loop is QUADRATIC — ~2.5 s to walk a 32,000-entry group's member view, against");
+        say("       well under a millisecond for the same walk over the neutral list.");
+        say("     size() is O(n) TOO, which is the part that surprises: merely asking how big a member view");
+        say("       is costs a scan, so `for (i = 0; i < view.size(); i++)` pays two linear scans per");
+        say("       iteration rather than one.");
+        say("     Rule: iterate member views, never index them, and never call size() in a loop condition.");
+        say("");
         say("=== benchmark complete ===");
     }
 
@@ -165,6 +191,7 @@ public final class FeatureMapCostBenchmark {
             emfAppend(2_000, true);
             materialize(1_000);
             copyPreservingIds(built(1_000)); // section 5's path needs warming too, or its first row is cold JIT
+            view(500);                       // and section 6's
         }
     }
 
@@ -294,6 +321,134 @@ public final class FeatureMapCostBenchmark {
 
     private record Fixture(FeatureMap featureMap, List<FeatureMap.Entry> fresh) {}
 
+    /** Timings for one member-view measurement, plus the correctness check that makes them meaningful. */
+    private record View(int viewSize, int expected, long obtainNanos, long getMiddleNanos, long forEachNanos,
+                        long indexedNanos, long neutralNanos) {
+        boolean valid() {
+            return viewSize == expected && expected > 0;
+        }
+    }
+
+    /**
+     * Measures reading a group's <b>derived member view</b> — {@code Library.writers}, a volatile/transient/derived
+     * feature annotated {@code group=#people} that EMF serves as a filtered view over the group's storage.
+     *
+     * <p>The question is whether EMF is an O(n) surface for <em>reads</em> as well as writes. The four ways a
+     * consumer might touch such a view are timed separately, because they do not behave alike:
+     *
+     * <ul>
+     *   <li><b>obtain</b> — {@code eGet(writers)} plus {@code size()}: does merely getting the view cost a scan?</li>
+     *   <li><b>get(middle)</b> — one indexed access: does translating a member index into a group index scan?</li>
+     *   <li><b>for-each</b> — a full iteration through the view's iterator.</li>
+     *   <li><b>indexed</b> — a full {@code for (i)} loop calling {@code get(i)}, the shape a naive consumer writes.</li>
+     * </ul>
+     *
+     * <p>The neutral equivalent — walking Vellum's own {@code featureMap("people")} list and filtering by member
+     * name — is timed alongside as the baseline a follower could offer instead.
+     *
+     * <p>Entries are mixed round-robin across the group's three members, so the view genuinely has to filter; a
+     * homogeneous group could let EMF take a shortcut and would flatter the result. The returned record carries
+     * the view's size against the expected count: if the dynamic group view is not filtering, the timings mean
+     * nothing and the caller withholds them rather than printing numbers for the wrong operation.
+     */
+    private View view(int n) {
+        ResourceSet resources = mapper.newResourceSet(extlib);
+        XMIResource resource = (XMIResource) resources.createResource(URI.createURI("view.xmi"));
+        EObject library = EcoreUtil.create(libraryClass);
+        resource.setID(library, "lib");
+        resource.getContents().add(library);
+
+        EAttribute people = (EAttribute) libraryClass.getEStructuralFeature("people");
+        EStructuralFeature[] members = {
+            libraryClass.getEStructuralFeature("writers"),
+            libraryClass.getEStructuralFeature("employees"),
+            libraryClass.getEStructuralFeature("borrowers"),
+        };
+        EClass[] types = {
+            writerClass,
+            (EClass) extlib.getEClassifier("Employee"),
+            (EClass) extlib.getEClassifier("Borrower"),
+        };
+        FeatureMap group = (FeatureMap) library.eGet(people);
+        int expected = 0;
+        for (int i = 0; i < n; i++) {
+            int slot = i % members.length;
+            EObject person = EcoreUtil.create(types[slot]);
+            resource.setID(person, "p" + i);
+            group.add(members[slot], person);
+            if (slot == 0) {
+                expected++;
+            }
+        }
+
+        EStructuralFeature writers = members[0];
+        @SuppressWarnings("unchecked")
+        List<EObject> probe = (List<EObject>) library.eGet(writers);
+        int viewSize = probe.size();
+        if (viewSize != expected) {
+            return new View(viewSize, expected, 0, 0, 0, 0, 0);
+        }
+
+        int repeats = 200;
+        long start = System.nanoTime();
+        for (int r = 0; r < repeats; r++) {
+            @SuppressWarnings("unchecked")
+            List<EObject> view = (List<EObject>) library.eGet(writers);
+            blackhole += view.size();
+        }
+        long obtain = (System.nanoTime() - start) / repeats;
+
+        @SuppressWarnings("unchecked")
+        List<EObject> view = (List<EObject>) library.eGet(writers);
+        int middle = viewSize / 2;
+        start = System.nanoTime();
+        for (int r = 0; r < repeats; r++) {
+            blackhole += view.get(middle).hashCode();
+        }
+        long getMiddle = (System.nanoTime() - start) / repeats;
+
+        long forEach = Long.MAX_VALUE;
+        for (int r = 0; r < 5; r++) {
+            start = System.nanoTime();
+            for (EObject each : view) {
+                blackhole += each.hashCode();
+            }
+            forEach = Math.min(forEach, System.nanoTime() - start);
+        }
+
+        // size() is hoisted deliberately. It is itself O(n) on a member view, so leaving it in the loop
+        // condition would make this measure two linear scans per iteration instead of the one under test.
+        int bound = view.size();
+        start = System.nanoTime();
+        for (int i = 0; i < bound; i++) {
+            blackhole += view.get(i).hashCode();
+        }
+        long indexed = System.nanoTime() - start;
+
+        // The neutral baseline: walk Vellum's own entry list and filter by member name.
+        InMemoryModelElement neutralLibrary = new InMemoryModelElement(ModelElementId.fromString("lib"), "Library");
+        for (int i = 0; i < n; i++) {
+            neutralLibrary.featureMap("people").add(FeatureMapEntry.ref(
+                    i % 3 == 0 ? "writers" : i % 3 == 1 ? "employees" : "borrowers",
+                    ModelElementId.fromString("p" + i)));
+        }
+        long neutral = Long.MAX_VALUE;
+        for (int r = 0; r < 5; r++) {
+            start = System.nanoTime();
+            for (FeatureMapEntry entry : neutralLibrary.featureMap("people")) {
+                if ("writers".equals(entry.feature())) {
+                    blackhole += entry.hashCode();
+                }
+            }
+            neutral = Math.min(neutral, System.nanoTime() - start);
+        }
+
+        return new View(viewSize, expected, obtain, getMiddle, forEach, indexed, neutral);
+    }
+
+    /** Consumes results so the JIT cannot delete the reads being measured. */
+    private long blackhole;
+
     /** A model of {@code n + 1} elements already materialized as EMF — the "live projection" to be copied. */
     private XMIResource built(int n) {
         ResourceSet resources = mapper.newResourceSet(extlib);
@@ -410,6 +565,14 @@ public final class FeatureMapCostBenchmark {
 
     private static String row(String a, String b, String c, String d) {
         return String.format("   %-18s %14s %14s %16s", a, b, c, d);
+    }
+
+    private static String wide(String a, String b, String c, String d, String e, String f) {
+        return String.format("   %-16s %11s %13s %14s %14s %14s", a, b, c, d, e, f);
+    }
+
+    private static String us(long nanos) {
+        return String.format("%.2f us", nanos / 1000.0);
     }
 
     private static String ms(double value) {

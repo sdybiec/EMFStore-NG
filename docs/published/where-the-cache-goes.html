@@ -591,6 +591,43 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
       cannot coalesce, and so saturates under a high commit rate. D+F strictly dominates D: same incremental work,
       doubled, in exchange for taking it off the write lock entirely.</p>
 
+    <div class="note warn">
+      <span class="t">Before you commit to EMF as the read surface</span>
+      <p>A group's member features — <code>Library.writers</code> over the <code>people</code> group — are derived
+        views that filter the group's storage. Measured at 32,000 mixed entries, they are <strong>not</strong>
+        uniformly cheap to read:</p>
+      <div class="scroll">
+        <table>
+          <caption>Reading one member view of a mixed group, against walking Vellum's neutral entry list and
+            filtering by member name. Iteration is fine; indexing is not.</caption>
+          <thead>
+            <tr><th>Operation</th><th class="num">1,000</th><th class="num">16,000</th><th class="num">32,000</th>
+              <th>Cost</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>for-each the whole view</td><td class="num">0.2 ms</td><td class="num">0.3 ms</td>
+              <td class="num">0.5 ms</td><td class="flat">linear, cheap</td></tr>
+            <tr><td>one <code>get(i)</code></td><td class="num">12 µs</td><td class="num">70 µs</td>
+              <td class="num">228 µs</td><td class="hot">O(n)</td></tr>
+            <tr><td><code>for (i)</code> over the whole view</td><td class="num">4.2 ms</td>
+              <td class="num">384 ms</td><td class="num hot">2,529 ms</td><td class="hot">quadratic</td></tr>
+            <tr><td><code>eGet</code> + <code>size()</code></td><td class="num">22 µs</td><td class="num">145 µs</td>
+              <td class="num">442 µs</td><td class="hot">O(n) — even size()</td></tr>
+            <tr><td>neutral list scan + filter</td><td class="num">0.1 ms</td><td class="num">0.7 ms</td>
+              <td class="num">0.5 ms</td><td class="flat">flat, sub-ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Iterate member views; never index them.</strong> Each <code>get(i)</code> translates a member
+        index into a group index by scanning, so the loop shape a consumer reaches for by reflex —
+        <code>for (int i = 0; i &lt; view.size(); i++)</code> — is quadratic, and quadratic <em>twice over</em>,
+        because <code>size()</code> is itself a scan. Two and a half seconds to walk a 32,000-entry group that the
+        neutral list crosses in half a millisecond.</p>
+      <p>This does not rule a typed projection out — the fix is a loop shape, not an architecture — but it does
+        mean the projection is only as good as the code reading it, which the neutral replica does not require you
+        to get right.</p>
+    </div>
+
     <div class="options">
 
       <article class="opt">
@@ -1052,10 +1089,10 @@ XMIResource forReading = projection.get(follower.version());</pre>
         metamodel rather than trusting these figures.</li>
       <li><strong>Treat ratios as the finding, not milliseconds.</strong> Your metamodel, model size, commit rate
         and datastore will move every absolute number here.</li>
-      <li><strong>Not measured:</strong> whether reading EMF's derived member views (<code>getWriters()</code> on a
-        group) is also linear in map size. The mechanism suggests it scans, which would make EMF an O(n) read
-        surface as well as an O(n) write surface — but that is unverified, and worth checking before committing to
-        EMF as the read representation at these sizes.</li>
+      <li><strong>Measured, and the suspicion was right — with a twist:</strong> EMF's derived member views are
+        an O(n) read surface for <em>indexed</em> access and for <code>size()</code>, but not for iteration. The
+        practical consequence is a loop-shape rule rather than a verdict on the architecture; see the note above
+        the option cards.</li>
       <li><strong>Measured, and it came out negative:</strong> clear-and-refill of a feature map is never cheaper
         than inserting in place, at any change fraction — which kills targeted resync as a shortcut for large maps.
         A negative result is still a result: it is in the benchmark so nobody has to rediscover it.</li>
