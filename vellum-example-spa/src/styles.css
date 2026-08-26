@@ -265,3 +265,90 @@ button.ghost:hover {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Manage local data (ADR 0016 WorkspaceAdmin): storage footprint + the destructive local-state levers. */
+.manage-local h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+.storage-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+}
+.storage-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.storage-summary dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.storage-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.storage-estimate {
+  margin: 0 0 0.7rem;
+}
+.storage-estimate .bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.storage-estimate .fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+.storage-estimate p {
+  margin: 0.3rem 0 0;
+  font-size: 0.8rem;
+}
+.local-projects {
+  list-style: none;
+  margin: 0 0 0.7rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.local-projects li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+.local-projects .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.local-projects .muted {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+}
+.manage-local .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.manage-local button.danger {
+  color: var(--error);
+  border-color: var(--error);
+}
+.manage-local button.danger:hover:not(:disabled) {
+  background: var(--error);
+  color: #fff;
+}
+.manage-local .small {
+  font-size: 0.75rem;
+  margin: 0.6rem 0 0;
+}

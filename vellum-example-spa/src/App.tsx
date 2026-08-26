@@ -1,17 +1,38 @@
 import { useCallback, useEffect, useState } from "react";
-import type { VellumClient, WorkspaceRegistry as WorkspaceRegistryType, WorkspaceEntry } from "@vellum/client";
+import type {
+  VellumClient,
+  WorkspaceRegistry as WorkspaceRegistryType,
+  WorkspaceStore,
+  WorkspaceEntry,
+  WorkspaceFacade,
+  StorageReport,
+} from "@vellum/client";
 import {
   WorkspaceRegistry,
+  WorkspaceAdmin,
   IndexedDbWorkspaceStore,
   MemoryWorkspaceStore,
   indexedDbSupported,
   clearReadCache,
+  connectMergeCoreWorker,
+  workspaceFacade,
 } from "@vellum/client";
 import { VellumProvider } from "@vellum/react";
+import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
 import { LoginForm } from "./components/LoginForm";
 import { ProjectList } from "./components/ProjectList";
 import { LocalCatalog } from "./components/LocalCatalog";
 import { ProjectDetail } from "./components/ProjectDetail";
+import { ManageLocalData } from "./components/ManageLocalData";
+
+/**
+ * A `facadeFor` for the storage-report admin, which is pure main-thread (`WorkspaceAdmin.usage` reads only the registry
+ * and store). It must never be invoked — if some report-time call reached for a worker it would be a bug, so this throws
+ * rather than silently spinning one up.
+ */
+function readOnlyFacade(): never {
+  throw new Error("read-only WorkspaceAdmin (usage) must not open a project worker");
+}
 
 /**
  * The example SPA (ADR 0015 phase 4): a Rubric-model browser workspace on `@vellum/client` + `@vellum/react`. It
@@ -25,16 +46,22 @@ export function App() {
   const [username, setUsername] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [registry, setRegistry] = useState<WorkspaceRegistryType | null>(null);
+  const [store, setStore] = useState<WorkspaceStore | null>(null);
   const [recent, setRecent] = useState<WorkspaceEntry[]>([]);
+  const [report, setReport] = useState<StorageReport | null>(null);
+  const [adminBusy, setAdminBusy] = useState(false);
 
   // The local workspace catalog persists across reloads (IndexedDB), falling back to memory where it is unavailable.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const store = indexedDbSupported()
+      const opened = indexedDbSupported()
         ? await IndexedDbWorkspaceStore.open("vellum-example-spa")
         : new MemoryWorkspaceStore();
-      if (!cancelled) setRegistry(new WorkspaceRegistry(store));
+      if (!cancelled) {
+        setStore(opened);
+        setRegistry(new WorkspaceRegistry(opened));
+      }
     })();
     return () => {
       cancelled = true;
@@ -46,13 +73,55 @@ export function App() {
   }, [registry]);
   useEffect(() => reloadRecent(), [reloadRecent]);
 
+  // The storage report is main-thread only (registry + store), so it refreshes without spinning up a worker.
+  const reloadReport = useCallback(() => {
+    if (!registry || !store) return;
+    const admin = new WorkspaceAdmin({ registry, store, facadeFor: readOnlyFacade });
+    void admin.usage().then(setReport).catch(() => setReport(null));
+  }, [registry, store]);
+  useEffect(() => reloadReport(), [reloadReport, recent]);
+
+  /**
+   * Runs a destructive `WorkspaceAdmin` action that needs each project's own worker: it spins up transient engine
+   * workers on demand via `facadeFor` (a plain forget/revert/reset needs no checkout), tears every one down in the
+   * `finally`, and then refreshes the catalog + storage report. The panel stays disabled while an action is in flight.
+   */
+  const runAdmin = useCallback(
+    async (action: (admin: WorkspaceAdmin) => Promise<unknown>) => {
+      if (!client || !registry || !store) return;
+      const workers: Worker[] = [];
+      const facadeFor = async (projectId: string): Promise<WorkspaceFacade> => {
+        const worker = new Worker(new URL("./engine.worker.ts", import.meta.url));
+        workers.push(worker);
+        const rpc = await connectMergeCoreWorker(worker, {
+          bundleScripts: [...ENGINE_BUNDLE_URLS],
+          projectId,
+          baseUrl: client.baseUrl(),
+          sessionId: client.session(),
+          branch: "main",
+        });
+        // Registry-aware so `forget` atomically drops the worker state *and* the catalog entry.
+        return workspaceFacade(rpc, { registry, projectId });
+      };
+      setAdminBusy(true);
+      try {
+        await action(new WorkspaceAdmin({ registry, store, facadeFor, client, clearCaches: () => clearReadCache() }));
+      } finally {
+        for (const worker of workers) worker.terminate();
+        setAdminBusy(false);
+        reloadRecent();
+        reloadReport();
+      }
+    },
+    [client, registry, store, reloadRecent, reloadReport],
+  );
+
   const forget = useCallback(
     async (projectId: string) => {
-      await registry?.remove(projectId);
+      await runAdmin((admin) => admin.forget(projectId));
       if (selected === projectId) setSelected(null);
-      reloadRecent();
     },
-    [registry, selected, reloadRecent],
+    [runAdmin, selected],
   );
 
   if (!client) {
@@ -80,6 +149,15 @@ export function App() {
         <div className="sidebar">
           <ProjectList selected={selected} onSelect={setSelected} />
           <LocalCatalog entries={recent} selected={selected} onSelect={setSelected} onForget={forget} />
+          <ManageLocalData
+            report={report}
+            entries={recent}
+            busy={adminBusy}
+            onForget={forget}
+            onForgetAll={() => void runAdmin((admin) => admin.forgetAll()).then(() => setSelected(null))}
+            onReset={() => void runAdmin((admin) => admin.reset()).then(() => setSelected(null))}
+            onClearCaches={() => void runAdmin((admin) => admin.clearCaches())}
+          />
         </div>
         {selected ? (
           <ProjectDetail projectId={selected} registry={registry} onRegistered={reloadRecent} me={username} />
