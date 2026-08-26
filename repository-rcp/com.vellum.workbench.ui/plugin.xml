@@ -179,6 +179,9 @@
             id="com.vellum.workbench.ui.showPermissions"
             name="Permissions…"/>
       <command
+            id="com.vellum.workbench.ui.showManageLocalData"
+            name="Manage Local Data…"/>
+      <command
             id="com.vellum.workbench.ui.revert"
             name="Revert Local Changes…"/>
       <command
@@ -451,6 +454,11 @@
             </and>
          </enabledWhen>
       </handler>
+      <!-- No enabledWhen: Manage Local Data is about what this computer keeps on disk, so it must stay reachable
+           while disconnected — that is precisely when a user goes looking for it. -->
+      <handler
+            commandId="com.vellum.workbench.ui.showManageLocalData"
+            class="com.vellum.workbench.ui.handlers.ShowManageLocalDataHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.revert"
             class="com.vellum.workbench.ui.handlers.RevertHandler">
@@ -664,6 +672,16 @@
                commandId="com.vellum.workbench.ui.toggleRealtime"
                label="Real-time Updates"
                style="toggle"/>
+      </menuContribution>
+      <!-- Manage Local Data on the Vellum menu's "admin" group. It administers the workspace rather than moving a
+           document across a boundary, so neither half of the File/Vellum placement rule claims it; admin — where the
+           other workspace-wide, non-document actions live — is its home. -->
+      <menuContribution
+            locationURI="menu:com.vellum.workbench.menu?after=admin">
+         <command
+               commandId="com.vellum.workbench.ui.showManageLocalData"
+               label="Manage Local Data…"
+               style="push"/>
       </menuContribution>
       <menuContribution
             locationURI="popup:com.vellum.workbench.ui.modelExplorer?after=additions">

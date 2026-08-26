@@ -119,13 +119,36 @@ class ActionBarAdvisor extends ActionBarAdvisor:
 
 The shell now presents the full set of actions through familiar chrome, all over the commands/handlers model:
 
+- **The placement rule.** Menu placement follows one rule, so a new action's home is derived rather than argued:
+  **File owns what crosses the *application* boundary (disk ↔ workspace); the Vellum menu owns what crosses the
+  *repository* boundary (workspace ↔ server).** Import/Export a model and Register a metamodel read or write local
+  files and never talk to a server, so they are File actions; Share/Checkout/Commit/Update are Vellum actions. The one
+  judgement call is a **sample loader** (Load Example), which is a demo affordance rather than a document operation the
+  user performs on a file of their own — it stays on Vellum. `WorkbenchMenusTest` asserts both halves of the rule; it
+  exists because the rule and the contributions had previously drifted apart.
 - **Standard menus** (`VellumActionBarAdvisor`, `ActionFactory`): **File** (Save, **Import / Export Model**, Register
   Metamodel — contributed here by the emf bundle, Exit), **Edit** (Undo/Redo), **Window** (Show View, Open
-  Perspective, **Preferences**), **Help** (**About** — the product's `aboutText`). Each standard menu carries an
-  `additions` group so command contributions have an anchor. **Export Model** (`ExportModelHandler`) is the inverse of
-  Import: it serializes the selected project's model back to a standard `.xmi` via the shared `EmfModelMapper`.
+  Perspective, **Preferences**), **Help** (**About** — the product's `aboutText`). File declares **named** group
+  markers (`new`, `io`, `metamodel`) alongside the conventional `additions`, and contributions target the named ones —
+  `additions` leaves ordering at the mercy of bundle load order, a named group pins it. `additions` is kept as the last
+  anchor because generated EMF editors and other third parties insert there by convention. **Export Model**
+  (`ExportModelHandler`) is the inverse of Import: it serializes the selected project's model back to a standard `.xmi`
+  via the shared `EmfModelMapper`.
 - **Vellum menu** (unchanged id/groups) carries the domain actions: server (Start/Stop, Connect/Disconnect), share
-  (Share/Checkout/Delete), sync (Commit/Update + the **Real-time Updates** toggle), history (Compare), admin.
+  (Share/Checkout/Delete), sync (Commit/Update + the **Real-time Updates** toggle), history (Compare), admin
+  (**Manage Local Data…**, the sample loader). The `admin` group is where the rule's *third* case lands: an action that
+  administers the workspace rather than moving a document across either boundary. **Manage Local Data** (ADR 0016)
+  opens `ManageLocalDataView` and is deliberately **not** gated on a connection — local storage is what a user manages
+  when the server is unreachable, so a session requirement would withhold the screen exactly when it is wanted.
+- **No inherited tooling menus.** `org.eclipse.search` and `org.eclipse.debug.ui` declare `org.eclipse.ui.actionSets`
+  with `visible="true"`, so they mint top-level **Search** and **Run** menus in *any* RCP app whose runtime resolves
+  them — regardless of what `fillMenuBar` builds. The product includes only `org.eclipse.rcp`, but the dev target
+  platform pulls the full `org.eclipse.platform.feature.group`, so they appear at launch time. An
+  `org.eclipse.ui.activities` block in `com.vellum.workbench.app` binds those bundles to an activity that is never
+  enabled; the workbench filters every contribution bound to a disabled activity, action sets included. Declarative and
+  local to the app bundle, so it holds if the target widens again — and unlike `IWorkbenchPage.hideActionSet` it is not
+  per-page, so it survives Reset Perspective and new windows. It filters *presentation* only; removing the bundles from
+  the runtime is the target platform's job.
 - **Main toolbar** (`toolbar:org.eclipse.ui.main.toolbar`, the coolbar already enabled): grouped buttons for the
   daily drivers — server start/stop, connect/disconnect, commit/update/compare, the realtime toggle, share/checkout
   — with a generated flat **icon set** (`icons/`, wired via `org.eclipse.ui.commandImages`).

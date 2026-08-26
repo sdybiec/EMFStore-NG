@@ -72,11 +72,27 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
         statusLine.add(new ConnectionStatusItem());
     }
 
+    /**
+     * The File menu, carrying the actions that move data across the <em>application</em> boundary (disk ↔ workspace) —
+     * the counterpart to {@link #createVellumMenu()}, which owns the actions that cross the <em>repository</em> boundary
+     * (workspace ↔ server). That split is the placement rule: Import/Export a model and Register a metamodel all read
+     * or write local files, so they belong here, while Share/Checkout/Commit/Update talk to a server and belong there.
+     *
+     * <p>Like the Vellum menu, File declares <b>named</b> group markers so each contribution has a deterministic
+     * anchor. Targeting {@code additions} instead leaves ordering at the mercy of bundle load order; targeting
+     * {@code io} or {@code metamodel} pins it. {@code additions} is kept as the last anchor because generated EMF
+     * editors and other third-party contributions insert there by convention.
+     */
     private MenuManager createFileMenu() {
         MenuManager file = new MenuManager("&File", IWorkbenchActionConstants.M_FILE);
+        file.add(new GroupMarker("new"));       // New/Open Model (contributed by the emf bundle)
+        file.add(new Separator());
         file.add(saveAction);
         file.add(new Separator());
-        // The EMF onboarding actions (Import Model, Register Metamodel) contribute here via menu:file?after=additions.
+        file.add(new GroupMarker("io"));        // Import/Export Model — the disk ↔ workspace crossings
+        file.add(new Separator());
+        file.add(new GroupMarker("metamodel")); // Register Metamodel — loads a local .ecore into the workbench registry
+        file.add(new Separator());
         file.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
         file.add(new Separator());
         file.add(quitAction);
@@ -91,6 +107,10 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
         return edit;
     }
 
+    /**
+     * The Vellum menu: the actions that cross the <em>repository</em> boundary (workspace ↔ server) — the other half of
+     * the rule {@link #createFileMenu()} states. An action that only touches local files belongs in File.
+     */
     private MenuManager createVellumMenu() {
         MenuManager vellum = new MenuManager("&Vellum", "com.vellum.workbench.menu");
         // Command contributions (server/share/checkout/commit/update/compare/realtime) target these groups.
@@ -98,7 +118,11 @@ public final class VellumActionBarAdvisor extends ActionBarAdvisor {
         vellum.add(new GroupMarker("share"));   // M4 Share/Checkout/Delete
         vellum.add(new GroupMarker("sync"));    // M5 Commit/Update, realtime toggle
         vellum.add(new GroupMarker("history")); // M7 Compare
-        vellum.add(new GroupMarker("admin"));   // M8 Permissions, M2 metamodels
+        vellum.add(new GroupMarker("admin"));   // M8 Permissions, Manage Local Data (ADR 0016)
+        // A named Separator: it anchors the demo/onboarding loaders in their own group *and* draws the divider that
+        // sets them apart from the real admin actions. Distinct groups keep the two contributing bundles' order
+        // deterministic — sharing "admin" would leave it to bundle load order.
+        vellum.add(new Separator("samples"));   // Load Example: …
         return vellum;
     }
 
