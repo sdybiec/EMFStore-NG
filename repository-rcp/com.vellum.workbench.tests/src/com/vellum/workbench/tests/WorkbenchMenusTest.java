@@ -20,10 +20,14 @@ import static org.junit.Assert.fail;
  *     / Export Model, Register Metamodel; the Vellum menu owns what crosses the <em>repository</em> boundary
  *     (workspace ↔ server) — Connect, Share, Checkout, Commit, Update. The rule was stated in §5.1 but the
  *     contributions had drifted onto the Vellum menu; these tests are what stop that recurring.</li>
- * <li><b>No inherited tooling menus.</b> {@code org.eclipse.search} / {@code org.eclipse.debug.ui} declare action sets
- *     with {@code visible="true"}, so a "Search" or "Run" menu appears in any RCP app whose runtime resolves them. The
- *     {@code org.eclipse.ui.activities} block in {@code com.vellum.workbench.app} filters them; this asserts the
- *     filter actually bites, since it fails open (the menus simply return) if a pattern stops matching.</li>
+ * <li><b>No inherited tooling menus.</b> No "Search" or "Run" menu sits beside the workbench's own. Read what this
+ *     does and does not prove: it asserts the <em>outcome</em>, not the mechanism. The product does not ship
+ *     {@code org.eclipse.search} or {@code org.eclipse.debug.ui} at all (it includes {@code org.eclipse.rcp}, not
+ *     {@code org.eclipse.platform} — the assembled product was inspected and carries neither), so this passes on the
+ *     bundle set alone: disabling the {@code org.eclipse.ui.activities} filter in {@code com.vellum.workbench.app}
+ *     and re-running this class still passes. It is <b>not</b> evidence that the filter works. It is still worth
+ *     keeping as a regression guard on the thing users actually see — if the product or target is ever widened and
+ *     those bundles arrive, their action sets would mint the menus and this catches it.</li>
  * </ul>
  */
 public class WorkbenchMenusTest extends WorkbenchBotTest {
@@ -82,9 +86,13 @@ public class WorkbenchMenusTest extends WorkbenchBotTest {
         assertTrue("Manage Local Data must stay enabled with no server session", item.isEnabled());
     }
 
-    /** Platform tooling menus the workbench never uses must not appear beside its own (activities filter). */
+    /**
+     * Platform tooling menus the workbench never uses must not appear beside its own. Guards the outcome, not the
+     * mechanism — see the class javadoc: the product does not ship those bundles, so this passes on the bundle set
+     * alone and does not exercise the activities filter.
+     */
     @Test
-    public void inheritedPlatformToolingMenusAreFilteredOut() {
+    public void noPlatformToolingMenusInTheMenuBar() {
         assertNoTopLevelMenu("Run");
         assertNoTopLevelMenu("Search");
     }
@@ -95,8 +103,9 @@ public class WorkbenchMenusTest extends WorkbenchBotTest {
         } catch (WidgetNotFoundException absent) {
             return; // the expected outcome — the menu is filtered
         }
-        fail("top-level menu '" + label + "' is present; the org.eclipse.ui.activities filter in "
-                + "com.vellum.workbench.app/plugin.xml is no longer matching its contributing bundle");
+        fail("top-level menu '" + label + "' is present. Its contributing bundle (org.eclipse.search / "
+                + "org.eclipse.debug.ui) has entered the runtime — check what widened the product or target — and the "
+                + "org.eclipse.ui.activities filter in com.vellum.workbench.app/plugin.xml is not matching it");
     }
 
     private static void assertNoItem(SWTBotMenu menu, String label) {

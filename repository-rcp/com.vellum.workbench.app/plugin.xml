@@ -125,20 +125,26 @@
    </extension>
 
    <!--
-     Suppress the platform tooling menus the Vellum Workbench never uses (drill-down
-     vellum-rcp-scaffolding-and-shell.md §5.1). org.eclipse.search and org.eclipse.debug.ui declare
-     org.eclipse.ui.actionSets with visible="true", so they mint top-level "Search" and "Run" menus in ANY RCP app
-     whose runtime resolves them — unasked, and regardless of what VellumActionBarAdvisor.fillMenuBar builds. The
-     built product only includes org.eclipse.rcp, but the dev target platform pulls the full
-     org.eclipse.platform.feature.group, so at launch time those bundles are present and their menus appear beside
-     File / Edit / Vellum / Window / Help.
+     A DEFENSIVE guard against inherited platform tooling menus (drill-down vellum-rcp-scaffolding-and-shell.md §5.1).
+     org.eclipse.search and org.eclipse.debug.ui declare org.eclipse.ui.actionSets with visible="true", so they mint
+     top-level "Search" and "Run" menus in any RCP app whose runtime resolves them — unasked, and regardless of what
+     VellumActionBarAdvisor.fillMenuBar builds. An activity with no enablement is disabled, and the workbench filters
+     every contribution bound to a disabled activity, action sets included.
 
-     An activity with no enablement is disabled, and the workbench filters every contribution bound to a disabled
-     activity — action sets included — so the menus never render. Declarative and local to this bundle, so it holds
-     even if the target platform widens again; unlike IWorkbenchPage.hideActionSet it is not per-page, so it survives
-     Reset Perspective and new windows. This filters presentation only: the bundles still resolve, and nothing here
-     removes them from the runtime (that is the target-platform's job, tracked separately).
+     BUT MEASURE BEFORE YOU CREDIT THIS. The built product does NOT ship those bundles: it includes org.eclipse.rcp
+     (not org.eclipse.platform), and an inspection of the assembled linux product found 142 bundles with no
+     org.eclipse.search, no org.eclipse.debug.ui and no org.eclipse.ui.externaltools among them. Disabling this
+     extension and re-running the UI tests changes nothing — WorkbenchMenusTest still passes. So in the product this
+     block is INERT, and it is not what keeps Run/Search out of the shipped menu bar; the product's narrow feature
+     list is.
 
+     It is kept for the configurations that DO resolve those bundles — most importantly a PDE dev launch that runs
+     with the whole target platform (which pulls org.eclipse.platform.feature.group) rather than the product's own
+     plugin set, e.g. "Run As > Eclipse Application" with default settings. There it is the thing that suppresses the
+     menus, and unlike IWorkbenchPage.hideActionSet it is not per-page, so it survives Reset Perspective and new
+     windows. It also keeps holding if the product or target is ever widened.
+
+     It filters presentation only: nothing here removes a bundle from the runtime (that is the target platform's job).
      To hide another inherited menu, add one more activityPatternBinding — the pattern is a java.util.regex matched
      against "pluginId/localId".
    -->

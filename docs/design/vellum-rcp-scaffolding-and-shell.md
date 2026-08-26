@@ -140,15 +140,22 @@ The shell now presents the full set of actions through familiar chrome, all over
   administers the workspace rather than moving a document across either boundary. **Manage Local Data** (ADR 0016)
   opens `ManageLocalDataView` and is deliberately **not** gated on a connection — local storage is what a user manages
   when the server is unreachable, so a session requirement would withhold the screen exactly when it is wanted.
-- **No inherited tooling menus.** `org.eclipse.search` and `org.eclipse.debug.ui` declare `org.eclipse.ui.actionSets`
-  with `visible="true"`, so they mint top-level **Search** and **Run** menus in *any* RCP app whose runtime resolves
-  them — regardless of what `fillMenuBar` builds. The product includes only `org.eclipse.rcp`, but the dev target
-  platform pulls the full `org.eclipse.platform.feature.group`, so they appear at launch time. An
-  `org.eclipse.ui.activities` block in `com.vellum.workbench.app` binds those bundles to an activity that is never
-  enabled; the workbench filters every contribution bound to a disabled activity, action sets included. Declarative and
-  local to the app bundle, so it holds if the target widens again — and unlike `IWorkbenchPage.hideActionSet` it is not
-  per-page, so it survives Reset Perspective and new windows. It filters *presentation* only; removing the bundles from
-  the runtime is the target platform's job.
+- **No inherited tooling menus — and where they actually come from.** `org.eclipse.search` and `org.eclipse.debug.ui`
+  declare `org.eclipse.ui.actionSets` with `visible="true"`, so they mint top-level **Search** and **Run** menus in
+  *any* RCP app whose runtime resolves them, regardless of what `fillMenuBar` builds. **The shipped product does not
+  resolve them.** It includes `org.eclipse.rcp`, not `org.eclipse.platform`; the assembled linux product was inspected
+  and carries 142 bundles with no `org.eclipse.search`, `org.eclipse.debug.ui` or `org.eclipse.ui.externaltools`. So a
+  Run/Search menu seen while developing is a **launch-configuration** symptom, not a product one — most often a PDE
+  launch that runs against the whole target platform (which pulls `org.eclipse.platform.feature.group`) instead of the
+  product's own plugin set, e.g. *Run As ▸ Eclipse Application* with default settings. Fix it there: launch the
+  product, or deselect those bundles.
+  An `org.eclipse.ui.activities` block in `com.vellum.workbench.app` binds the bundles to an activity that is never
+  enabled, and the workbench filters every contribution bound to a disabled activity, action sets included. It is a
+  **defensive guard for exactly those wider-runtime configurations**, and it keeps holding if the product or target is
+  ever widened — but measured against the product it is inert: disabling it and re-running the UI tests changes
+  nothing. `WorkbenchMenusTest` asserts the outcome (no such menus in the bar), which the narrow feature list already
+  satisfies; it is a regression guard, not proof the filter bites. It filters *presentation* only — removing bundles
+  from the runtime is the target platform's job.
 - **Main toolbar** (`toolbar:org.eclipse.ui.main.toolbar`, the coolbar already enabled): grouped buttons for the
   daily drivers — server start/stop, connect/disconnect, commit/update/compare, the realtime toggle, share/checkout
   — with a generated flat **icon set** (`icons/`, wired via `org.eclipse.ui.commandImages`).
