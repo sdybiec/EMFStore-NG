@@ -582,9 +582,14 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
 
   <section>
     <h2><span class="kicker">Group two</span>If consumers need a typed EMF view</h2>
-    <p>These three are the same problem with different trade-offs — pick one. And ask the prior question first:
+    <p>These four are the same problem with different trade-offs — pick one. And ask the prior question first:
       <strong>do consumers actually need EMF?</strong> If not, none of this applies and the feature-map cost
       disappears entirely.</p>
+    <p>They divide into two families that fail in opposite ways. <strong>C and F rebuild</strong> the projection
+      from the neutral replica, so their cost is O(model) but coalesces across a burst of commits.
+      <strong>D and D+F update it incrementally</strong>, so their cost tracks the edit rather than the model — but
+      cannot coalesce, and so saturates under a high commit rate. D+F strictly dominates D: same incremental work,
+      doubled, in exchange for taking it off the write lock entirely.</p>
 
     <div class="options">
 
@@ -757,6 +762,130 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
           consistent by construction, is the trade this architecture already makes everywhere else.</p>
       </article>
 
+      <article class="opt">
+        <div class="opt-head">
+          <span class="badge">D+F</span>
+          <h3>Buffered incremental projection</h3>
+          <span class="verdict start">Dominates D</span>
+        </div>
+        <p class="lede">Two EMF models updated incrementally, one serving while the other is written — F's
+          buffering applied to D's incremental update, so you avoid both the full rebuild and the stall.</p>
+
+        <figure>
+          <div class="figframe">
+            <svg viewBox="0 0 640 200" role="img"
+                 aria-label="Two EMF buffers below the pipeline. The same change span is applied to each in turn; the buffer not currently being written serves readers, and the two swap roles after every span.">
+              <rect x="8" y="24" width="92" height="40" rx="3" class="d-box"/>
+              <text x="54" y="49" text-anchor="middle" class="d-lbl">Vellum</text>
+              <rect x="140" y="24" width="92" height="40" rx="3" class="d-box"/>
+              <text x="186" y="49" text-anchor="middle" class="d-lbl">replay</text>
+              <rect x="272" y="24" width="92" height="40" rx="3" class="d-box-acc"/>
+              <text x="318" y="49" text-anchor="middle" class="d-lbl-acc">model</text>
+              <rect x="404" y="24" width="92" height="40" rx="3" class="d-box"/>
+              <text x="450" y="49" text-anchor="middle" class="d-lbl">read()</text>
+              <rect x="536" y="24" width="92" height="40" rx="3" class="d-box"/>
+              <text x="582" y="49" text-anchor="middle" class="d-lbl">consumer</text>
+              <path d="M100,44 L136,44" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M232,44 L268,44" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M364,44 L400,44" class="d-arr" marker-end="url(#ah)"/>
+              <path d="M496,44 L532,44" class="d-arr" marker-end="url(#ah)"/>
+
+              <text x="326" y="84" class="d-edge-acc">span → both, in turn</text>
+              <path d="M318,68 L318,90" class="d-arr-acc"/>
+              <path d="M262,90 L452,90" class="d-arr-acc"/>
+              <path d="M262,90 L262,108" class="d-arr-acc" marker-end="url(#aha)"/>
+              <path d="M452,90 L452,108" class="d-arr-acc" marker-end="url(#aha)"/>
+
+              <rect x="196" y="112" width="132" height="40" rx="3" class="d-box-ghost"/>
+              <text x="262" y="130" text-anchor="middle" class="d-lbl">EMF A</text>
+              <text x="262" y="143" text-anchor="middle" class="d-sub">spare — being written</text>
+
+              <rect x="386" y="112" width="132" height="40" rx="3" class="d-box-acc"/>
+              <text x="452" y="130" text-anchor="middle" class="d-lbl-acc">EMF B</text>
+              <text x="452" y="143" text-anchor="middle" class="d-sub">serving readers</text>
+
+              <path d="M332,132 L382,132" class="d-arr" marker-end="url(#ah)"/>
+              <text x="357" y="124" text-anchor="middle" class="d-edge">swap</text>
+
+              <path d="M518,132 L578,132 L578,68" class="d-arr-dash" marker-end="url(#aha)"/>
+              <text x="524" y="149" class="d-edge-acc">readers never wait</text>
+            </svg>
+          </div>
+          <figcaption>Every span reaches both buffers, one at a time, and readers are always on the one not being
+            written. Keeping them in lockstep is what stops them diverging.</figcaption>
+        </figure>
+
+        <p><strong>The buffers cannot be naive.</strong> F's two projections are independent — each is rebuilt from
+          the neutral replica, so neither cares what the other did. These two are <em>stateful</em>: each is the
+          accumulated result of every span ever applied to it. Swap them without thought and they drift apart —
+          buffer A, stranded at v7 while B moves to v8, can never be advanced by the v8→v9 span alone.</p>
+
+        <p>The fix is to keep them in <strong>lockstep</strong>: apply the span to the spare, swap, then apply the
+          <em>same</em> span to the buffer that just stopped serving. Both stamps stay equal, every buffer sees
+          every span exactly once, and the only rule to enforce is "write the spare, never the server".</p>
+
+        <div class="beats">
+          <div class="beat"><span class="k">On commit</span><span class="v"><strong>2×</strong> the EMF work of
+            option D — every operation applied twice, once per buffer — but off the lock.</span></div>
+          <div class="beat"><span class="k">On read</span><span class="v">Never blocks. Reads land on a buffer no
+            one is writing.</span></div>
+          <div class="beat"><span class="k">Memory</span><span class="v">Two EMF models plus the neutral replica —
+            three copies resident.</span></div>
+          <div class="beat"><span class="k">Staleness</span><span class="v">One version behind, like F.</span></div>
+        </div>
+
+        <div class="note warn">
+          <span class="t">The limit that decides it: this family cannot coalesce</span>
+          <p>If ten commits land while a rebuild is in flight, <strong>C and F do one rebuild</strong> covering all
+            ten — cost O(model), independent of how many commits piled up. <strong>D and D+F must apply every
+            operation of all ten spans</strong>, twice over. And the span cannot be canonized first to shorten it:
+            <code>SynchronizationController.applyRaw</code> documents why that is unsafe — canonizing can
+            annihilate an index-bearing pair that was not a no-op and silently diverge the replica.</p>
+          <p>So this option has a <strong>throughput ceiling that C and F do not</strong>. At 16,000 entries the
+            benchmark measures roughly 93 µs per feature-map insertion; doubled for two buffers, that is about
+            <strong>5,400 feature-map operations per second</strong> before the background updater falls behind
+            faster than it catches up — and then staleness grows without bound instead of settling at one version.
+            C and F degrade instead to "one rebuild per read", which is a ceiling you can live with.</p>
+        </div>
+
+        <div class="scroll">
+          <table>
+            <caption>The two families fail differently, and that — not total CPU — is usually what picks between
+              them.</caption>
+            <thead>
+              <tr><th>Workload</th><th>C / F — rebuild</th><th>D / D+F — incremental</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Commits <strong>infrequent</strong>, model large</td>
+                <td>wasteful — a full O(model) pass for a small change</td>
+                <td class="flat">efficient — cost tracks the edit, not the model</td>
+              </tr>
+              <tr>
+                <td>Commits <strong>frequent</strong>, model large</td>
+                <td class="flat">graceful — coalesces; cost tracks reads, not commits</td>
+                <td class="hot">saturates, then falls behind without bound</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="note">
+          <span class="t">A shortcut that does not exist</span>
+          <p>The obvious next idea is <em>targeted resync</em>: instead of replaying operations, take the changed
+            element ids from the span and rewrite just those elements in the spare buffer from the neutral replica.
+            That coalesces, and for ordinary features it is cheap. For a large feature map it does not work —
+            measured, at 16,000 entries:</p>
+          <p>clearing and refilling the map is <strong>never</strong> cheaper than inserting in place, at any change
+            fraction. At 1% changed it is 49× worse; the ratio bottoms out around 1.1× at half the map changed and
+            climbs again after that. Refill's cost per entry <em>is</em> lower — building a map from empty beats
+            inserting into a full one — but it has to write every entry rather than only the changed ones, and
+            clearing a <em>containment</em> map detaches every element before re-attaching it.</p>
+          <p>Rebuilding the whole model with <code>toResource</code> came in cheaper than refilling one large map
+            in place. So if a projection needs resyncing, build a fresh one — which is exactly option C or F.</p>
+        </div>
+      </article>
+
     </div>
   </section>
 
@@ -800,6 +929,10 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
             <td><strong>F</strong> Double buffer</td><td>two EMF views</td><td>background rebuild</td>
             <td>0</td><td>a background thread</td>
           </tr>
+          <tr>
+            <td><strong>D+F</strong> Buffered incremental</td><td>two EMF views, updated in lockstep</td>
+            <td>2 × O(span × map size)</td><td>0</td><td>a background thread</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -842,8 +975,10 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
       <li><strong>Add B the first time a scan repeats.</strong> Roughly thirty lines, and invalidation is free.</li>
       <li><strong>Add E only for a hot query you can name</strong>, with the rebuild-and-compare check alongside
         it.</li>
-      <li><strong>If EMF is genuinely required:</strong> C when reads-per-version is high, F when the rebuild tail
-        is unacceptable, D essentially never for a follower at these feature-map sizes.</li>
+      <li><strong>If EMF is genuinely required</strong>, pick by commit rate rather than by model size. Frequent
+        commits: C when reads-per-version is high, F when the rebuild tail is unacceptable. Infrequent commits
+        against a large model: D+F, which keeps the incremental saving and moves the cost off the lock. Plain D
+        essentially never — D+F dominates it for the price of one extra copy.</li>
     </ol>
   </section>
 
@@ -860,9 +995,14 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
         group) is also linear in map size. The mechanism suggests it scans, which would make EMF an O(n) read
         surface as well as an O(n) write surface — but that is unverified, and worth checking before committing to
         EMF as the read representation at these sizes.</li>
-      <li><strong>Not measured:</strong> memory. Every cached projection is a second full copy of the model, and
-        EMF's representation is substantially heavier than the neutral one. Budget it against the transient-heap
-        ceiling in the snapshot-cache guide before enabling C, D or F.</li>
+      <li><strong>Measured, and it came out negative:</strong> clear-and-refill of a feature map is never cheaper
+        than inserting in place, at any change fraction — which kills targeted resync as a shortcut for large maps.
+        A negative result is still a result: it is in the benchmark so nobody has to rediscover it.</li>
+      <li><strong>Not measured:</strong> memory. Every cached projection is a full copy of the model, and EMF's
+        representation is substantially heavier than the neutral one — D+F holds three copies at once. Budget it
+        against the transient-heap ceiling in the snapshot-cache guide before enabling C, D, F or D+F.</li>
+      <li><strong>Not measured:</strong> the throughput ceiling quoted for D+F is arithmetic on the per-insertion
+        cost, not an observed saturation point. If you are near it, measure the real thing.</li>
     </ul>
   </section>
 

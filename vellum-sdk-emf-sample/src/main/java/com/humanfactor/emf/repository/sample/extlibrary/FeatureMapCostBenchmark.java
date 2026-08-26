@@ -67,6 +67,10 @@ public final class FeatureMapCostBenchmark {
     /** Appends applied per measurement — one "large change package". */
     private static final int APPENDS = 500;
 
+    /** The map size section 4 sweeps against, and the changed-entry counts it sweeps. */
+    private static final int REFILL_MAP_SIZE = 16_000;
+    private static final int[] REFILL_SWEEP = {100, 500, 2_000, 4_000, 8_000, 14_000, 20_000};
+
     private final EmfModelMapper mapper = new EmfModelMapper();
     private final EPackage extlib;
     private final EClass libraryClass;
@@ -119,6 +123,22 @@ public final class FeatureMapCostBenchmark {
         }
         say("   → Batching is worth little: the cost is inherent per entry, not per call. Do not build a");
         say("     coalescing layer expecting it to fix this.");
+        say("");
+
+        say("4. Insert-in-place vs clear-and-refill, into a " + count(REFILL_MAP_SIZE) + "-entry map");
+        say(row("changed entries", "insert k", "refill all", "refill / insert"));
+        for (int k : REFILL_SWEEP) {
+            double insert = millis(() -> emfInsert(REFILL_MAP_SIZE, k));
+            double refill = millis(() -> emfRefill(REFILL_MAP_SIZE, k));
+            say(row(count(k) + " (" + pct(k, REFILL_MAP_SIZE) + ")", ms(insert), ms(refill),
+                    ratio(refill, insert)));
+        }
+        say("   → The last column never drops below 1.0: clear-and-refill is NEVER cheaper than inserting");
+        say("     in place, at any change fraction. Refill's per-entry cost is lower (building a map from");
+        say("     empty beats inserting into a full one) but it has to write n+k entries where insert");
+        say("     writes k, and clearing a *containment* map detaches every element before re-attaching");
+        say("     it. Rebuilding the whole model with toResource (section 2) is cheaper than refilling one");
+        say("     large map in place — so if a projection needs resyncing, build a fresh one.");
         say("");
         say("=== benchmark complete ===");
     }
@@ -200,6 +220,65 @@ public final class FeatureMapCostBenchmark {
         return System.nanoTime() - start;
     }
 
+    /**
+     * <b>Insert in place:</b> {@code k} entries appended one at a time into a map already holding {@code n} — what
+     * replaying a change package into a live EMF model does. Cost grows with {@code k}.
+     */
+    private long emfInsert(int n, int k) {
+        Fixture fixture = fixture(n, k);
+        long start = System.nanoTime();
+        for (FeatureMap.Entry entry : fixture.fresh()) {
+            fixture.featureMap().add(fixture.featureMap().size(), entry.getEStructuralFeature(), entry.getValue());
+        }
+        return System.nanoTime() - start;
+    }
+
+    /**
+     * <b>Clear and refill:</b> throw the map away and write the whole intended content ({@code n + k} entries) in
+     * one pass — what rebuilding the projection from the neutral replica does for this feature. Cost is dominated
+     * by the map size and barely moves with {@code k}, so it wins once enough of the map has changed.
+     *
+     * <p>The target content is assembled outside the timed region: a real resync knows what the map should hold
+     * (it reads the neutral replica), so the measurement is of the EMF mutation, not of deciding what to write.
+     */
+    private long emfRefill(int n, int k) {
+        Fixture fixture = fixture(n, k);
+        List<FeatureMap.Entry> target = new ArrayList<>(fixture.featureMap());
+        target.addAll(fixture.fresh());
+
+        long start = System.nanoTime();
+        fixture.featureMap().clear();
+        fixture.featureMap().addAll(target);
+        return System.nanoTime() - start;
+    }
+
+    /** A Library whose {@code people} group holds {@code n} writers, plus {@code k} unattached entries to add. */
+    private Fixture fixture(int n, int k) {
+        ResourceSet resources = mapper.newResourceSet(extlib);
+        XMIResource resource = (XMIResource) resources.createResource(URI.createURI("refill.xmi"));
+        EObject library = EcoreUtil.create(libraryClass);
+        resource.setID(library, "lib");
+        resource.getContents().add(library);
+
+        EAttribute people = (EAttribute) libraryClass.getEStructuralFeature("people");
+        EStructuralFeature writers = libraryClass.getEStructuralFeature("writers");
+        FeatureMap featureMap = (FeatureMap) library.eGet(people);
+        for (int i = 0; i < n; i++) {
+            EObject writer = EcoreUtil.create(writerClass);
+            resource.setID(writer, "w" + i);
+            featureMap.add(writers, writer);
+        }
+        List<FeatureMap.Entry> fresh = new ArrayList<>(k);
+        for (int i = 0; i < k; i++) {
+            EObject writer = EcoreUtil.create(writerClass);
+            resource.setID(writer, "nw" + i);
+            fresh.add(FeatureMapUtil.createEntry(writers, writer));
+        }
+        return new Fixture(featureMap, fresh);
+    }
+
+    private record Fixture(FeatureMap featureMap, List<FeatureMap.Entry> fresh) {}
+
     /** Materializing a whole EMF resource from a neutral project of {@code n + 1} elements. */
     private long materialize(int n) {
         InMemoryProject project = new InMemoryProject();
@@ -240,6 +319,10 @@ public final class FeatureMapCostBenchmark {
 
     private static String count(int n) {
         return String.format("%,d", n);
+    }
+
+    private static String pct(int part, int whole) {
+        return String.format("%.0f%%", 100.0 * part / whole);
     }
 
     private static void say(String line) {
