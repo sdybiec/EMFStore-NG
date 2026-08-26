@@ -1,0 +1,370 @@
+<title>Eclipse Version Alignment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+
+<style>
+  :root{
+    --bg:#f6f7fb; --surface:#ffffff; --surface-2:#eef0f7; --zebra:#f9fafd;
+    --ink:#1a1d28; --ink-2:#565b70; --ink-3:#868ca3;
+    --line:#e3e6f0; --line-2:#eceef5;
+    --accent:#4a41b5; --accent-ink:#3a329c; --accent-soft:#ebe9fb; --accent-line:#cfc9f4;
+    --amber:#8a6d1f; --amber-soft:#f6efdb;
+    --shadow:0 1px 2px rgba(26,29,40,.04),0 8px 30px rgba(26,29,40,.06);
+    --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#101118; --surface:#181a22; --surface-2:#20222d; --zebra:#1b1d26;
+      --ink:#e8e9f1; --ink-2:#a2a7bd; --ink-3:#71768d;
+      --line:#282b38; --line-2:#22242f;
+      --accent:#a99cff; --accent-ink:#c3b9ff; --accent-soft:#211f3a; --accent-line:#3b3663;
+      --amber:#d9b866; --amber-soft:#2a2415;
+      --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 34px rgba(0,0,0,.34);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#101118; --surface:#181a22; --surface-2:#20222d; --zebra:#1b1d26;
+    --ink:#e8e9f1; --ink-2:#a2a7bd; --ink-3:#71768d;
+    --line:#282b38; --line-2:#22242f;
+    --accent:#a99cff; --accent-ink:#c3b9ff; --accent-soft:#211f3a; --accent-line:#3b3663;
+    --amber:#d9b866; --amber-soft:#2a2415;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 34px rgba(0,0,0,.34);
+  }
+
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:var(--sans); font-size:15px; line-height:1.55;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  .wrap{max-width:1120px; margin:0 auto; padding:clamp(28px,5vw,64px) clamp(18px,4vw,40px) 80px}
+
+  /* ---- header ---- */
+  .eyebrow{
+    font-family:var(--mono); font-size:12px; font-weight:500; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--accent); margin:0 0 14px;
+  }
+  h1{
+    font-size:clamp(30px,5.4vw,50px); line-height:1.02; letter-spacing:-.02em;
+    font-weight:700; margin:0; text-wrap:balance; color:var(--ink);
+  }
+  .dek{
+    margin:18px 0 0; max-width:64ch; color:var(--ink-2);
+    font-size:clamp(15px,1.7vw,17px); line-height:1.6;
+  }
+  .dek b{color:var(--ink); font-weight:600}
+
+  .legend{
+    display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center;
+    margin:30px 0 8px; padding:14px 18px;
+    background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow);
+  }
+  .legend .li{display:inline-flex; align-items:center; gap:9px; font-size:13px; color:var(--ink-2)}
+  .legend .li b{color:var(--ink); font-weight:600}
+  .swatch{width:26px; height:18px; border-radius:5px; flex:none; display:inline-block}
+  .swatch.base{background:var(--accent-soft); border:1px solid var(--accent-line)}
+  .mk{font-family:var(--mono); font-weight:600; display:inline-flex; align-items:center; justify-content:center; flex:none}
+  .mk.step{color:var(--accent)}
+  .mk.spec{color:var(--amber)}
+  .unv-eg{border-bottom:1.5px dotted var(--ink-3); color:var(--ink-2); font-family:var(--mono); padding-bottom:1px}
+
+  /* ---- table ---- */
+  .table-wrap{
+    margin-top:16px; border:1px solid var(--line); border-radius:14px;
+    overflow-x:auto; background:var(--surface); box-shadow:var(--shadow);
+    -webkit-overflow-scrolling:touch;
+  }
+  table{border-collapse:collapse; width:100%; min-width:1160px}
+  thead th{
+    position:sticky; top:0; z-index:2;
+    background:var(--surface-2); color:var(--ink);
+    text-align:left; font-weight:600; font-size:11.5px; letter-spacing:.05em; text-transform:uppercase;
+    padding:13px 15px; white-space:nowrap; border-bottom:1px solid var(--line);
+  }
+  thead th .sub{display:block; font-weight:400; letter-spacing:0; text-transform:none;
+    font-family:var(--mono); font-size:10.5px; color:var(--ink-3); margin-top:2px}
+  th.num, td.num{text-align:right; font-variant-numeric:tabular-nums}
+  tbody td{
+    padding:11px 15px; border-bottom:1px solid var(--line-2);
+    vertical-align:top; white-space:nowrap; color:var(--ink);
+  }
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:nth-child(even) td{background:var(--zebra)}
+  tbody tr:hover td{background:var(--surface-2)}
+  .v{font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:13.5px; letter-spacing:-.01em}
+  .v.date{font-size:12.5px; color:var(--ink-2)}
+  .name{font-weight:600}
+  .name .code{font-family:var(--mono); font-weight:500}
+  td .ecore{display:block; font-family:var(--mono); font-size:11.5px; color:var(--ink-3); margin-top:3px}
+  .unv{border-bottom:1.5px dotted var(--ink-3); color:var(--ink-2); cursor:help}
+  .ecore .unv{color:var(--ink-3)}
+
+  /* step / spec markers */
+  .step-cell{position:relative}
+  .chip{
+    display:inline-flex; align-items:center; gap:5px;
+    font-family:var(--mono); font-size:11px; font-weight:600; line-height:1;
+    padding:3px 7px; border-radius:999px; white-space:nowrap;
+  }
+  .chip.java{color:var(--accent); background:var(--accent-soft); border:1px solid var(--accent-line)}
+  .spec-new .v{color:var(--amber); font-weight:600}
+
+  /* docs link */
+  .doclink{
+    display:inline-flex; align-items:center; gap:4px;
+    font-family:var(--mono); font-size:12px; font-weight:500; line-height:1;
+    color:var(--accent-ink); text-decoration:none;
+    padding:4px 9px; border:1px solid var(--line); border-radius:999px; background:var(--surface);
+    white-space:nowrap; transition:border-color .12s ease, background .12s ease;
+  }
+  .doclink:hover{border-color:var(--accent-line); background:var(--accent-soft)}
+  tbody tr:nth-child(even) .doclink{background:var(--surface)}
+  tr.baseline .doclink{border-color:var(--accent-line)}
+
+  /* baseline row */
+  tr.baseline td{background:var(--accent-soft) !important; border-bottom-color:var(--accent-line)}
+  tr.baseline:hover td{background:var(--accent-soft) !important}
+  .basechip{
+    display:inline-flex; align-items:center; gap:6px; margin-left:8px;
+    font-family:var(--mono); font-size:10.5px; font-weight:600; color:var(--accent-ink);
+    background:var(--surface); border:1px solid var(--accent-line); border-radius:999px; padding:2px 8px;
+    white-space:nowrap; vertical-align:middle;
+  }
+  :root[data-theme="dark"] .basechip{background:transparent}
+
+  /* ---- notes ---- */
+  .grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:26px}
+  .card{
+    background:var(--surface); border:1px solid var(--line); border-radius:14px;
+    padding:20px 22px; box-shadow:var(--shadow);
+  }
+  .card h3{
+    margin:0 0 12px; font-size:13px; letter-spacing:.02em; color:var(--accent);
+    font-weight:600; display:flex; align-items:center; gap:9px;
+  }
+  .card h3 .n{font-family:var(--mono); font-size:11px; color:var(--ink-3); font-weight:500}
+  .card p{margin:0 0 10px; font-size:13.5px; color:var(--ink-2); line-height:1.62}
+  .card p:last-child{margin-bottom:0}
+  .card b{color:var(--ink); font-weight:600}
+  .card code, .flow{font-family:var(--mono); font-size:12.5px; color:var(--ink)}
+  .flow{color:var(--accent-ink); font-weight:500; white-space:nowrap}
+  .card ul{margin:6px 0 0; padding-left:18px}
+  .card li{font-size:13px; color:var(--ink-2); margin:5px 0; line-height:1.55}
+  .card li b{color:var(--ink)}
+
+  .section-label{
+    font-family:var(--mono); font-size:12px; letter-spacing:.12em; text-transform:uppercase;
+    color:var(--ink-3); margin:46px 0 4px; display:flex; align-items:center; gap:12px;
+  }
+  .section-label::after{content:""; flex:1; height:1px; background:var(--line)}
+
+  .sources{margin-top:16px; columns:2; column-gap:34px}
+  @media (max-width:640px){.sources{columns:1}}
+  .sources li{
+    break-inside:avoid; font-size:12.5px; color:var(--ink-2); line-height:1.5;
+    margin:0 0 10px; list-style:none; padding-left:16px; position:relative;
+  }
+  .sources li::before{content:"↳"; position:absolute; left:0; color:var(--ink-3); font-family:var(--mono)}
+  .sources li b{color:var(--ink); font-weight:600}
+  .sources{padding:0}
+
+  footer{margin-top:44px; padding-top:20px; border-top:1px solid var(--line);
+    font-size:12px; color:var(--ink-3); font-family:var(--mono)}
+  a{color:var(--accent-ink); text-decoration:none; border-bottom:1px solid transparent}
+  a:hover{border-bottom-color:var(--accent-line)}
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Eclipse SimRel · developer reference</p>
+    <h1>Eclipse Version Alignment</h1>
+    <p class="dek">How the versions a developer has to reconcile — <b>Java</b>, <b>EMF</b>, and the <b>OSGi/Equinox</b> runtime — line up with each Eclipse simultaneous release, from <b>Mars (4.5)</b> to the current train. Every <b>org.eclipse.osgi</b> / <b>osgi.services</b> value is the exact bundle published on that quarter's SimRel date.</p>
+
+    <div class="legend" role="note" aria-label="Legend">
+      <span class="li"><span class="swatch base"></span> <b>2025-09 / 4.37</b> — this project's aligned baseline (EMF 2.43)</span>
+      <span class="li"><span class="mk step">▲</span> Java minimum raised at this release</span>
+      <span class="li"><span class="mk spec">R8</span> OSGi Core spec stepped here</span>
+      <span class="li"><span class="unv-eg">2.41.0</span> inferred / unverified (see notes)</span>
+    </div>
+  </header>
+
+  <div class="table-wrap">
+    <table id="grid" aria-describedby="cap">
+      <caption id="cap" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Eclipse release, Java requirement, EMF version, and OSGi/Equinox bundle versions per simultaneous release.</caption>
+      <thead>
+        <tr>
+          <th class="num" scope="col">Year</th>
+          <th class="num" scope="col">Eclipse</th>
+          <th scope="col">Release</th>
+          <th class="num" scope="col">Released<span class="sub">GA date</span></th>
+          <th class="num" scope="col">Java<span class="sub">min · SDK</span></th>
+          <th scope="col">EMF<span class="sub">release · ecore</span></th>
+          <th scope="col">OSGi<span class="sub">Core release</span></th>
+          <th scope="col">org.eclipse.osgi<span class="sub">Equinox</span></th>
+          <th scope="col">osgi.services<span class="sub">Equinox</span></th>
+          <th scope="col">Tycho<span class="sub">current at GA</span></th>
+          <th scope="col">Docs<span class="sub">eclipse.dev</span></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div class="section-label">Reading the table</div>
+  <div class="grid">
+    <div class="card">
+      <h3>Java minimum, by SDK readme</h3>
+      <p class="flow">7 → 8 → 11 → 17 → 21</p>
+      <p>The step-ups (▲) land at <b>Neon 4.6</b> (Java 8), <b>2020-09 / 4.17</b> (11), <b>2023-06 / 4.28</b> (17), and <b>2025-03 / 4.35</b> (21). Each holds constant until the next.</p>
+      <p><b>SDK vs. IDE caveat.</b> The column is the <i>Eclipse SDK</i> readme minimum. The downloadable <b>EPP "Eclipse IDE for…" packages</b> often require one step higher: EPP wanted Java 17 from <b>2022-09</b> while the SDK still allowed 11, and the <b>4.32 (2024-06)</b> readme states the SDK needs 17 but the EPP packages need 21 to run correctly.</p>
+    </div>
+
+    <div class="card">
+      <h3>OSGi Core release</h3>
+      <p>Equinox is the OSGi reference implementation, so the spec release tracks the platform: <b>R6</b> through Oxygen, <b>R7</b> first shipped in <b>Photon 4.8</b> (2018-06, <code>org.eclipse.osgi 3.13.0</code>), and <b>R8</b> aligned with <b>2021-03 / 4.19</b> (<code>3.16.200</code>) — OSGi Core R8 was finalized Dec 2020 and Equinox's implementation landed that spring.</p>
+    </div>
+
+    <div class="card">
+      <h3>org.eclipse.osgi.services is deprecated, not removed</h3>
+      <p>It still ships — <code>3.12.300</code> since 2025-09 — but its contents were moved into the standalone <code>org.osgi.service.*</code> bundles (the <code>osgi.cmpn</code> split), and it's now marked <b>deprecated / "for removal."</b></p>
+      <p>The gutting shows in the jar: <b>~126&nbsp;KB</b> at 3.7.100 (2018-09) versus <b>~30&nbsp;KB</b> at 3.12.300 — now essentially a re-export shell. Its version only bumps when touched, so it plateaus across quarters.</p>
+    </div>
+
+    <div class="card">
+      <h3>EMF's two numbers</h3>
+      <p>The <b>EMF release</b> (SDK) number and the <code>org.eclipse.emf.ecore</code> bundle version differ — the 2.43 release ships <b>ecore 2.40.0</b>. Since the <b>2024-12</b> renumber, the release number matches <code>org.eclipse.emf.common</code> (common jumped 2.31 → 2.40 to catch up).</p>
+      <p>EMF doesn't cut a release every quarter, so consecutive SimRels sometimes carry the same EMF/ecore build.</p>
+    </div>
+
+    <div class="card">
+      <h3>Tycho, current at GA</h3>
+      <p>Tycho releases on its own cadence, not the SimRel one, so the column is the <b>latest <code>org.eclipse.tycho</code> published on or before each Eclipse GA date</b> (Maven Central publish dates) — the newest Tycho a build targeting that release could have used. <b>2025-09 / 4.37</b> lands on <b>Tycho 5.0.0</b>.</p>
+      <p>This project's releng reactor pins <b>Tycho 4.0.8</b> — the last <code>4.0.x</code> line — which builds the 2025-09 target platform cleanly; the column shows what was newest, not what is pinned.</p>
+    </div>
+  </div>
+
+  <div class="section-label">Confidence</div>
+  <div class="grid">
+    <div class="card">
+      <h3>What the dotted values mean</h3>
+      <p>A <span class="unv-eg">dotted</span> value is <b>inferred, not confirmed on a release page</b> — hover any for the reason. The <b>org.eclipse.osgi</b> and <b>osgi.services</b> columns are the highest-confidence part of the table: every value maps 1:1 to a Maven Central publish dated on that SimRel's release day.</p>
+      <ul>
+        <li><b>Mars 4.5</b> predates the <code>org.eclipse.platform</code> Maven group, and sits on the OSGi R5→R6 boundary — its bundle versions are unconfirmed.</li>
+        <li><b>ecore micro versions</b> on carried-forward quarters are inferred from the prior published build; the 2025-09 anchor (ecore 2.40.0) matches this environment.</li>
+        <li><b>2025-12 / 2026-03 EMF</b> release numbers are inferred from Maven (<code>common</code> 2.44.0 / 2.45.0); their Equinox values are confirmed.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section-label">Sources</div>
+  <ul class="sources">
+    <li>Eclipse Project <b>readmes</b> — exact "requires at least a Java SE X" wording (<code>eclipse.dev/eclipse/development/readme_eclipse_4.NN.html</code>)</li>
+    <li><b>projects.eclipse.org/releases/</b> SimRel component lists — EMF release version per release (mars … 2025-09)</li>
+    <li>Maven Central <b>org.eclipse.platform</b> — exact <code>org.eclipse.osgi</code> and <code>org.eclipse.osgi.services</code> bundle versions + publish dates</li>
+    <li>Maven Central <b>org.eclipse.emf</b> — <code>ecore</code> / <code>common</code> bundle versions and dates</li>
+    <li><b>OSGi</b> Core R5–R8 release dates (osgi.org, Wikipedia); Equinox R7 (Photon) &amp; R8 (2021-03) implementation notes</li>
+    <li><b>eclipse-equinox</b> discussion + platform "removals" doc — <code>osgi.services</code> deprecation</li>
+  </ul>
+
+  <footer>Verified against EMFStore-NG / emodel-parent, aligned to Eclipse 2025-09 (4.37) · EMF 2.43. Version data compiled from the sources above.</footer>
+</div>
+
+<script>
+  // [year, eclipse, release, date, java, emfRelease, ecore, osgiSpec, osgi, osgiServices, tycho]
+  // tycho = latest Tycho released on/before the Eclipse GA date (Maven Central publish dates).
+  // trailing "~" on any value = inferred / unverified.
+  const DATA = [
+    ["2015","4.5","Mars","2015-06-24","7","2.11","2.11.x~","R6~","3.10.x~","3.5.x~","0.23.0"],
+    ["2016","4.6","Neon","2016-06-22","8","2.12","2.12.0","R6","3.11.0","3.5.100~","0.25.0"],
+    ["2017","4.7","Oxygen","2017-06-28","8","2.13","2.13.x~","R6","3.12.0","3.6.0~","1.0.0"],
+    ["2018","4.8","Photon","2018-06-27","8","2.14","2.14.x~","R7","3.13.0","3.7.0","1.2.0"],
+    ["2018","4.9","2018-09","2018-09-19","8","2.15","2.15.0","R7","3.13.100","3.7.100","1.2.0"],
+    ["2018","4.10","2018-12","2018-12-19","8","2.16","2.15.x~","R7","3.13.200","3.7.100","1.3.0"],
+    ["2019","4.11","2019-03","2019-03-20","8","2.17","2.15.x~","R7","3.13.300","3.8.0","1.3.0"],
+    ["2019","4.12","2019-06","2019-06-19","8","2.18","2.18.0","R7","3.14.0","3.8.0","1.4.0"],
+    ["2019","4.13","2019-09","2019-09-18","8","2.18","2.19.0","R7","3.15.0","3.8.0","1.4.0"],
+    ["2019","4.14","2019-12","2019-12-18","8","2.20","2.20.0","R7","3.15.100","3.8.0","1.5.1"],
+    ["2020","4.15","2020-03","2020-03-18","8","2.21","2.21.0","R7","3.15.200","3.8.0","1.6.0"],
+    ["2020","4.16","2020-06","2020-06-17","8","2.22","2.22.0","R7","3.15.300","3.8.0","1.7.0"],
+    ["2020","4.17","2020-09","2020-09-16","11","2.23","2.23.0","R7","3.16.0","3.9.0","2.0.0"],
+    ["2020","4.18","2020-12","2020-12-16","11","2.24","2.23.x~","R7","3.16.100","3.9.0","2.1.0"],
+    ["2021","4.19","2021-03","2021-03-17","11","2.24","2.23.x~","R8","3.16.200","3.10.0","2.2.0"],
+    ["2021","4.20","2021-06","2021-06-16","11","2.26","2.24.0","R8","3.16.300","3.10.100","2.3.0"],
+    ["2021","4.21","2021-09","2021-09-15","11","2.27","2.25.0","R8","3.17.0","3.10.200","2.4.0"],
+    ["2021","4.22","2021-12","2021-12-08","11","2.28","2.25.x~","R8","3.17.100","3.10.200","2.5.0"],
+    ["2022","4.23","2022-03","2022-03-16","11","2.28","2.26.0","R8","3.17.200","3.10.200","2.7.0"],
+    ["2022","4.24","2022-06","2022-06-15","11","2.30","2.27.0","R8","3.18.0","3.10.200","2.7.3"],
+    ["2022","4.25","2022-09","2022-09-14","11","2.31","2.28.0","R8","3.18.100","3.11.0","2.7.5"],
+    ["2022","4.26","2022-12","2022-12-07","11","2.32","2.29.0","R8","3.18.200","3.11.100","3.0.1"],
+    ["2023","4.27","2023-03","2023-03-15","11","2.33","2.33.0","R8","3.18.300","3.11.100","3.0.3"],
+    ["2023","4.28","2023-06","2023-06-14","17","2.34","2.34.0","R8","3.18.400","3.11.100","3.0.4"],
+    ["2023","4.29","2023-09","2023-09-13","17","2.35","2.35.0","R8","3.18.500","3.11.100","4.0.2"],
+    ["2023","4.30","2023-12","2023-12-06","17","2.36","2.35.x~","R8","3.18.600","3.11.200","4.0.4"],
+    ["2024","4.31","2024-03","2024-03-13","17","2.37","2.36.0","R8","3.19.0","3.12.0","4.0.6"],
+    ["2024","4.32","2024-06","2024-06-12","17","2.37","2.36.x~","R8","3.20.0","3.12.100","4.0.8"],
+    ["2024","4.33","2024-09","2024-09-11","17","2.39","2.37.0","R8","3.21.0","3.12.100","4.0.8"],
+    ["2024","4.34","2024-12","2024-12-04","17","2.40","2.38.0","R8","3.22.0","3.12.100","4.0.10"],
+    ["2025","4.35","2025-03","2025-03-12","21","2.41","2.38.x~","R8","3.23.0","3.12.200","4.0.12"],
+    ["2025","4.36","2025-06","2025-06-11","21","2.42","2.39.0","R8","3.23.100","3.12.200","4.0.13"],
+    ["2025","4.37","2025-09","2025-09-10","21","2.43","2.40.0","R8","3.23.200","3.12.300","5.0.0"],
+    ["2025","4.38","2025-12","2025-12-10","21","2.44~","2.41.0","R8","3.24.0","3.12.300","5.0.1"],
+    ["2026","4.39","2026-03","2026-03-11","21","2.45~","2.42.0","R8","3.24.100","3.12.300","5.0.2"],
+  ];
+
+  const JAVA_STEP = new Set(["4.6","4.17","4.28","4.35"]);   // minimum raised here
+  const SPEC_NEW  = new Set(["4.8","4.19"]);                 // R7 / R8 first shipped
+  const BASELINE  = "4.37";
+  const WHY = {
+    unv: "Inferred — not confirmed on an Eclipse release page or Maven publish for this exact SimRel.",
+  };
+
+  const esc = s => s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  // render a value string; strip trailing "~" and wrap unverified in a dotted span
+  function val(raw, cls){
+    const unv = raw.endsWith("~");
+    const t = esc(unv ? raw.slice(0,-1) : raw);
+    const c = cls ? cls : "";
+    return unv
+      ? `<span class="${c} unv" title="${WHY.unv}">${t}</span>`
+      : (c ? `<span class="${c}">${t}</span>` : t);
+  }
+
+  const body = document.getElementById("rows");
+  const frag = document.createDocumentFragment();
+
+  for (const r of DATA){
+    const [year,ecl,name,date,java,emf,ecore,spec,osgi,svc,tycho] = r;
+    const tr = document.createElement("tr");
+    if (ecl === BASELINE) tr.className = "baseline";
+
+    const javaCell = JAVA_STEP.has(ecl)
+      ? `<span class="chip java">▲ ${esc(java)}</span>`
+      : `<span class="v">${esc(java)}</span>`;
+
+    const specCls = SPEC_NEW.has(ecl) ? "spec-new" : "";
+    const baseChip = ecl === BASELINE
+      ? ` <span class="basechip">◆ baseline</span>` : "";
+
+    tr.innerHTML =
+      `<td class="num v">${esc(year)}</td>`+
+      `<td class="num"><span class="v">${esc(ecl)}</span></td>`+
+      `<td class="name"><span class="code">${esc(name)}</span>${baseChip}</td>`+
+      `<td class="num"><span class="v date">${esc(date)}</span></td>`+
+      `<td class="num step-cell">${javaCell}</td>`+
+      `<td>${val(emf,"v")}<span class="ecore">ecore ${val(ecore)}</span></td>`+
+      `<td class="${specCls}">${val(spec,"v")}</td>`+
+      `<td>${val(osgi,"v")}</td>`+
+      `<td>${val(svc,"v")}</td>`+
+      `<td>${val(tycho,"v")}</td>`+
+      `<td><a class="doclink" href="https://eclipse.dev/eclipse/news/${encodeURIComponent(ecl)}/" `+
+         `target="_blank" rel="noopener" `+
+         `title="Eclipse ${esc(ecl)} — New &amp; Noteworthy" `+
+         `aria-label="Eclipse ${esc(ecl)} New and Noteworthy documentation">notes <span aria-hidden="true">↗</span></a></td>`;
+    frag.appendChild(tr);
+  }
+  body.appendChild(frag);
+</script>

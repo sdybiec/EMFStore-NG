@@ -1,0 +1,237 @@
+<title>Vellum Checkout Sequence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+
+<style>
+  :root{
+    --bg:#f6f7fb; --surface:#ffffff; --surface-2:#eef0f7; --zebra:#f9fafd;
+    --ink:#1a1d28; --ink-2:#565b70; --ink-3:#868ca3;
+    --line:#e3e6f0; --line-2:#eceef5;
+    --accent:#4a41b5; --accent-ink:#3a329c; --accent-soft:#ebe9fb; --accent-line:#cfc9f4;
+    --shadow:0 1px 2px rgba(26,29,40,.04),0 8px 30px rgba(26,29,40,.06);
+    --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#101118; --surface:#181a22; --surface-2:#20222d; --zebra:#1b1d26;
+      --ink:#e8e9f1; --ink-2:#a2a7bd; --ink-3:#71768d;
+      --line:#282b38; --line-2:#22242f;
+      --accent:#a99cff; --accent-ink:#c3b9ff; --accent-soft:#211f3a; --accent-line:#3b3663;
+      --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 34px rgba(0,0,0,.34);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#101118; --surface:#181a22; --surface-2:#20222d; --zebra:#1b1d26;
+    --ink:#e8e9f1; --ink-2:#a2a7bd; --ink-3:#71768d;
+    --line:#282b38; --line-2:#22242f;
+    --accent:#a99cff; --accent-ink:#c3b9ff; --accent-soft:#211f3a; --accent-line:#3b3663;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 34px rgba(0,0,0,.34);
+  }
+
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:var(--sans); font-size:15px; line-height:1.55;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  .wrap{max-width:1000px; margin:0 auto; padding:clamp(28px,5vw,60px) clamp(18px,4vw,40px) 80px}
+
+  .eyebrow{
+    font-family:var(--mono); font-size:12px; font-weight:500; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--accent); margin:0 0 14px;
+  }
+  h1{font-size:clamp(28px,5vw,44px); line-height:1.04; letter-spacing:-.02em;
+    font-weight:700; margin:0; text-wrap:balance;}
+  .dek{margin:16px 0 0; max-width:66ch; color:var(--ink-2); font-size:clamp(15px,1.6vw,16.5px); line-height:1.6}
+  .dek b{color:var(--ink); font-weight:600}
+  code{font-family:var(--mono); font-size:.88em; color:var(--accent-ink)}
+
+  figure{margin:34px 0 0}
+  .figcard{
+    background:var(--surface); border:1px solid var(--line); border-radius:16px;
+    padding:22px clamp(14px,3vw,30px) 18px; box-shadow:var(--shadow); overflow-x:auto;
+  }
+  .seq{display:block; width:100%; min-width:720px; height:auto; color:var(--ink)}
+  figcaption{margin-top:14px; font-size:13px; color:var(--ink-3); line-height:1.55; max-width:70ch}
+  figcaption b{color:var(--ink-2); font-weight:600}
+
+  /* svg element styling (page-level; none inside the <svg>) */
+  .life{stroke:var(--ink-3); stroke-width:1; stroke-dasharray:2 4; opacity:.75}
+  .head{fill:var(--surface-2); stroke:var(--line); stroke-width:1}
+  .head-acc{fill:var(--accent-soft); stroke:var(--accent-line); stroke-width:1}
+  .hname{fill:var(--ink); font-family:var(--sans); font-size:12.5px; font-weight:600; text-anchor:middle}
+  .hsub{fill:var(--ink-3); font-family:var(--mono); font-size:9.5px; text-anchor:middle}
+  .flow{stroke:var(--ink-2); stroke-width:1.4; fill:none}
+  .flow.ret{stroke-dasharray:5 4; stroke:var(--ink-3)}
+  .flow.acc{stroke:var(--accent); stroke-width:1.6}
+  .flow.acc.ret{stroke:var(--accent); opacity:.7}
+  .ah{fill:var(--ink-2)} .ah-acc{fill:var(--accent)}
+  .t{fill:var(--ink); font-family:var(--sans); font-size:12px; text-anchor:middle}
+  .t.l{text-anchor:start} .t.acc{fill:var(--accent-ink); font-weight:600}
+  .s{fill:var(--ink-3); font-family:var(--mono); font-size:9.5px; text-anchor:middle}
+  .s.l{text-anchor:start} .s.acc{fill:var(--accent)}
+  .step{fill:var(--accent); font-family:var(--mono); font-size:10px; font-weight:600}
+  .frame{fill:none; stroke:var(--accent); stroke-width:1.2; opacity:.85}
+  .frame-fill{fill:var(--accent-soft); opacity:.28}
+  .tab{fill:var(--accent); }
+  .tab-t{fill:var(--surface); font-family:var(--mono); font-size:10px; font-weight:600; text-anchor:middle}
+  .guard{fill:var(--accent-ink); font-family:var(--mono); font-size:10.5px; font-weight:600; text-anchor:start}
+  .divider{stroke:var(--accent); stroke-width:1; stroke-dasharray:4 4; opacity:.5}
+  .note{fill:var(--ink-2); font-family:var(--sans); font-size:11px; font-style:italic; text-anchor:start}
+
+  .legend{display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; margin:22px 0 0;
+    padding:13px 18px; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow)}
+  .legend .li{display:inline-flex; align-items:center; gap:9px; font-size:12.5px; color:var(--ink-2)}
+  .legend .li b{color:var(--ink); font-weight:600}
+  .lk{width:30px; height:0; flex:none; border-top:1.6px solid var(--ink-2)}
+  .lk.ret{border-top-style:dashed; border-color:var(--ink-3)}
+  .lk.acc{border-top-color:var(--accent); border-top-width:2px}
+
+  .grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px; margin-top:26px}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow)}
+  .card h3{margin:0 0 9px; font-size:12.5px; letter-spacing:.02em; color:var(--accent); font-weight:600}
+  .card p{margin:0 0 9px; font-size:13px; color:var(--ink-2); line-height:1.6}
+  .card p:last-child{margin:0}
+  .card b{color:var(--ink); font-weight:600}
+  .tag{display:inline-block; font-family:var(--mono); font-size:10.5px; font-weight:600; color:var(--accent-ink);
+    background:var(--accent-soft); border:1px solid var(--accent-line); border-radius:5px; padding:1px 6px; margin-right:4px}
+
+  footer{margin-top:40px; padding-top:18px; border-top:1px solid var(--line);
+    font-size:12px; color:var(--ink-3); font-family:var(--mono); line-height:1.7}
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Vellum Workbench · developer reference</p>
+    <h1>Vellum Checkout Sequence</h1>
+    <p class="dek">What happens when a client checks a project out — and, in the middle of it, how it comes to know the model's <b>metamodel</b>. The pull of bytes is straightforward; the interesting hop is <code>ensureMetamodel</code>, which downloads and registers a metamodel <b>only when the client can't already resolve it</b>.</p>
+  </header>
+
+  <figure>
+    <div class="figcard">
+      <svg class="seq" viewBox="0 0 940 626" role="img"
+           aria-label="Sequence diagram of a Vellum project checkout. Checkouts calls client.checkout on the Vellum server and receives a CheckoutResult snapshot and history. It then calls ensureMetamodel on the kit, which calls metamodelOf on the server and receives the nsURI, record B. The kit asks the metamodel registry isRegistered. In an alt fragment: if the metamodel is generated or already loaded, nothing is downloaded; else, for a dynamic ecore unknown to this client, the kit downloads the ecore from the catalog or the per-project attachment, receives the bytes, and registers them into the local registry. Finally Checkouts calls workspace.checkout on the kit, which materializes the local node whose structure carries METAMODEL_NS_URI, record A.">
+        <defs>
+          <marker id="ah" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M0,0 L9,4.5 L0,9 z" class="ah"/>
+          </marker>
+          <marker id="ahA" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M0,0 L9,4.5 L0,9 z" class="ah-acc"/>
+          </marker>
+        </defs>
+
+        <!-- ===== participant heads ===== Checkouts 120 · Kit 380 · Server 630 · Registry 855 -->
+        <g>
+          <rect class="head" x="48"  y="24" width="144" height="40" rx="8"/>
+          <text class="hname" x="120" y="42">Checkouts</text>
+          <text class="hsub"  x="120" y="55">RCP · Model Repos</text>
+
+          <rect class="head" x="308" y="24" width="144" height="40" rx="8"/>
+          <text class="hname" x="380" y="42">Kit</text>
+          <text class="hsub"  x="380" y="55">WorkspaceActions</text>
+
+          <rect class="head" x="558" y="24" width="144" height="40" rx="8"/>
+          <text class="hname" x="630" y="42">Vellum server</text>
+          <text class="hsub"  x="630" y="55">over HTTP</text>
+
+          <rect class="head-acc" x="780" y="24" width="150" height="40" rx="8"/>
+          <text class="hname" x="855" y="42">Metamodel registry</text>
+          <text class="hsub"  x="855" y="55">local · workbench</text>
+        </g>
+
+        <!-- ===== lifelines ===== -->
+        <line class="life" x1="120" y1="64" x2="120" y2="600"/>
+        <line class="life" x1="380" y1="64" x2="380" y2="600"/>
+        <line class="life" x1="630" y1="64" x2="630" y2="600"/>
+        <line class="life" x1="855" y1="64" x2="855" y2="600"/>
+
+        <!-- ===== 1. transport checkout ===== -->
+        <text class="step" x="128" y="90">1 · pull the project</text>
+        <text class="t" x="375" y="110">client.checkout(proj, branch)</text>
+        <line class="flow" x1="120" y1="116" x2="626" y2="116" marker-end="url(#ah)"/>
+        <text class="t ret" x="380" y="136" fill="var(--ink-3)">CheckoutResult</text>
+        <text class="s" x="380" y="148">snapshot + change history</text>
+        <line class="flow ret" x1="630" y1="154" x2="124" y2="154" marker-end="url(#ah)"/>
+
+        <!-- ===== 2. ensureMetamodel ===== -->
+        <text class="step" x="128" y="182">2 · resolve the metamodel</text>
+        <text class="t" x="250" y="202">ensureMetamodel(proj)</text>
+        <text class="s" x="250" y="214">best-effort</text>
+        <line class="flow" x1="120" y1="220" x2="376" y2="220" marker-end="url(#ah)"/>
+
+        <text class="t" x="505" y="240">metamodelOf(proj)</text>
+        <text class="s" x="505" y="252">GET /projects/{id}/metamodel</text>
+        <line class="flow" x1="380" y1="258" x2="626" y2="258" marker-end="url(#ah)"/>
+        <text class="t ret" x="505" y="278" fill="var(--ink-3)">nsURI</text>
+        <text class="s" x="505" y="290">record B — id stored at share</text>
+        <line class="flow ret" x1="630" y1="296" x2="384" y2="296" marker-end="url(#ah)"/>
+
+        <text class="t" x="617" y="316">isRegistered(nsURI)?</text>
+        <line class="flow" x1="380" y1="322" x2="851" y2="322" marker-end="url(#ah)"/>
+
+        <!-- ===== alt fragment (y 336 → 518) ===== -->
+        <rect class="frame-fill" x="300" y="336" width="632" height="182" rx="6"/>
+        <rect class="frame" x="300" y="336" width="632" height="182" rx="6"/>
+        <path class="tab" d="M300,336 h44 v11 l-8,7 h-36 z"/>
+        <text class="tab-t" x="318" y="349">alt</text>
+
+        <text class="guard" x="356" y="354">[ generated, or already loaded ]</text>
+        <text class="note"  x="356" y="372">already resolvable → nothing downloaded; checkout proceeds</text>
+
+        <line class="divider" x1="300" y1="386" x2="932" y2="386"/>
+
+        <text class="guard" x="356" y="404">[ else — dynamic .ecore, unknown to this client ]</text>
+
+        <text class="t acc" x="505" y="424">catalogMetamodel / downloadMetamodel</text>
+        <text class="s acc" x="505" y="436">GET .ecore — catalog B(ii), then per-project B(i)</text>
+        <line class="flow acc" x1="380" y1="442" x2="626" y2="442" marker-end="url(#ahA)"/>
+
+        <text class="t acc ret" x="505" y="462">.ecore bytes</text>
+        <text class="s acc" x="505" y="474">stored opaquely at share</text>
+        <line class="flow acc ret" x1="630" y1="480" x2="384" y2="480" marker-end="url(#ahA)"/>
+
+        <text class="t acc" x="617" y="500">register(ecore)</text>
+        <line class="flow acc" x1="380" y1="506" x2="851" y2="506" marker-end="url(#ahA)"/>
+
+        <!-- ===== 3. materialize ===== -->
+        <text class="step" x="128" y="546">3 · materialize locally</text>
+        <text class="t" x="250" y="566">workspace.checkout(…)</text>
+        <line class="flow" x1="120" y1="572" x2="376" y2="572" marker-end="url(#ah)"/>
+        <text class="s l" x="392" y="590">node carries METAMODEL_NS_URI — record A</text>
+      </svg>
+    </div>
+    <figcaption>
+      <b>The one branch that matters is the <span style="color:var(--accent-ink)">alt</span>.</b> A <b>generated</b> metamodel (on EMF's global <code>EPackage.Registry</code>, e.g. the Extended&nbsp;Library sample) is already resolvable, so <code>ensureMetamodel</code> downloads nothing. A <b>dynamic</b> <code>.ecore</code> the client has never seen is fetched — catalog first (B(ii)), then the per-project attachment (B(i)) — and registered into the local registry (and persisted to disk). The whole step is best-effort: if it fails, checkout still lands and the metamodel can be registered by hand.
+    </figcaption>
+  </figure>
+
+  <div class="legend" role="note" aria-label="Legend">
+    <span class="li"><span class="lk"></span> <b>call</b> (request)</span>
+    <span class="li"><span class="lk ret"></span> <b>return</b> (reply)</span>
+    <span class="li"><span class="lk acc"></span> <b>metamodel download</b> — only in the dynamic branch</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>The two records it reads</h3>
+      <p><span class="tag">A</span><b>Per model</b>, on the structure node: <code>Structure.METAMODEL_NS_URI</code>, stamped by the mapper at share. Travels with the checkout; authoritative when you <i>open</i> a specific model.</p>
+      <p><span class="tag">B</span><b>Per project</b>, on the server: the single agreed nsURI, read back via <code>metamodelOf</code>. It's the pointer <code>ensureMetamodel</code> uses to decide what to fetch.</p>
+    </div>
+    <div class="card">
+      <h3>Why the server never parses it</h3>
+      <p>The server stores record&nbsp;B (a string) and the <code>.ecore</code> <b>bytes</b> opaquely — it never loads Ecore. All EMF knowledge lives client-side behind the <code>MetamodelDistribution</code> seam, so a headless embedder that doesn't bind EMF simply skips the download step.</p>
+    </div>
+    <div class="card">
+      <h3>After checkout, at open</h3>
+      <p><code>OpenModelHandler</code> resolves the model's own <code>METAMODEL_NS_URI</code> (record&nbsp;A) through the registry — dynamic map first, then the global <code>EPackage.Registry</code>. Falls back to record&nbsp;B (<code>metamodelOf</code>), then a prompt only as a last resort.</p>
+    </div>
+  </div>
+
+  <footer>
+    Traced from Checkouts.checkout → WorkspaceActions.ensureMetamodel → RepositoryHttpClient (metamodelOf / catalogMetamodel / downloadMetamodel) → MetamodelRegistry.<br>
+    Design: docs/design/vellum-rcp-model-repositories-vs-emfstore.md §9.7–9.9 (B(i)/B(ii)/B(iii)) · ADR 0008.
+  </footer>
+</div>

@@ -23,6 +23,12 @@ import java.util.function.Supplier;
  *
  * <p>Session-change listeners may be notified off the UI thread; a listener that touches widgets must marshal onto
  * its display (as the views do).
+ *
+ * <p><b>Why this exists</b> is a story worth reading before changing it: eleven SWTBot UI tests passed alone and
+ * failed together, because a sibling unit test swapped the process-wide session state out from under views that
+ * were already watching it, stranding them on an abandoned context. See
+ * {@code docs/published/the-stranded-context.html} — the postmortem behind this refactor. It is also why
+ * {@code WorkbenchContextTest} snapshots and restores the ambient context rather than nulling it.
  */
 public final class WorkbenchContext {
 

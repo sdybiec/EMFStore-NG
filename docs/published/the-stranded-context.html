@@ -1,0 +1,514 @@
+<title>The Stranded Context</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+
+<style>
+  :root {
+    --ground: #f6f7fa;
+    --surface: #ffffff;
+    --surface-sunk: #eef1f6;
+    --ink: #1a2130;
+    --ink-soft: #4a5468;
+    --ink-faint: #7c869a;
+    --hair: #dde2ec;
+    --hair-strong: #c6cede;
+    --accent: #3a54d6;
+    --accent-soft: #e6eafb;
+    --amber: #b9740f;
+    --amber-soft: #f8eddb;
+    --green: #2c8a56;
+    --green-soft: #e0f0e6;
+    --red: #c0433a;
+    --red-soft: #f8e4e2;
+    --console-bg: #131a2b;
+    --console-ink: #d7deef;
+    --console-dim: #7f8aa8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0e1320;
+      --surface: #161d2c;
+      --surface-sunk: #1c2536;
+      --ink: #e7ebf4;
+      --ink-soft: #a7b1c6;
+      --ink-faint: #7784a0;
+      --hair: #28313f;
+      --hair-strong: #384456;
+      --accent: #8ea0f5;
+      --accent-soft: #202a49;
+      --amber: #e0a552;
+      --amber-soft: #33291a;
+      --green: #6cc194;
+      --green-soft: #17301f;
+      --red: #e58279;
+      --red-soft: #331c1c;
+      --console-bg: #0a0f1b;
+      --console-ink: #cdd6ea;
+      --console-dim: #6d789a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0e1320;
+    --surface: #161d2c;
+    --surface-sunk: #1c2536;
+    --ink: #e7ebf4;
+    --ink-soft: #a7b1c6;
+    --ink-faint: #7784a0;
+    --hair: #28313f;
+    --hair-strong: #384456;
+    --accent: #8ea0f5;
+    --accent-soft: #202a49;
+    --amber: #e0a552;
+    --amber-soft: #33291a;
+    --green: #6cc194;
+    --green-soft: #17301f;
+    --red: #e58279;
+    --red-soft: #331c1c;
+    --console-bg: #0a0f1b;
+    --console-ink: #cdd6ea;
+    --console-dim: #6d789a;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, sans-serif;
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: clamp(28px, 5vw, 72px) clamp(20px, 5vw, 40px) 96px;
+  }
+
+  /* ---- masthead ---- */
+  .eyebrow {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .eyebrow::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--hair);
+  }
+  h1 {
+    font-family: "Fraunces", Georgia, serif;
+    font-optical-sizing: auto;
+    font-weight: 500;
+    font-size: clamp(2.3rem, 6.5vw, 3.4rem);
+    line-height: 1.04;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+    margin: 0 0 20px;
+  }
+  .dek {
+    font-size: 1.18rem;
+    line-height: 1.5;
+    color: var(--ink-soft);
+    max-width: 60ch;
+    margin: 0 0 32px;
+    text-wrap: pretty;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding-top: 26px;
+    border-top: 1px solid var(--hair);
+  }
+  .chip {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    background: var(--surface);
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    padding: 5px 12px;
+    display: inline-flex;
+    gap: 7px;
+    align-items: baseline;
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .chip.pass { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--hair)); background: var(--green-soft); }
+  .chip.pass b { color: var(--green); }
+
+  /* ---- sections ---- */
+  section { margin-top: 56px; }
+  h2 {
+    font-family: "Fraunces", Georgia, serif;
+    font-weight: 600;
+    font-size: 1.62rem;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    margin: 0 0 6px;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+  h2 .num {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+    flex: none;
+    transform: translateY(-2px);
+  }
+  .lede { color: var(--ink-soft); margin: 0 0 22px; }
+  p { margin: 0 0 18px; }
+  p:last-child { margin-bottom: 0; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  strong { font-weight: 600; }
+  code {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.86em;
+    background: var(--surface-sunk);
+    border: 1px solid var(--hair);
+    border-radius: 5px;
+    padding: 1px 5px;
+    color: var(--ink);
+    word-break: break-word;
+  }
+
+  /* ---- console / trace evidence ---- */
+  figure { margin: 0 0 22px; }
+  .console {
+    background: var(--console-bg);
+    border-radius: 12px;
+    padding: 18px 20px;
+    overflow-x: auto;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 13px;
+    line-height: 1.85;
+    color: var(--console-ink);
+    box-shadow: 0 14px 40px -22px rgba(10, 15, 30, 0.55);
+  }
+  .console .bar {
+    display: flex;
+    gap: 7px;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+  .console .bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a445f; display: inline-block; }
+  .console .bar span { margin-left: 8px; color: var(--console-dim); font-size: 11.5px; letter-spacing: 0.05em; }
+  .console pre { margin: 0; white-space: pre; }
+  .console .k { color: #8ea0f5; }
+  .console .keep { color: #6cc194; }
+  .console .toss { color: #e58279; }
+  .console .amb { color: #e0a552; }
+  .console .dim { color: var(--console-dim); }
+  figcaption {
+    font-size: 13.5px;
+    color: var(--ink-faint);
+    margin-top: 12px;
+    padding-left: 2px;
+    line-height: 1.5;
+  }
+
+  /* ---- before / after binding diagram ---- */
+  .binding {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 0 0 22px;
+  }
+  @media (max-width: 560px) { .binding { grid-template-columns: 1fr; } }
+  .frame {
+    border: 1px solid var(--hair);
+    border-radius: 12px;
+    background: var(--surface);
+    padding: 18px 18px 20px;
+  }
+  .frame h3 {
+    margin: 0 0 16px;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .frame.before h3 { color: var(--red); }
+  .frame.after h3 { color: var(--green); }
+  .frame h3 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .node {
+    border: 1px solid var(--hair-strong);
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 12.5px;
+    background: var(--surface-sunk);
+    color: var(--ink);
+  }
+  .node.view { border-style: solid; }
+  .node.ctx-live { border-color: color-mix(in srgb, var(--green) 55%, var(--hair-strong)); background: var(--green-soft); }
+  .node.ctx-dead {
+    border-color: color-mix(in srgb, var(--red) 45%, var(--hair-strong));
+    background: var(--red-soft);
+    color: var(--ink-soft);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--red) 60%, transparent);
+  }
+  .node small { display: block; font-size: 10.5px; color: var(--ink-faint); letter-spacing: 0.03em; margin-top: 2px; text-decoration: none; }
+  .link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    color: var(--ink-faint);
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 10.5px;
+    padding: 4px 0;
+  }
+  .link .arrow { font-size: 15px; line-height: 1; }
+  .link.bound { color: var(--green); }
+  .link.severed { color: var(--red); }
+
+  /* ---- fix code block ---- */
+  .code {
+    background: var(--surface);
+    border: 1px solid var(--hair);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 13px;
+    line-height: 1.75;
+    color: var(--ink);
+    margin: 0 0 8px;
+  }
+  .code pre { margin: 0; white-space: pre; }
+  .code .cm { color: var(--ink-faint); }
+  .code .kw { color: var(--accent); }
+  .code .an { color: var(--amber); }
+
+  /* ---- callout ---- */
+  .callout {
+    background: var(--amber-soft);
+    border: 1px solid color-mix(in srgb, var(--amber) 32%, var(--hair));
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin: 0 0 22px;
+    font-size: 15.5px;
+    line-height: 1.55;
+  }
+  .callout .tag {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--amber);
+    font-weight: 600;
+    display: block;
+    margin-bottom: 6px;
+  }
+  .callout p { margin: 0; color: var(--ink); }
+
+  /* ---- verification strip ---- */
+  .verify {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--hair);
+    border: 1px solid var(--hair);
+    border-radius: 12px;
+    overflow: hidden;
+    margin: 0 0 8px;
+  }
+  @media (max-width: 480px) { .verify { grid-template-columns: 1fr; } }
+  .stat { background: var(--surface); padding: 18px 16px; }
+  .stat .n {
+    font-family: "Fraunces", Georgia, serif;
+    font-weight: 600;
+    font-size: 2rem;
+    line-height: 1;
+    color: var(--green);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat.neutral .n { color: var(--ink); }
+  .stat .l {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin-top: 8px;
+  }
+
+  hr.rule { border: 0; height: 1px; background: var(--hair); margin: 44px 0 0; }
+  .footer {
+    margin-top: 28px;
+    font-size: 13.5px;
+    color: var(--ink-faint);
+    font-family: "IBM Plex Mono", monospace;
+    line-height: 1.7;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Vellum Workbench · Test Postmortem</p>
+    <h1>The Stranded Context</h1>
+    <p class="dek">Eleven SWTBot UI tests passed alone and failed together. The culprit wasn't a race or a
+      timeout — it was a sibling unit test quietly swapping the workbench's shared session state out from under the
+      views that were already watching it.</p>
+    <div class="meta">
+      <span class="chip"><span>module</span><b>com.vellum.workbench.tests</b></span>
+      <span class="chip"><span>commit</span><b>c3655f1</b></span>
+      <span class="chip"><span>diff</span><b>3 files · +36 / −142</b></span>
+      <span class="chip pass"><span>suite</span><b>43 passed · 0 skipped</b></span>
+    </div>
+  </header>
+
+  <section>
+    <h2><span class="num">01</span>The symptom</h2>
+    <p class="lede">A test that is green in isolation and red in a crowd is telling you the crowd is the variable.</p>
+    <p>The workspace-backed scenario tests — Open Model, Server Commit, the History and Permissions live tests —
+      each drive the real product through a <code>SWTWorkbenchBot</code>: provision a project, wait for the Model
+      Explorer tree, click through it. Run any one of them on its own and it passed. Run the whole set in the single
+      product JVM that Tycho launches for the bundle and eleven of them hung until the SWTBot timeout, because the
+      Model Explorer never showed a tree. In the ordinary build the same tests didn't fail — they <em>skipped</em>,
+      their <code>Assume.assumeTrue(workspaceView().isLoaded())</code> guard quietly reporting no workspace.</p>
+    <p>Same tests, same JVM, two faces depending on who else was in the room. That pointed away from the tests
+      themselves and toward shared process state.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span>The evidence</h2>
+    <p class="lede">Two instrumentation lines settled it: one on every workspace publish, one on every view bind —
+      each stamped with the identity hash of the context involved.</p>
+    <figure>
+      <div class="console">
+        <div class="bar"><i></i><i></i><i></i><span>xvfb · tycho-surefire · -Dvellum.uitests.live=true</span></div>
+<pre><span class="dim"># the one live view — same view, same context, all run long:</span>
+TRACE-VIEW bindModel view=<span class="k">261477965</span> ctx=<span class="keep">42496654</span> model=2085428347 projects=<span class="dim">0</span>
+TRACE-VIEW bindModel view=<span class="k">261477965</span> ctx=<span class="keep">42496654</span> model=2085428347 projects=<span class="dim">1</span>
+TRACE-VIEW bindModel view=<span class="k">261477965</span> ctx=<span class="keep">42496654</span> model=2085428347 projects=<span class="keep">17</span>
+
+<span class="dim"># the only stray publish — a throwaway context, never seen by the view:</span>
+TRACE-WS  setWorkspaceView ctx=<span class="toss">683522569</span> model=0 projects=-1 <span class="amb">from WorkbenchContextTest</span></pre>
+      </div>
+      <figcaption>Across the whole run the live view bound to exactly one context (<code>42496654</code>) and one
+        <code>WorkspaceView</code> instance, its project count climbing 0&nbsp;→&nbsp;17 as tests provisioned models.
+        A second context (<code>683522569</code>) flickered into existence and vanished — installed and cleared by a
+        unit test that has nothing to do with the UI.</figcaption>
+    </figure>
+    <p>Earlier reflective diagnostics had already caught the shape of the fault: the Model Explorer's bound
+      <code>model</code> held <strong>0 projects</strong> while <code>WorkbenchSession.workspaceView()</code> was
+      handing out one with many. The view and the session had diverged onto different instances — so the view's
+      <code>StackLayout</code> kept its empty-state pane on top and SWTBot never found a visible tree.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span>The root cause</h2>
+    <p class="lede">Every test in the bundle shares one JVM. <code>WorkbenchContextTest</code> reset the process-wide
+      locator in its <code>@After</code> — and the open views never got the memo.</p>
+    <p>The live views register their session listeners on, and cache the <code>WorkspaceView</code> of, whichever
+      <code>WorkbenchContext</code> was installed when they were created. <code>WorkbenchSession.reset()</code> nulls
+      that context; the next access lazily builds a fresh, empty one. The session now answers from the new context —
+      but the already-open views are still listening to, and rendering, the abandoned one.</p>
+    <figure>
+      <div class="binding">
+        <div class="frame before">
+          <h3><span class="dot"></span>After reset()</h3>
+          <div class="node view">Model Explorer<small>view 261477965</small></div>
+          <div class="link severed"><span class="arrow">↓</span>still bound</div>
+          <div class="node ctx-dead">ctx 42496654<small>abandoned · stale workspace</small></div>
+          <div class="link"><span class="arrow" style="opacity:.35">⋮</span></div>
+          <div class="node ctx-live" style="background:var(--surface-sunk);border-color:var(--hair-strong)">ctx 683522569<small>new · empty · what the session answers from</small></div>
+        </div>
+        <div class="frame after">
+          <h3><span class="dot"></span>After the fix</h3>
+          <div class="node view">Model Explorer<small>view 261477965</small></div>
+          <div class="link bound"><span class="arrow">↓</span>bound</div>
+          <div class="node ctx-live">ctx 42496654<small>preserved · live workspace</small></div>
+          <div class="link"><span class="arrow" style="opacity:.35">·</span>restored, not replaced</div>
+          <div class="node" style="opacity:.5;border-style:dashed">ctx 683522569<small>never installed globally</small></div>
+        </div>
+      </div>
+      <figcaption>Whether a stranded test then failed or skipped came down to ordering: a live test running after the
+        reset saw an unloaded workspace and skipped; one whose view had already latched onto the abandoned context
+        rendered it empty and timed out.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span>The fix</h2>
+    <p class="lede">Test-only, no production change: leave the shared locator exactly as you found it.</p>
+    <p><code>WorkbenchContextTest</code> genuinely needs to exercise <code>install</code>/<code>reset</code> — that's
+      its job. So instead of nulling the global on the way out, it now snapshots the ambient context on the way in and
+      reinstalls it after each method. The live views keep the one context they were created on for the whole run.</p>
+    <figure>
+      <div class="code">
+<pre><span class="an">@Before</span>
+<span class="kw">public void</span> snapshotAmbientContext() {
+    ambient = WorkbenchSession.current();
+}
+
+<span class="an">@After</span>
+<span class="kw">public void</span> restoreAmbientContext() {
+    <span class="cm">// reinstall it — never null it and let a *different*</span>
+    <span class="cm">// context appear that the open views never observe</span>
+    WorkbenchSession.install(ambient);
+}</pre>
+      </div>
+      <figcaption>One stable context <code>C0</code> stays installed across the entire suite, in every test ordering,
+        so the views and the session can never diverge.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span>The correction it exposed</h2>
+    <p class="lede">The harness's own workbench <code>.log</code> disproved a long-standing assumption.</p>
+    <div class="callout">
+      <span class="tag">Assumption, retired</span>
+      <p>A "live-UI bootstrap" behind a <code>vellum.uitests.live</code> flag existed to hand-restore the workspace,
+        on the belief that the PDE UI-test harness runs its own advisor so <code>WorkbenchAdvisor.postStartup()</code>
+        never fires.</p>
+    </div>
+    <p>The launch log tells a different story: Tycho starts the <em>real</em> product application
+      (<code>com.vellum.workbench.app.application</code> → <code>WorkbenchApplication.start</code> → the product's
+      advisor). <code>postStartup()</code> <strong>does</strong> run and restores the workspace before any test — and
+      the flag-off build, which never ran the bootstrap, passed the full live set. The bootstrap was redundant and its
+      premise false, so it and the flag came out. The <code>showViewTree()</code> helper that waits out the
+      empty&nbsp;→&nbsp;tree <code>StackLayout</code> flip stays, since that race is real. That accounts for the −142
+      lines: a whole opt-in scaffold retired, replaced by one honest snapshot-and-restore.</p>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span>Verification</h2>
+    <p class="lede">Full Tycho reactor under <code>xvfb</code>, flag removed, tests running by default.</p>
+    <div class="verify">
+      <div class="stat"><div class="n">43</div><div class="l">tests passed</div></div>
+      <div class="stat neutral"><div class="n">0</div><div class="l">failures / errors</div></div>
+      <div class="stat neutral"><div class="n">0</div><div class="l">skipped</div></div>
+    </div>
+    <p>All eleven formerly-flaky live tests now pass together in one product JVM. Every line of diagnostic
+      instrumentation was reverted before commit; the shipped diff touches three test-side files and no production
+      code.</p>
+    <hr class="rule">
+    <p class="footer">com.vellum.workbench.tests · WorkbenchContextTest, WorkbenchBotTest, pom.xml<br>
+      branch claude/emf-repository-spec-g0h856 · commit c3655f1 · drill-down vellum-rcp-packaging-and-tests.md §5–6</p>
+  </section>
+
+</div>

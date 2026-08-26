@@ -17,13 +17,35 @@ Open any file directly in a browser.
 If you go looking for a `.md` behind one of these, there isn't one. Edit the HTML, then republish to the same
 artifact URL so the committed copy and the published page stay in step.
 
+### Checking a file against its published page
+
+Every file here was verified byte-identical to its live artifact when committed. To re-check one, read the
+artifact and compare the **authored** content — a published page is served wrapped in the platform's frame
+runtime, so a whole-file diff will always differ. Strip everything up to and including the first `<body>`, and
+the trailing `</body></html>`, then diff the remainder against the file here.
+
 ## Contents
+
+### Positioning
 
 | Document | File | Audience | Live artifact | Status |
 |---|---|---|---|---|
 | **Inside Vellum** — technical whitepaper: problem, principles, model layer, architecture and seams, correctness evidence, clients and deployment, operations, maturity | [inside-vellum.html](inside-vellum.html) | Architects, technical evaluators | [↗](https://claude.ai/code/artifact/7ced0b1b-0779-4e0f-9c08-5d259246f6a8) | **Draft** |
 | **The Case for Vellum** — two-page executive summary; front matter to the whitepaper | [the-case-for-vellum.html](the-case-for-vellum.html) | Sponsors, decision-makers | [↗](https://claude.ai/code/artifact/de2ee09c-45ee-490f-8e4a-102c3ead4918) | **Draft** |
+
+### Operations
+
+| Document | File | Audience | Live artifact | Status |
+|---|---|---|---|---|
 | **Vellum Failure Impact Matrix** — component/failure impact analysis: 17 components across infra, logical and human axes, scored against Commit / Checkout / Auth / Realtime / Admin, with SPOF marks, blast radius, detection signal, countermeasure, game-day id and owner, plus the pairwise-failure view | [vellum-failure-impact-matrix.html](vellum-failure-impact-matrix.html) | Operators, resilience reviewers | [↗](https://claude.ai/code/artifact/af05452f-3f4b-4924-b936-12e0e5e4e761) | Living |
+
+### Developer reference
+
+| Document | File | Audience | Live artifact | Status |
+|---|---|---|---|---|
+| **Vellum Checkout Sequence** — what happens when a client checks a project out, and how it comes to know the model's metamodel mid-flight | [vellum-checkout-sequence.html](vellum-checkout-sequence.html) | Contributors | [↗](https://claude.ai/code/artifact/c7fffe80-7e22-4732-8a4e-b2ad137ceff5) | Living |
+| **Eclipse Version Alignment** — the versions a developer has to reconcile across the Eclipse SimRel, Java, and the Tycho/target-platform stack | [eclipse-version-alignment.html](eclipse-version-alignment.html) | Contributors, RCP build | [↗](https://claude.ai/code/artifact/d9076c67-22b4-45df-b647-6e4976a28939) | Living |
+| **The Stranded Context** — test postmortem: eleven SWTBot UI tests that passed alone and failed together, because a sibling unit test swapped the workbench's shared session state out from under views already watching it. The `WorkbenchContext` de-static-ing (ADR 0011 phase 2) is the fix; this is the reasoning behind it | [the-stranded-context.html](the-stranded-context.html) | Contributors | [↗](https://claude.ai/code/artifact/ba96cf8b-b21e-4f8e-a89a-381e7de795ea) | Living |
 
 ## Review notes carried by the drafts
 
