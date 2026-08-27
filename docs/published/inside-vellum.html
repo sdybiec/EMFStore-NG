@@ -257,12 +257,12 @@
 <main>
 
 <header class="masthead">
-  <p class="eyebrow">Technical Whitepaper · Draft</p>
+  <p class="eyebrow">Technical Whitepaper · Living</p>
   <h1>Inside Vellum</h1>
   <p class="deck">An operation-based version-control repository for structured models — how it works,
   what it guarantees, and what evidence stands behind each claim.</p>
   <div class="masthead-meta">
-    <span>Draft for review</span>
+    <span>Living — tracks the shipping system</span>
     <span>Audience: architects &amp; technical evaluators</span>
     <span>Front matter: <a href="https://claude.ai/code/artifact/de2ee09c-45ee-490f-8e4a-102c3ead4918">The Case
       for Vellum</a> — 2-page executive summary</span>
@@ -902,10 +902,15 @@ decision records, roughly fifty design notes, and twenty-five operational guides
 </div>
 
 <footer>
-  <p>Draft — prepared for internal review. Section 8's performance framing and Section 9's maturity table are
-  deliberate editorial positions; both are worth confirming with the team before external publication.</p>
-  <p>Counts (modules, test classes, benchmark harnesses) were taken from the repository at drafting time and
-  should be refreshed before release.</p>
+  <p>Living document — it tracks the shipping system and is revised as the system changes. Two caveats stand
+  regardless of status.</p>
+  <p><strong>Section 8's performance framing and Section 9's maturity table are deliberate editorial positions</strong>,
+  not measured results, and are worth confirming with the team before this is used outside the organization.</p>
+  <p><strong>The repository-verifiable counts are point-in-time.</strong> Modules, test classes and benchmark
+  harnesses move as the repository does; re-check them against the tree rather than trusting this copy. The
+  15-harness figure in §7 counts the <code>*BenchmarkTest</code> suite and was re-verified when this document was
+  promoted; the sample harnesses under <code>vellum-sdk-emf-sample</code> are a separate, illustrative set and are
+  not included in it.</p>
 </footer>
 
 </main>

@@ -30,8 +30,8 @@ the trailing `</body></html>`, then diff the remainder against the file here.
 
 | Document | File | Audience | Live artifact | Status |
 |---|---|---|---|---|
-| **Inside Vellum** — technical whitepaper: problem, principles, model layer, architecture and seams, correctness evidence, clients and deployment, operations, maturity | [inside-vellum.html](inside-vellum.html) | Architects, technical evaluators | [↗](https://claude.ai/code/artifact/7ced0b1b-0779-4e0f-9c08-5d259246f6a8) | **Draft** |
-| **The Case for Vellum** — two-page executive summary; front matter to the whitepaper | [the-case-for-vellum.html](the-case-for-vellum.html) | Sponsors, decision-makers | [↗](https://claude.ai/code/artifact/de2ee09c-45ee-490f-8e4a-102c3ead4918) | **Draft** |
+| **Inside Vellum** — technical whitepaper: problem, principles, model layer, architecture and seams, correctness evidence, clients and deployment, operations, maturity | [inside-vellum.html](inside-vellum.html) | Architects, technical evaluators | [↗](https://claude.ai/code/artifact/7ced0b1b-0779-4e0f-9c08-5d259246f6a8) | Living |
+| **The Case for Vellum** — two-page executive summary; front matter to the whitepaper | [the-case-for-vellum.html](the-case-for-vellum.html) | Sponsors, decision-makers | [↗](https://claude.ai/code/artifact/de2ee09c-45ee-490f-8e4a-102c3ead4918) | Living |
 
 ### Operations
 
