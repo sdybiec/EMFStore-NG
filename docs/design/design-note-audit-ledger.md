@@ -132,8 +132,12 @@ documented production deployment — is exercised on no ordinary commit and woul
 most. This is the CI equivalent of the pattern the whole sweep keeps finding: **the check exists, and the one
 condition under which it runs is the condition nobody tests.**
 
-Separately, `ENV SOURCE_DATE_EPOCH=0` does not make the jar reproducible: Maven does not read that variable.
-Reproducible jars require `<project.build.outputTimestamp>` in the POM, which is set in none of them.
+Separately, the file's own header asserted three things, none of which hold: that the build is reproducible;
+that `SOURCE_DATE_EPOCH` keeps the output byte-identical (Maven does not read that variable — reproducible jars
+require `<project.build.outputTimestamp>` in the POM, set in none of them); and that it produces "a stripped
+jar" (no jar-stripping or minimizing step is configured anywhere in the build). The header now says what is
+actually true, and carries the breakage warning, so whoever opens the file to fix the release starts from
+facts rather than from a description of a build that has not worked since the reactor split.
 
 Both corrected in the prose (`docs/deployment.md`, the checklist's box downgraded to `[~]`). **Neither fixed in
 the tooling, deliberately** — the image should almost certainly build from `repository-dist`, which already
