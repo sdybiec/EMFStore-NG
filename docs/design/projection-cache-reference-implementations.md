@@ -1,0 +1,176 @@
+# Design note — Reference implementations for cached projections
+
+**Status:** proposed (nothing here is built; this note argues what to build and what not to) ·
+**Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
+must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
+**Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
+[**Where the Cache Goes**](../published/where-the-cache-goes.html) (the seven options),
+[../adr/0004-offline-client-kit.md](../adr/0004-offline-client-kit.md) (the neutral kit and its conformance TCK),
+[../adr/0008-framework-neutral-model-mapper-seam.md](../adr/0008-framework-neutral-model-mapper-seam.md),
+[../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md](../adr/0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md).
+**Grounded in** `clientkit/testkit/{AclGatewayContract,RepositoryGatewayContract}.java` (the TCK precedent),
+`clientkit/files/LocalBlobCache.java` (the only cache in the kit today),
+`client/SynchronizationController.java` (`applyRaw`, and why a span is applied as recorded),
+`vellum-sdk-emf-sample/…/{ModelFollower,BufferedProjectionCeilingBenchmark}.java`.
+
+## The question
+
+> A developer wants to adopt one of the cached projection patterns. What should we give them, beyond a page that
+> describes seven of them?
+
+## The short answer
+
+**Build two implementations, one seam, and one oracle — not seven implementations.**
+
+The seven options exist because keeping an EMF projection in step with a feature map is expensive. That cost is
+real and it is also unusual: measured against an ordinary metamodel it is 40× smaller and flat in model size
+(read-only-model-followers.md §"Caching a follower"). Shipping seven reference implementations would hand adopters
+a decision tree that our own measurements mostly retire, and would commit us to maintaining six things most of them
+should not use.
+
+What an adopter cannot easily write themselves is not the cache. It is **the proof that the cache did not
+silently diverge from the replica**, and the lock discipline that keeps readers from stalling. Those are the
+deliverables.
+
+## What exists today
+
+Worth stating plainly, because the gap is larger than it looks from the published page:
+
+| Artefact | What it is | Reusable? |
+|---|---|---|
+| `ModelFollower` | The follower — checkout once, tail deltas, fetch off-lock, replay under the write lock | **Sample code.** Not in the kit, no API stability |
+| `ReadOnlyFollowerTour` | Three followers against a live server, with assertions | Teaching artefact |
+| `FollowerDelayProbe` | Staleness-versus-stall diagnostic | Diagnostic |
+| `BufferedProjectionCeilingBenchmark` | A lockstep D+F pair, driven to saturation | **Explicitly not a component.** Its own javadoc says a real D+F follower needs version stamping, failure handling and a reader path, none of which it has |
+| The other three benchmarks | Cost, memory and shape measurements | Measurement |
+
+So **none of A–F is implemented as reusable code**. Every adopter starts from the page.
+
+## Option 1 — Ship them as sample code
+
+Beside `ModelFollower` in `vellum-sdk-emf-sample`, following the `ReadOnlyFollowerTour` convention: a runnable
+narrative that asserts its own claims and prints a transcript.
+
+- **For:** no API commitment; free to be opinionated and metamodel-specific; the tour convention is already how this
+  repository teaches a pattern, and it is executable documentation rather than prose.
+- **Against:** it is copy-paste. A defect found later reaches nobody who copied it — and the defect this pattern
+  invites is a reader stall or a silent divergence, neither of which an adopter will attribute to us.
+
+## Option 2 — Ship them as kit API
+
+Neutral options in `repository-clientkit`, EMF-specific ones in `repository-clientkit-emf`. `LocalBlobCache` is the
+precedent: a cache that lives in the kit because every client needs the same one.
+
+- **For:** adopters get fixes; the types can be conformance-tested; it is where ADR 0004 says shared client
+  machinery belongs.
+- **Against:** API surface is a promise. Committing to `LazyProjection`, `DoubleBufferedProjection` and
+  `BufferedIncrementalProjection` means maintaining three types whose measured value is confined to metamodels with
+  feature maps.
+
+## Option 3 — Ship a seam and a conformance contract, and no implementation
+
+This repository already has the machinery. `AclGatewayContract` in `repository-clientkit-testkit` is an abstract
+JUnit class stating the behaviour every `AclGateway` must satisfy; `HttpAclGatewayConformanceTest` extends it, and
+the same cases pin the in-memory fake and the production gateway to identical behaviour. The projection equivalent
+writes itself:
+
+> For any projection cache, a read at version *N* returns exactly what a rebuild from the neutral replica at
+> version *N* returns.
+
+- **For:** it is the highest-value, lowest-commitment piece, because it catches the one failure that matters and
+  cannot be caught by inspection.
+- **Against:** on its own it hands an adopter a test and no code.
+
+## The considerations that actually decide
+
+### The oracle matters more than the cache
+
+Options C and F rebuild the projection from the replica, so they **cannot** drift. Options D, D+F and E are
+*stateful*: they mutate a projection in place and nothing checks it still corresponds to the replica.
+
+This is not hypothetical. `SynchronizationController.applyRaw` documents why a span must be applied exactly as
+recorded and never canonized first — canonizing can annihilate an index-bearing pair that was not a no-op, and
+silently diverge the replica. A stateful projection has the same exposure one layer up, with no equivalent warning
+attached.
+
+So any stateful reference implementation ships with **rebuild-and-compare verification**: always-on under test,
+sampled in production, cheap to enable when a bug is suspected. That harness is shared by every stateful option and
+is worth more than any one of them. It is also exactly what the published page already tells readers to do for
+option E — "with the rebuild-and-compare check alongside it" — without giving them anything to do it with.
+
+### The measurements collapse most of the tree
+
+E, F and D+F exist to avoid a throughput ceiling. On an ordinary metamodel that ceiling is 168,000–190,000
+operations per second against a feature map's 3,600–4,500, and a realistic change package costs 0.4–0.7 µs per
+operation to apply to a live projection. There is nothing to design around. Building all seven would be building
+six answers to a question most adopters do not have.
+
+### The neutral/EMF split is forced, not stylistic
+
+- **A, B, E** are metamodel-neutral — they cache query results or derived structures over the neutral replica.
+  They belong in `repository-clientkit`.
+- **C, D, F, D+F** call `EmfModelMapper.toResource` and mutate `EObject`s. They belong in
+  `repository-clientkit-emf`.
+- **Neither can go in `repository-core`**, which is framework-free and transpiled to JavaScript for the browser
+  tier. Putting an EMF projection in the neutral kit would breach ADR 0008/0009 as well.
+
+### Thread-safety is the part adopters get wrong, and it is shared
+
+`Project` implementations are not thread-safe, so the applier and the readers must be separated, and the write lock
+must cover the replay and *not* the fetch. That discipline is metamodel-independent and already correct in
+`ModelFollower`.
+
+It is also the part that is easy to get wrong while looking right. The first version of `ModelFollower` in this
+repository held the write lock across two network round-trips; the probe measured a **~90 ms reader stall** where
+the correct scoping gives 3.7 ms. An adopter writing a projection from the page would reproduce exactly that, and
+would have no probe to notice it with. A reference implementation should inherit the discipline rather than restate
+it.
+
+### Not everything generalises
+
+- **B (version-keyed memo)** is genuinely generic: versions are immutable and the follower's stamp is monotone, so
+  invalidation is free. About thirty lines, no metamodel knowledge, trivially contract-testable.
+- **E (incremental index)** is *not* generic. The index is over the application's own queries; what a kit can offer
+  is the invalidation scaffolding and the verification harness, not the index.
+- **D (live projection)** is mostly mechanism and generalises per binding.
+
+Shipping B as API and E as a documented pattern is not an inconsistency — it is the difference between them.
+
+### Testing: reuse what is already here
+
+The repository has a torture-harness tier (random operation streams, convergence oracles, shrinking) and the
+merge-parity fixture corpus. A projection implementation wants the same treatment: generate random spans, apply
+them to replica and projection, assert equality against a rebuild at every version. The four existing benchmarks
+then serve as regression guards on cost, not just as one-off measurements.
+
+## Recommendation
+
+Phased, each phase independently useful:
+
+1. **A `ProjectionCache` seam plus `ProjectionCacheContract`** in `repository-clientkit-testkit`, with
+   rebuild-equivalence as its central test. Neutral where the seam allows.
+2. **`VersionKeyedMemo`** in `repository-clientkit` — option B, contract-conformant.
+3. **`LiveEmfProjection`** in `repository-clientkit-emf` — option D, built on the follower's lock discipline, with a
+   `verify()` rebuild-and-compare and a sampling mode.
+4. **A `ProjectionTour`** in the sample covering both end to end, with the existing benchmarks wired as regression
+   guards.
+5. **Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the tool
+   for deciding whether you are in the minority that needs them.
+
+## The structural snag to resolve first
+
+`ModelFollower` is sample code. If kit-level projections build on its lock discipline, that discipline has to move
+into the kit before phase 3 — otherwise an adopter takes the follower from the sample and the projection from the
+kit, and the seam between them is undefined and unversioned. Promoting the follower is therefore a prerequisite,
+not a follow-up, and it is the part of this proposal with real API-design content: what a follower exposes to a
+projection (a version stamp, a read accessor, an apply hook) is the actual interface being committed to.
+
+## Open questions
+
+- **Does the seam cover both groups?** A query memo and a typed projection are different enough that one interface
+  may be a false economy. Worth resolving against a draft of `ProjectionCacheContract` before writing either
+  implementation.
+- **Should `verify()` be a seam method or a test-only affordance?** Production sampling argues for the seam;
+  keeping the interface small argues against.
+- **Does the browser tier want any of this?** The neutral options are transpilable in principle; nothing in the
+  browser tier asks for them yet, and speculative J2CL surface is a cost.

@@ -331,7 +331,9 @@ If reads outgrow a plain walk of the replica, the options and their measured cos
 pipeline, with the data flow each one changes. Start with a version-keyed memo: versions are immutable and the
 follower's stamp is monotone, so invalidation costs nothing.
 
-Everything beyond that depends on a question worth asking before reading any of the numbers.
+Everything beyond that depends on a question worth asking before reading any of the numbers. None of the options below is
+implemented as reusable code today — [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)
+proposes which of them should be, and what an adopter needs beyond the implementation itself.
 
 ### First: does your metamodel contain a feature map?
 

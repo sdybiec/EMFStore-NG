@@ -190,6 +190,12 @@ same six-point structural contract (identity, type, features, containment, order
   ~93 µs per operation and the option set earns its keep; without one, 0.4–0.7 µs, and a single live projection is
   the whole answer. Runnable companion: `ModelFollower` / `ReadOnlyFollowerTour` in `vellum-sdk-emf-sample`, with
   `TypicalModelCostBenchmark` and `BufferedProjectionCeilingBenchmark -Dshape=` behind that split.
+- **[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)** — *proposed.*
+  What to build so an adopter can depend on those caching patterns rather than reimplement them: the three
+  placement options (sample code, kit API, or a seam plus a conformance contract), and the argument for building
+  two implementations rather than seven. The deliverable that matters is the rebuild-and-compare oracle, because
+  the stateful options can diverge from the replica silently. Names one prerequisite: `ModelFollower` is sample
+  code, and its lock discipline has to reach the kit before any kit-level projection can build on it.
 - **[presence-websocket-channel.md](presence-websocket-channel.md)** — the server-side WebSocket channel for
   presence: the READ-gated endpoint, the hub/relay, and the per-element/character location frames behind the
   "also here" co-editing decoration.
