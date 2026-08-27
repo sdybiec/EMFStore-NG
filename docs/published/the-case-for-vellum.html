@@ -198,6 +198,10 @@
   the ceiling is far above real demand. It becomes a live constraint only for machine-generated commit traffic
   into one project.</p>
 
+  <p><strong>Reading has no equivalent ceiling.</strong> A service that reads a model constantly — a search index,
+  a reporting job, a public API — keeps a live local copy that the repository refreshes once per commit, so read
+  traffic is answered by that service's own hardware rather than charged against the repository's limit.</p>
+
   <h2>What it is not</h2>
   <ul>
     <li><strong>Not a replacement for Git.</strong> It versions models, not source code or documents. It sits
