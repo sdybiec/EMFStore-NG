@@ -1,7 +1,7 @@
 # EMF Golden Paths — a type-safe Extended Library sample over the Workspace SDK
 
 **Status:** **built.** Shipped as [`vellum-sdk-emf-goldenpaths-sample`](../../vellum-sdk-emf-goldenpaths-sample/) (a
-narrated, fully asserted 19-scene `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
+narrated, fully asserted **29-scene** `ExtendedLibraryGoldenPathsTour` guarded by `ExtendedLibraryGoldenPathsTourTest`) over
 the type-safe [`vellum-sdk-emf-sample-model`](../../vellum-sdk-emf-sample-model/). This note keeps its original options
 analysis below; the **[Realized](#realized--what-was-built)** section records what was actually built and how the choices
 resolved. It drives Vellum's offline collaboration loop through the **built Golden Paths** convenience layer —
@@ -378,3 +378,23 @@ taster. Drive the core loop through the handles (`EmfWorkspace` / `EmfWorkspaceP
 / `RemoteChangeWatch` / `orThrow`); show do/undo, attachments, history, and presence honestly at the layer they live
 today, each flagged as a candidate handle extension. The proof it is the right shape will be the same as before: the
 sample will tell us exactly which Golden-Path verbs EMF breadth still needs.
+
+## Audited against the code
+
+Read against `vellum-sdk-emf-goldenpaths-sample` per the [audit ledger](design-note-audit-ledger.md).
+
+**One finding, and it is the mirror image of the usual one.** The Status line said "19-scene"; the tour runs
+**29**. Every scene from 20 to 29 — pessimistic locking, the SDK extension it motivated, repository
+administration, local-server adoption, the directory hierarchy, export/import bundles, the metamodel catalog,
+multi-server workspaces, presence richness, and `previewUpdate` — is documented *in this note's own body*, at
+length, with the design rationale for each. Only the count in the Status line was left behind.
+
+That is worth separating from the other count defects in this sweep. In `server-package-structure.md` and
+`reservation-conflict-detection.md` the body had gone stale and the reader was misled about the substance.
+Here the substance is complete and current; a single number at the top disagreed with the twenty paragraphs
+below it. **The summary is the part most likely to rot, because it is the part that has to change every time
+anything else does** — and it is also the part most readers stop at.
+
+Everything else held: `ExtendedLibraryGoldenPathsTour` and `ExtendedLibraryGoldenPathsTourTest` exist as
+named, the tour's own class javadoc tracks the scene groups accurately, and the type-safe model module is
+where the note says it is.

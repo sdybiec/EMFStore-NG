@@ -65,6 +65,8 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [join-merge-policy-seam.md](join-merge-policy-seam.md) | ✅ | **No findings.** Every named artefact exists across all three tiers it claims (core `JoinSemilattice`/`FeatureJoins`/`JoinMergePolicy`, kit `PolicyMerge`/`RegisterJoin`/`JoinMisfireLog`, RCP `ConflictPolicyService`/`ConflictsPreferencePage`/`FeatureJoinDialog`), and `MisfireListener` is nested in `JoinMergePolicy` with the `NONE` no-op default exactly as described. |
 | [rubric-metamodel-grammar.md](rubric-metamodel-grammar.md) | ✅ | Every artefact exists. One finding, and not the kind the triage looks for: **the grammar is stated twice — as `rubric.schema.json` and again in `RubricParser` — and nothing asserts the two agree.** The meta-schema is loaded by no code and no test; it is referenced only from javadoc. "Machine-readable" is not "machine-checked". |
 | [emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md) | ✅ | **The note was right and the code was stale** — the first inversion in this sweep. Its "all ten scenes running and asserted" checks out; `ExtendedLibraryTour`'s own javadoc still described scenes 5–10 as "scaffolded for later" and claimed the spine "does not yet edit" the enum / feature map / unsettable features that `emfBreadthScene` edits. Two inline comments said the same, and the `todo(…)` "[scaffold]" helper was dead. Comments corrected, dead helper removed, module green. |
+| [emf-goldenpaths-sample.md](emf-goldenpaths-sample.md) | ✅ | Status said "19-scene"; the tour runs **29**. All ten later scenes are documented at length in this note's own body — only the summary count lagged. The summary is the part most likely to rot, because it must change whenever anything else does, and it is where most readers stop. |
+| [emfstore-test-harvest.md](emfstore-test-harvest.md) | ✅ | **No findings, and the only count in this sweep that matched to the digit**: 19 harvest classes, 68 `@Test` methods, exactly as claimed. Its set lives in one package under one naming convention, so re-verifying is one `find`. The counts that rotted elsewhere described sets scattered across modules. Durability tracks cost-to-re-verify. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -88,8 +90,7 @@ reconciled with the code line by line. That reconciliation is the outstanding wo
 Ordered by expected yield: notes claiming **built** come first, because for them a wrong name or count is a
 defect rather than a plan.
 
-**Claims built / implemented** — `emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`,
-`vellum-sdk-cookbook.md`,
+**Claims built / implemented** — `vellum-sdk-cookbook.md`,
 `vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
 `vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.

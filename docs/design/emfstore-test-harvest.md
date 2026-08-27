@@ -183,3 +183,22 @@ are now pinned by test rather than left implicit.
 Hessian-server bundles, EMF-`Resource` persistence, `MultiAttribute`/`Map`/`MultiReferenceSet` operation
 types (no Vellum analog), and the recorder *plumbing* tests (`OperationManagerTest`, `SimpleOperationObserverTest`)
 as distinct from the notification-translation tests harvested in Tier 3.
+
+## Audited against the code
+
+Read against the harvest packages per the [audit ledger](design-note-audit-ledger.md). **No findings.**
+
+The headline count is exact. `find … -name '*HarvestTest.java'` returns **19** classes; `@Test` methods across
+them total **68** — precisely "68 harvested cases across 19 classes". Of every countable claim checked in this
+sweep, this is the only one that matched to the digit, and it is worth asking why: the number describes a set
+whose members all live in one place, share one naming convention, and are counted by a command anyone can
+re-run in seconds. The counts that rotted elsewhere described sets scattered across packages and modules, where
+re-deriving the number is a small research project rather than a one-line check.
+
+**The lesson is not "be more careful with numbers."** It is that a claim's durability depends on how cheap it
+is to re-verify. Where a count is one `find` away it stays true; where it costs ten minutes it drifts. So state
+counts about sets that are cheap to enumerate, and for sets that are not, point at the code that enumerates
+them instead.
+
+The `~579 @Test methods` attributed to the upstream EMFStore suite is not checkable from this repo — correctly
+hedged with a `~`, and about an external project — so it is recorded here as unverified rather than confirmed.
