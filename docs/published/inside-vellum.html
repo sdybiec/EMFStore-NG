@@ -449,7 +449,9 @@ operations so pre-migration history stays replayable.</p>
 <h2 id="s5"><span class="num">Section 05</span>Architecture and seams</h2>
 
 <p>Vellum has two deployable components — a standalone server and a client embedded in an application — over a
-framework-free core.</p>
+framework-free core. The JVM side is <strong>24 Maven modules</strong> in the default reactor, with three more
+behind opt-in profiles for the browser engine; the browser and desktop surfaces are seven npm packages alongside
+them.</p>
 
 <div class="stack">
   <div class="layer">
@@ -649,8 +651,8 @@ claim, its test architecture is a primary feature rather than a quality-assuranc
   <thead><tr><th style="width:26%">Layer</th><th>What it establishes</th></tr></thead>
   <tbody>
     <tr><td><strong>Unit &amp; module suites</strong></td>
-      <td>558 JVM test classes across core, client, server, client kit and integration modules, plus the web
-      kit's TypeScript suite and the RCP workbench's UI suite.</td></tr>
+      <td>518 JVM test classes across core, client, server, client kit and integration modules; the web kit's
+      TypeScript suite (23 files); and the RCP workbench's UI suite (40 classes, built under Tycho).</td></tr>
     <tr><td><strong>Conformance TCK</strong></td>
       <td>A shared test kit that every implementation of a client seam must pass — proving the in-memory fake and
       the real HTTP gateway agree, so tests written against the fake mean something.</td></tr>
@@ -908,9 +910,10 @@ decision records, roughly fifty design notes, and twenty-five operational guides
   not measured results, and are worth confirming with the team before this is used outside the organization.</p>
   <p><strong>The repository-verifiable counts are point-in-time.</strong> Modules, test classes and benchmark
   harnesses move as the repository does; re-check them against the tree rather than trusting this copy. The
-  15-harness figure in §7 counts the <code>*BenchmarkTest</code> suite and was re-verified when this document was
-  promoted; the sample harnesses under <code>vellum-sdk-emf-sample</code> are a separate, illustrative set and are
-  not included in it.</p>
+  counts in §5 and §6 were all re-verified against the tree when this document was promoted. Two of them are easy
+  to miscount: the 15-harness figure counts the <code>*BenchmarkTest</code> suite, not the sample harnesses under
+  <code>vellum-sdk-emf-sample</code>, which are a separate illustrative set; and the JVM test-class figure excludes
+  the RCP suite, which is listed beside it rather than folded into it.</p>
 </footer>
 
 </main>
