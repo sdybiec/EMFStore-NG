@@ -98,11 +98,27 @@ public final class JettyHttpServer {
             com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout,
             java.util.Set<String> allowedOrigins,
             com.humanfactor.emf.repository.presence.StreamTicketResolver ticketResolver) {
+        return withPresence(hub, authorizer, idleTimeout, allowedOrigins, ticketResolver,
+                java.time.Duration.ofSeconds(20));
+    }
+
+    /**
+     * As above, with an explicit <b>re-authorization interval</b>: how often an <em>open</em> socket re-runs the
+     * handshake gate, which is the window in which a session that expired or was logged out can still publish this
+     * user's presence. A revoked role does not wait for it — the hub drops that socket at once — so this covers only
+     * what nothing can announce. Tests pass {@code ZERO} to check on every client frame.
+     */
+    public JettyHttpServer withPresence(com.humanfactor.emf.repository.presence.PresenceHub hub,
+            com.humanfactor.emf.repository.presence.PresenceAuthorizer authorizer, java.time.Duration idleTimeout,
+            java.util.Set<String> allowedOrigins,
+            com.humanfactor.emf.repository.presence.StreamTicketResolver ticketResolver,
+            java.time.Duration reauthorizeEvery) {
         org.eclipse.jetty.ee10.websocket.server.config.JettyWebSocketServletContainerInitializer.configure(context, null);
         context.addServlet(
                 new org.eclipse.jetty.ee10.servlet.ServletHolder(
                         new com.humanfactor.emf.repository.presence.PresenceWebSocketServlet(hub, authorizer,
-                                idleTimeout, allowedOrigins, ticketResolver)),
+                                idleTimeout, allowedOrigins, ticketResolver)
+                                .withReauthorizationInterval(reauthorizeEvery)),
                 "/presence/*");
         return this;
     }

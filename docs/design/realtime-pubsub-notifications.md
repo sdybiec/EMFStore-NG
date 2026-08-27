@@ -220,6 +220,7 @@ bridge is not**, and the status line said "not built" for both.
 | `DbTailNotificationTransport` (phase 1) | **Not built.** `InMemoryNotificationTransport` is still the only implementation, so events remain single-JVM. |
 | bounded, coalescing, async per-connection queues (phase 3) | **Not built**, and inverted: an unbounded `LinkedBlockingQueue` fed by a synchronous dispatch on the committing thread. |
 | drop subscriptions on READ revocation (phase 4) | **Built** — after this audit found it missing. `VersionEventRevocationTest` is the guard, watched failing first: with the listener disarmed, the revoked reader's stream simply stays open. |
+| drop on session expiry / logout | **Built, on both channels** — the audit had named this a shared limitation. `ChannelReauthorization` is the shared policy; `VersionEventRevocationTest` and `PresenceSessionExpiryJettyTest` are the guards. Disarmed, the expired reader receives the next version pointer and the logged-out user keeps publishing her cursor. |
 | "presence is a later WebSocket feature" | Presence shipped in full — WebSocket, cursors, per-element granularity, cross-node relay. |
 | DB-tail ranked first for fan-out | Vindicated: `JdbcAdminEventBus` and `JdbcPresenceRelay` both implement it. |
 
@@ -245,11 +246,35 @@ belongs to the shared worker pool, so `revoke()` sets a volatile flag and enqueu
 flag before it looks at what it polled. Interrupting a pooled thread would be reaching into machinery this class
 does not own, and waiting for the next heartbeat would make the drop up to twenty seconds late.
 
-**Why one hook covers the condition** rather than sampling it: roles are totally ordered
+**Why one hook covers the ACL condition** rather than sampling it: roles are totally ordered
 (`ADMIN ⊇ WRITER ⊇ READER`), so every grant a user can hold implies READ and no `grantRole` can remove it. Only
-`revokeRole` can, and that is exactly where the listener fires. Session *expiry* is a different question, unhandled
-on this channel and on presence alike — both authorize at connect — and worth naming as shared rather than fixing
-on one side.
+`revokeRole` can, and that is exactly where the listener fires.
+
+### The other half: expiry, which nothing can announce
+
+Session expiry is not a second instance of the same problem — it is the opposite kind. `SessionManager` expires
+**lazily**: a session is not removed at time T, it is found dead the next time somebody resolves it. There is no
+moment at which anything could notify a held-open connection, so no hook can exist to hang a drop on. A channel
+that authorizes once and then never asks again will serve a session that died an hour ago, and nothing anywhere is
+wrong enough to notice.
+
+So the two mechanisms are complementary, and the split is the design: **push for the event we can hook, poll for
+the condition we cannot.** Revocation stays immediate; expiry, `logout` and `revokeUser` are caught within one
+interval.
+
+Both channels poll the same way, through `ChannelReauthorization`, and what they re-run is **the gate that
+admitted them** — `headOf` for the stream, `PresenceAuthorizer.authorize` for the socket. Re-running the admission
+check is what makes "still allowed" mean exactly what "allowed" meant, instead of a second, weaker rule that drifts
+from the first. It is throttled because a channel's tick is not evenly spaced: an idle stream ticks on its
+heartbeat, a busy one ticks per event, and a presence socket carrying character-level cursors ticks per keystroke.
+The interval bounds the cost per connection regardless of how chatty it is, and it bounds the exposure window to
+itself. It is a knob on both bindings (`withStreamReauthorizationInterval`, `withPresence(..., reauthorizeEvery)`),
+defaulting to the 20 seconds both heartbeats already use.
+
+**The presence side is the one that leaked more.** A stale event stream hands out a version pointer; a stale
+presence socket goes on publishing a logged-out user's *name, location and cursor* to their colleagues, and goes on
+showing them as "here". The endpoint now leaves the hub before severing, in that order, so peers stop seeing them
+rather than seeing a ghost until the TTL sweeps it.
 
 **Every code citation in the header had rotted**, which is worth recording because the sibling
 [read-only-model-followers.md](read-only-model-followers.md) was audited the same way and all eight of its

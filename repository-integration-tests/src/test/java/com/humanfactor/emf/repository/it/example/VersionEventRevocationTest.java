@@ -61,7 +61,10 @@ class VersionEventRevocationTest {
 
     private static final LogMessage LOG = new LogMessage("alice", Instant.ofEpochSecond(1_700), "share");
     private static final Duration PATIENCE = Duration.ofSeconds(10);
+    private static final long SESSION_TTL_MILLIS = 30 * 60 * 1000L;
 
+    private final java.util.concurrent.atomic.AtomicLong clock =
+            new java.util.concurrent.atomic.AtomicLong(1_000_000);
     private SessionManager sessions;
     private InMemoryNotificationTransport bus;
     private RepositoryHttpServer server;
@@ -72,7 +75,8 @@ class VersionEventRevocationTest {
     void start() {
         InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy()
                 .addUser("alice", "pw").addUser("bob", "pw");
-        sessions = new SessionManager(users);
+        // A driven clock and a short TTL, so session expiry is a jump rather than a wait.
+        sessions = new SessionManager(users, SESSION_TTL_MILLIS, clock::get);
         bus = new InMemoryNotificationTransport();
         SecuredRepositoryService secured = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(bus),
@@ -80,6 +84,7 @@ class VersionEventRevocationTest {
         server = new RepositoryHttpServer(secured, sessions, 0)
                 .withWorkerThreads(8)     // a held-open stream must not starve the rest
                 .withNotifications(bus)
+                .withStreamReauthorizationInterval(Duration.ZERO) // re-check every tick, so the test never waits
                 .start();
         http = HttpClient.newHttpClient();
         base = URI.create("http://localhost:" + server.port());
@@ -137,6 +142,42 @@ class VersionEventRevocationTest {
         assertTrue(alices.take().startsWith("data: "), "alice's stream is unaffected and still delivering");
     }
 
+    /**
+     * <b>An expired session's stream is dropped too</b> — the condition no event can announce.
+     * {@code SessionManager} expires lazily, so nothing exists to push; the stream re-runs its own admission check
+     * instead, and finds the session dead. Time is driven, so this is a jump rather than a wait.
+     */
+    @Test
+    void anExpiredSessionSStreamIsDroppedOnTheNextTick() throws Exception {
+        Stream bobs = openStream("bob");
+        assertEquals(200, bobs.status);
+        assertEquals(": connected", bobs.take());
+
+        bus.publish(new VersionEvent("P", "default", new VersionId("v1")));
+        assertTrue(bobs.take().startsWith("data: "), "live while the session is good");
+
+        clock.addAndGet(SESSION_TTL_MILLIS + 1); // bob's session is now past its TTL
+
+        // Any tick will do; an event is the prompt one. The stream must not deliver it.
+        bus.publish(new VersionEvent("P", "default", new VersionId("v2")));
+        assertEquals("event: expired", bobs.take(), "the stream ends rather than serving a dead session");
+        assertTrue(bobs.take().contains("session no longer valid"));
+        assertNull(bobs.takeOrNull(), "and then it closes");
+    }
+
+    /** Logging out is the same condition arriving deliberately, and must behave identically. */
+    @Test
+    void loggingOutDropsTheStream() throws Exception {
+        String bobSession = sessionFor("bob");
+        Stream bobs = openStreamWith(bobSession);
+        assertEquals(": connected", bobs.take());
+
+        sessions.logout(new com.humanfactor.emf.repository.security.SessionId(bobSession));
+
+        bus.publish(new VersionEvent("P", "default", new VersionId("v2")));
+        assertEquals("event: expired", bobs.take(), "a logged-out session cannot keep a stream");
+    }
+
     // ---- harness ------------------------------------------------------------------------------------------------
 
     private RepositoryHttpClient clientFor(String user) {
@@ -151,8 +192,12 @@ class VersionEventRevocationTest {
 
     /** Opens the SSE stream and pumps its non-blank lines into a queue, so assertions are bounded waits. */
     private Stream openStream(String user) throws Exception {
+        return openStreamWith(sessionFor(user));
+    }
+
+    private Stream openStreamWith(String sessionId) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(base.resolve("/projects/P/events"))
-                .header("X-Session-Id", sessionFor(user))
+                .header("X-Session-Id", sessionId)
                 .header("Accept", "text/event-stream")
                 .GET()
                 .build();

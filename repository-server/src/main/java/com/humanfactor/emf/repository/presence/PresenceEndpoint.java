@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.presence;
 
+import com.humanfactor.emf.repository.server.ChannelReauthorization;
+
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -40,14 +42,32 @@ public final class PresenceEndpoint {
     private final ThreadPoolExecutor outbound = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(MAX_QUEUED_SENDS), sender(), new ThreadPoolExecutor.DiscardOldestPolicy());
 
+    private final ChannelReauthorization live; // null ⇒ no re-authorization (tests without an authorizer)
     private volatile Session session;
     private volatile PresenceHub.Registration registration;
 
     public PresenceEndpoint(PresenceHub hub, String projectId, String username, String connectionId) {
+        this(hub, projectId, username, connectionId, null);
+    }
+
+    /**
+     * As above, plus the check that keeps this socket honest after the handshake.
+     *
+     * <p>A revoked <em>role</em> is pushed — the hub drops the connection and {@link #closeSocket} severs it. A dead
+     * <em>session</em> cannot be: {@code SessionManager} expires lazily, so nothing exists to announce it, and a
+     * socket admitted an hour ago would go on publishing this user's presence and cursor to their colleagues long
+     * after they were logged out. {@code live} re-runs the handshake's own authorization on the client's heartbeat,
+     * throttled, and {@code null} disables it (the constructor above, kept for tests that supply no authorizer).
+     *
+     * @param live the handshake gate, re-runnable; {@code null} to skip re-authorization entirely
+     */
+    public PresenceEndpoint(PresenceHub hub, String projectId, String username, String connectionId,
+                            ChannelReauthorization live) {
         this.hub = hub;
         this.projectId = projectId;
         this.username = username;
         this.connectionId = connectionId;
+        this.live = live;
     }
 
     @OnWebSocketOpen
@@ -78,6 +98,13 @@ public final class PresenceEndpoint {
     public void onMessage(String text) {
         PresenceHub.Registration reg = registration;
         if (reg == null) {
+            return;
+        }
+        if (live != null && !live.stillAuthorized()) {
+            // The session expired, was logged out, or the user was revoked wholesale. Leave the hub first so the
+            // remaining peers stop seeing this user, then sever — the same order the revocation path uses.
+            closeRegistration();
+            closeSocket();
             return;
         }
         PresenceWire.ClientFrame frame;

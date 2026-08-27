@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.presence;
 
+import com.humanfactor.emf.repository.server.ChannelReauthorization;
+
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -34,6 +36,20 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
     private final transient Duration idleTimeout;
     private final transient Set<String> allowedOrigins;
     private final transient StreamTicketResolver ticketResolver;
+
+    /** How often an open socket re-runs the handshake gate. Matches the client heartbeat: a check between beats
+     *  cannot happen anyway, and this bounds the window in which a dead session still publishes presence. */
+    private java.time.Duration reauthorizeEvery = java.time.Duration.ofSeconds(20);
+
+    /**
+     * Overrides how often an open socket re-runs the handshake gate — the window in which a session that expired,
+     * was logged out or was revoked wholesale can still publish this user's presence and cursor. A revoked
+     * <em>role</em> does not wait for this; the hub drops it at once. {@code ZERO} re-checks on every client frame.
+     */
+    public PresenceWebSocketServlet withReauthorizationInterval(java.time.Duration interval) {
+        this.reauthorizeEvery = java.util.Objects.requireNonNull(interval, "interval");
+        return this;
+    }
     private final AtomicLong connectionIds = new AtomicLong();
 
     /** Header-auth only, same-origin: no browser ticket redemption and no allow-listed cross-origin upgrades. */
@@ -88,8 +104,20 @@ public final class PresenceWebSocketServlet extends JettyWebSocketServlet {
             }
             switch (decision.outcome()) {
                 case AUTHORIZED:
+                    // The same authorization, made repeatable: the socket re-runs it on the client's heartbeat so a
+                    // session that dies after the handshake stops publishing this user's presence. Only an
+                    // AUTHORIZED outcome keeps it — 401 and 403 both mean drop.
+                    String live = sessionId;
                     return new PresenceEndpoint(hub, projectId, decision.username(),
-                            "c" + connectionIds.incrementAndGet());
+                            "c" + connectionIds.incrementAndGet(),
+                            new ChannelReauthorization(reauthorizeEvery, System::currentTimeMillis, () -> {
+                                try {
+                                    return authorizer.authorize(live, projectId).outcome()
+                                            == PresenceAuthorizer.Outcome.AUTHORIZED;
+                                } catch (RuntimeException error) {
+                                    return false; // an auth error is not a licence to keep serving
+                                }
+                            }));
                 case UNAUTHENTICATED:
                     response.sendError(401, "presence requires a valid session"); // client re-authenticates + retries
                     return null;

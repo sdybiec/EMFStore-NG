@@ -36,6 +36,7 @@ import com.humanfactor.emf.repository.api.quota.RoleQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.TenantQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
 import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.server.ChannelReauthorization;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.api.ValidationException;
 import com.humanfactor.emf.repository.version.Branch;
@@ -142,6 +143,9 @@ public final class RepositoryHttpServer {
     private final java.util.Map<String, java.util.List<EventSubscriber>> eventClients =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> eventSubscribedProjects = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** How often an open stream re-runs its READ gate; see {@link #withStreamReauthorizationInterval}. */
+    private java.time.Duration streamReauthorizeEvery = java.time.Duration.ofSeconds(20);
 
     /**
      * One open SSE stream: the queue its events land in, and <b>the user it belongs to</b>, which is what makes a
@@ -410,6 +414,20 @@ public final class RepositoryHttpServer {
     public RepositoryHttpServer withNotifications(
             com.humanfactor.emf.repository.event.NotificationTransport notifications) {
         this.notifications = notifications;
+        return this;
+    }
+
+    /**
+     * How often an open version-event stream re-runs the READ gate that admitted it — the window in which a
+     * session that has expired, been logged out, or been revoked wholesale can still receive version pointers.
+     * Defaults to 20 seconds, matching the stream's own heartbeat: a check between beats cannot happen anyway.
+     *
+     * <p>Role revocation does not wait for this — it is pushed, and severs the stream at once. This covers the
+     * conditions nothing can announce, because {@code SessionManager} expires lazily. {@code ZERO} re-checks on
+     * every tick, which is what tests want and production does not.
+     */
+    public RepositoryHttpServer withStreamReauthorizationInterval(java.time.Duration interval) {
+        this.streamReauthorizeEvery = java.util.Objects.requireNonNull(interval, "interval");
         return this;
     }
 
@@ -934,6 +952,19 @@ public final class RepositoryHttpServer {
         ex.setResponseHeader("Connection", "keep-alive");
 
         EventSubscriber subscriber = connectEvents(projectId, username);
+        // Session expiry has no event to hook — SessionManager expires lazily, so nothing can announce it — and a
+        // stream that authorized once would go on serving a session that died an hour ago. Re-run the same gate
+        // that admitted it, throttled to the heartbeat so a busy stream does not pay an ACL check per event.
+        ChannelReauthorization live = new ChannelReauthorization(
+                streamReauthorizeEvery, System::currentTimeMillis,
+                () -> {
+                    try {
+                        server.headOf(sid, projectId, Branch.DEFAULT);
+                        return true;
+                    } catch (RuntimeException deadSessionOrLostGrant) {
+                        return false;
+                    }
+                });
         try (OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
             os.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
@@ -945,6 +976,15 @@ public final class RepositoryHttpServer {
                     // client stops rather than treating it as a transient drop — the SSE analogue of presence's
                     // 1008 policy-violation close. Reconnecting re-runs headOf above and is denied.
                     os.write("event: revoked\ndata: {\"reason\":\"read access revoked\"}\n\n"
+                            .getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                    return;
+                }
+                if (!live.stillAuthorized()) {
+                    // The session expired, was logged out, or was revoked wholesale. Distinguished from the
+                    // revocation frame above because the client's response differs: re-authenticate and resubscribe,
+                    // rather than stop.
+                    os.write("event: expired\ndata: {\"reason\":\"session no longer valid\"}\n\n"
                             .getBytes(StandardCharsets.UTF_8));
                     os.flush();
                     return;
