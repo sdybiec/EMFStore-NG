@@ -37,9 +37,15 @@ Each audit reads the note against `src/main` and asks, in order:
    a half-life: it is invalidated by edits that have nothing to do with it (code added *above* the target), and
    it resolves silently to the wrong thing rather than to nothing — no grep can catch that.
    `persistence-and-fleet-coordination.md` had six of fourteen drifted, one of them onto the very mechanism the
-   sentence was contrasting against. Converted there and in `realtime-pubsub-notifications.md`;
-   `history-audit-projection.md` and `production-readiness.md` still carry a few, all verified correct as of
-   this pass.
+   sentence was contrasting against. **Now zero remain anywhere in `docs/`**, and `CitationStyleTest` fails the
+   build if one returns.
+
+   The last three were the instructive ones. This ledger recorded them as "still carry a few, all verified
+   correct as of this pass" — and one of the three was **already wrong when that was written**:
+   `production-readiness.md` cited `version/Version.java:19` for the `Version` type, and line 19 is its
+   `serialVersionUID`. The class is at 17. Nothing about the citation looked stale, which is the whole point:
+   a line number that misses resolves to *something*, so a reader checking it sees code and moves on. "Verified
+   correct" is exactly the claim this defect class defeats.
 7. **Then sweep — across every format, not just `*.md`.** Every correction gets a repo-wide grep, because a
    cross-cutting fact drifts through every artefact that mentions it. A correction is only as wide as the
    search that follows it, and for six batches this sweep's searches were one file extension too narrow: see
@@ -69,6 +75,12 @@ Three ways the triage lies, all of which have produced false "MISSING" verdicts 
 - **A name can be read without being written.** Config keys reached through a generic key→env transform
   (`ConfigSource.env` turning `vellum.x.y` into `VELLUM_X_Y`) never appear as literals. Check *how* a thing is
   looked up before concluding it is not.
+- **A declaration index holds types, not constants.** `LocalBlobCache.DEFAULT_MAX_BYTES` is real, documented
+  correctly, and invisible to it.
+
+And it lies most at the end: see [Leads from triage](#leads-from-triage--closed), where the residual after the
+real findings were extracted was **entirely** noise, from seven distinct causes. Precision falls to zero exactly
+as the findings run out, so the signal to stop is the run of false positives, not an empty queue.
 
 ## Audited
 
@@ -256,24 +268,39 @@ over — Java and browser), and the production-readiness roadmap, whose sibling 
 unbuilt, and the EMFStore comparison makes no claim about itself. That ratio is the argument for the check —
 **"draft" is a claim with an expiry date, and nothing expires it.**
 
-## Open leads from triage
+## Leads from triage — closed
 
-Names that appear in backticks in a note claiming to be built, and are not declared anywhere in the repo. Each
-needs reading in context before it counts as a finding — some will be renames, some proposals the surrounding
-prose already marks as such.
+Names that appeared in backticks in a note claiming to be built and were not declared anywhere in the repo.
+Each needed reading in context before it counted as a finding. **All are now resolved, and the residual — after
+the three batches that did carry real findings — was 100% noise.** That is the useful result: once the genuine
+drift is out, what a name-index triage has left is not a shortlist, it is a taxonomy of its own blind spots.
 
-- ~~`jsonschema-binding-seam.md` / `emfjson-binding-seam.md`~~ — **resolved; both audited.** The rest of the note
-  had *not* kept up with the concession in its Status block, and the sweep found the same claim asserted as fact
-  in the sibling. `MappingReport` is now recorded as owed on both seams rather than described as enforcing
-  anything.
-- ~~`vellum-sdk.md`~~ — **resolved; audited.** `WorkspaceModel`/`ProjectNode` were false positives (the note
-  labels them as former names). The guards were real: they carry a `Guard` suffix. The finding the triage could
-  never have surfaced was the missing browser tier — absence of a subject, not a wrong token.
-- ~~`reservation-conflict-detection.md`~~ — **resolved; audited.** All four were false positives with good
-  reasons: `MapKeyReservation`/`OppositeReservationMap` are EMFStore's upstream names, `ReservationSet` is named
-  because it was *removed*, and `KeyUniqueness` is a record nested in `Reservations`. The real finding was a type
-  the triage could not see: `MultiAttribute`, present in code and absent from the note's table.
-- `workspace-admin-parity.md` — `EncryptedFile`, `Keychain`, `DEFAULT_MAX_BYTES`.
-- `admin-operator-ui.md` — `AccessDenied`.
-- `vellum-rcp-history-browser.md` — `HistoryRowVM`; `vellum-rcp-merge-wizard.md` — `ConflictRowVM`;
-  `vellum-rcp-share-checkout.md` — `ProjectHandle`; `vellum-rcp-index.md` — `RepositoryView`.
+Resolved with real findings (the triage pointed at the right note, for the wrong reason):
+
+- ~~`jsonschema-binding-seam.md` / `emfjson-binding-seam.md`~~ — the rest of the note had *not* kept up with the
+  concession in its Status block, and the sweep found the same claim asserted as fact in the sibling.
+  `MappingReport` is now recorded as owed on both seams rather than described as enforcing anything.
+- ~~`vellum-sdk.md`~~ — `WorkspaceModel`/`ProjectNode` were false positives (the note labels them as former
+  names); the guards were real, and carry a `Guard` suffix. The finding the triage could never have surfaced was
+  the missing browser tier — **absence of a subject, not a wrong token.**
+- ~~`reservation-conflict-detection.md`~~ — all four flags were false positives with good reasons, and the real
+  finding was a type the triage could not see: `MultiAttribute`, present in code and absent from the note's
+  table.
+
+Resolved as false positives, one distinct cause each — worth keeping, because each is a way the method lies:
+
+| Flag | Note | Why it is not a defect |
+|---|---|---|
+| `DEFAULT_MAX_BYTES` | `workspace-admin-parity.md` | **Real and correct.** `LocalBlobCache.DEFAULT_MAX_BYTES` is 64 MiB, exactly as the note says. The index holds *type* declarations; a constant is invisible to it. |
+| `EncryptedFile`, `Keychain` | `workspace-admin-parity.md` | Prose shorthand for the `*CredentialStore` family, all four of which exist. Rewritten as `{EncryptedFile,InMemory,Keychain,EquinoxSecure}CredentialStore` so the names a reader greps are the names in the code. |
+| `AccessDenied` | `admin-operator-ui.md` | The note says `AccessDeniedException`, which exists. The extractor split the token. |
+| `HistoryRowVM` | `vellum-rcp-history-browser.md` | The note labels it, on the same line, `// SKETCHED, NOT BUILT`. |
+| `ConflictRowVM` | `vellum-rcp-merge-wizard.md` | A class in the note's own mermaid `classDiagram` — sketch vocabulary, and already mapped in that note's reconciliation table as having no built equivalent. |
+| `RepositoryView` | `vellum-rcp-index.md` | EMFStore's upstream class (its Browser view), named for comparison. |
+| `ProjectHandle` | `vellum-rcp-share-checkout.md` | Already fixed — the name is no longer in that note. A stale lead, not a stale note. |
+
+So the triage's residual noise came from seven different places: constants, prose shorthand, sub-word
+tokenization, self-labelled sketches, diagram classes, upstream references, and its own staleness. **A
+name-index triage is a reading list whose precision falls to zero exactly as the real findings run out** — the
+last flags cost the most to check and yield nothing, which is the point at which to stop running it rather than
+to keep chasing.

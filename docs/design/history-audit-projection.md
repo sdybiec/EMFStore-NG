@@ -21,9 +21,9 @@ Everything needed is already carried by a `Version`, so the projection is a pure
 domain concepts:
 
 - `Version`: `id`, `branch`, `sequence`, `previous`, **`mergedFrom`** (the second parent of a merge),
-  `hasSnapshot` (`version/Version.java:41-69`);
+  `hasSnapshot` (the accessor block on `version/Version` — `id()` through `hasSnapshot()`);
 - `ChangePackage`: `size()` (op count) and `logMessage()` → `LogMessage(author, Instant timestamp, message)`
-  (`change/LogMessage.java:10`);
+  (`change/LogMessage`, a record of exactly those three components);
 - the **changed element ids**: flatten the operations (composites via `subOperationsStar`) to their
   non-null `modelElementId()`.
 
