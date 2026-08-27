@@ -46,6 +46,7 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) | ✅ | Three audits (cards vs code, options vs each other, note vs code). All seven options now shipped. |
 | [jsonschema-binding-seam.md](jsonschema-binding-seam.md) | ✅ | The Status block was careful; the body had not kept up with it. Central `JsonBinding` code block matched nothing in the repo (every signature differed; `SchemaPath` exists nowhere). `LayeredBinding` presented as the composer — never built. `HalBinding` sat in the chain while Status said "all four … are now built" and listed four without it. `MappingReport` — the design's own answer to its stated failure mode — absent and unacknowledged. |
 | [emfjson-binding-seam.md](emfjson-binding-seam.md) | ✅ | One finding, from the sweep above: claimed `MappingReport` "enforces" the fidelity discipline for the plain-JSON seam, in the present tense, about a type that has never existed. |
+| [vellum-sdk.md](vellum-sdk.md) | ✅ | **The whole browser tier is absent** — 500 lines on "packaging Vellum's client tiers into an SDK" that never mention ADR 0015's `@vellum/client`/`react`/`vue`/`svelte`/`desktop`, while §1 still says Vellum ships the RCP workbench plus the CLI. Not a wrong detail but a confidently incomplete document, which is harder to catch. Scoped explicitly to the Java SDK. Plus: the admission guards are `DeferWhileDirtyGuard`/`IdleOnlyGuard`. Everything else verified accurate, including the full tier map. |
 | [reservation-conflict-detection.md](reservation-conflict-detection.md) | ✅ | One finding: `MultiAttribute` missing from the vocabulary table — `ReservationContributors.standard` returns six contributors, the table listed five. Third instance of "a table describing a set that later grew". Plus the stale `emf/` prefix, swept into three siblings. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
@@ -74,7 +75,7 @@ defect rather than a plan.
 `emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
 `persistence-and-fleet-coordination.md`,
 `rubric-metamodel-grammar.md`, `tier-a-client.md`, `tier-b-buildout.md`,
-`tier-bc-client.md`, `version-format-migration.md`, `vellum-sdk.md`, `vellum-sdk-cookbook.md`,
+`tier-bc-client.md`, `version-format-migration.md`, `vellum-sdk-cookbook.md`,
 `vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
 `vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
@@ -104,8 +105,9 @@ prose already marks as such.
   had *not* kept up with the concession in its Status block, and the sweep found the same claim asserted as fact
   in the sibling. `MappingReport` is now recorded as owed on both seams rather than described as enforcing
   anything.
-- `vellum-sdk.md` — `WorkspaceModel`, `ProjectNode`, `DeferWhileDirty`, `IdleOnly`. The first moved to
-  `repository-clientkit` under ADR 0004; the guards were built under the realtime admission work.
+- ~~`vellum-sdk.md`~~ — **resolved; audited.** `WorkspaceModel`/`ProjectNode` were false positives (the note
+  labels them as former names). The guards were real: they carry a `Guard` suffix. The finding the triage could
+  never have surfaced was the missing browser tier — absence of a subject, not a wrong token.
 - ~~`reservation-conflict-detection.md`~~ — **resolved; audited.** All four were false positives with good
   reasons: `MapKeyReservation`/`OppositeReservationMap` are EMFStore's upstream names, `ReservationSet` is named
   because it was *removed*, and `KeyUniqueness` is a record nested in `Reservations`. The real finding was a type

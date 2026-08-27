@@ -32,6 +32,14 @@ consumer, the CLI. Developers integrating Vellum into their own applications wan
 conflicts, react to live events, all from plain Java, embeddable in a service, a batch job, a desktop app on another
 toolkit, or a test.
 
+> **Scope note — this document is the *Java* SDK.** Since it was written, a second SDK shipped for an entirely
+> different runtime: the offline-first **browser tier** of
+> [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md) — the merge algebra transpiled to JavaScript,
+> `@vellum/client` over OPFS/IndexedDB in a worker, framework adapters `@vellum/react` / `@vellum/vue` /
+> `@vellum/svelte`, and `@vellum/desktop` packaging the whole thing with a jlinked server. Nothing below covers it,
+> and the tier map in §2 is the Java tier map only. Read the two together: the §1 sentence above ("one first-class
+> consumer … plus the CLI") describes the Java side and is no longer true of Vellum as a whole.
+
 **The central finding of this note: most of that SDK already exists.** The clean layering demanded by ADR 0004/0005 has
 already peeled a metamodel-agnostic, SWT-free client out of the workbench. The work is not to *build* an SDK but to
 **package** the existing tiers behind one documented façade, **finish** a handful of stubbed methods, **de-couple** the
@@ -114,7 +122,7 @@ example gallery; the architecture and the low-level path were already in place.
 - **Auth / TLS / session.** `ClientSession` state machine with transparent re-auth, a `CredentialStore` SPI (in-memory
   / encrypted-file / keychain), `Tls.fromKeyStore` → `SSLContext`. All headless already.
 - **Realtime.** Remote commits over SSE (`RepositoryHttpClient.subscribeVersionEvents` → `SseCommitNotifier` →
-  `AutoUpdater` with `DeferWhileDirty`/`IdleOnly` admission), presence over a separate WebSocket
+  `AutoUpdater` with the `DeferWhileDirtyGuard`/`IdleOnlyGuard` admission guards), presence over a separate WebSocket
   (`WebSocketPresenceTransport` → `PresenceRegistry`). Both headless.
 - **Documentation strategy.** Ship the TCK contracts as the behavioural guarantee, a javadoc-first public API, the CLI
   as a worked reference, and a runnable example gallery (§3.3).
@@ -509,3 +517,37 @@ adapters. Every phase of ADR 0011 is complete; the sole remaining open item is t
   generically.
 - **Open:** how much of the RCP `services/*` lifecycle (start/stop/restore) becomes an opinionated SDK bootstrap vs. a
   set of pieces the integrator wires themselves.
+
+## Audited against the code
+
+Read against the reactor per the [audit ledger](design-note-audit-ledger.md). Most of this note holds up
+unusually well for its length: the §2 tier map is accurate (every one of `SyncGateway`, `AclGateway`,
+`HistoryGateway`, `BlobTransport`, `BlobService`, `RemoteCommitNotifier`, `PresenceTransport`,
+`ConnectivityMonitor`, `SyncEngine`, `AutoUpdater`, `ConflictSurface`, `ApiChangeRecorder`,
+`FilesystemWorkspaceStore`, `VellumCli` exists, in the module the map assigns it); the three `vellum-sdk*`
+aggregate poms are in the reactor as §7 describes; `ChangeFidelity.LIVE_RECORDER`/`SNAPSHOT_DIFF` and
+`MetamodelDistribution.Access` are real; and the JPMS module graph really is still the sole deferred item —
+there is not one `module-info.java` in the tree. The names that look like ghosts (`WorkspaceModel`,
+`ProjectNode`, `SyncEngine.Pusher`) are all explicitly labelled as *former* names in the text that uses them,
+which is exactly the discipline this sweep keeps finding missing elsewhere.
+
+**Two findings.**
+
+**An entire product tier is missing.** This note's stated job is "how to package Vellum's existing client tiers
+into a documented SDK", and it does not mention the browser at all — not once, in 500 lines. Since it was
+written, ADR 0015 shipped a second SDK for a different runtime: the merge algebra transpiled to JavaScript,
+`@vellum/client` over OPFS/IndexedDB in a worker, and framework adapters `@vellum/react`, `@vellum/vue`,
+`@vellum/svelte`, plus `@vellum/desktop`. Six npm packages, and §1 still opens "Vellum today ships one
+first-class consumer — the Eclipse RCP Vellum Workbench — plus a thin non-UI reference consumer, the CLI."
+
+This is a different failure from the rest of the sweep, and a worse one. Every other finding has been a
+*detail* going stale — a count, a path, a signature — the kind of thing a careful reader corrects mentally.
+Here the note is accurate about everything it covers and silent about half the subject, so nothing in it reads
+as wrong. **A document is most misleading not where it is incorrect but where it is confidently incomplete**,
+because incompleteness leaves no seam for a reader to catch. Handled by scoping the note explicitly to the Java
+SDK rather than by absorbing the browser tier into it: the two runtimes genuinely warrant separate documents,
+and the honest fix is to say which one this is.
+
+**The admission guards are named wrong.** `DeferWhileDirty`/`IdleOnly` are `DeferWhileDirtyGuard` and
+`IdleOnlyGuard` in `clientkit.realtime`. A reader grepping for either finds nothing — the smallest possible
+defect, and still one that costs someone a search.
