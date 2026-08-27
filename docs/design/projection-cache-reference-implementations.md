@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** proposed (nothing here is built; this note argues what to build and what not to) ·
+**Status:** phase 1 built; phases 2–5 proposed ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -147,8 +147,10 @@ then serve as regression guards on cost, not just as one-off measurements.
 
 Phased, each phase independently useful:
 
-1. **A `ProjectionCache` seam plus `ProjectionCacheContract`** in `repository-clientkit-testkit`, with
-   rebuild-equivalence as its central test. Neutral where the seam allows.
+1. ~~**A `ProjectionCache` seam plus `ProjectionCacheContract`**~~ — **built.**
+   `clientkit/projection/ProjectionCache.java` is the seam;
+   `clientkit/testkit/{ProjectionCacheContract,RebuildingProjectionCache}.java` are the contract and the oracle it
+   compares against. See §"What phase 1 settled" below.
 2. **`VersionKeyedMemo`** in `repository-clientkit` — option B, contract-conformant.
 3. **`LiveEmfProjection`** in `repository-clientkit-emf` — option D, built on the follower's lock discipline, with a
    `verify()` rebuild-and-compare and a sampling mode.
@@ -165,12 +167,39 @@ kit, and the seam between them is undefined and unversioned. Promoting the follo
 not a follow-up, and it is the part of this proposal with real API-design content: what a follower exposes to a
 projection (a version stamp, a read accessor, an apply hook) is the actual interface being committed to.
 
-## Open questions
+## What phase 1 settled
 
-- **Does the seam cover both groups?** A query memo and a typed projection are different enough that one interface
-  may be a false economy. Worth resolving against a draft of `ProjectionCacheContract` before writing either
-  implementation.
-- **Should `verify()` be a seam method or a test-only affordance?** Production sampling argues for the seam;
-  keeping the interface small argues against.
+Building the seam answered the first two open questions, and writing the contract is what answered them — both
+looked like matters of taste until there was a test to satisfy.
+
+**One seam covers both groups.** A version-keyed memo and a live typed projection are both *a value derived from
+(replica, version)*, and both fail the same way: by not corresponding to the replica. `ProjectionCache<T>` is
+generic in the derived value, so a memo over a neutral query and an EMF resource implement the same four methods
+from different modules. A memo over several queries is several caches, one per query — not a reason to widen the
+interface.
+
+**`verify()` belongs on the seam.** The argument that settled it is that a stateful implementation which cannot
+answer "am I still correct?" is one whose failure mode is a wrong answer served indefinitely. Answering is part of
+being an implementation, not part of being tested, and production sampling needs it on the interface. Rebuilding
+implementations return empty and say why in one line.
+
+The safeguard against that becoming a rubber stamp is that the contract **does not consult `verify()`** when
+checking correctness — it compares against an independent derivation. `DriftDetectionTest` pins both halves: a
+cache that silently drops deletes fails the contract, and so does one that drops deletes *and* claims in
+`verify()` to be fine.
+
+**The contract is fault-injection tested**, which is the part that makes it worth extending. A conformance contract
+every implementation passes proves nothing until it has been watched failing on one that deserves to, so the
+testkit ships a deliberately-wrong cache — correct for attributes, creates and references, quietly wrong for
+deletes — and asserts the oracle catches it. Same discipline the Tier WA torture harness applies to its shrinker.
+
+**One hook the neutral contract cannot supply itself:** `assertProjectionsEqual`. A neutral query result compares
+with `equals`; an EMF `Resource` does not, so the EMF binding in phase 3 must override it with a structural
+comparison. That is the one place this contract admits it does not know what equality means for a typed projection.
+
+## Still open
+
 - **Does the browser tier want any of this?** The neutral options are transpilable in principle; nothing in the
-  browser tier asks for them yet, and speculative J2CL surface is a cost.
+  browser tier asks for them yet, and speculative J2CL surface is a cost. `ProjectionCache` names only core types,
+  so the option stays open without being taken.
+- **Where does the follower's lock discipline live?** Unchanged and now blocking phase 3 — see above.
