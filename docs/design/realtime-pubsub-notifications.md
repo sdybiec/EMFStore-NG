@@ -1,19 +1,27 @@
 # Design note — Real-time pub/sub for version-event delivery
 
-**Status:** sketch / proposal (not built) · **Scope:** a fleet-capable, client-facing pub/sub binding for
+**Status:** **partly built** — the client edge shipped, the fleet bridge did not. `GET /projects/{p}/events`
+is live and READ-gated in `RepositoryHttpServer` (phase 2), the client kit consumes it via `SseCommitNotifier`,
+and `ReadOnlyFollowerTour` exercises it against a real server. `DbTailNotificationTransport` (phase 1) is still
+a sketch, and phases 3–5 are open; see §"What shipped, and what did not". ·
+**Scope:** a fleet-capable, client-facing pub/sub binding for
 `NotificationTransport` that pushes "your project advanced" hints in real time, so clients pull promptly
 instead of polling on a timer · **Related:** spec §7.2 (update), §14.5 (notifications, audit); companions
-`docs/design/persistence-and-fleet-coordination.md`, `docs/design/history-audit-projection.md`.
+`docs/design/persistence-and-fleet-coordination.md`, `docs/design/history-audit-projection.md`,
+`docs/design/read-only-model-followers.md` (the pattern that consumes this).
 **Grounded in** `event/{NotificationTransport,VersionEvent,InMemoryNotificationTransport}.java`,
-`server/RepositoryService.java:51,164`, `client/SynchronizationController.java:74-92`,
-`transport/{RepositoryHttpServer,SnapshotStreamServlet}.java`.
+`server/RepositoryService.java:126` (`withNotifications`) and `:379-380` (the best-effort publish after append),
+`client/SynchronizationController.java:151` (`update`),
+`transport/http/server/RepositoryHttpServer.java:891-921` (the shipped SSE endpoint),
+`transport/hessian/server/SnapshotStreamServlet.java`.
 
 ## The seam already exists — and its semantics are the design
 
 `NotificationTransport` (`event/NotificationTransport.java`) is exactly this facility:
 `subscribe(projectId, listener)` + `publish(event)`, with `InMemoryNotificationTransport` as the single-JVM
-binding and a best-effort `publish` from `RepositoryService.commit` after a successful append
-(`RepositoryService.java:164`). Its contract states the load-bearing decision outright:
+binding — still the only shipped implementation — and a best-effort `publish` from `RepositoryService.commit`
+after a successful append (`RepositoryService.java:379-380`). Its contract states the load-bearing decision
+outright:
 
 > best-effort hints — clients still pull via `update`, which remains authoritative … production binding is
 > WebSocket/SSE via the gateway.
@@ -22,7 +30,7 @@ Two consequences drive everything below:
 
 - **The event is a pointer, not the truth.** `VersionEvent(projectId, branch, version)` says "project
   advanced to vM." The authoritative path stays pull: `SynchronizationController.update` = `headOf` +
-  `getChanges` + integrate (`client/SynchronizationController.java:74-92`).
+  `getChanges` + integrate (`client/SynchronizationController.java:151`).
 - **Correctness never depends on delivery.** Because a lost, reordered, or coalesced hint is reconciled by
   the next pull, the pub/sub layer can be far cheaper than an at-least-once durable bus — that single fact
   simplifies fan-out, ordering, backpressure, and resumability all at once.
@@ -61,6 +69,15 @@ sequenceDiagram
    log **is** the durable, ordered event source; the "bus" is nodes tailing it. Vendor-neutral, reuses the
    fleet story. Latency = poll interval (~100–500 ms). On Postgres, swap the tail for `LISTEN/NOTIFY` on a
    per-project channel to make it push with no extra service.
+
+   > **This recommendation was taken — twice, for other payloads.** `JdbcAdminEventBus` and
+   > `JdbcPresenceRelay` both implement exactly this shape: append to a shared table, per-node tail poller,
+   > fan to local subscribers, retention pruning, origin filtering so the publishing node follows the same
+   > path as everyone else. `JdbcPresenceRelay`'s javadoc says outright that it *"is the exact shape of
+   > `JdbcAdminEventBus`"*. Version events would be the third payload on a pattern with two working
+   > implementations — and the most forgiving of the three, because a lost hint is a latency event by
+   > construction. That is the strongest argument this ranking could have, and it arrived after the ranking
+   > was written.
 2. **External broker (Redis / NATS pub/sub).** `publish` → topic per project; every node subscribes and
    re-fans to its local sockets. Lower latency, one more dependency. Best-effort semantics mean Kafka-grade
    durability is unnecessary — the version log already is the durable log.
@@ -72,12 +89,19 @@ sequenceDiagram
 Version hints are **one-way** (server→client); the client's writes already go over the JSON/HTTPS command
 API. That asymmetry picks the transport:
 
-- **SSE (Server-Sent Events) — the fit.** Unidirectional, plain HTTP over the existing
+- **SSE (Server-Sent Events) — the fit, and what shipped.** Unidirectional, plain HTTP over the existing
   `RepositoryHttpServer` gateway (which already streams NDJSON in `SnapshotStreamServlet` — the same
-  chunked-response machinery), auto-reconnect with `Last-Event-ID` set to the last version seen (free
-  resumability), trivial to fan a coalesced "head → vM" into.
-- **WebSocket** — deferred; only warranted if a future feature is genuinely bidirectional (presence,
-  cursors). Version events don't need it.
+  chunked-response machinery), trivial to fan a coalesced "head → vM" into.
+  *`Last-Event-ID` was the sketch's answer to resumability and it was never built:* the shipped endpoint emits
+  no `id:` line and nothing reads the header. It does not need to. Recovery comes from the client pulling from
+  its own base — the argument under §"Resumability is free" — and the follower note reports measuring exactly
+  that: after an outage it was the reconcile poll, not the push channel, that brought the replicas back. Emit
+  `id:` if you want a faster warm reconnect; do not rely on it for correctness, and do not describe it as what
+  makes recovery work.
+- **WebSocket** — *no longer deferred.* The condition stated here was "only warranted if a future feature is
+  genuinely bidirectional (presence, cursors)", and that feature arrived: presence ships over a WebSocket
+  channel with cursors, per-element granularity and a cross-node relay. Version events still do not need it,
+  which is the part of this bullet that held.
 - **Long-poll** — the universal fallback for hostile networks, and note the existing `update` poll already
   *is* a degenerate long-poll, so it is the always-available floor.
 
@@ -99,17 +123,28 @@ API. That asymmetry picks the transport:
   `commit_latch`-serialized critical section (a slow subscriber must not add commit latency — the same
   off-the-critical-path rule as the CQRS projection). Per-connection bounded queues with
   drop-oldest-and-coalesce on overflow; safe because pull reconciles.
+
+  > **Neither half of that is true of what shipped.** `InMemoryNotificationTransport` dispatches
+  > *synchronously on the committing thread*, and `RepositoryHttpServer.connectEvents` registers a plain
+  > unbounded `LinkedBlockingQueue` and offers into it with no bound and no coalescing. Events are small
+  > pointers, so it is slow-burn rather than sharp, but a wedged follower accumulates without limit and a
+  > large follower count taxes the one thing Vellum cannot scale. This is the rule's home document; the
+  > follower note has been carrying the discrepancy alone. See §"What shipped, and what did not".
 - **Resumability is free — no durable per-subscriber mailboxes.** The version log is the backlog and pull is
   the recovery. On (re)connect, hand the client the current head (or it presents its last-seen version) and
-  it pulls from its known base; a dropped SSE connection self-heals via `Last-Event-ID`. No per-client
-  durable queues are built.
+  it pulls from its known base. No per-client durable queues are built. *An earlier draft credited
+  `Last-Event-ID` with the self-healing; it is unbuilt, and the pull is what does it — which is the stronger
+  claim anyway, since it holds even when the push channel is down entirely.*
 - **Topic granularity = project (or project+branch).** Per-project fan-out is small (a few collaborators);
   the scale axis is *many projects*, so index subscriptions by project and fan only to interested local
   connections.
 
 ## Binding sketch
 
-A fleet `NotificationTransport` implementation plus an SSE endpoint on the gateway:
+A fleet `NotificationTransport` implementation plus an SSE endpoint on the gateway. **The second half of this
+sketch shipped and the first did not** — read the `DbTailNotificationTransport` block as a plan and the gateway
+block as a near-description of `RepositoryHttpServer.streamVersionEvents`, which differs in one respect: it does
+not emit `id:` / honour `Last-Event-ID`.
 
 ```text
 DbTailNotificationTransport implements NotificationTransport:
@@ -145,16 +180,52 @@ subscribers.
   ACL-gated pull path.
 - **Not on the commit critical section.** The only commit-path code is the pre-existing best-effort
   `publish`; the cross-node bridge is a separate tailer, off the latch.
-- **Not presence/awareness.** Cursors and who's-online are a separate ephemeral channel (a later WebSocket
-  feature), out of scope for version-event delivery.
+- **Not presence/awareness.** Cursors and who's-online are a separate ephemeral channel, out of scope for
+  version-event delivery. *That channel is no longer "later": presence ships over its own WebSocket endpoint
+  with cursors, per-element granularity, READ-gated handshakes and a cross-node relay. The scope boundary
+  drawn here held — the two never merged — but it is a boundary between two built things now, not between a
+  built thing and a plan.*
 
 ## Phasing
 
 1. Implement `DbTailNotificationTransport` (tail the shared `versions` by `seq`, reusing the history-audit
    `seq` column) and wire it via `withNotifications`; keep `InMemoryNotificationTransport` for single-node.
-2. Add the SSE endpoint to `RepositoryHttpServer` (same streaming machinery as `SnapshotStreamServlet`),
-   authorizing `subscribe` like a checkout and emitting `Last-Event-ID`.
+   — **not built.** Two working templates now exist; see the fan-out ranking above.
+2. ~~Add the SSE endpoint to `RepositoryHttpServer`~~ — **built**, at `GET /projects/{p}/events`, on the same
+   chunked-response machinery, authorizing READ before the stream is held. It does **not** emit `Last-Event-ID`
+   and does not need to; see §"The client edge".
 3. Coalesce-to-head per connection; async, bounded, drop-oldest; verify commit latency is unaffected.
-4. Drop live subscriptions on READ revocation.
+   — **not built**, and the shipped endpoint does the opposite on both counts (unbounded queue, synchronous
+   dispatch on the committing thread). The highest-value item on this list for anyone running many followers.
+4. Drop live subscriptions on READ revocation. — **not built for version events**, and it is built next door:
+   presence severs its socket when READ is revoked (`PresenceEndpoint`, `RepositoryPresenceAuthorizer`), while
+   the SSE stream authorizes once at connect and never re-checks. What leaks is a pointer, not content, but
+   the asymmetry between the two channels is the thing to fix.
 5. Optional: swap the tail for Postgres `LISTEN/NOTIFY`, or a Redis/NATS broker, if poll latency proves too
-   high. Defer WebSocket until a bidirectional (presence) feature needs it.
+   high. ~~Defer WebSocket until a bidirectional (presence) feature needs it.~~ — that feature arrived and
+   took the WebSocket; version events stayed on SSE, which is the outcome this note predicted.
+
+## What shipped, and what did not
+
+Written after auditing this note against the code. The short version: **the client edge is real and the fleet
+bridge is not**, and the status line said "not built" for both.
+
+| the note says | reality |
+|---|---|
+| SSE endpoint, READ-gated (phase 2) | **Built.** `RepositoryHttpServer.streamVersionEvents`, authorized via `headOf` before the stream is held, `: ping` heartbeat on a 20-second poll, `data:` frames per commit. Consumed by `SseCommitNotifier` and exercised in `ReadOnlyFollowerTour`. |
+| `Last-Event-ID` resumability | **Not built**, and not needed — the client pulls from its own base. This note credited it twice for recovery that the reconcile poll actually performs. |
+| `DbTailNotificationTransport` (phase 1) | **Not built.** `InMemoryNotificationTransport` is still the only implementation, so events remain single-JVM. |
+| bounded, coalescing, async per-connection queues (phase 3) | **Not built**, and inverted: an unbounded `LinkedBlockingQueue` fed by a synchronous dispatch on the committing thread. |
+| drop subscriptions on READ revocation (phase 4) | **Not built for version events**; built for presence. |
+| "presence is a later WebSocket feature" | Presence shipped in full — WebSocket, cursors, per-element granularity, cross-node relay. |
+| DB-tail ranked first for fan-out | Vindicated: `JdbcAdminEventBus` and `JdbcPresenceRelay` both implement it. |
+
+**Every code citation in the header had rotted**, which is worth recording because the sibling
+[read-only-model-followers.md](read-only-model-followers.md) was audited the same way and all eight of its
+citations held. `SynchronizationController.java:74-92` was cited as `update()`; it is the constructor tail and
+the ADR-0013 conformance-gate javadoc, and `update()` is at `:151` — which the follower note cites correctly.
+`RepositoryService.java:164` was cited as the best-effort publish; line 164 is a javadoc terminator and the
+publish is at `:379-380`. The difference between the two notes is not care taken at the time — it is that one
+describes code that kept being edited under it while the note stood still, and the other describes code that
+was itself written to match the note. The quoted `NotificationTransport` contract text, by contrast, is still
+verbatim correct: a quote survives refactoring in a way a line number does not.
