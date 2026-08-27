@@ -4,7 +4,6 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.projection.GuardedReplica;
 import com.humanfactor.emf.repository.clientkit.projection.ProjectionCache;
-import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdater;
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;

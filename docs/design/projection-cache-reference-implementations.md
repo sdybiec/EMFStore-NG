@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–6 built; **all seven options shipped** (A–F and D+F); three audits run — cards vs code, options vs each other, and this note vs the code ·
+**Status:** phases 1–6 built; **six of the seven options are classes** and the seventh is A, the guarded replica itself (the published page's framing — keep the two agreeing); three audits run — cards vs code, options vs each other, and this note vs the code ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),

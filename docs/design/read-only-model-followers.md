@@ -1,6 +1,6 @@
 # Design note — Read-only model followers
 
-**Status:** built (the pattern ships; this note names it) · **Scope:** how an application serves high-volume,
+**Status:** built (the pattern ships; this note names it); audited against the code, see §"Audited against the code" · **Scope:** how an application serves high-volume,
 near-realtime reads of a model stored in Vellum — what it costs, where the ceilings are, and why the CQRS
 projection is not the answer to this question · **Related:** [history-audit-projection.md](history-audit-projection.md)
 (the projection this note argues you do *not* need here), [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md),
@@ -100,9 +100,18 @@ projects."* Many followers on one project is the opposite shape. Nothing breaks;
 The read path is lock-free over an append-only store, so `resolve`/checkout/history/`getChanges` fan out across read
 replicas, and replication lag is safe because a replica shows an *older* head, never a wrong one
 ([../chaos-and-replicas.md](../chaos-and-replicas.md)). But the split is at the **service** level, and the
-notification bus is in-process only. A read-service instance over a replica serves `getChanges` fine and will never
-learn that a commit happened. **The missing piece for scale-out is the fleet notification transport
-(`DbTailNotificationTransport`, a sketch), not the CQRS projection.**
+notification bus is in-process only: `InMemoryNotificationTransport` is still the only shipped
+`NotificationTransport`, so a read-service instance over a replica serves `getChanges` fine and will never learn
+that a commit happened. **The missing piece for scale-out is a fleet notification transport, not the CQRS
+projection.**
+
+*And it is a smaller piece than it was.* `DbTailNotificationTransport` is still only a sketch, but the shape it
+would take now ships twice for other payloads: `JdbcAdminEventBus`, and `JdbcPresenceRelay` — whose javadoc says
+outright that it *"is the exact shape of `JdbcAdminEventBus`"*. Both append to a shared table and run a per-node
+tail poller that fans rows to local subscribers, with retention pruning and origin filtering. Version events are a
+third payload for a pattern with two working implementations, and — being pointers whose loss is a latency event
+rather than a correctness one (§"Why the read side is cheap", consequence 3) — they are the most forgiving payload
+of the three.
 
 ### Two smaller ones
 
@@ -235,8 +244,13 @@ SSE, serve that node's read traffic locally. Vellum then sees *N* long-lived con
 commit, where *N* is your node count — not your request rate. Reads become memory-speed and stop crossing the
 network at all.
 
-This is what the RCP workbench already is, minus the editor. The headless version is `AutoUpdater` + `SyncGateway`
-+ a `ModelMapper`, which is small precisely because the kit was factored for it.
+This is what the RCP workbench already is, minus the editor — but **do not build the headless version out of
+`AutoUpdater`**. An earlier draft of this section recommended exactly that (`AutoUpdater` + `SyncGateway` + a
+`ModelMapper`), which contradicts §"This is a property of how the lock is scoped" seventy lines above and would
+cost you the ~24× stall that section measures: `AutoUpdater` applies through an `UpdateGuard` wrapped around the
+whole of `update()`, so the fetch ends up inside the lock. The pieces you want are `GuardedReplica` (the lock
+discipline), a `SyncGateway` for the transport and a `ModelMapper` if consumers need EMF — which is what the
+shipped `ModelFollower` is, and it is small precisely because the kit was factored for it.
 
 If consumers are numerous and cannot each hold a model, put a **read tier** in front: read-replica-backed read
 services for checkout/history/`getChanges`, writes on the primary, and a small number of followers feeding whatever
@@ -265,8 +279,9 @@ All three are smaller than building the projection:
    specifies this; the code does not do it.
 2. **Set the worker pool and shed cap from an explicit follower budget**, or move the SSE endpoint off the
    pooled-thread model. Today an open stream costs a thread *and* a shedder permit for its whole life.
-3. **Build the fleet notification transport** if followers must attach to read replicas. This is the only genuine
-   blocker to scaling followers beyond one node's event fan-out.
+3. **Carry version events on a fleet transport** if followers must attach to read replicas. Still the only genuine
+   blocker to scaling followers beyond one node's event fan-out — but no longer a from-scratch design: point a
+   `NotificationTransport` at the DB-tail pattern `JdbcAdminEventBus` and `JdbcPresenceRelay` already implement.
 
 ## When you would actually want the projection
 
@@ -329,11 +344,20 @@ model, the same single-operation commits. See
 [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) for what each cache
 guarantees and why the tour asserts counts rather than durations.
 
-Four of the seven caching options are now shipped classes rather than prose: `VersionKeyedMemo` (B) and
-`RebuildingProjectionCache` (C) in `repository-clientkit`, `LiveEmfProjection` (D) in `repository-clientkit-emf`,
-and `IncrementalProjection` — the `derive`/`fold` base class that makes an option-E index about twenty lines and
-makes its rebuild-and-compare check mandatory rather than advisory. Register any of them with
-`GuardedReplica.registerNew`, which builds and subscribes in one step so no span can land in between.
+**All seven caching options are now shipped classes rather than prose.** In `repository-clientkit`:
+`VersionKeyedMemo` (B), `RebuildingProjectionCache` (the neutral derive-on-read mechanism), `BufferedProjection`
+(F), `BufferedIncrementalProjection` (D+F), and `IncrementalProjection` — the `derive`/`fold` base class that makes
+an option-E index about twenty lines and makes its rebuild-and-compare check mandatory rather than advisory. In
+`repository-clientkit-emf`: `LazyEmfProjection` (C), `LiveEmfProjection` (D), `BufferedEmfProjection` (F) and
+`BufferedIncrementalEmfProjection` (D+F). Option A is the replica itself. Register any of them with
+`GuardedReplica.registerNew`, which builds and subscribes in one step so no span can land in between — except D+F,
+which carries per-buffer locks and must be read through its own `read(...)`.
+
+*Note the labelling.* An earlier version of this paragraph called `RebuildingProjectionCache` "option C". It is the
+metamodel-neutral mechanism option C is built from; C itself is `LazyEmfProjection`, which composes it and supplies
+the EMF materialization. That distinction was raised and corrected in
+[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) §"What phase 5
+settled" — and this note, which had the same error in the same words, was not updated at the time.
 
 **The benchmarks**
 
@@ -351,6 +375,41 @@ makes its rebuild-and-compare check mandatory rather than advisory. Register any
 - **`RepresentationMemoryBenchmark`** — what each representation costs resident, which is what the multi-copy
   caching options have to be budgeted against.
 
+## Audited against the code
+
+Run after the same exercise on
+[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md), which turned up
+three internal inconsistencies there. The result here is lopsided in an instructive way: **every mechanical
+citation held, and the prose contradicted itself twice.**
+
+**What held.** All eight file-and-line citations still land on exactly what this note says they do —
+`SynchronizationController:151` (`update()`) and `:169-176` (the `applyRaw` replica guarantee),
+`RepositoryHttpServer:900-912` (the 20-second SSE poll), `:349` (the fixed worker pool), `:516`/`:529` (the
+load-shedder permit acquired and released around the whole dispatch, which is what makes the "every open stream
+permanently consumes a permit" claim true), `:925-935` (the unbounded per-connection queue), and
+`VersioningEngine:82-105` (the per-project read/write lock). So did `FollowerDelayProbe`'s 5,000 elements and
+4,000 operations, its `Project.copy()` measurement, `GuardedReplica.Stats.maxFetchMicros()`/`maxApplyMicros()`,
+the `-Dshape=` and `-Dmode=NONE|RESIDENT|MAINTAINED` benchmark flags, the absence of a re-checkout cutover in
+`ModelFollower`, and `DbTailNotificationTransport` existing only as a sketch in two design notes. Line numbers are
+the thing you would expect to rot; they did not.
+
+**What did not.**
+
+| where | what was wrong |
+|---|---|
+| §"The recommended architecture" vs §"This is a property of how the lock is scoped" | The lock section says a follower **must not** use `AutoUpdater`, because it applies through an `UpdateGuard` wrapped around the whole of `update()` and puts the fetch inside the lock — the mistake that section measures at ~90 ms against 3.7 ms. Seventy lines later the architecture section recommended "`AutoUpdater` + `SyncGateway` + a `ModelMapper`" as the headless follower. The shipped `ModelFollower` sides with the first, and its own code comment explains why. |
+| §"The runnable proof" vs §"Caching a follower" | "Four of the seven caching options are now shipped classes rather than prose" and, thirty lines later, "None of the options below is implemented as reusable code today." Both were also stale: all seven now ship. |
+| §"The runnable proof" | The same list labelled `RebuildingProjectionCache` as "option C". It is the neutral mechanism C is built from; C is `LazyEmfProjection`. **That exact error was found and corrected in the projection note's phase 5, in the same words — and this note, which carried a copy of it, was not touched.** |
+| §"Reads scale horizontally" and gap 3 | Called the fleet notification transport a sketch and "the only genuine blocker", as though the pattern did not exist. `JdbcAdminEventBus` and `JdbcPresenceRelay` both ship it — append to a shared table, per-node tail poller, retention pruning, origin filtering — and the second says in its javadoc that it is the exact shape of the first. The gap is a payload, not a design. |
+| `ModelFollower` | Imported `AutoUpdater` and referenced it only inside `//` comments. The note's claim that a follower does not use it was right; the import file said otherwise. |
+
+**The pattern, now seen in two documents.** Every finding is an internal inconsistency — two statements in one
+document, or in two documents describing one system, that cannot both be true. None is catchable by a test, a
+contract or a compiler, because none of those reads prose. The one new wrinkle here is the option-C mislabel: it
+was *already found and fixed*, in a sibling note, by an earlier audit — and fixing it in one place did not fix it
+in the other, because nothing knew the two documents shared the claim. A correction is only as wide as the search
+that follows it.
+
 ## Caching a follower
 
 If reads outgrow a plain walk of the replica, the options and their measured costs are laid out in
@@ -358,9 +417,10 @@ If reads outgrow a plain walk of the replica, the options and their measured cos
 pipeline, with the data flow each one changes. Start with a version-keyed memo: versions are immutable and the
 follower's stamp is monotone, so invalidation costs nothing.
 
-Everything beyond that depends on a question worth asking before reading any of the numbers. None of the options below is
-implemented as reusable code today — [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md)
-proposes which of them should be, and what an adopter needs beyond the implementation itself.
+Everything beyond that depends on a question worth asking before reading any of the numbers. Every option below
+now ships as a class against one seam and one conformance contract —
+[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) records what each
+one guarantees, what an adopter needs beyond the implementation, and what three audits of that work turned up.
 
 ### First: does your metamodel contain a feature map?
 
