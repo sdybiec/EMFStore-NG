@@ -270,26 +270,14 @@ which shape the access pattern really has before spending anything.
 
 ## The runnable proof
 
-`vellum-sdk-emf-sample` carries both halves:
+`vellum-sdk-emf-sample` carries the follower, a tour that exercises it against a real server, and the benchmarks
+behind every number quoted here.
+
+**The follower and its tour**
 
 - **`ModelFollower`** — the follower itself: one checkout, a direct subscription to the version-event stream, a pull
   that fetches off-lock and replays under the write lock, a periodic reconcile that swallows transport failures, and
   a `read(Function<Project,T>)` accessor with counters (including the fetch/replay high-water marks above).
-- **`FollowerDelayProbe`** — the diagnostic behind §"What delays consumers see". Run it with your own model size,
-  span size, network and datastore; the committed numbers are loopback figures and will not be yours.
-- **`FeatureMapCostBenchmark`** — localizes the feature-map cost that motivates the caching question: the same
-  appends applied through the neutral algebra and against a live EMF model, the cost of rebuilding an EMF
-  projection instead, and whether coalescing helps (it does not). Vellum's replay is flat at any map size; EMF's
-  grows with it, by roughly 450× at 16,000 entries.
-
-## Caching a follower
-
-If reads outgrow a plain walk of the replica, the options and their measured costs are laid out in
-[**Where the Cache Goes**](../published/where-the-cache-goes.html) — six places a cache can attach to the follower
-pipeline, with the data flow each one changes. The short version: the expensive thing about large feature maps is
-*EMF's* representation, not Vellum's replay, so keep the neutral model authoritative and treat any typed view as a
-projection you rebuild rather than one you maintain. Start with a version-keyed memo — versions are immutable and
-the follower's stamp is monotone, so invalidation costs nothing.
 - **`ReadOnlyFollowerTour`** — three followers (search indexer, reporting, catalog API) against a real loopback
   server, asserting: replicas converge over push; a read burst causes round-trips bounded by the *reconcile
   cadence* rather than the read count; a commit costs a delta not a model; **reads keep answering after the server
@@ -319,3 +307,81 @@ are not a performance claim; the *ratio* is the structural property, and the tes
 Which channel wins the recovery race also varies: the reconcile interval is 250 ms and the SSE reconnect backoff is
 usually slower, so the safety-net poll typically gets there first. Either outcome is correct — that is what having
 two channels, only one of them authoritative, buys.
+
+**The benchmarks**
+
+- **`FollowerDelayProbe`** — the diagnostic behind §"What delays consumers see". Run it with your own model size,
+  span size, network and datastore; the committed numbers are loopback figures and will not be yours.
+- **`FeatureMapCostBenchmark`** — the feature-map cost that motivates the caching question, on the Extended
+  Library: the same appends through the neutral algebra and against a live EMF model, the cost of rebuilding the
+  projection instead, and whether coalescing helps (it does not). **This is a deliberate worst case** — see
+  §"Caching a follower" before generalising from it.
+- **`TypicalModelCostBenchmark`** — the same comparisons against `models/typical.ecore`, an ordinary metamodel with
+  no feature maps. This is the one to read first if your metamodel has no model groups or mixed content.
+- **`BufferedProjectionCeilingBenchmark`** — drives a lockstep double-buffered projection to saturation and watches
+  the queue diverge. `-Dshape=featuremap|typical` selects which feature carries the churn;
+  `-Dmode=NONE|RESIDENT|MAINTAINED` selects whether the neutral replica is held and updated alongside it.
+- **`RepresentationMemoryBenchmark`** — what each representation costs resident, which is what the multi-copy
+  caching options have to be budgeted against.
+
+## Caching a follower
+
+If reads outgrow a plain walk of the replica, the options and their measured costs are laid out in
+[**Where the Cache Goes**](../published/where-the-cache-goes.html) — seven places a cache can attach to the follower
+pipeline, with the data flow each one changes. Start with a version-keyed memo: versions are immutable and the
+follower's stamp is monotone, so invalidation costs nothing.
+
+Everything beyond that depends on a question worth asking before reading any of the numbers.
+
+### First: does your metamodel contain a feature map?
+
+A feature map is how EMF represents an XSD model group or mixed content — an `EFeatureMapEntry` attribute, usually
+with a `kind=group` annotation, with member references delegating to it. `Library.people` in the Extended Library is
+one, which is why it was chosen to stress this. **Most metamodels do not have one**, and the difference is not a
+detail:
+
+| | feature map (`Library.people`) | ordinary containment list (`Catalog.entries`) |
+|---|---|---|
+| Replay, EMF ÷ neutral | up to **450×**, and growing with model size | **1.0–2.5×**, flat in model size |
+| Realistic mixed change package | ~93 µs per operation | **0.4–0.7 µs** per operation |
+| Double-buffered projection ceiling | 3,600–4,500 ops/sec | **168,000–190,000 ops/sec** |
+| Full rebuild (`toResource`) | ~43 µs per element (1,370 ms at 32k) | **~2 µs** per element (63 ms at 32k) |
+
+EMF's `FeatureMap.add` maintains containment and inverse state *and* translates a group index into a per-member
+index on every entry; an `EList` append is an array append and an indexed insert is an array copy. That single
+difference is the whole 40× on the ceiling.
+
+### If it does not — keep one live projection and stop
+
+At sub-microsecond per operation, keeping a typed EMF view in step with each commit is not a cost worth engineering
+around. Hold one live projection, update it in the same write-locked replay that advances the replica, and spend
+your attention on the lock discipline instead.
+
+Two corollaries, both of which invert advice that the feature-map numbers supported:
+
+- **Rebuilding per version is the expensive option here, not the safe one.** `toResource` costs O(model) whatever
+  the commit contained — 63 ms at 32,000 elements — against 0.3 ms to replay a 500-operation package. Incremental
+  wins by more than two orders of magnitude, and the crossover is a change package of roughly 100,000 operations.
+- **The derived member-view trap does not apply.** Member views (`Library.writers` over the `people` group) are
+  O(n) for indexed access *and* for `size()`, so an indexed loop over one is quadratic. A metamodel without groups
+  has no member views to index badly.
+
+### If it does — the option set earns its keep
+
+Then the ceiling is real, and the published page is the guide: pick by commit rate rather than by model size, keep
+the neutral model authoritative, and treat the typed view as something you rebuild rather than something you
+maintain. Options C, F and D+F all exist to dodge a cost that only exists here.
+
+### What does not depend on the metamodel
+
+The structural properties of the follower are unchanged either way, and they decide as much as throughput does: the
+write lock scoped to the replay and not the fetch (§"This is a property of how the lock is scoped"), the
+staleness-versus-stall split (§"What delays consumers see"), the catch-up cliff (§"The catch-up cliff"), and the
+fact that a rebuild or a copy holds two projections at once, so the peak is what to budget rather than the steady
+state. A live projection updated under the write lock still stalls readers for the length of the replay. On an
+ordinary metamodel that replay is simply much shorter.
+
+The one number here that is *not* shape-independent and is quoted as though it were: `RepresentationMemoryBenchmark`
+puts an EMF projection at roughly 0.7× the neutral replica, measured on the feature-map shape, where the EMF side
+carries a map entry per element. A model spreading its elements across ordinary containment references has a
+different constant. Re-run it against your own metamodel before sizing a multi-copy option.

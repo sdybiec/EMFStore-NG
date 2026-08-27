@@ -185,8 +185,11 @@ same six-point structural contract (identity, type, features, containment, order
 - **[read-only-model-followers.md](read-only-model-followers.md)** — serving high-volume, near-realtime reads of a
   model without the CQRS projection: check out once and tail the deltas. The cost model, the per-node follower
   ceilings (a thread *and* a shedder permit per open event stream), the lock-vs-snapshot choice for serving reads,
-  and why pull staying authoritative is what makes a dropped stream a non-event. Runnable companion:
-  `ModelFollower` / `ReadOnlyFollowerTour` in `vellum-sdk-emf-sample`.
+  and why pull staying authoritative is what makes a dropped stream a non-event. Ends with the caching decision,
+  which branches on one question about your metamodel: with a feature map, keeping a typed EMF view in step costs
+  ~93 µs per operation and the option set earns its keep; without one, 0.4–0.7 µs, and a single live projection is
+  the whole answer. Runnable companion: `ModelFollower` / `ReadOnlyFollowerTour` in `vellum-sdk-emf-sample`, with
+  `TypicalModelCostBenchmark` and `BufferedProjectionCeilingBenchmark -Dshape=` behind that split.
 - **[presence-websocket-channel.md](presence-websocket-channel.md)** — the server-side WebSocket channel for
   presence: the READ-gated endpoint, the hub/relay, and the per-element/character location frames behind the
   "also here" co-editing decoration.
