@@ -62,6 +62,8 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [tier-b-buildout.md](tier-b-buildout.md) | ✅ | Every artefact exists and the `editsession.server` package note is accurate. Stale `transport/` paths for `EditViewHttp{Server,Client}` (the note's package-note block covers `editsession` only), and a sentence spliced mid-edit (". and a self-contained…"). |
 | [tier-bc-client.md](tier-bc-client.md) | ✅ | One stale path: `transport/http/AdminHttpServer` → `transport/http/server/`. Everything else verified, including both distinct `RepositoryGateway` classes. |
 | [version-format-migration.md](version-format-migration.md) | ✅ | **No findings.** `FORMAT_1`/`FORMAT_2` match the codec exactly, all three golden fixtures exist, and its "there is no `FORMAT_3`" is deliberate and correct. |
+| [join-merge-policy-seam.md](join-merge-policy-seam.md) | ✅ | **No findings.** Every named artefact exists across all three tiers it claims (core `JoinSemilattice`/`FeatureJoins`/`JoinMergePolicy`, kit `PolicyMerge`/`RegisterJoin`/`JoinMisfireLog`, RCP `ConflictPolicyService`/`ConflictsPreferencePage`/`FeatureJoinDialog`), and `MisfireListener` is nested in `JoinMergePolicy` with the `NONE` no-op default exactly as described. |
+| [rubric-metamodel-grammar.md](rubric-metamodel-grammar.md) | ✅ | Every artefact exists. One finding, and not the kind the triage looks for: **the grammar is stated twice — as `rubric.schema.json` and again in `RubricParser` — and nothing asserts the two agree.** The meta-schema is loaded by no code and no test; it is referenced only from javadoc. "Machine-readable" is not "machine-checked". |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -86,8 +88,7 @@ Ordered by expected yield: notes claiming **built** come first, because for them
 defect rather than a plan.
 
 **Claims built / implemented** — `emf-extlibrary-sample-app.md`,
-`emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
-`rubric-metamodel-grammar.md`,
+`emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`,
 `vellum-sdk-cookbook.md`,
 `vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,

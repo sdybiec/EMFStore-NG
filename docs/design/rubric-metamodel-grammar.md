@@ -467,7 +467,19 @@ are a read convenience, not storage — the map is authoritative, so they are no
 
 The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
 [`rubric.schema.json`](rubric.schema.json) — a Rubric metamodel document validates against it, so "is this
-a well-formed metamodel?" is a machine check rather than prose. The meta-schema encodes the whole shape: the closed
+a well-formed metamodel?" is a machine check rather than prose.
+
+> **Nothing in this repo runs that check, and nothing pins the schema to the loader.** The meta-schema lives
+> under `docs/design/`, is referenced only from javadoc in `RubricParser`, `RubricException`, and
+> `package-info`, and is loaded by no code and no test. `RubricParser` enforces the same structural rules in
+> Java, independently. So the grammar is stated twice — once declaratively, once imperatively — and **no
+> artefact asserts the two agree**: a rule tightened in the parser and not in the schema (or the reverse) is
+> invisible until someone validates a document by hand with an external tool.
+>
+> That is the same defect this doc set keeps producing in prose, arriving here in a pair of machine-readable
+> files, which is a useful reminder that "machine-readable" is not the same as "machine-checked." The fix is
+> small and worth doing: ship the schema as a test resource and add a case that validates the parser's own
+> fixtures against it, so the two definitions are pinned to each other rather than to a reader's diligence. The meta-schema encodes the whole shape: the closed
 top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` `const` pinning the dialect, the built-in
 datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
 `oneOf[attribute, reference, featureMap]` where each branch is a closed object requiring exactly one of `attr` / `ref` /
