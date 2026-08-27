@@ -269,7 +269,9 @@ teams. 5 makes it visible; 6 scales it out.
 
 **Production wiring — done.** `ServerLauncher` mounts presence on the Jetty repository host and wires
 `SecuredRepositoryService.withRevocationListener(hub::disconnect)` when opted in via `vellum.presence.enabled=true`
-(off by default, and only under `vellum.http.provider=jetty` — presence is WebSocket-only). The handshake is
+(off by default, and only on the Jetty host — presence is WebSocket-only; that means an explicit
+`vellum.http.provider=jetty` **or** the `auto` default resolving to Jetty, which it does whenever the Jetty jars
+are on the classpath, as they are in the standalone distribution). The handshake is
 READ-gated by `RepositoryPresenceAuthorizer`, which resolves the session and requires READ through the same
 `headOf` the version-event stream uses (unit-tested over the real login/ACL/revoke stack). `PresenceLauncherTest`
 boots a node through the actual launcher and proves it end-to-end: two authorized users see each other, a user
@@ -279,9 +281,11 @@ without READ is denied at the handshake, and presence is absent when the flag is
 
 All four were open when this note was written; all four were settled by building it.
 
-1. **Jetty-only — yes.** Presence requires the Jetty host and a JDK-default deployment gets none, consistent with
-   Jetty already being the production, opt-in host. Shipped that way, behind `vellum.presence.enabled=true` under
-   `vellum.http.provider=jetty`.
+1. **Jetty-only — yes.** Presence requires the Jetty host and a JDK-hosted deployment gets none, consistent with
+   Jetty being the production host. Shipped that way, behind `vellum.presence.enabled=true` on Jetty. *(Written
+   when Jetty was the opt-in host and `vellum.http.provider` defaulted to `jdk`; the default is now `auto`, which
+   picks Jetty whenever its jars are present. So the decision's shape is unchanged — presence follows the Jetty
+   host — but "a JDK deployment gets none" now describes the lean-embed fallback rather than the common case.)*
 2. **Structure-node granularity for v1 — yes, and it went finer.** Shipped at element granularity, then extended:
    `PresenceLocation` carries an optional caret/selection in the same opaque pointer, so the "later refinement"
    this decision deferred is in the channel and the client model already. Only the painting awaits a text editor.
