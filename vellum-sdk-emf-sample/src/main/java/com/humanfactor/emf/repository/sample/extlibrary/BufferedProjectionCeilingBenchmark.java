@@ -110,8 +110,14 @@ import java.util.concurrent.locks.LockSupport;
  * }</pre>
  *
  * <p>This is a measurement harness, not a production component: the lockstep pair below is the smallest thing that
- * exhibits the behaviour, with no version stamping, no failure handling and no reader path. A real follower
- * implementing D+F needs all three.
+ * exhibits the behaviour, with no version stamping, no failure handling and no reader path.
+ *
+ * <p><b>If you want the real thing rather than the measurement, it exists.</b>
+ * {@code BufferedIncrementalProjection} in {@code repository-clientkit} and
+ * {@code BufferedIncrementalEmfProjection} in {@code repository-clientkit-emf} are option D+F with all three of
+ * those, plus the per-buffer locking this harness does not need and a production follower does — after a swap, the
+ * buffer a reader is already on is the next one written, which is the hazard the "write the spare" rule does not
+ * cover. Use this class to decide <em>whether</em> you need that option; use those to build it.
  */
 public final class BufferedProjectionCeilingBenchmark {
 

@@ -90,16 +90,21 @@ class VersionKeyedMemoTest {
     /**
      * The property that justifies putting this in the kit rather than leaving it to each adopter. Twenty readers
      * arrive together on a freshly-invalidated memo; the naive implementation evaluates the query twenty times.
+     *
+     * <p><b>The overlap is waited for, not slept for.</b> The evaluation count alone would pass without any
+     * overlap at all — readers arriving after the first has finished are ordinary hits — so the assertion that
+     * actually needs the readers to collide is {@code singleFlightWaits() > 0}. An earlier version bought that
+     * collision with a 30 ms sleep inside the deriver, which is the flaky shape this repository's own design note
+     * argues against everywhere else: on a loaded machine twenty threads may not all arrive inside the window.
+     * The winner now holds the deriver open until it can see the other nineteen blocked on the monitor, so the
+     * collision is a fact rather than a hope.
      */
     @Test
     void concurrentReadersAfterAnAdvanceEvaluateTheQueryOnce() throws Exception {
+        List<Thread> contenders = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         VersionKeyedMemo<String> memo = new VersionKeyedMemo<>(replica, project -> {
             evaluations.incrementAndGet();
-            try {
-                Thread.sleep(30); // wide enough that every reader is inside the window
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            awaitContenders(contenders, 19);
             return "derived";
         });
         memo.onAdvanced(VersionId.of("v1"), List.of());
@@ -117,6 +122,7 @@ class VersionKeyedMemoTest {
                 }
             }, "reader-" + i);
             threads.add(thread);
+            contenders.add(thread);
             thread.start();
         }
         for (Thread thread : threads) {
@@ -158,5 +164,24 @@ class VersionKeyedMemoTest {
             memo.projection();
         }
         assertEquals(0.75, memo.stats().hitRate(), 1e-9, "one recompute in four reads");
+    }
+
+    /**
+     * Blocks until {@code wanted} of {@code threads} are waiting to enter a monitor — which, on a memo whose miss
+     * path is single-flighted, is exactly the state a reader that lost the race is in. Bounded, and it fails with
+     * what it actually saw rather than timing out silently.
+     */
+    private static void awaitContenders(List<Thread> threads, int wanted) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            long blocked = threads.stream().filter(t -> t.getState() == Thread.State.BLOCKED).count();
+            if (blocked >= wanted) {
+                return;
+            }
+            Thread.onSpinWait();
+        }
+        long blocked = threads.stream().filter(t -> t.getState() == Thread.State.BLOCKED).count();
+        throw new IllegalStateException("only " + blocked + " of " + wanted + " readers ever contended for the "
+                + "recompute monitor, so this run would not have exercised single-flighting");
     }
 }

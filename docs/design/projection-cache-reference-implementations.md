@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–6 built; **all seven options shipped** (A–F and D+F) ·
+**Status:** phases 1–6 built; **all seven options shipped** (A–F and D+F); three audits run — cards vs code, options vs each other, and this note vs the code ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -158,9 +158,10 @@ then serve as regression guards on cost, not just as one-off measurements.
 Phased, each phase independently useful:
 
 1. ~~**A `ProjectionCache` seam plus `ProjectionCacheContract`**~~ — **built.**
-   `clientkit/projection/ProjectionCache.java` is the seam;
-   `clientkit/testkit/{ProjectionCacheContract,RebuildingProjectionCache}.java` are the contract and the oracle it
-   compares against. See §"What phase 1 settled" below.
+   `clientkit/projection/ProjectionCache.java` is the seam; `clientkit/testkit/ProjectionCacheContract.java` is
+   the contract and `clientkit/projection/RebuildingProjectionCache.java` is the oracle it compares against —
+   which phase 1 built in the testkit and phase 5 moved into the kit, because it is also option C. See §"What
+   phase 1 settled" below, and §"The third audit" for what that move should have dragged with it.
 2. ~~**`VersionKeyedMemo`** in `repository-clientkit`~~ — **built.** Option B, contract-conformant, and it earns
    its place by doing the two things a hand-rolled memo gets wrong. See §"What phase 2 settled".
 3. ~~**`LiveEmfProjection`** in `repository-clientkit-emf`~~ — **built.** Option D, on `GuardedReplica`, with
@@ -245,9 +246,11 @@ cache that silently drops deletes fails the contract, and so does one that drops
 `verify()` to be fine.
 
 **The contract is fault-injection tested**, which is the part that makes it worth extending. A conformance contract
-every implementation passes proves nothing until it has been watched failing on one that deserves to, so the
-testkit ships a deliberately-wrong cache — correct for attributes, creates and references, quietly wrong for
-deletes — and asserts the oracle catches it. Same discipline the Tier WA torture harness applies to its shrinker.
+every implementation passes proves nothing until it has been watched failing on one that deserves to, so
+`DriftDetectionTest` defines a deliberately-wrong cache — correct for attributes, creates and references, quietly
+wrong for deletes — and asserts the oracle catches it. Same discipline the Tier WA torture harness applies to its
+shrinker. (It lives in the testkit's *own test sources*, not on its published surface: it is a proof that the
+contract bites, not a fixture adopters can reach for.)
 
 **One hook the neutral contract cannot supply itself:** `assertProjectionsEqual`. A neutral query result compares
 with `equals`; an EMF `Resource` does not, so the EMF binding in phase 3 must override it with a structural
@@ -258,8 +261,12 @@ comparison. That is the one place this contract admits it does not know what equ
 **Options B and C share a mechanism.** Writing the memo surfaced something the seven-option page obscures: a
 version-keyed memo and a lazy projection both invalidate on "the version moved" and recompute on the next read.
 They differ in what they hold and where they live, not in how they work. A naive `VersionKeyedMemo` would have
-been the testkit's `RebuildingProjectionCache` with a different name — so the question phase 2 actually had to
-answer was *what does a production memo do that the oracle deliberately does not?*
+been `RebuildingProjectionCache` — then still the testkit's oracle — with a different name, so the question phase 2
+actually had to answer was *what does a production memo do that the oracle deliberately does not?*
+
+> **That question contained a trap, and this note walked into it three phases later.** Phase 5 promoted that very
+> oracle into the kit as option C — a production cache — without revisiting either half of the answer below.
+> See §"The third audit".
 
 Two things, and both are failure modes an adopter meets only under load:
 
@@ -646,11 +653,77 @@ Two javadocs were overclaiming and now are not. `GuardedReplica.readProjection` 
 other readers. `LazyEmfProjection` said "under the read guard that is safe" with the same ambiguity. Both now name
 what the guard excludes and what it does not.
 
+## The third audit — this note against the code
+
+The first audit read the published cards against the implementations. The second read the seven options against
+each other, once all of them existed. This one reads **this note** against the code, which is the direction nobody
+had run, and it is the direction that mattered most — because the note is where the reasoning lives, and reasoning
+is what the previous two audits kept finding at fault.
+
+### The finding: this note diagnosed the option-C bug three phases before it shipped, and filed it as a feature
+
+§"What phase 2 settled" frames its central question as *"what does a production memo do that the oracle
+deliberately does not?"* and gives two answers, the first of which is **single-flight recompute**, complete with
+the exact reasoning: *"a follower serves many readers under a shared read lock, so the instant a version lands,
+every reader in flight sees a stale memo at once — and the obvious implementation recomputes once per reader."*
+
+Then §"What phase 5 settled" took that same oracle — `RebuildingProjectionCache` — moved it out of the testkit
+into the kit, and shipped it as **option C, a production cache**, on the argument that "being the oracle and being
+a real cache are the same property seen twice". That argument is correct about *drift*, which is what it was
+reasoning about. It is false about *concurrency*, which it was not. And the sentence three sections above, which
+said in as many words that single-flighting is the thing separating a production cache from this oracle, was never
+re-read in the light of the promotion.
+
+So the sequence is: phase 2 identified the gap and named it precisely; phase 5 walked the class across the exact
+boundary phase 2 had drawn; nothing connected the two; and the bug shipped, survived two more audits, and was
+found only by the second audit reading options B and C side by side. **The diagnosis was in this document the
+whole time, three sections above the promotion that made it a defect.**
+
+Worth being blunt about the pattern, because it is now the third instance and the second in this same document:
+
+| when | the claim | what it was checked against |
+|---|---|---|
+| option C's module | the note said C shipped, and the module rule said C belongs in the EMF kit | nothing — "both statements sat in this document, three sections apart" |
+| D+F's justification | the note said D+F needs a duplication step | nothing — the page said the opposite and no one compared |
+| **option C's concurrency** | **the note said single-flighting is what a production cache adds to this oracle** | **nothing — then the oracle became a production cache** |
+
+Every one of them is an internal inconsistency in a single document that no test, contract or page could catch,
+because none of those artefacts reads prose. The only thing that catches this class of error is reading the
+document against itself and against the code — which is what this section is, and which is now worth doing at the
+end of a phase rather than after a bug.
+
+### Five smaller discrepancies
+
+| where | what was wrong |
+|---|---|
+| phase list, item 1 | Placed `RebuildingProjectionCache` in `clientkit/testkit`. Phase 5 moved it to `clientkit/projection` and §"What phase 5 settled" says so — the two statements disagreed, in the same document, about a file path. |
+| phase 2 | Same stale location, in the sentence that set up the whole phase. |
+| phase 1 | "The **testkit ships** a deliberately-wrong cache." It does not ship it: `DropsDeletes` lives in the testkit's own `src/test`, so it is not on the published surface and no adopter can reach it. The fault-injection discipline is real; the word was wrong. |
+| `BufferedProjectionCeilingBenchmark` | Its javadoc still said "a real follower implementing D+F needs all three [version stamping, failure handling, a reader path]", as though none existed. One has existed since phase 6, in the kit, with all three — and the benchmark, which is the tool this note recommends for deciding whether you need the option, pointed at nothing for building it. Now it does. |
+| "Still open" | "The neutral options are transpilable in principle" was true when the neutral options were A, B and E. `BufferedProjection` owns a `ScheduledExecutorService` and `BufferedIncrementalProjection` starts a `Thread`; J2CL has no threads. The seam is still clean — checked, it names only core types — so the question narrowed rather than closed. |
+
+### One place the note's own discipline had not been applied to the note's own evidence
+
+§"What phase 4 settled" established that a regression guard must be a count and never a duration. The test phase 2
+cites as the proof of single-flighting — `concurrentReadersAfterAnAdvanceEvaluateTheQueryOnce` — bought the
+collision it depends on with `Thread.sleep(30)` inside the deriver.
+
+The evaluation count would have passed with no collision at all, because a reader arriving after the winner has
+finished is an ordinary hit; the assertion that actually needs the twenty readers to *collide* is
+`singleFlightWaits() > 0`, and that one rested on twenty threads all arriving inside a 30 ms window on a machine
+under whatever load CI has that day. The winner now holds the deriver open until it can observe the other nineteen
+`BLOCKED` on the monitor — the same thread-state technique §"What phase 5 settled" praises in the `registerNew`
+test — and fails with a count if they never arrive. It is also forty times faster.
+
 ## Still open
 
-- **Does the browser tier want any of this?** The neutral options are transpilable in principle; nothing in the
-  browser tier asks for them yet, and speculative J2CL surface is a cost. `ProjectionCache` names only core types,
-  so the option stays open without being taken.
+- **Does the browser tier want any of this?** *Narrower than it was.* The seam is clean — `ProjectionCache` names
+  only `Project`, `AbstractOperation`, `VersionId`, `List` and `Optional` — and A, B, C and E transpile in
+  principle. **F and D+F do not**, and that is structural rather than incidental: `BufferedProjection` owns a
+  `ScheduledExecutorService` and `BufferedIncrementalProjection` starts a `Thread` and holds a
+  `BlockingQueue`, and J2CL has no threads. Both would need their refresh driven by something the host supplies —
+  which is a real design question, not a port. Nothing in the browser tier asks for any of this yet, and
+  speculative J2CL surface is a cost, so the option stays open without being taken.
 - **Should the kit ship a follower, not just a guarded replica?** `GuardedReplica` owns the discipline; the
   sample still owns the checkout, the push subscription and the reconcile timer. Whether those belong in the kit
   too is a separate question from this one, and nothing in phases 3–6 depends on the answer.
