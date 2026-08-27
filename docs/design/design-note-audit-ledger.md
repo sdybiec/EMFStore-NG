@@ -1,13 +1,14 @@
 # Design-note audit ledger
 
-**Status:** live · **Purpose:** track which design notes have been read against the code, what was found, and
-what is still owed · **Coverage:** **all 50 notes in this directory are audited** (44 in the table below, plus
-the 6 RCP milestone specs reconciled in the section after it); `README.md` is the index, not a note ·
-**Method:** see [Method](#method) below.
+**Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
+what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
+the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
+(`README.md`, `IMPLEMENTATION.md`) — see [The root documents](#the-root-documents) · **Method:** see
+[Method](#method) below.
 
 Coverage is checked, not asserted: every `*.md` here resolves either to a row in the Audited table or to a row
 in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`. What
-Both items this ledger once left for a human — the container build and the rendered HTML twins — are now resolved and guarded; nothing is outstanding.
+Both items this ledger once left for a human — the container build and the rendered HTML twins — are now resolved and guarded. Nothing is outstanding *within the scopes audited so far*; the root documents were added to that scope only after this ledger had already claimed completeness once, which is the lesson recorded there.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -163,6 +164,39 @@ note coined deliberately. Nothing was written down before it was confirmed in co
 
 `production-readiness.md` is the instructive one: zero vocabulary drift, because it was written *against* the
 code rather than ahead of it. A note that names only what it can see cannot go stale by naming.
+
+## The root documents
+
+`README.md` and `IMPLEMENTATION.md` were outside this sweep's scope for its whole run. That scope was
+`docs/design/*.md`, and the ledger reported "nothing is outstanding" while the two documents **every reader
+sees first** had never been checked. It is the same failure as the rendered HTML twins, one level up: not a
+wrong answer, a question that was never asked. Audited now, and the findings are the largest in the sweep by
+readership.
+
+| Finding | Claimed | Actual |
+|---|---|---|
+| **Suite size, stated five times** | "897 tests, all green" (README ×1, IMPLEMENTATION ×4 — including a section *heading*, so it was also an anchor two links depended on) | **3,552** in the Java reactor. Off by 4×, in the present tense, undated. |
+| **Package count, and the two documents disagree** | README "28 packages"; IMPLEMENTATION "36 top-level packages" | **41**. Neither was right, and a reader comparing them would find the contradiction before finding the truth. |
+| **Browser-tier count** | "297 tests (client 212 … desktop 30 … SPA 12)" | **373** (client 278, desktop 32, SPA 20). Three of the six sub-counts stale — the breakdown gave false precision. |
+| **Artifact identity** | "Artifact ID `repository`" (both documents) | No such artifact. The reactor parent is `repository-parent`; each module publishes its own. |
+| **Build command** | `mvn package  # build the jar` | The root pom is an aggregator: many jars, plus `-pl repository-dist -am` for the runnable distribution. |
+| **Module layout** | IMPLEMENTATION opened with "`src/main/java/com/humanfactor/emf/repository/`" | **There is no top-level `src/`.** |
+
+That last one is worth naming: it is the *same fossil sentence* as `deploy/Dockerfile`'s `COPY src ./src`, and
+as README's "Modules" heading listing packages. **One event — the reactor split — invalidated the same
+assumption in three artifacts, and only the Dockerfile's copy was ever found**, because only it was in a format
+somebody eventually tried to run. Prose has no equivalent of a failing build.
+
+**How they were fixed.** Not by updating the numbers — that just resets a clock. The suite size is now stated
+**once**, in IMPLEMENTATION.md, dated, beside the command that reproduces it, and explicitly labelled a
+measurement of a commit rather than a property of the project; README points at it instead of restating it.
+What both documents now assert about *today* is that the suite is green, which is a claim that stays true.
+That is Method step 2 ("prefer stating a quantity once") applied to the case where it matters most.
+
+The name-index triage was also run over both documents and found **nothing** — every flag was a JDK type, an
+EMF type, a Caucho/Hessian type, a method name, or an upstream product's class (Cambium's
+`UpgradingResourceSet` / `EModelEvolutionModelUpgrader`, correctly attributed in the prose). Consistent with
+the taxonomy below: **every real finding here was numeric or structural, and a name index cannot see either.**
 
 ## Resolved: the container build
 

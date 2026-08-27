@@ -9,7 +9,7 @@ identity underneath.
 
 - [Build](#build) · [Progress by phase](#progress) · [Module layout](#module-layout)
 - [Design note: EMF-independent core](#design-note-operation-core-is-emf-independent) · [EMF binding](#emf-binding)
-- [What the tests verify](#what-the-tests-verify-897-tests) · [Extension points (SPIs)](#extension-points-custom-strategy-spis)
+- [What the tests verify](#what-the-tests-verify) · [Extension points (SPIs)](#extension-points-custom-strategy-spis)
 - Summary: [Transports & deployments](#networking-transports-and-deployments) · [Performance & benchmarks](#performance-and-benchmarks) · [EMF example suite](#the-emf-example-suite) · [Design notes](#design-notes) · [Streaming & the edge](#streaming-and-the-networking-edge) · [Fleet quotas](#fleet-quotas) · [Browser tier](#browser-tier-adr-0015) · [Scope boundaries](#scope-boundaries)
 
 ## Build
@@ -21,8 +21,9 @@ mvn test        # compile + run the test suite
 mvn package     # build the jar
 ```
 
-- Group `com.humanfactor.emf`, artifact `repository`, base package
-  `com.humanfactor.emf.repository`.
+- Group `com.humanfactor.emf`, base package `com.humanfactor.emf.repository`. There is no single
+  `repository` artifact: the reactor parent is `repository-parent` and each module publishes its own
+  (`repository-core`, `repository-server`, …).
 
 ## Progress
 
@@ -42,12 +43,19 @@ mvn package     # build the jar
 | **11 — Extension & hardening**: JDBC persistence provider + end-to-end multi-frontend integration test + SPI docs | ✅ done |
 
 **All 11 phases complete, plus the full EMF integration layer and every SPI production
-binding — 897 tests, all green.**
+binding — the suite is green.** For scale: `mvn verify` ran **3,552 tests** across the Java reactor on
+2026-08-27 (excluding the RCP/Tycho bundles, which build under `-pl repository-rcp`), and the browser tier
+adds **373** under vitest. Those two numbers are measurements of a commit, not properties of the project —
+re-run the commands rather than trusting them; what this line asserts about *today* is only that the suite
+is green.
 
 ## Module layout
 
-`src/main/java/com/humanfactor/emf/repository/`, grouped by concern. Packages large enough to become their own
-trees (`server`, `transport`, `admin`) are split into sub-packages — see the
+The Java code is `com.humanfactor.emf.repository.*`, grouped by concern below. **There is no top-level
+`src/`** — the root `pom.xml` is an aggregator and each package lives in the Maven module that owns it
+(`repository-core/src/main/java/…`, `repository-server/src/main/java/…`, and so on); this section groups by
+*package*, which is the axis the design notes and the code use, not by module. Packages large enough to become
+their own trees (`server`, `transport`, `admin`) are split into sub-packages — see the
 [package-structure design notes](docs/design) for the decompositions.
 
 **Core model & operations**
@@ -113,7 +121,7 @@ trees (`server`, `transport`, `admin`) are split into sub-packages — see the
 - `signing/` — signed commits, history audit, chain-of-custody
 
 The test tree (`src/test/java/…`) mirrors these packages; what each suite verifies is in
-[What the tests verify](#what-the-tests-verify-897-tests) below.
+[What the tests verify](#what-the-tests-verify) below.
 
 ## Design note: operation core is EMF-independent
 
@@ -252,7 +260,7 @@ the directory, an injection-style username is escaped into the DN, the strategy 
 This completes the SPI production bindings: every pluggable seam in the table below now has
 both its default and a real production binding wired and tested.
 
-## What the tests verify (897 tests)
+## What the tests verify
 
 Phase 0:
 - `ModelElementId`: uniqueness, deterministic derivation (spec §13.5 / Appendix B).
@@ -484,8 +492,9 @@ Everything pluggable, with its default and production binding, in one place:
 
 ## Summary
 
-All 11 phases of the spec's implementation plan (§17) are implemented and tested
-(**897 tests, all green**), across 36 top-level packages: the operation algebra, client change
+All 11 phases of the spec's implementation plan (§17) are implemented and tested (**the suite is green** —
+see the note on counts at the top), across the 41 top-level packages of `com.humanfactor.emf.repository`: the
+operation algebra, client change
 tracking, server versioning/persistence, synchronization, conflict detection, merging,
 security (incl. the LDAP production authentication binding and a shared `SessionStore` for
 horizontal scale), history/mining, administration, migration, CLI/gateway frontends, a
@@ -1130,8 +1139,9 @@ browser — not a reimplementation, but the real `repository-core` merge engine 
   the `desktop-installers` CI workflow, pending only the code-signing certificates).
 - **`vellum-example-spa`** — a Rubric-driven reference SPA over the adapters + the offline engine.
 
-**Verified.** Unit suites run under vitest — **297 tests** (client 212, react 13, svelte 15, vue 15,
-desktop 30, example SPA 12) — gated in CI by the `web-ci` workflow. The **merge-algebra parity** gate runs
+**Verified.** Unit suites run under vitest, gated in CI by the `web-ci` workflow — **373 tests** as measured
+on 2026-08-27 (client 278, react 13, svelte 15, vue 15, desktop 32, example SPA 20); run
+`npm --prefix <package> test` for the current figure. The **merge-algebra parity** gate runs
 19 golden fixtures spanning every operation family through the transpiled engine and asserts byte-for-byte
 agreement with the Java `Merger`. Opt-in **real-browser + live-server** exercises (`vellum-client-web/e2e`)
 drive the transpiled engine in real Chromium against a live server: the single-actor offline loop, the

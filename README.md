@@ -36,18 +36,24 @@ partitioning (via **Tessera**).
 Maven, **Java 17+**:
 
 ```bash
-mvn test        # compile + run the test suite
-mvn package     # build the jar
+mvn test                                     # compile + run the test suite
+mvn package                                  # build every module's jar
+mvn -pl repository-dist -am package          # + the runnable server distribution (tar.gz)
 ```
+
+The root `pom.xml` is a Maven **aggregator**, not a jar: each module below produces its own artifact.
+The RCP workbench builds separately under Tycho (`-pl repository-rcp`), and the browser tier is npm, outside
+the reactor.
 
 | | |
 |---|---|
 | Group ID | `com.humanfactor.emf` |
-| Artifact ID | `repository` |
+| Reactor parent | `repository-parent` |
+| Modules | `repository-core`, `repository-client`, `repository-server`, … (24 in the root aggregator) |
 | Base package | `com.humanfactor.emf.repository` |
 
 > **Vellum** is the product name; underneath, the library carries the neutral
-> `com.humanfactor.emf.repository` identity (artifact `repository`) — a descriptive name
+> `com.humanfactor.emf.repository` identity (artifacts `repository-*`) — a descriptive name
 > in the same `com.humanfactor.emf.*` family as **Cambium** (model evolution,
 > `…emf.emodel`) and **Tessera** (model partitioning, `…emf.partitioning`), both of which
 > Vellum integrates. Brand on top, library underneath.
@@ -73,8 +79,9 @@ the opt-in real-browser + live-server exercises (a JDK + the transpiled engine +
 
 ## Status
 
-All **11 phases** of the plan (spec §17) are implemented and tested — **897 tests,
-all green** — across **28 packages**, plus the full EMF integration layer, a JSON/HTTPS
+All **11 phases** of the plan (spec §17) are implemented and tested and the suite is green — see
+[IMPLEMENTATION.md](IMPLEMENTATION.md) for the suite size, stated once and dated there rather than restated
+here — across the **41 top-level packages** of `com.humanfactor.emf.repository`, plus the full EMF integration layer, a JSON/HTTPS
 client↔server transport (with idempotent commit, streaming, and a Prometheus `/metrics`
 endpoint) plus a Hessian binary binding behind the same seam, shared JDBC stores for horizontal scale, and a real production binding behind every
 pluggable SPI (LDAP authn, JDBC persistence, EMF Validation, and the Cambium/Tessera
@@ -82,9 +89,12 @@ adapters). See
 [IMPLEMENTATION.md](IMPLEMENTATION.md) for the phase-by-phase status and the
 custom-strategy SPI reference.
 
-## Modules
+## Packages
 
-The library is `com.humanfactor.emf.repository`; each package below is a sub-package of it.
+Grouped by concern, and **by package rather than by Maven module** — the two do not line up one-to-one, and
+the package axis is the one the code and the design notes use. Each is a sub-package of
+`com.humanfactor.emf.repository`; see [IMPLEMENTATION.md](IMPLEMENTATION.md#module-layout) for which module
+owns which.
 The operation core is metamodel-agnostic (spec §4.1) — the EMF integration layer is the only
 part that touches Eclipse EMF, and its dependency is `provided`.
 
