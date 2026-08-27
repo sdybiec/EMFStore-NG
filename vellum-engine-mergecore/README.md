@@ -107,7 +107,8 @@ in-place fixes in the shared core:
 | JRE types the KIE JRE lacks (`java.time.Instant`, `java.util.UUID`, `java.util.concurrent.CopyOnWriteArrayList`) | browser emulations in `…web.emu`, swapped into the *copied* sources by a build-time token replace | `…web/emu/{Instant,UUID,CopyOnWriteArrayList}` |
 
 Every edit is in-place in the shared core (they compile and behave identically for the desktop/server build — verified
-by `repository-core`'s 262 tests and `repository-client`'s 79-test suite staying green), so there is **no parallel source
+by `repository-core`'s and `repository-client`'s suites staying green — run them, rather than trusting a count
+pinned here that only this file would have to keep updating), so there is **no parallel source
 set and no sync tax** — the exit-(a) payoff over exit (b).
 
 ## Transpile → link → run — closing the gap so the gate runs

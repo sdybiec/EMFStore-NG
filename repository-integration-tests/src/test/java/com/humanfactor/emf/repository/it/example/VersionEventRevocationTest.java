@@ -209,7 +209,7 @@ class VersionEventRevocationTest {
     private static final class Stream {
         final int status;
         private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        private static final String END = " end";
+        private static final String END = "\u0000end";
 
         Stream(HttpResponse<InputStream> response) {
             this.status = response.statusCode();

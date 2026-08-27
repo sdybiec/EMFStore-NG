@@ -4,9 +4,10 @@
 what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
-citations carried in the Java source** — see [The root documents](#the-root-documents),
+citations carried in the Java source**, and **the 16 module READMEs** — see [The root documents](#the-root-documents),
 [The operator docs](#the-operator-docs), [The ADRs](#the-adrs) and
-[The two specifications](#the-two-specifications) · **Method:** see [Method](#method) below.
+[The two specifications](#the-two-specifications) and [The module READMEs](#the-module-readmes) ·
+**Method:** see [Method](#method) below.
 
 Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
 or to a row in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`.
@@ -14,7 +15,8 @@ or to a row in the reconciliation table, and every note is reachable from `READM
 Both items this ledger once left for a human — the container build and the rendered HTML twins — are resolved
 and guarded. Nothing is outstanding **within the scopes audited so far**, and that qualifier is the point: this
 ledger claimed completeness twice before its scope was widened, and each widening found more than the sweep
-that preceded it. What remains unread is the specification's prose (its *citations* are now checked) and the module READMEs.
+that preceded it. What remains unread is the specification's prose — its *citations* are now checked, but nobody has read
+its 2,067 lines against the code.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -87,6 +89,10 @@ Three ways the triage lies, all of which have produced false "MISSING" verdicts 
   looked up before concluding it is not.
 - **A declaration index holds types, not constants.** `LocalBlobCache.DEFAULT_MAX_BYTES` is real, documented
   correctly, and invisible to it.
+- **grep skips binary files silently.** One raw control byte anywhere in a source file and every text tool
+  drops it without a word — which is how `PresenceHub` came back "missing" twice. See
+  [the module READMEs](#the-module-readmes). Guarded now, but the general form stands: **an audit built on a
+  tool inherits that tool's silences**, and silences are invisible by construction.
 
 And it lies most at the end: see [Leads from triage](#leads-from-triage--closed), where the residual after the
 real findings were extracted was **entirely** noise, from seven distinct causes. Precision falls to zero exactly
@@ -311,6 +317,39 @@ document it names and suggests the other one when the section exists there. Faul
 One thing the guard caught immediately, and correctly: **its own javadoc**, which illustrated the defect with
 a literal bare citation. Reworded rather than exempted — an exemption would have put the hole in exactly the
 source most likely to discuss citations.
+
+## The module READMEs
+
+Sixteen READMEs sitting beside the code they describe. **Zero broken links, and every name flag was a browser,
+JDK or EMF platform type** — the first corpus in this sweep to come back essentially clean.
+
+That is itself the finding, and it is not luck: these are the documents *closest to the code*, edited by
+whoever last touched the module. Every corpus that drifted badly was one step further away — a design note
+about a subsystem, a runbook about an operation, an index about a set of records. **Distance from the code
+predicts drift better than any other property observed here**, including document age and length.
+
+Two exceptions, both small: `vellum-engine-mergecore/README.md` claimed `repository-core`'s "262 tests" (275
+today) — corrected the same way as everywhere else, by removing the number rather than refreshing it. Its
+"19 fixtures" and `repository-client`'s "79-test suite" were both exactly right.
+
+### The finding underneath: three source files were invisible to grep
+
+Chasing why the name index kept reporting `PresenceHub` as missing — **twice**, and both times the conclusion
+drawn was "this type does not exist" — turned up a real defect that has nothing to do with documentation.
+
+Three Java files contained a **raw NUL byte**, used deliberately as a key separator
+(`update.origin() + '\0' + update.username()` in `PresenceHub`, the same in `SiblingUniquenessConstraint`,
+and a test constant). One control byte is enough: `file(1)` reports the source as `data`, and `grep` reports
+*"binary file matches"* instead of the matching line. Code search, linters, review tools and diff viewers all
+take that shortcut, so those three files were silently absent from every text-based search of this repository.
+
+Fixed by writing the escape (`'\u0000'`) instead of the byte — javac produces the identical char, and all 17
+`PresenceHub*` tests plus the constraint's 3 stay green. `SourceIsTextTest` now fails the build if any
+source or documentation file grows a raw control byte, fault-injected by putting one back.
+
+The lesson generalises past this repo: **a tool that silently skips input is worse than one that errors**, and
+an audit built on grep inherits every one of grep's silences. This one cost two false "missing type" verdicts
+before the cause was found.
 
 ## Resolved: the container build
 
