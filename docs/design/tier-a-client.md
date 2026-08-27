@@ -1,7 +1,8 @@
 # Design note — Building a Tier A client
 
-**Status:** reference — the **Client Core SDK** and a **Tier A CLI frontend** are built; the RCP UI is the
-spec's *reference* frontend (not in this repo). · **Scope:** what the offline, EMF-native client tier requires,
+**Status:** reference — the **Client Core SDK** and a **Tier A CLI frontend** are built, and the RCP UI has
+since been built **in this repo** as the Vellum Workbench (`repository-rcp`, the `com.vellum.workbench.*`
+bundles); see [vellum-rcp-application.md](vellum-rcp-application.md) and the milestone drill-downs. · **Scope:** what the offline, EMF-native client tier requires,
 and the handful of choices that configure each new one — the client-side counterpart to the server/admin
 notes. · **Related:** spec §3.1–3.2 (component responsibilities, client tiers), §5 (change recording), §7.4
 (offline / crash-durable pending), §9 (operation-based merge), §16 (extension points). **Grounded in**
@@ -10,7 +11,8 @@ ConflictDetection}.java`, `clientkit/emf/{NotificationChangeRecorder,CommandStac
 TransactionalChangeRecorder,NotificationTranslator,EmfModelMapper,EmfElementIds}.java`,
 `emf/StructuredEmfRepository.java`, `merge/{Merger,HeadlessMergePolicy,AbortOnHardConflictPolicy,
 PreferLocalPolicy,PreferIncomingPolicy,InteractiveMergePolicy,MergeAuditLog}.java`,
-`cli/Cli.java`, `transport/{RepositoryHttpClient,HessianRpcClient,HybridRepositoryClient}.java`.
+`cli/Cli.java`, `transport/http/client/RepositoryHttpClient.java`,
+`transport/hessian/client/{HessianRpcClient,HybridRepositoryClient}.java`.
 
 ---
 

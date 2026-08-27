@@ -57,6 +57,10 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [vellum-sdk.md](vellum-sdk.md) | ✅ | **The whole browser tier is absent** — 500 lines on "packaging Vellum's client tiers into an SDK" that never mention ADR 0015's `@vellum/client`/`react`/`vue`/`svelte`/`desktop`, while §1 still says Vellum ships the RCP workbench plus the CLI. Not a wrong detail but a confidently incomplete document, which is harder to catch. Scoped explicitly to the Java SDK. Plus: the admission guards are `DeferWhileDirtyGuard`/`IdleOnlyGuard`. Everything else verified accurate, including the full tier map. |
 | [persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md) | ✅ | Prose accurate throughout; **six of fourteen `File.java:NN` citations pointed elsewhere**. Worst case: a `reencode()` citation landed on `rewriteOnRead` — the *other* mechanism, the one the same sentence contrasts against — so the pointer resolved to something wrong rather than to nothing. All fourteen converted to method references, which survive edits and are checkable by the missing-symbol grep that line numbers are structurally invisible to. |
 | [reservation-conflict-detection.md](reservation-conflict-detection.md) | ✅ | One finding: `MultiAttribute` missing from the vocabulary table — `ReservationContributors.standard` returns six contributors, the table listed five. Third instance of "a table describing a set that later grew". Plus the stale `emf/` prefix, swept into three siblings. |
+| [tier-a-client.md](tier-a-client.md) | ✅ | Its Status said the RCP UI is "the spec's *reference* frontend (**not in this repo**)". It is in this repo — `repository-rcp`, the whole Vellum Workbench. Plus stale `transport/` paths for the three clients. |
+| [tier-b-buildout.md](tier-b-buildout.md) | ✅ | Every artefact exists and the `editsession.server` package note is accurate. Stale `transport/` paths for `EditViewHttp{Server,Client}` (the note's package-note block covers `editsession` only), and a sentence spliced mid-edit (". and a self-contained…"). |
+| [tier-bc-client.md](tier-bc-client.md) | ✅ | One stale path: `transport/http/AdminHttpServer` → `transport/http/server/`. Everything else verified, including both distinct `RepositoryGateway` classes. |
+| [version-format-migration.md](version-format-migration.md) | ✅ | **No findings.** `FORMAT_1`/`FORMAT_2` match the codec exactly, all three golden fixtures exist, and its "there is no `FORMAT_3`" is deliberate and correct. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -82,17 +86,28 @@ defect rather than a plan.
 
 **Claims built / implemented** — `emf-extlibrary-sample-app.md`,
 `emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
-`rubric-metamodel-grammar.md`, `tier-a-client.md`, `tier-b-buildout.md`,
-`tier-bc-client.md`, `version-format-migration.md`, `vellum-sdk-cookbook.md`,
+`rubric-metamodel-grammar.md`,
+`vellum-sdk-cookbook.md`,
 `vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
 `vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
 
 **Partly built / prototyped** — `offline-torture-test-harness.md`, `spa-offline-torture-test-harness.md`.
 
-> `tier-a-client.md` and `tier-b-buildout.md` have each taken **one sweep correction** (the stale `emf/` →
-> `clientkit/emf` prefix) without being audited. They stay in the queue: a note that has been corrected in one
-> spot is not a note that has been checked.
+## Owed: the rendered HTML twins
+
+`docs/design/rendered/` holds sixteen one-page HTML renderings, also published as live artifacts. **Eight of
+them are now behind their source** because this sweep corrected the Markdown and nothing regenerated them:
+`customizing-conflict-detection`, `emfjson-binding-seam`, `persistence-and-fleet-coordination`,
+`reservation-conflict-detection`, `tier-a-client`, `tier-b-buildout`, `tier-bc-client`, `vellum-sdk`.
+
+Their README claimed the renderings are "refreshed when a note changes". No generator is committed, so that
+was a process claim with nothing behind it — and the sweep proved it by invalidating eight pages in a row
+without noticing, because every one of its greps covered `*.md` only. The banner there now states the real
+position.
+
+The decision is a fork and belongs to a human: **commit the generator and run it in CI, or stop shipping a
+second copy and link the Markdown.** A second copy of a document is a second thing to keep true.
 
 **No Status line at all** — `README.md`, `production-readiness-checklist.md`, `vellum-rcp-index.md`,
 `workspace-admin-parity.md`. A note with no status claim cannot be checked against one; giving each a status is

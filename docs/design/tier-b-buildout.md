@@ -13,8 +13,9 @@ EditSessionHost}` hosts N server-side sessions in one JVM (open/reattach/close/i
 `protocol/LoadShedder` with backpressure metrics, drain-aware); each session pushes hints to a view
 (`SessionEvent`, over `event/NotificationTransport`); the thin view protocol (`EditViewProtocol` + `ViewCommand`)
 does framework-agnostic **dispatch** and **render**; a draining node refuses new sessions, relocates open views,
-and a view replays uncommitted edits onto another node; and `transport/{EditViewHttpServer,EditViewHttpClient}`
-bind it over HTTP + SSE (dispatch/render as request/response, push as Server-Sent Events). and a self-contained **browser editor** (`src/main/resources/edit-view.html`, served at `GET /`) renders a
+and a view replays uncommitted edits onto another node; `transport/http/server/EditViewHttpServer` and
+`transport/http/client/EditViewHttpClient` bind it over HTTP + SSE (dispatch/render as request/response, push
+as Server-Sent Events); and a self-contained **browser editor** (`src/main/resources/edit-view.html`, served at `GET /`) renders a
 `ViewSnapshot` and dispatches `ViewCommand`s, re-pulling on SSE hints. Proven by
 `editsession/{EditSessionHostTest,EditSessionPushTest,EditViewProtocolTest,EditSessionFleetTest}` and
 `transport/EditViewHttpTransportTest`. **Tier B is now built end to end** — the browser-side view (spec §1.2's

@@ -11,7 +11,7 @@ Tier A note. · **Related:** spec §1.2 (non-goals), §3.2 (client tiers), §6.3
 §13.1 (admin service), §16 (transport extension point). **Grounded in**
 `gateway/{RepositoryGateway,GatewayRequest,GatewayResponse}.java`,
 `history/{HistoryBrowser,Diff,VersionInfo,OperationStats}.java`, `mining/{RepositoryMiner,MiningReport}.java`,
-`admin/AdminControlApi.java`, `transport/http/AdminHttpServer.java`, `docs/design/tier-a-client.md` (the contrast).
+`admin/AdminControlApi.java`, `transport/http/server/AdminHttpServer.java`, `docs/design/tier-a-client.md` (the contrast).
 
 ---
 

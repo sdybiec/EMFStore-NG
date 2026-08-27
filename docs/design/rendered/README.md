@@ -8,7 +8,30 @@ and the pages are theme-aware (they follow the viewer's light/dark preference).
 Open any file directly in a browser.
 
 The Markdown notes in [`../`](../) remain the source of record; these renderings
-are generated from them and refreshed when a note changes.
+are generated from them.
+
+> ### ⚠️ Eight of these pages are behind their source
+>
+> **`customizing-conflict-detection`, `emfjson-binding-seam`,
+> `persistence-and-fleet-coordination`, `reservation-conflict-detection`,
+> `tier-a-client`, `tier-b-buildout`, `tier-bc-client`, `vellum-sdk`** were all
+> corrected in the [audit sweep](../design-note-audit-ledger.md) without their
+> renderings being regenerated. Read the Markdown for those eight. The live
+> artifacts linked below are equally behind — they are published copies of these
+> files.
+>
+> This paragraph used to end "and refreshed when a note changes." That was a
+> **process claim with nothing behind it**: no generator is committed to this
+> repo, so "generated from them" is not reproducible by anyone reading this, and
+> nothing detects a note changing without its rendering following. The audit
+> sweep then proved the point by invalidating eight pages in a row without
+> noticing — the sweep's own rule is that a correction is only as wide as the
+> search that follows it, and every one of those searches covered `*.md` only.
+>
+> **A second copy of a document is a second thing to keep true.** The options
+> are to commit the generator and run it in CI, or to stop shipping a copy and
+> link the Markdown. Deciding that is outstanding work, tracked in the ledger;
+> until then this banner is the honest state.
 
 Grouped by the same themes as the [design-notes index](../README.md).
 
