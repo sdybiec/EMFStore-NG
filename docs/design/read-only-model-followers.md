@@ -76,13 +76,20 @@ A `LoadShedder(256)` with 200 followers leaves 56 permits for real traffic, and 
 overload but are bookkeeping. If follower counts per node get large, the fix is to move the event stream off the
 pooled-thread model (async dispatch), not to raise the cap indefinitely.
 
-### The per-connection event queues are unbounded
+### The per-connection event queues are bounded and coalescing — *since an audit*
 
-`connectEvents` registers a plain `LinkedBlockingQueue` and offers into it without a bound
-(`RepositoryHttpServer.java:925-935`). The design note's own rule is *"per-connection bounded queues with
-drop-oldest-and-coalesce on overflow"* ([realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)) —
-that part is not implemented. Events are small pointers, so this is slow-burn rather than sharp, but a wedged
-follower accumulates without limit. **Bound and coalesce these before running many followers per node.**
+They were not. `connectEvents` registered a plain unbounded `LinkedBlockingQueue`, against the realtime note's own
+rule (*"per-connection bounded queues with drop-oldest-and-coalesce on overflow"*), so a wedged follower
+accumulated one entry per commit for as long as it stayed wedged. The presence channel had honoured the identical
+rule from the start; only reading the two design notes against each other showed the asymmetry.
+
+It now coalesces to **the latest head per branch**, bounded at 64 branches. For this payload that is stronger than
+the rule asks: a version event is a pointer, so a newer head supersedes an unwritten older one rather than queueing
+behind it — ten commits between writes cost one frame and the reader loses nothing, because one `update` pulls all
+ten deltas. Plain drop-oldest would have been worse, discarding another branch's head to make room.
+
+**What is still worth doing before running many followers per node** is the other half of that rule: `publish` is
+synchronous on the committing thread (below), so fan-out is charged to the per-project commit critical section.
 
 ### Fan-out still runs on the committing thread
 
@@ -275,8 +282,9 @@ flowchart LR
 
 All three are smaller than building the projection:
 
-1. **Bound and coalesce the per-connection event queues** (`RepositoryHttpServer.connectEvents`) — the design already
-   specifies this; the code does not do it.
+1. ~~**Bound and coalesce the per-connection event queues**~~ — **done** (`RepositoryHttpServer.connectEvents`
+   coalesces to the latest head per branch, bounded at 64). What remains from that same rule is moving `publish`
+   off the committing thread — see gap 2 and §"Fan-out still runs on the committing thread".
 2. **Set the worker pool and shed cap from an explicit follower budget**, or move the SSE endpoint off the
    pooled-thread model. Today an open stream costs a thread *and* a shedder permit for its whole life.
 3. **Carry version events on a fleet transport** if followers must attach to read replicas. Still the only genuine

@@ -148,37 +148,102 @@ public final class RepositoryHttpServer {
     private java.time.Duration streamReauthorizeEvery = java.time.Duration.ofSeconds(20);
 
     /**
-     * One open SSE stream: the queue its events land in, and <b>the user it belongs to</b>, which is what makes a
-     * READ revocation able to find it. The username comes from the authenticated session, never from the client.
+     * One open SSE stream: the heads it has not written yet, and <b>the user it belongs to</b>, which is what makes
+     * a READ revocation able to find it. The username comes from the authenticated session, never from the client.
      *
-     * <p>{@link #revoke()} is called from the revocation listener — a different thread from the one parked in
-     * {@code queue.poll} — so it sets a flag and then enqueues a wake-up rather than interrupting: the stream
-     * thread belongs to the shared worker pool, and interrupting it would be reaching into machinery this class
-     * does not own. The sentinel makes the drop prompt instead of arriving up to one heartbeat later.
+     * <h2>Coalescing, which is stronger here than the drop-oldest rule asks for</h2>
+     *
+     * <p>The design note's rule is "per-connection bounded queues with drop-oldest-and-coalesce on overflow". For
+     * <em>this</em> payload the coalescing half does all the work and the bound is only a backstop, because a
+     * version event is a <b>pointer</b>: a newer head on a branch does not sit behind the older one, it
+     * <em>supersedes</em> it. One {@code update} from the client pulls every intervening delta, so writing
+     * "head → v7" and then "head → v8" tells a reader nothing that writing "head → v8" alone does not.
+     *
+     * <p>So the pending set is keyed by branch and holds the latest head per branch. Ten commits landing while a
+     * slow client is between writes collapse to one frame, and nothing is lost — unlike a plain drop-oldest queue,
+     * which would discard a <em>different</em> branch's update to make room. Depth is therefore bounded by the
+     * number of branches with traffic, which is small; {@link #CAPACITY} bounds the pathological case and is the
+     * only place an event is genuinely thrown away.
+     *
+     * <p>The previous implementation was an unbounded {@code LinkedBlockingQueue}, so a wedged client accumulated
+     * one entry per commit for as long as it stayed wedged.
+     *
+     * <h2>Waking a parked stream</h2>
+     *
+     * <p>{@link #revoke()} runs on the revocation listener's thread while the stream thread is parked in
+     * {@link #poll}. It sets the flag and signals the monitor rather than interrupting: the stream thread belongs
+     * to the shared worker pool, and interrupting it would reach into machinery this class does not own. (The
+     * queue-based version needed a sentinel event to do this; owning the structure removes that, and with it the
+     * hazard of constructing a fake {@code VersionEvent} that has to survive validation.)
      */
-    private static final class EventSubscriber {
-        /**
-         * Enqueued to wake a parked stream; never written to the client, because the loop checks {@code revoked}
-         * before it looks at what it polled. The values are placeholders and only have to be <em>legal</em> —
-         * {@code VersionId} rejects an empty string, which is how the first draft of this discovered that its
-         * sentinel was being validated like a real one.
-         */
-        static final com.humanfactor.emf.repository.event.VersionEvent WAKE =
-                new com.humanfactor.emf.repository.event.VersionEvent(
-                        "\u0000wake", "\u0000wake", new com.humanfactor.emf.repository.version.VersionId("\u0000wake"));
+    static final class EventSubscriber { // package-visible so its coalescing can be driven exactly by a test
 
-        final java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue =
-                new java.util.concurrent.LinkedBlockingQueue<>();
+        /** Backstop only: with per-branch coalescing, reaching this needs traffic on this many branches at once. */
+        static final int CAPACITY = 64;
+
         final String username;
         volatile boolean revoked;
+
+        /** Branch → the latest head on it that this stream has not written yet. Insertion-ordered, so the oldest
+         *  branch is the one dropped if the backstop is ever reached. */
+        private final java.util.LinkedHashMap<String, com.humanfactor.emf.repository.event.VersionEvent> pending =
+                new java.util.LinkedHashMap<>();
+        private long coalesced;
+        private long dropped;
 
         EventSubscriber(String username) {
             this.username = username;
         }
 
-        void revoke() {
+        /** Records the newest head for its branch, superseding one this stream has not written yet. Never blocks. */
+        synchronized void offer(com.humanfactor.emf.repository.event.VersionEvent event) {
+            if (pending.put(event.branch(), event) != null) {
+                coalesced++; // an unwritten head on this branch was superseded — the reader loses nothing
+            } else if (pending.size() > CAPACITY) {
+                java.util.Iterator<?> oldest = pending.entrySet().iterator();
+                oldest.next();
+                oldest.remove();
+                dropped++; // the only lossy path, and a dropped pointer is staleness the reconcile poll repairs
+            }
+            notifyAll();
+        }
+
+        /** The next head to write, or {@code null} if none arrived in time or the stream has been revoked. */
+        synchronized com.humanfactor.emf.repository.event.VersionEvent poll(long timeoutMillis)
+                throws InterruptedException {
+            long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+            while (pending.isEmpty() && !revoked) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    return null; // heartbeat tick
+                }
+                wait(Math.max(1, remainingNanos / 1_000_000));
+            }
+            if (pending.isEmpty()) {
+                return null; // revoked; the caller checks the flag
+            }
+            java.util.Iterator<com.humanfactor.emf.repository.event.VersionEvent> next = pending.values().iterator();
+            com.humanfactor.emf.repository.event.VersionEvent head = next.next();
+            next.remove();
+            return head;
+        }
+
+        synchronized void revoke() {
             revoked = true;
-            queue.offer(WAKE); // unblock the poll; the loop sees `revoked` and closes the stream
+            notifyAll(); // unblock the poll; the loop sees `revoked` and ends the stream
+        }
+
+        /** Superseded and discarded counts, for the stream stats. */
+        synchronized long coalesced() {
+            return coalesced;
+        }
+
+        synchronized long dropped() {
+            return dropped;
+        }
+
+        synchronized int depth() {
+            return pending.size();
         }
     }
 
@@ -970,7 +1035,7 @@ public final class RepositoryHttpServer {
             os.flush();
             while (!Thread.currentThread().isInterrupted()) {
                 com.humanfactor.emf.repository.event.VersionEvent event =
-                        subscriber.queue.poll(20, java.util.concurrent.TimeUnit.SECONDS);
+                        subscriber.poll(java.util.concurrent.TimeUnit.SECONDS.toMillis(20));
                 if (subscriber.revoked) {
                     // READ was revoked while this stream was open. Say so and end it: a definitive close, so the
                     // client stops rather than treating it as a transient drop — the SSE analogue of presence's
@@ -1017,7 +1082,7 @@ public final class RepositoryHttpServer {
                 var subscribers = eventClients.get(event.projectId());
                 if (subscribers != null) {
                     for (EventSubscriber sub : subscribers) {
-                        sub.queue.offer(event); // non-blocking: a slow client never blocks the publisher
+                        sub.offer(event); // non-blocking, and coalescing: a slow client never blocks the publisher
                     }
                 }
             });

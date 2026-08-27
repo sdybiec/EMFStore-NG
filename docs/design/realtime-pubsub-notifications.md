@@ -126,12 +126,18 @@ API. That asymmetry picks the transport:
   off-the-critical-path rule as the CQRS projection). Per-connection bounded queues with
   drop-oldest-and-coalesce on overflow; safe because pull reconciles.
 
-  > **Neither half of that is true of what shipped.** `InMemoryNotificationTransport` dispatches
-  > *synchronously on the committing thread*, and `RepositoryHttpServer.connectEvents` registers a plain
-  > unbounded `LinkedBlockingQueue` and offers into it with no bound and no coalescing. Events are small
-  > pointers, so it is slow-burn rather than sharp, but a wedged follower accumulates without limit and a
-  > large follower count taxes the one thing Vellum cannot scale. This is the rule's home document; the
-  > follower note has been carrying the discrepancy alone. See §"What shipped, and what did not".
+  > **The queue half is built; the async half is not.** `RepositoryHttpServer`'s per-connection queue is now
+  > bounded and coalescing — and *more* than this rule asks for, because for this payload coalescing is lossless:
+  > a version event is a pointer, so a newer head on a branch **supersedes** an unwritten older one rather than
+  > queueing behind it. Ten commits landing while a client is between writes collapse to one frame and the reader
+  > learns everything, since one `update` pulls all ten deltas. Plain drop-oldest would have been worse here — it
+  > discards a *different* branch's head to make room. Depth is bounded by branches with traffic; a hard cap of 64
+  > is the backstop and the only lossy path. It was an unbounded `LinkedBlockingQueue` until an audit compared this
+  > note against the presence note, which states the same rule and had honoured it.
+  >
+  > **`publish` is still synchronous on the committing thread.** `InMemoryNotificationTransport` dispatches inline,
+  > so a large follower count still taxes the per-project commit critical section. That half of the rule remains
+  > unbuilt; see §"What shipped, and what did not".
 - **Resumability is free — no durable per-subscriber mailboxes.** The version log is the backlog and pull is
   the recovery. On (re)connect, hand the client the current head (or it presents its last-seen version) and
   it pulls from its known base. No per-client durable queues are built. *An earlier draft credited
@@ -196,9 +202,11 @@ subscribers.
 2. ~~Add the SSE endpoint to `RepositoryHttpServer`~~ — **built**, at `GET /projects/{p}/events`, on the same
    chunked-response machinery, authorizing READ before the stream is held. It does **not** emit `Last-Event-ID`
    and does not need to; see §"The client edge".
-3. Coalesce-to-head per connection; async, bounded, drop-oldest; verify commit latency is unaffected.
-   — **not built**, and the shipped endpoint does the opposite on both counts (unbounded queue, synchronous
-   dispatch on the committing thread). The highest-value item on this list for anyone running many followers.
+3. ~~Coalesce-to-head per connection; bounded~~ — **built.** The per-connection queue coalesces to the latest
+   head per branch and is bounded at 64 branches, which for a pointer payload is lossless rather than
+   drop-oldest; `EventSubscriberCoalescingTest` pins it. **Async dispatch is still not built** — `publish` runs
+   inline on the committing thread — and remains the highest-value item on this list for anyone running many
+   followers, because it is the half that touches the commit critical section.
 4. ~~Drop live subscriptions on READ revocation.~~ — **built.** `RepositoryHttpServer` registers its own
    revocation listener, finds the streams the revoked user holds on that project, and ends each with an
    `event: revoked` frame. The client sees a definitive close rather than a transient drop, and reconnecting
@@ -218,7 +226,8 @@ bridge is not**, and the status line said "not built" for both.
 | SSE endpoint, READ-gated (phase 2) | **Built.** `RepositoryHttpServer.streamVersionEvents`, authorized via `headOf` before the stream is held, `: ping` heartbeat on a 20-second poll, `data:` frames per commit. Consumed by `SseCommitNotifier` and exercised in `ReadOnlyFollowerTour`. |
 | `Last-Event-ID` resumability | **Not built**, and not needed — the client pulls from its own base. This note credited it twice for recovery that the reconcile poll actually performs. |
 | `DbTailNotificationTransport` (phase 1) | **Not built.** `InMemoryNotificationTransport` is still the only implementation, so events remain single-JVM. |
-| bounded, coalescing, async per-connection queues (phase 3) | **Not built**, and inverted: an unbounded `LinkedBlockingQueue` fed by a synchronous dispatch on the committing thread. |
+| bounded, coalescing per-connection queues (phase 3) | **Built** — after an audit noticed the presence channel honoured this note's own rule and the version-event channel did not. Coalescing to the latest head per branch, bounded at 64, and lossless for a pointer payload. |
+| async `publish` off the committing thread (phase 3) | **Still not built.** `InMemoryNotificationTransport` dispatches inline, so follower fan-out is charged to the per-project commit critical section. |
 | drop subscriptions on READ revocation (phase 4) | **Built** — after this audit found it missing. `VersionEventRevocationTest` is the guard, watched failing first: with the listener disarmed, the revoked reader's stream simply stays open. |
 | drop on session expiry / logout | **Built, on both channels** — the audit had named this a shared limitation. `ChannelReauthorization` is the shared policy; `VersionEventRevocationTest` and `PresenceSessionExpiryJettyTest` are the guards. Disarmed, the expired reader receives the next version pointer and the logged-out user keeps publishing her cursor. |
 | "presence is a later WebSocket feature" | Presence shipped in full — WebSocket, cursors, per-element granularity, cross-node relay. |
