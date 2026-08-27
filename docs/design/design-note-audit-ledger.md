@@ -7,7 +7,7 @@ the 6 RCP milestone specs reconciled in the section after it); `README.md` is th
 
 Coverage is checked, not asserted: every `*.md` here resolves either to a row in the Audited table or to a row
 in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`. What
-remains open is not *unread* notes but one decision a human has to make — see **Owed: the container build**.
+Both items this ledger once left for a human — the container build and the rendered HTML twins — are now resolved and guarded; nothing is outstanding.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -102,7 +102,7 @@ Three ways the triage lies, all of which have produced false "MISSING" verdicts 
 | [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) | ✅ | **No findings.** All seven `VELLUM_*` env vars it names are genuinely read — via `ConfigSource.env`'s generic `vellum.x.y` → `VELLUM_X_Y` transform against `VellumConfigKeys`, not literal `getenv` calls. Grepping for the literal name is the wrong probe and would have produced four false "missing" flags. |
 | [vellum-rcp-packaging-and-tests.md](vellum-rcp-packaging-and-tests.md) | ✅ | Its §9 reproducibility items are correctly written as *prospective*. The SWTBot tier it claims is real (35 test classes over `WorkbenchBotTest`). Chasing its `SOURCE_DATE_EPOCH` mention into the checklist is what surfaced the Dockerfile finding below. |
 | [vellum-rcp-developer-perspective.md](vellum-rcp-developer-perspective.md) | ✅ | **No findings.** `com.vellum.workbench.dev` exists with `DeveloperPerspectiveFactory`, `SyncTraceView`, `ChangePackageInspectorView`, `ServerStatusView`, `UserManagementView`, over the kit's `DiagnosticsRecorder`/`ChangePackageInspector`. |
-| [production-readiness-checklist.md](production-readiness-checklist.md) | ⚠️ | **A checked box that was false, on the highest-stakes document in the set** — see [the deployment finding](#owed-the-container-build-is-broken). Downgraded to `[~]` with the specifics. |
+| [production-readiness-checklist.md](production-readiness-checklist.md) | ✅ | **A checked box that was false, on the highest-stakes document in the set** — see [the deployment finding](#resolved-the-container-build). Downgraded to `[~]` with the specifics, then fixed in the tooling and restored to `[x]`; the checklist is 57 of 57. |
 | [admin-operator-ui.md](admin-operator-ui.md) | ✅ | Every artefact exists (`AdminHttpClient`, the OpenAPI spec, `admin-ui.html`, all three tests, the `/admin/events` SSE route). Two stale role-split paths — `transport/http/{Admin…}` → `.../server/` and `.../client/` — the **fifth** note carrying that prefix. Plus `AccessDenied` → `AccessDeniedException`, which is what `statusFor` actually matches. |
 | [workspace-admin-parity.md](workspace-admin-parity.md) | ✅ | A note that explicitly promises to "stay in step with the code", and its numbers do: `LocalBlobCache.DEFAULT_MAX_BYTES` is 64 MiB exactly as claimed, and the web `Memory`/`WebStorage` session stores are real. But its `CredentialStore` row listed three implementations where the client-side interface has **four** — `EquinoxSecureCredentialStore` in the RCP tier binds the same interface. Fourth instance of "a table describing a set that later grew". |
 | [vellum-rcp-startup-font-prewarm.md](vellum-rcp-startup-font-prewarm.md) | ✅ | **No findings.** `AwtFontPrewarm.start()` really is the first statement in `WorkbenchApplication.start`, before `PlatformUI.createDisplay()`, with the reasoning in a comment beside it; `UiFreezeWatchdog` exists as the note says. |
@@ -112,7 +112,7 @@ Three ways the triage lies, all of which have produced false "MISSING" verdicts 
 | [vellum-rcp-index.md](vellum-rcp-index.md) | ✅ | **No findings.** Every `vellum-rcp-*.md` note is listed, both ways. Its milestone tables record *scope and required extensions*, never build state — which is why they never went stale while eleven drill-down Status lines did. Given a Status line saying exactly that, and pointing at the drill-downs for build state. |
 | [reserved-structure-metamodel.md](reserved-structure-metamodel.md) | ✅ | Marked "draft / sketch"; the layer **ships** as the 13-file `client/workspace/directory` package plus `StructuredEmfRepository`/`ResourcePerModelMapper`, exercised as Golden Paths scene 24. Its own sketch names (`ProjectStructure`, `StructuredSync`, `IncrementalCheckout`) are not the built ones — flagged, since a reader would otherwise grep for types that never existed. |
 | [vellum-offline-client.md](vellum-offline-client.md) | ✅ | Marked "draft / spec"; built **twice** — the Java `ProjectSpace`/`DurablePendingLog`/`WorkspaceStore` line, and again for the browser under ADR 0015, the two pinned by the merge-parity corpus and the WA/WB/WC harnesses. |
-| [production-readiness.md](production-readiness.md) | ✅ | Marked "gap analysis, not built"; its roadmap was executed. The sibling checklist stands at 18 of 18 tracked items, over 57 acceptance criteria of which 56 are complete and one is partial (downgraded by this sweep). Status now separates the durable part — *why* each item was P0/P1/P2 — from the current state, which lives in the checklist. |
+| [production-readiness.md](production-readiness.md) | ✅ | Marked "gap analysis, not built"; its roadmap was executed. The sibling checklist stands at 18 of 18 tracked items over 57 acceptance criteria, all complete — the one this sweep downgraded (the container build) has since been fixed. Status now separates the durable part — *why* each item was P0/P1/P2 — from the current state, which lives in the checklist. |
 | [history-audit-projection.md](history-audit-projection.md) | ✅ | **No findings.** "Sketch / proposal (not built)" is exactly right: no projection, read-model or projection-store artefact exists. The one draft in the set whose status was still true. |
 | [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) | ✅ | **No findings.** A comparison/gap-analysis genre that makes no build claim about itself; its upstream EMFStore class names are deliberate references to another project, which is why triage flagged 37 of them. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
@@ -152,35 +152,55 @@ note coined deliberately. Nothing was written down before it was confirmed in co
 `production-readiness.md` is the instructive one: zero vocabulary drift, because it was written *against* the
 code rather than ahead of it. A note that names only what it can see cannot go stale by naming.
 
-## Owed: the container build is broken
+## Resolved: the container build
 
 Chasing one `SOURCE_DATE_EPOCH` mention out of `vellum-rcp-packaging-and-tests.md` into
 `production-readiness-checklist.md`'s `[x] reproducible build` led to the most operationally consequential
-finding of the sweep, and it is not a documentation defect.
+finding of the sweep, and it was not a documentation defect.
 
-**`deploy/Dockerfile` cannot build this repository.** It was last touched on 2026-08-05, before the reactor
-was carved into modules, and still assumes a single-module layout: `COPY src ./src` against a root that has no
-`src/` (the root POM is an aggregator, `<packaging>pom</packaging>`), then
-`COPY --from=build /src/target/repository-*.jar` for a jar that is now produced into each module's own
-`target/` and whose glob would be ambiguous across a dozen modules.
+**`deploy/Dockerfile` could not build this repository.** It predated the reactor carve-up and still assumed a
+single-module layout: `COPY src ./src` against a root that has no `src/`, then
+`COPY --from=build /src/target/repository-*.jar` for a jar now produced into each module's own `target/`,
+under a glob ambiguous across a dozen modules. Its header also asserted three things that did not hold — that
+the build was reproducible, that `SOURCE_DATE_EPOCH` kept the output byte-identical, and that it produced a
+"stripped jar".
 
-**Why nobody noticed:** `.github/workflows/supply-chain.yml`'s `Build image` step is gated
-`if: startsWith(github.ref, 'refs/tags/')`. It runs only on a release tag. So the container path — the
-documented production deployment — is exercised on no ordinary commit and would fail at the moment it matters
-most. This is the CI equivalent of the pattern the whole sweep keeps finding: **the check exists, and the one
-condition under which it runs is the condition nobody tests.**
+**Why nobody noticed:** `supply-chain.yml`'s `Build image` step was gated
+`if: startsWith(github.ref, 'refs/tags/')`, so it ran only on a release tag. The container path — the
+documented production deployment — was exercised on no ordinary commit and would have failed at the moment it
+mattered most. This is the CI form of the pattern the whole sweep keeps finding: **the check exists, and the
+one condition under which it runs is the condition nobody tests.**
 
-Separately, the file's own header asserted three things, none of which hold: that the build is reproducible;
-that `SOURCE_DATE_EPOCH` keeps the output byte-identical (Maven does not read that variable — reproducible jars
-require `<project.build.outputTimestamp>` in the POM, set in none of them); and that it produces "a stripped
-jar" (no jar-stripping or minimizing step is configured anywhere in the build). The header now says what is
-actually true, and carries the breakage warning, so whoever opens the file to fix the release starts from
-facts rather than from a description of a build that has not worked since the reactor split.
+**Now fixed.** The image builds `repository-dist` (the same distribution as the release tarball, so the two
+cannot diverge) via `-pl repository-dist -am`, which also skips the RCP/Tycho bundles it never needed. CI
+builds and `/healthz` smoke-tests it on **every** run; only publishing and signing stay release-gated.
+Reproducibility is real rather than asserted: `<project.build.outputTimestamp>` in the root pom — the property
+Maven actually reads — verified by building twice and diffing (byte-identical) and by overriding it (bytes
+change; the ISO-8601 and epoch-seconds forms agree). PROD-18's `[~]` is back to `[x]`, and the checklist is
+57 of 57.
 
-Both corrected in the prose (`docs/deployment.md`, the checklist's box downgraded to `[~]`). **Neither fixed in
-the tooling, deliberately** — the image should almost certainly build from `repository-dist`, which already
-assembles the server distribution, and choosing what ships is a deployment decision rather than an audit's to
-make. Ungating the image build from `refs/tags/` is the change that would stop this recurring.
+**Two defects that only running it would find**, both caught before the fix shipped:
+
+- The launcher arrives **mode 0644**. `repository-dist` stages `bin/` with maven-resources-plugin, which drops
+  the mode; only the assembly descriptor re-applies `0755`, on the way into the tar.gz — not into the
+  directory the image copies. The image would have built cleanly and died at start with "permission denied".
+  Found by running the built distribution rather than reading it.
+- A `**/dist` line in the new `.dockerignore` would have excluded `repository-dist/src/main/dist`, which holds
+  those very launcher scripts — producing an image with no entrypoint, from a build that succeeded.
+
+`ContainerBuildTest` guards all of it: the module the image builds, the entrypoint existing *and* being
+chmod'd, the `.dockerignore` rule that would eat it, the reproducibility property (against the built jar), and
+the CI gate not returning. Each assertion was fault-injected and watched to fail. One of them was wrong when
+first written — comparing `ZipEntry.getTime()` to the configured instant passes only under `TZ=UTC`, because a
+zip stores a bare wall clock; it now compares the stored wall clock and is verified green under
+`TZ=Asia/Tokyo`.
+
+The Helm chart had the same shape of defect and is fixed alongside, since the image is what it runs: it set
+`service.port: 8443` for the containerPort, both probes and the Service, but never set
+`VELLUM_REPOSITORY_PORT` — so the server listened on its 8080 default while everything else looked at 8443,
+and the pod could never become ready. Likewise it mounted the TLS keystore Secret without ever naming it in
+`VELLUM_REPOSITORY_TLS_KEYSTORE`, leaving a plaintext port under `scheme: HTTPS` probes. Both now derive from
+the same values, so they cannot drift.
 
 ## Resolved: the rendered HTML twins
 

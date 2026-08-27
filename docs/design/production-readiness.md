@@ -3,8 +3,9 @@
 **Status:** **assessment / roadmap — since executed.** This note identified the gaps; the work it prioritised
 was then done and tracked in
 [production-readiness-checklist.md](production-readiness-checklist.md): **all 18 tracked items done**, and of
-the 57 acceptance criteria beneath them **56 are complete and one is partial** — the container build, which the
-audit sweep downgraded from `[x]`; see its entry under PROD-18. Read this note for *why* each capability was
+the 57 acceptance criteria beneath them **all are complete**. The last outstanding one was the
+reproducible/container build under PROD-18, which the audit sweep had downgraded and which is now fixed and
+guarded (`ContainerBuildTest`). Read this note for *why* each capability was
 judged P0/P1/P2 and the two deep-dives on the sharpest risks; read the checklist for current state. The "not
 built" this line used to carry described the day it was written. See
 [Reconciled against the code](#reconciled-against-the-code) for the item-by-item map. · **Scope:** what administrative and operational

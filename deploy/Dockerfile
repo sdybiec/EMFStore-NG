@@ -1,48 +1,66 @@
-# Multi-stage build for the Vellum server (production-readiness PROD-13).
+# Multi-stage build for the Vellum server (production-readiness PROD-13, PROD-18).
 #
-# !! BROKEN AGAINST THE CURRENT SOURCE LAYOUT — DO NOT TRUST THIS FILE AS-IS !!
+# The image ships `repository-dist` — the same standalone distribution as the release tarball, so the
+# container and the tarball cannot diverge. That distribution is `repository-server` plus its full runtime
+# closure *and* the embedded Jetty jars, which is what makes the default `vellum.http.provider=auto` resolve
+# to Jetty (HTTP/2, per-request timeouts, WebSocket presence) rather than the lean JDK host.
 #
-# It predates the multi-module reactor split and still assumes a single-module project:
-#   * `COPY src ./src`  — there is no top-level src/; the root pom.xml is an aggregator
-#                         (<packaging>pom</packaging>) and the sources live in repository-*/ modules.
-#   * `COPY --from=build /src/target/repository-*.jar`
-#                       — jars are produced into each module's own target/, and that glob would be
-#                         ambiguous across a dozen of them.
-# The image should almost certainly build from `repository-dist`, which already assembles the server
-# distribution. That is a deployment decision, so this file is left for whoever makes it.
+# Only four modules are built (parent → core → server → dist). The reactor also holds the RCP/Tycho bundles
+# and the sample apps; `-pl repository-dist -am` selects the server path and skips all of it.
 #
-# This went unnoticed because .github/workflows/supply-chain.yml gates its `Build image` step on
-# `startsWith(github.ref, 'refs/tags/')` — it runs only on a release tag, never on an ordinary commit.
-# Ungating that step is what stops this recurring.
+# Reproducibility: jars are timestamp-normalised by `<project.build.outputTimestamp>` in the root pom, which
+# is what Maven actually reads — `ENV SOURCE_DATE_EPOCH` alone does nothing, which an earlier version of this
+# file wrongly claimed. Pass `--build-arg SOURCE_DATE_EPOCH=<epoch-seconds>` to override the pinned value
+# (Maven accepts epoch seconds there); leaving it unset reuses the POM's.
 #
-# Two further claims this header used to make, both unbacked:
-#   * "reproducible ... SOURCE_DATE_EPOCH keeps the output byte-identical" — Maven does not read
-#     SOURCE_DATE_EPOCH. Timestamp-normalised jars need <project.build.outputTimestamp> in the POM
-#     (conventionally ${env.SOURCE_DATE_EPOCH}); it is set in no pom.xml in this repo.
-#   * "a stripped jar" — no jar-stripping/minimizing step is configured anywhere in the build.
+# Pin base images by digest in production; the :tag here is for readability.
 #
-# Pin base images by digest in production (the :tag here is for readability). Maven does resolve the
-# pinned dependency versions from pom.xml offline, which is the one reproducibility claim that holds.
+#   docker build -f deploy/Dockerfile -t vellum:dev .
+#   docker run --rm -p 8080:8080 -p 8081:8081 vellum:dev
+#
+# Guarded by ContainerBuildTest, and built + smoke-tested on every CI run (not only on a release tag — that
+# gate is why this file could rot through the reactor split unnoticed).
 
 # ---- build stage ----
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /src
-# Warm the dependency cache from the POM first for layer caching.
-COPY pom.xml .
-RUN mvn -q -e -o dependency:go-offline || mvn -q -e dependency:go-offline
-COPY src ./src
-# Reproducible timestamps.
-ENV SOURCE_DATE_EPOCH=0
-RUN mvn -q -o -DskipTests package || mvn -q -DskipTests package
+
+# The whole context is copied in one layer rather than staging poms for a dependency-cache layer: `-am` still
+# has to read every module the root aggregator lists, so a partial pom copy fails on the modules that are not
+# there. .dockerignore keeps the context to sources. For a warm dependency cache across builds, use BuildKit:
+# --mount=type=cache,target=/root/.m2 on the RUN below.
+COPY . .
+
+# Unset means "use the timestamp pinned in the root pom".
+ARG SOURCE_DATE_EPOCH=""
+RUN mvn -B -e -DskipTests \
+        ${SOURCE_DATE_EPOCH:+-Dproject.build.outputTimestamp=$SOURCE_DATE_EPOCH} \
+        -pl repository-dist -am package
 
 # ---- runtime stage ----
 FROM eclipse-temurin:17-jre AS runtime
-WORKDIR /app
-# A deployer supplies the logging binding + logback.xml and any transport bindings on the classpath.
-COPY --from=build /src/target/repository-*.jar /app/vellum.jar
-# Non-root.
-RUN useradd --system --uid 10001 vellum
+
+# The assembled distribution: bin/vellum-server, lib/*.jar, README.md — the same tree the release tarball
+# unpacks to, so the entrypoint below is the same launcher a tarball deployer runs.
+COPY --from=build /src/repository-dist/target/vellum-server /opt/vellum
+
+# The launcher arrives non-executable: repository-dist stages bin/ with maven-resources-plugin, which does not
+# preserve the mode, and only the assembly descriptor re-applies 0755 — on its way into the tar.gz, not into
+# the directory this COPY reads. Without this chmod the image builds cleanly and then dies at start with
+# "permission denied", which is why it is a step and not an assumption.
+#
+# The second half is the non-root user — a fixed uid, so a mounted volume's ownership stays stable across
+# image rebuilds.
+RUN chmod 0755 /opt/vellum/bin/vellum-server && useradd --system --uid 10001 --no-create-home vellum
 USER 10001
-EXPOSE 8443
-# The main class wires Config (VELLUM_* env + secrets), the datastore, health/drain, and TLS.
-ENTRYPOINT ["java", "-jar", "/app/vellum.jar"]
+WORKDIR /opt/vellum
+
+# Defaults from VellumConfigKeys: the client-facing repository port and the operator admin port. Both serve
+# plaintext HTTP until VELLUM_REPOSITORY_TLS_KEYSTORE / VELLUM_ADMIN_TLS_KEYSTORE name a PKCS#12 keystore.
+# The admin port is an internal/trusted-network surface — never publish it. See docs/config-reference.md for
+# every VELLUM_* key and docs/deployment.md for the port and TLS discussion.
+EXPOSE 8080 8081
+
+# The launcher `exec`s the JVM, so it is PID 1 and receives SIGTERM directly — which is what drives the
+# NodeHealth drain (begin → stop → complete) on shutdown.
+ENTRYPOINT ["/opt/vellum/bin/vellum-server"]

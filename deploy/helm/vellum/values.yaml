@@ -9,6 +9,9 @@ image:
 
 service:
   type: ClusterIP
+  # The single source of truth for the port: the template exports it to the container as
+  # VELLUM_REPOSITORY_PORT as well as using it for containerPort, both probes, and the Service, so the
+  # server cannot end up listening somewhere nothing is looking.
   port: 8443
 
 # Externalized config (PROD-06): non-secret values as env, secrets from a Secret (never in values).
@@ -34,4 +37,9 @@ resources:
 
 tls:
   # Mount the server keystore from a Secret; ReloadableSslContext (PROD-12) rotates it without a restart.
+  # The Secret must carry the PKCS#12 under `keystoreKey`, and its password must reach the pod through
+  # `existingSecret` as VELLUM_SECRET_REPOSITORY_TLS_PASSWORD. The template points
+  # VELLUM_REPOSITORY_TLS_KEYSTORE at the mounted path; set keystoreSecret to "" to run plaintext (then also
+  # change the probes' scheme to HTTP).
   keystoreSecret: vellum-tls
+  keystoreKey: keystore.p12

@@ -6,9 +6,10 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
 > risks and are deep-dived in the assessment note. **All 18 production-readiness items (P0 + P1 + P2) are
-> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed. Of the 57 acceptance
-> criteria beneath them, 56 are `[x]` and one is `[~]`: the reproducible/container build under PROD-18, which
-> the audit sweep downgraded because `deploy/Dockerfile` cannot build the current reactor layout.
+> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed, and **all 57
+> acceptance criteria beneath them are `[x]`**. The last outstanding one was the reproducible/container build
+> under PROD-18, which the audit sweep had downgraded to `[~]` because `deploy/Dockerfile` could not build the
+> reactor and the jars were not timestamp-normalised; both are fixed and guarded.
 
 **Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
@@ -243,18 +244,21 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] OpenAPI for `RepositoryHttpServer` routes — `deploy/api/openapi.yaml` (all routes + session/correlation/
         trace/idempotency headers + the full error-status map); `OpenApiSpecTest` guards it against drift
         (every server route must be documented); generate client SDKs/docs with any OpenAPI generator;
-  - [x] signed container images — `deploy/Dockerfile` (multi-stage, non-root) + documented cosign sign /
-        SBOM / attest + admission verification;
+  - [x] signed container images — `deploy/Dockerfile` builds `repository-dist` (the same distribution as the
+        release tarball) two-stage and non-root, and CI **builds + `/healthz` smoke-tests it on every run**,
+        not only on a release tag; documented cosign sign / SBOM / attest + admission verification;
   - [x] Helm chart / IaC — `deploy/helm/vellum` (fleet replicas, `VELLUM_*` config + referenced Secret,
         `/healthz`·`/readyz` probes + drain, TLS keystore Secret for rotation);
-  - [~] pinned dependencies + reproducible build — all `pom.xml` versions pinned ✅ and base digests pinned ✅,
-        but the **jar is not timestamp-normalised**: `deploy/Dockerfile` sets `ENV SOURCE_DATE_EPOCH=0`, which
-        Maven does not read. Reproducible jars need `<project.build.outputTimestamp>` in the POM, set in no
-        `pom.xml` here. **And `deploy/Dockerfile` cannot build this repo at all** — it predates the reactor
-        split and still does `COPY src ./src` against a root that has no `src/`. See the warning in
-        [`docs/deployment.md`](../deployment.md#container-image). Downgraded from `[x]` by the audit sweep.
-- **Depends on:** PROD-06 — done. **Refs:** `deploy/api/openapi.yaml`, `deploy/Dockerfile`,
-  `deploy/helm/vellum/*`, `transport/OpenApiSpecTest.java`, `docs/deployment.md`.
+  - [x] pinned dependencies + reproducible build — all `pom.xml` versions pinned ✅, base digests pinned ✅,
+        and jars **timestamp-normalised** by `<project.build.outputTimestamp>` in the root pom ✅. Verified by
+        building twice and diffing (byte-identical), and by overriding the property (bytes change; the
+        ISO-8601 and epoch-seconds forms agree). `ENV SOURCE_DATE_EPOCH` alone does nothing — Maven never
+        reads it — which is what the earlier `[~]` recorded, alongside a Dockerfile that could not build the
+        reactor at all. Both fixed; `ContainerBuildTest` guards the property, the module the image builds, the
+        launcher's executable bit, and the CI gate.
+- **Depends on:** PROD-06 — done. **Refs:** `deploy/api/openapi.yaml`, `deploy/Dockerfile`, `.dockerignore`,
+  `deploy/helm/vellum/*`, `transport/OpenApiSpecTest.java`, `it/docs/ContainerBuildTest.java`,
+  `docs/deployment.md`.
 
 ---
 

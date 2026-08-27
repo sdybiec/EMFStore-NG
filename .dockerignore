@@ -1,0 +1,29 @@
+# Keep the build context to sources. Without this, `docker build .` ships every module's target/, the web
+# tiers' node_modules/, and the whole .git history to the daemon before the first instruction runs.
+#
+# Note what is NOT excluded: `repository-dist/src/main/dist/` holds the launcher scripts and README the image
+# ships, so a blanket `**/dist` rule would silently produce an image with no entrypoint. The web build
+# outputs are listed one by one for that reason.
+.git
+.github
+**/target
+**/node_modules
+**/*.tar.gz
+**/*.zip
+
+vellum-client-web/dist
+vellum-react-web/dist
+vellum-vue-web/dist
+vellum-svelte-web/dist
+vellum-example-spa/dist
+vellum-desktop/dist
+
+# Docs and the chart are not inputs to the image.
+docs
+deploy/helm
+
+# Local tooling / editor state.
+.claude
+.idea
+.vscode
+**/.DS_Store

@@ -1,0 +1,219 @@
+package com.humanfactor.emf.repository.it.docs;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+/**
+ * Guards the deployable artifacts — {@code deploy/Dockerfile}, its {@code .dockerignore}, the CI step that
+ * builds the image, and the reproducible-build property — against the specific ways they have already rotted.
+ *
+ * <p>The container path broke silently through the multi-module split and stayed broken, because the one CI
+ * step that would have caught it was gated on {@code refs/tags/} and so never ran on an ordinary commit. The
+ * real fix is that gate being gone (see supply-chain.yml, which now builds and smoke-tests the image on every
+ * run); these assertions are the cheap backstop that fails fast, in the ordinary test suite, if any of it is
+ * quietly reverted.
+ */
+class ContainerBuildTest {
+
+    @Test void theImageBuildsTheModuleThatProducesTheServer() {
+        String dockerfile = read(repoRoot().resolve("deploy/Dockerfile"));
+
+        assertTrue(dockerfile.contains("-pl repository-dist -am"),
+                "the image must build repository-dist (the module that assembles the server distribution); "
+                        + "building the whole reactor drags in the RCP/Tycho bundles it does not need");
+        assertTrue(dockerfile.contains("/src/repository-dist/target/vellum-server"),
+                "the runtime stage must copy repository-dist's assembled tree");
+
+        // The exact shapes that were broken: a single-module source root and a root-level jar glob.
+        assertFalse(dockerfile.contains("COPY src ./src"),
+                "there is no top-level src/ — the root pom is an aggregator");
+        assertFalse(dockerfile.contains("/src/target/repository-"),
+                "jars are produced into each module's own target/, and repository-* is ambiguous across a dozen");
+    }
+
+    /**
+     * The entrypoint must name a file the distribution actually contains. It also has to be executable in the
+     * image: repository-dist stages bin/ with maven-resources-plugin, which drops the mode, so the tree this
+     * asserts against is genuinely mode 0644 on disk and the Dockerfile chmods it.
+     */
+    @Test void theEntrypointExistsInTheDistributionAndIsMadeExecutable() {
+        String dockerfile = read(repoRoot().resolve("deploy/Dockerfile"));
+
+        Matcher m = Pattern.compile("ENTRYPOINT \\[\"([^\"]+)\"").matcher(dockerfile);
+        assertTrue(m.find(), "the Dockerfile must declare an exec-form ENTRYPOINT");
+        String entrypoint = m.group(1);
+
+        Matcher copy = Pattern.compile("COPY --from=build (\\S+) (\\S+)").matcher(dockerfile);
+        assertTrue(copy.find(), "the runtime stage must copy the distribution from the build stage");
+        String from = copy.group(1);          // /src/repository-dist/target/vellum-server
+        String to = copy.group(2);            // /opt/vellum
+
+        assertTrue(entrypoint.startsWith(to), "the entrypoint must live inside the copied tree, was " + entrypoint);
+        Path inDist = repoRoot()
+                .resolve(from.replace("/src/", ""))
+                .resolve(entrypoint.substring(to.length() + 1));
+        assertTrue(Files.exists(inDist),
+                "the entrypoint does not exist in the built distribution: " + inDist
+                        + " — run `mvn -pl repository-dist -am package` first, or the image ships without one");
+
+        assertTrue(dockerfile.contains("chmod 0755 " + entrypoint),
+                "the launcher is staged mode 0644 (copy-resources does not preserve the bit; only the assembly "
+                        + "descriptor re-applies 0755, on its way into the tar.gz). Without a chmod the image "
+                        + "builds cleanly and dies at start with 'permission denied'.");
+    }
+
+    /**
+     * The regression that caused all of this. A tag-gated image build is untested on every ordinary commit and
+     * fails at the moment it matters most.
+     */
+    @Test void theImageBuildIsNotGatedOnAReleaseTag() {
+        String workflow = read(repoRoot().resolve(".github/workflows/supply-chain.yml"));
+
+        int step = workflow.indexOf("- name: Build image");
+        assertTrue(step > 0, "supply-chain.yml must still build the image");
+
+        // Everything up to the next step declaration is this step's body.
+        int next = workflow.indexOf("      - name:", step + 10);
+        String body = next > 0 ? workflow.substring(step, next) : workflow.substring(step);
+
+        assertFalse(body.contains("refs/tags/"),
+                "the `Build image` step is gated on a release tag again. That gate is exactly why the "
+                        + "Dockerfile could rot through the reactor split unnoticed — build on every run and "
+                        + "gate only publishing.");
+        assertTrue(workflow.contains("- name: Smoke-test image"),
+                "building an image that cannot start is the next failure mode after one that cannot build");
+    }
+
+    /** The trap this nearly shipped with: a blanket `**&#47;dist` rule eats the launcher scripts. */
+    @Test void theDockerignoreKeepsTheDistributionSources() {
+        Path ignore = repoRoot().resolve(".dockerignore");
+        assertTrue(Files.exists(ignore), ".dockerignore must exist — the context otherwise carries target/ and .git");
+
+        List<String> offending = new ArrayList<>();
+        for (String line : read(ignore).split("\n")) {
+            String rule = line.strip();
+            if (rule.isEmpty() || rule.startsWith("#")) {
+                continue;
+            }
+            if (rule.equals("**/dist") || rule.equals("dist") || rule.startsWith("repository-dist")) {
+                offending.add(rule);
+            }
+        }
+        assertTrue(offending.isEmpty(),
+                "these rules exclude repository-dist/src/main/dist, which holds bin/vellum-server and the "
+                        + "README the image ships — the build would succeed and produce an image with no "
+                        + "entrypoint: " + offending);
+    }
+
+    /**
+     * Reproducibility, asserted where it is real: the root pom declares the property Maven actually reads, and
+     * the jar it produced carries that instant on every entry. Setting {@code SOURCE_DATE_EPOCH} in the
+     * environment does none of this, which an earlier Dockerfile header wrongly claimed it did.
+     */
+    @Test void jarsAreTimestampNormalisedByThePropertyMavenReads() {
+        String rootPom = read(repoRoot().resolve("pom.xml"));
+        Matcher m = Pattern.compile(
+                "<project\\.build\\.outputTimestamp>([^<]+)</project\\.build\\.outputTimestamp>").matcher(rootPom);
+        assertTrue(m.find(),
+                "the root pom must declare <project.build.outputTimestamp>; without it `mvn package` stamps "
+                        + "every jar entry with the wall clock and no two builds agree");
+
+        Instant expected = parse(m.group(1).strip());
+
+        Path jar = jarUnder(repoRoot().resolve("repository-core/target"), "repository-core-");
+        if (jar == null) {
+            return; // not packaged in this invocation; the property assertion above still holds.
+        }
+        // A zip entry stores a DOS timestamp — a bare wall-clock with no zone — so ZipEntry.getTime() reads it
+        // back through the JVM's default zone and returns a different instant on every runner. Comparing that
+        // instant to the configured one passes only under TZ=UTC. Recover the stored wall clock instead, which
+        // is what maven-archiver actually normalised and is the same on every machine.
+        LocalDateTime expectedWallClock = LocalDateTime.ofInstant(expected, ZoneOffset.UTC);
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            List<String> wrong = new ArrayList<>();
+            for (Enumeration<? extends ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
+                ZipEntry entry = e.nextElement();
+                LocalDateTime stored =
+                        LocalDateTime.ofInstant(Instant.ofEpochMilli(entry.getTime()), ZoneId.systemDefault());
+                if (!stored.equals(expectedWallClock) && wrong.size() < 5) {
+                    wrong.add(entry.getName() + " @ " + stored);
+                }
+            }
+            assertTrue(wrong.isEmpty(),
+                    "entries in " + jar.getFileName() + " are not normalised to " + expectedWallClock
+                            + " — every entry must carry the same stamp or no two builds produce the same bytes: "
+                            + wrong);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read " + jar, e);
+        }
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------------------
+
+    /** Maven accepts ISO-8601 or epoch seconds here, and the container build forwards the latter. */
+    private static Instant parse(String timestamp) {
+        try {
+            return Instant.parse(timestamp);
+        } catch (DateTimeParseException notIso) {
+            try {
+                return Instant.ofEpochSecond(Long.parseLong(timestamp));
+            } catch (NumberFormatException notEpoch) {
+                return fail("project.build.outputTimestamp must be ISO-8601 or epoch seconds, was: " + timestamp);
+            }
+        }
+    }
+
+    private static Path jarUnder(Path dir, String prefix) {
+        if (!Files.isDirectory(dir)) {
+            return null;
+        }
+        try (var files = Files.list(dir)) {
+            return files.filter(p -> {
+                String n = p.getFileName().toString();
+                return n.startsWith(prefix) && n.endsWith(".jar") && !n.contains("-sources") && !n.contains("-javadoc");
+            }).findFirst().orElse(null);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list " + dir, e);
+        }
+    }
+
+    private static Path repoRoot() {
+        try {
+            // …/repository-integration-tests/target/test-classes → the repo root is three parents up.
+            Path testClasses = Path.of(
+                    ContainerBuildTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return testClasses.getParent().getParent().getParent();
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalStateException("cannot locate the test-classes directory", e);
+        }
+    }
+
+    private static String read(Path p) {
+        try {
+            return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read " + p, e);
+        }
+    }
+}

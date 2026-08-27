@@ -19,6 +19,21 @@ spec:
           ports:
             - containerPort: {{ .Values.service.port }}
           env:
+            # The server's own listen port must equal the port the Service and both probes target. It is
+            # derived from .Values.service.port rather than restated in .Values.config so the two cannot
+            # drift: VellumConfigKeys defaults vellum.repository.port to 8080, so a chart that set only
+            # service.port produced a pod listening on 8080 with everything else pointed at 8443 -- never
+            # ready, and no error anywhere saying why. Override in .Values.config to decouple deliberately.
+            - name: VELLUM_REPOSITORY_PORT
+              value: {{ .Values.service.port | quote }}
+            {{- if .Values.tls.keystoreSecret }}
+            # Mounting the keystore Secret (below) does not serve TLS: the server stays plaintext HTTP until
+            # this key names the PKCS#12 file. The probes use scheme: HTTPS, so without it every probe fails
+            # against a plaintext port. The password comes from the referenced Secret as
+            # VELLUM_SECRET_REPOSITORY_TLS_PASSWORD.
+            - name: VELLUM_REPOSITORY_TLS_KEYSTORE
+              value: /etc/vellum/tls/{{ .Values.tls.keystoreKey }}
+            {{- end }}
             {{- range $k, $v := .Values.config }}
             - name: {{ $k }}
               value: {{ $v | quote }}
@@ -41,14 +56,18 @@ spec:
                 # NodeHealth drain (begin -> stop -> complete). See docs/health-and-drain.md.
                 command: ["/bin/sh", "-c", "sleep {{ .Values.probes.drainSeconds }}"]
           resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.tls.keystoreSecret }}
           volumeMounts:
             - name: tls
               mountPath: /etc/vellum/tls
               readOnly: true
+          {{- end }}
+      {{- if .Values.tls.keystoreSecret }}
       volumes:
         - name: tls
           secret:
             secretName: {{ .Values.tls.keystoreSecret }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
