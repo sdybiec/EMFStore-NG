@@ -4,7 +4,22 @@
 
 *Every change, written to last.*
 
-Status: Draft · Audience: implementers & architects · Deliverable: this document.
+Status: **Built** — all 17 sections describe shipped behaviour except the one marked
+*Designed, not built* below. Audience: implementers & architects.
+Per-phase state lives in [`IMPLEMENTATION.md`](../IMPLEMENTATION.md); this document is the design it
+implements, not a record of progress.
+
+> ### One section describes a design that was never built
+>
+> Everything here is written in the present tense, which for §1–§16 is simply true: all eleven phases of
+> §17 shipped, and 19 of the 20 extension points in §16 are types you can open. The exception:
+>
+> | Not built | Where | What exists instead |
+> |-----------|-------|---------------------|
+> | `OperationMigrator` — full-fidelity operation-history migration | **§13.5**, its §16 row, §17 item 30, Appendix B.4/B.5 | `MigrationStrategy` + `MigrationService` (§13.4): snapshot upgrade and re-baseline. Pre-migration versions stay readable under their old metamodel, but are not replayed operation-by-operation. |
+>
+> `SpecNamesTest` fails the build if any other type named in this document stops existing, and if this
+> list stops matching what is on disk — so a second unbuilt section cannot arrive quietly.
 
 > ### There are two specifications, and both number their sections
 >
@@ -186,7 +201,7 @@ client, Eclipse RCP for the merge and history UIs.
 | **Snapshot** | A full serialized project state attached to some versions for fast checkout. Its serialized content type embeds the metamodel version (§13.4). |
 | **EModelEvolution** | Cambium's declarative record of a model family's version lineage and one-step migrators; the server's versioned-metamodel registry (§13.4). |
 | **Migrator** | Cambium's one-step, delta-only transform from one metamodel version to its successor (a `VersionCopier`). |
-| **OperationMigrator** | Full-fidelity migration component that rewrites stored operations in change packages for one lineage step, reusing the `Migrator`'s delta maps so pre-migration history stays replayable (§13.5). |
+| **OperationMigrator** | *Designed, not built (§13.5).* The full-fidelity migration component that **would** rewrite stored operations in change packages for one lineage step, reusing the `Migrator`'s delta maps so pre-migration history stays replayable. No implementation exists; §13.4's snapshot upgrade + re-baseline is what runs. |
 | **Partition** | A disjoint, containment-based fragment of a model, loaded lazily and evicted under a memory budget (Tessera; §14.4). Inter-partition references are EMF proxies keyed by `ModelElementId`. |
 | **BlobStore** | Content-addressed store for large attribute/attachment values, referenced by hash from operations and snapshots (§14.6). |
 | **Workspace** | The client-side container of local project copies. |
@@ -840,19 +855,19 @@ classDiagram
         +conflicts(a, b) int
         +requires(a, b) int
     }
-    class AlwaysTrueCDStrategy
-    class FineGrainedCDStrategy
-    class CustomCDStrategy
+    class AlwaysTrueConflictStrategy
+    class FineGrainedConflictStrategy
+    class CustomConflictStrategy
 
     ConflictDetector o--> ConflictDetectionStrategy : configured with
-    ConflictDetectionStrategy <|.. AlwaysTrueCDStrategy
-    ConflictDetectionStrategy <|.. FineGrainedCDStrategy
-    ConflictDetectionStrategy <|.. CustomCDStrategy
+    ConflictDetectionStrategy <|.. AlwaysTrueConflictStrategy
+    ConflictDetectionStrategy <|.. FineGrainedConflictStrategy
+    ConflictDetectionStrategy <|.. CustomConflictStrategy
 ```
 
-- **AlwaysTrueCDStrategy** — the safest baseline: everything conflicts. Correct but
+- **AlwaysTrueConflictStrategy** — the safest baseline: everything conflicts. Correct but
   maximally coarse.
-- **FineGrainedCDStrategy** — the shipped default (§8.4); operates on attribute and
+- **FineGrainedConflictStrategy** — the shipped default (§8.4); operates on attribute and
   reference level.
 - Methods return an **int severity level** (§8.5), not a boolean.
 
@@ -1328,7 +1343,11 @@ Both run under **maintenance mode** (project quiesced/locked) and are selected v
 the pluggable **`MigrationStrategy`**, whose default binds to Cambium
 (`EModelEvolution` lineage + `UpgradingResourceSet` / `BatchUpgradeCli`).
 
-### 13.5 Operation-history migration (full-fidelity)
+### 13.5 Operation-history migration (full-fidelity) — *designed, not built*
+
+> **This section describes a design with no implementation.** `OperationMigrator` is the one type named in
+> this specification that does not exist on disk; everything below is the shape it would take, not behaviour
+> you can call. What ships today is §13.4's snapshot upgrade + re-baseline. Read this as a plan.
 
 The default of §13.4 upgrades snapshots and re-baselines, dropping fine-grained
 replay of pre-migration versions. When history **must stay fully replayable** across
@@ -1455,7 +1474,8 @@ the delta maps of — the Cambium `VersionCopier` for the same step.
 - **Online vs offline** — compaction, restore, and metamodel migration may need a
   quiesced server or per-project lock via **maintenance mode**.
 - **Extensibility** — `AdminService`, `RetentionPolicy`, `QuotaPolicy`,
-  `MigrationStrategy`, and `OperationMigrator` are pluggable, consistent with §16.
+  and `MigrationStrategy` are pluggable, consistent with §16 (`OperationMigrator` would be too —
+  it is designed but not built, §13.5).
 
 ---
 
@@ -1833,7 +1853,7 @@ counts up for a soak.
 | Extension point | Interface | Default |
 |-----------------|-----------|---------|
 | Change recording | `ChangeRecorder` | `NotificationChangeRecorder` (opt-in `TransactionalChangeRecorder`, EMF Transaction) |
-| Conflict detection | `ConflictDetectionStrategy` | `FineGrainedCDStrategy` |
+| Conflict detection | `ConflictDetectionStrategy` | `FineGrainedConflictStrategy` |
 | Merge / decision building | driven by strategy + `Merger` | two-phase interactive |
 | Headless merge (non-interactive clients) | `HeadlessMergePolicy` | abort on hard conflict |
 | Client frontend | frontend over Client Core SDK | Eclipse RCP UI |
@@ -1846,7 +1866,7 @@ counts up for a soak.
 | History retention | `RetentionPolicy` | keep-all |
 | Quotas | `QuotaPolicy` | unlimited |
 | Metamodel migration | `MigrationStrategy` | Cambium (`EModelEvolution` + `UpgradingResourceSet` / `BatchUpgradeCli`), snapshot upgrade + re-baseline |
-| Operation-history migration (full-fidelity, §13.5) | `OperationMigrator` | reuse Cambium `VersionCopier` delta maps; opt-in |
+| Operation-history migration (full-fidelity, §13.5) — **designed, not built** | `OperationMigrator` | *no implementation*; §13.4's snapshot upgrade + re-baseline is what runs |
 | Large-model partitioning (§14.4) | `PartitioningStrategy` (Tessera) | no partitioning (whole project = one partition) |
 | Update notifications (§14.5) | `NotificationTransport` | best-effort push (WebSocket/SSE); pull remains authoritative |
 | Large-value storage (§14.6) | `BlobStore` | content-addressed filesystem store |
@@ -1889,7 +1909,7 @@ Client Core SDK (§3.2)**; frontends (RCP, CLI, web) build on it.
 
 ### Phase 4 — Conflict detection (Core SDK)
 14. `ConflictDetectionStrategy` interface + `ConflictDetector` context + config.
-15. `AlwaysTrueCDStrategy` (baseline) and `FineGrainedCDStrategy` (§8.4).
+15. `AlwaysTrueConflictStrategy` (baseline) and `FineGrainedConflictStrategy` (§8.4).
 16. Severity levels (hard/soft); reference-index tables; `requires`/`conflicts`
     transitive-closure computation.
 
@@ -2033,7 +2053,10 @@ Book b1 { name:"EMF, 2nd ed", writtenBy: Author a1 { name:"Ed Merks" } }
    where a1.id = authorId(b1)
 ```
 
-### B.4 Path B — operation-history migration (`OperationMigrator`, §13.5)
+### B.4 Path B — operation-history migration (`OperationMigrator`, §13.5) — *designed, not built*
+
+B.4 and B.5 work the §13.5 design through the fixture. They are **not** a description of running code —
+`OperationMigrator` has no implementation. Path A (B.3) is what the repository actually does.
 
 Each change package is rewritten step-by-step. Feature renames remap in place;
 the extracted `author` set **expands** into create + attribute + containment ops:

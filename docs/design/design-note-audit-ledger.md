@@ -15,8 +15,16 @@ or to a row in the reconciliation table, and every note is reachable from `READM
 Both items this ledger once left for a human — the container build and the rendered HTML twins — are resolved
 and guarded. Nothing is outstanding **within the scopes audited so far**, and that qualifier is the point: this
 ledger claimed completeness twice before its scope was widened, and each widening found more than the sweep
-that preceded it. What remains unread is the specification's prose — its *citations* are now checked, but nobody has read
-its 2,067 lines against the code.
+that preceded it.
+
+The specification's prose was the last named gap and is now read — see
+[The specification's prose](#the-specifications-prose). It found the sweep's last structural defect: one section
+describing a design that was never built, in prose indistinguishable from the sixteen sections that were. **No
+scope is currently named as unread**, which is a weaker claim than it sounds and should be treated as one: every
+previous time this ledger said that, the next widening was productive. The honest form of the claim is that the
+corpora listed below have been read, that the guards in
+`repository-integration-tests/.../it/docs/` fail the build on the defect classes they found, and that no one
+has yet asked what the next corpus would be.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -63,6 +71,16 @@ Each audit reads the note against `src/main` and asks, in order:
    [the root documents](#the-root-documents) and [the operator docs](#the-operator-docs) were never read at
    all, and between them held the sweep's largest findings. Both times the ledger reported completeness while
    the gap was in the question, not the answer.
+
+8. **Expect the check to fire on the text that explains the check, and never fix that by exempting it.** It has
+   now happened three times: `SpecCitationTest` flagged its own javadoc, which illustrated the citation defect
+   with a literal bare citation; `SourceIsTextTest` would have flagged its own description of the NUL byte had
+   it been written as a byte; and the spec's self-citation check reported seven dangling references that were
+   all inside the blockquote whose job is to *enumerate* the sibling document's section ranges. A guard's
+   subject matter and the guard's own prose are drawn from the same vocabulary, so the collision is structural,
+   not bad luck. Two of the three were resolved by rewording and one by scoping the check past the
+   meta-commentary — never by an exemption, because an exemption puts the blind spot in the one document most
+   likely to discuss the defect.
 
 **The technique that actually works, where it applies.** `vellum-sdk-cookbook.md` quotes its code blocks
 verbatim from `Cookbook.java`, and `CookbookTest` both runs every recipe and asserts each block still matches
@@ -317,6 +335,61 @@ document it names and suggests the other one when the section exists there. Faul
 One thing the guard caught immediately, and correctly: **its own javadoc**, which illustrated the defect with
 a literal bare citation. Reworded rather than exempted — an exemption would have put the hole in exactly the
 source most likely to discuss citations.
+
+## The specification's prose
+
+The last unread corpus, and the one the ledger had been putting off: 2,067 lines whose citations were now
+checked but whose claims nobody had compared to the code. A linear read was the obvious approach and the wrong
+one — the same instinct that had already produced a day of reconciliation errors. It was read through its
+checkable claims instead.
+
+**The first check was a false positive, and it was mine.** Resolving the spec's own `§N.M` references against
+its own headings reported 7 dangling. All 7 were inside the *two-specifications header block written the day
+before* — the note whose entire job is to enumerate which section ranges belong to the sibling document. The
+check was reading its own explanatory text as prose. That is now the third time in this sweep a guard has
+caught the text explaining the guard (`SpecCitationTest`'s javadoc, `SourceIsTextTest`'s escape, this), which
+is enough to call it a pattern: **a check for a defect will fire on the document that describes the defect,
+and the fix is never an exemption** — here, exclude the blockquote; there, reword. Excluded, the spec's
+internal citations resolve clean, all of them.
+
+**The name surface.** Of 91 type-shaped names the spec puts in backticks, 25 had no declaration behind them.
+Twenty-two were legitimate and are now written down with their reasons: EMF and JDK platform types, Cambium's
+five and Tessera's one, the Appendix B fixture metamodel, and `ProjectHistory` — a §4.3 class-diagram
+aggregate the implementation keys by `projectId` through `PersistenceProvider` rather than materialising.
+
+Two were plain drift. `AlwaysTrueCDStrategy` and `FineGrainedCDStrategy` shipped as
+`AlwaysTrueConflictStrategy` and `FineGrainedConflictStrategy`; the spec kept the design-time names across
+nine mentions — including §16's *default* column, where a reader looking up what conflict detection actually
+does is told the name of a class that does not exist. One javadoc in `AlwaysConflictDetection` had copied the
+spec's name too.
+
+### The finding underneath: one section was never built, and nothing said so
+
+`OperationMigrator` is the twentieth row of §16's extension-point table. The other nineteen are types you can
+open. It is not implemented — §13.5 spends a hundred lines on it, in the present tense, with pseudo-code and a
+process list; Appendix B works it through as a fixture; §13.6 lists it among the pluggable seams; §17 item 30
+schedules it. Nothing anywhere distinguished any of that from the nineteen that shipped.
+
+The defect is not §13.5 being unbuilt — plans belong in a specification. It is that **the document had no way
+to say so**, and therefore said the same thing about built and unbuilt alike. Its only status signal was the
+header line, which read `Status: Draft` — for a system whose eleven phases had all shipped. That line was
+wrong in both directions at once: it understated §1–§16, and it was doing no work at all to flag §13.5.
+
+Fixed by giving the document a status that is true (`Built`, with the exception named in a table at the top),
+by marking §13.5, its §16 row, its glossary entry and Appendix B.4 as *designed, not built*, and by
+`SpecNamesTest`, which resolves every type the spec names against **declarations** — not filenames, since a
+nested type has no file — allowing only names on an explicit list that states why each is absent.
+
+The guard is deliberately bidirectional, because **a list of what does not exist rots exactly like a list of
+what does**: the day someone implements `OperationMigrator`, the spec's "designed, not built" table becomes
+the new false claim, and the test fails then too. All three of its assertions were fault-injected — a renamed
+type, a never-built seam acquiring a declaration, the spec dropping its marker.
+
+**What the whole sweep converges on.** Nine corpora, and the defects sort into three kinds: facts that rotted
+(counts, statuses, links), names that were resolved against the wrong document (the 61 citations), and claims
+whose *form* made built and unbuilt indistinguishable (this one). The first kind is what everyone expects
+documentation drift to be. The last kind is the expensive one, because nothing about the text looks stale —
+it looks exactly like the text next to it, which is the problem.
 
 ## The module READMEs
 
