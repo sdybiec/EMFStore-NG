@@ -39,6 +39,14 @@ Each audit reads the note against `src/main` and asks, in order:
    search that follows it, and for six batches this sweep's searches were one file extension too narrow: see
    [the rendered HTML twins](#owed-the-rendered-html-twins) below.
 
+**The technique that actually works, where it applies.** `vellum-sdk-cookbook.md` quotes its code blocks
+verbatim from `Cookbook.java`, and `CookbookTest` both runs every recipe and asserts each block still matches
+its source region. Verified here by fault injection: one extra space in one block fails the test by name. It is
+the only note in this set that has stayed exactly true, and it required no diligence to do so. The technique
+does not generalise to architecture claims, counts, or dependency edges — but **wherever a document quotes
+code, that quotation can be made unable to rot**, for about thirty lines of test. Worth copying anywhere a note
+carries a code block that matters.
+
 A first-pass mechanical triage helps with steps 1 and 3: build an index of every declared type name in the repo,
 extract backticked CamelCase tokens from each note, and diff. It is noisy — enum constants, framework types, and
 deliberate references to *upstream* EMFStore classes all show up — so treat its output as a reading list, not a
@@ -69,6 +77,8 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md) | ✅ | **The note was right and the code was stale** — the first inversion in this sweep. Its "all ten scenes running and asserted" checks out; `ExtendedLibraryTour`'s own javadoc still described scenes 5–10 as "scaffolded for later" and claimed the spine "does not yet edit" the enum / feature map / unsettable features that `emfBreadthScene` edits. Two inline comments said the same, and the `todo(…)` "[scaffold]" helper was dead. Comments corrected, dead helper removed, module green. |
 | [emf-goldenpaths-sample.md](emf-goldenpaths-sample.md) | ✅ | Status said "19-scene"; the tour runs **29** — and the note's own Realized section says "**Twenty-nine** asserted scenes" seventy lines below. Third self-contradicting count in the sweep, and the first where spelling one out in words hid the pair from any grep. The summary is the part most likely to rot: it must change whenever anything else does, and it is where most readers stop. |
 | [emfstore-test-harvest.md](emfstore-test-harvest.md) | ✅ | **No findings, and the only count in this sweep that matched to the digit**: 19 harvest classes, 68 `@Test` methods, exactly as claimed. Its set lives in one package under one naming convention, so re-verifying is one `find`. The counts that rotted elsewhere described sets scattered across modules. Durability tracks cost-to-re-verify. |
+| [vellum-sdk-cookbook.md](vellum-sdk-cookbook.md) | ✅ | **No findings, structurally.** Its drift-guard claim was verified by fault injection, not taken on trust: injected one extra space into one quoted block → `docBlocksMatchTheCompiledRecipes` failed by name; restored → green. The only note in the set with a mechanical relationship to the code it describes, and the only one that has stayed exactly true with no discipline required. |
+| [vellum-sdk-golden-paths.md](vellum-sdk-golden-paths.md) | ✅ | **No findings.** All six options are marked BUILT and all six are; every named artefact exists (`WorkspaceProject`, `EmfWorkspace`/`EmfWorkspaceProject`, `cli.LocalServer`, `RemoteChangeWatch`, `SyncResults.orThrow`). Its "ten-scene tour" reference to `vellum-sdk-emf-sample` was independently confirmed in batch 8. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -92,8 +102,7 @@ reconciled with the code line by line. That reconciliation is the outstanding wo
 Ordered by expected yield: notes claiming **built** come first, because for them a wrong name or count is a
 defect rather than a plan.
 
-**Claims built / implemented** — `vellum-sdk-cookbook.md`,
-`vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
+**Claims built / implemented** — `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
 `vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
 

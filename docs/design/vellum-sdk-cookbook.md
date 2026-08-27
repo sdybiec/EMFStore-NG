@@ -208,3 +208,35 @@ try (LocalServer server = LocalServer.inMemory().withUser("ada", "pw").start()) 
 *Generated discipline:* the `<!-- recipe: id -->` anchor before each block ties it to the `// #region id` marker in
 `Cookbook.java`; `CookbookTest.docBlocksMatchTheCompiledRecipes` dedents each source region and asserts it equals the
 quoted block, so this file is guaranteed to reflect code that compiles and passes.
+
+## Audited against the code
+
+Read against `repository-integration-tests` per the [audit ledger](design-note-audit-ledger.md). **No findings
+— and this note is the only one in the set that structurally cannot have any.**
+
+Its claim is unusually strong: *"Prose and code cannot diverge: if a recipe changes, the drift-guard test fails
+until this doc is re-quoted."* Rather than take that on its word, the audit did to it what the rest of this
+programme does to any guard — **watched it fail before believing it.**
+
+- `CookbookTest` green: 8 tests, 0 failures.
+- Fault injected: one extra space added to a single line inside one quoted `java` block in this file.
+- Result: `docBlocksMatchTheCompiledRecipes` failed with *"cookbook doc block 'single-user-edit' has drifted
+  from Cookbook.java — re-quote the region"*.
+- Restored; green again.
+
+So the guarantee is real, at single-character resolution. `CookbookTest` reads this markdown file, extracts each
+labelled block, and compares it verbatim against the corresponding region of `Cookbook.java` — while separately
+*running* every recipe end to end, so the code being quoted is code that works.
+
+**This is the answer to the question the whole audit sweep raises.** Every other note in `docs/design/` drifted
+because nothing read it: counts went stale, cited types were renamed, whole product tiers went unmentioned, and
+in one case a line-number citation was invalidated by the very commits that the note's own audit produced. The
+defect was never carelessness — it was that prose had no mechanical relationship to the thing it described.
+Here it does, and the result is a document that has stayed exactly true through every change to the code it
+quotes, with no discipline required from anyone.
+
+The cost is worth stating plainly, because it bounds where this technique applies: the guard pins *quoted
+regions of real source*. It cannot check a claim about architecture, a file count, a dependency direction, or
+whether a design was built at all — the defects found everywhere else in this sweep. What it shows is narrower
+and still valuable: **wherever documentation quotes code, that quotation can be made unable to rot**, and the
+mechanism is about thirty lines of test.
