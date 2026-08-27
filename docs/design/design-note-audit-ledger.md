@@ -92,6 +92,11 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md) | ✅ | Status said "Tier-WA spine prototyped"; **WB and WC are both built** (`e2e/run-wb.mjs`, `e2e/run-wc.mjs`), and each file's header cites *this note's build order* as the step it implements. Here the body was stale too — the build order still said "Then Tier WB / Then Tier WC", and a bullet still called scaling the live E2E future work. Corrected in all three places. |
 | [README.md](README.md) (the design index) | ✅ | **Complete both ways** — every note on disk is indexed here or in the RCP sub-index, and every link resolves. Given a Status line, plus a correction to its opening claim: "grounded in the source tree, so a note and the code stay in step" described an intent, not a mechanism, and this sweep is the evidence. It now points at this ledger and at the one note that *is* mechanically pinned. |
 | [vellum-rcp-index.md](vellum-rcp-index.md) | ✅ | **No findings.** Every `vellum-rcp-*.md` note is listed, both ways. Its milestone tables record *scope and required extensions*, never build state — which is why they never went stale while eleven drill-down Status lines did. Given a Status line saying exactly that, and pointing at the drill-downs for build state. |
+| [reserved-structure-metamodel.md](reserved-structure-metamodel.md) | ✅ | Marked "draft / sketch"; the layer **ships** as the 13-file `client/workspace/directory` package plus `StructuredEmfRepository`/`ResourcePerModelMapper`, exercised as Golden Paths scene 24. Its own sketch names (`ProjectStructure`, `StructuredSync`, `IncrementalCheckout`) are not the built ones — flagged, since a reader would otherwise grep for types that never existed. |
+| [vellum-offline-client.md](vellum-offline-client.md) | ✅ | Marked "draft / spec"; built **twice** — the Java `ProjectSpace`/`DurablePendingLog`/`WorkspaceStore` line, and again for the browser under ADR 0015, the two pinned by the merge-parity corpus and the WA/WB/WC harnesses. |
+| [production-readiness.md](production-readiness.md) | ✅ | Marked "gap analysis, not built"; its roadmap was executed. The sibling checklist stands at 56 of 56 (one downgraded to partial by this sweep). Status now separates the durable part — *why* each item was P0/P1/P2 — from the current state, which lives in the checklist. |
+| [history-audit-projection.md](history-audit-projection.md) | ✅ | **No findings.** "Sketch / proposal (not built)" is exactly right: no projection, read-model or projection-store artefact exists. The one draft in the set whose status was still true. |
+| [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) | ✅ | **No findings.** A comparison/gap-analysis genre that makes no build claim about itself; its upstream EMFStore class names are deliberate references to another project, which is why triage flagged 37 of them. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -164,10 +169,16 @@ position.
 The decision is a fork and belongs to a human: **commit the generator and run it in CI, or stop shipping a
 second copy and link the Markdown.** A second copy of a document is a second thing to keep true.
 
-**Draft / sketch / assessment** — `history-audit-projection.md`, `production-readiness.md`,
-`reserved-structure-metamodel.md`, `vellum-offline-client.md`,
-`vellum-rcp-model-repositories-vs-emfstore.md`. Exempt from the "named type must exist" test, but still owed a
-check that nothing here has quietly shipped — which is exactly what the six RCP specs above turned out to be.
+*(The queue is empty — every note in `docs/design/` has been read against the code. What remains is the two
+items in the sections above that need a human decision, and the line-by-line reconciliation still owed on the
+notes whose Status was corrected without a full re-read.)*
+
+**How the draft cohort resolved.** Five notes were exempt from the "named type must exist" test but still owed
+a check that nothing had quietly shipped. **Three had**: the structure/naming layer, the offline client (twice
+over — Java and browser), and the production-readiness roadmap, whose sibling checklist had reached 56 of 56
+while the assessment still said "not built". Two were accurate: `history-audit-projection.md` really is
+unbuilt, and the EMFStore comparison makes no claim about itself. That ratio is the argument for the check —
+**"draft" is a claim with an expiry date, and nothing expires it.**
 
 ## Open leads from triage
 

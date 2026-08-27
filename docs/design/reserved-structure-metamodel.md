@@ -1,6 +1,13 @@
 # Design note — Naming & hierarchy for models within a project
 
-**Status:** draft / sketch · **Scope:** how a project names and hierarchically organizes the
+**Status:** **sketch, since built.** The naming/hierarchy layer it proposes ships as
+`client/workspace/directory` — `Structure`, `NodeKind`, `DirNode`, `DirectoryFacade`, plus the collision and
+conflict machinery (`Collision`, `OnConflict`, `AutoRename`, `DirectoryConflictResolver`,
+`FolderDeletePolicy`, `SearchQuery`/`SearchResult`) — over `emf.StructuredEmfRepository` and
+`clientkit.emf.ResourcePerModelMapper`, and is exercised end to end as scene 24 of the Golden Paths tour.
+The sketch's own names (`ProjectStructure`, `StructuredSync`, `IncrementalCheckout`) are *not* the built ones;
+read the shipped package for the current shape. This note remains the pre-implementation design and has not
+been reconciled with it line by line. · **Scope:** how a project names and hierarchically organizes the
 multiple models it holds · **Related:** spec §4.1 (project graph), §14.4 (Tessera partitioning),
 §8 (conflict/merge), §6.1 (EMF mapping).
 **Validated by** `structure.ecore` + `StructureManipulationSpikeTest` (metamodel loads; create /

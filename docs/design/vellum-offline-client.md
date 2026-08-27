@@ -1,6 +1,11 @@
 # Specification — Vellum Offline Client
 
-**Status:** draft / spec · **Scope:** the client-side offline workspace that manages
+**Status:** **spec, since built — twice.** The offline workspace it specifies ships in Java as
+`client/{ProjectSpace,PendingLog,DurablePendingLog}` + `client/workspace/{Workspace,WorkspaceStore,
+FilesystemWorkspaceStore,WorkspaceSdk}`, and again for the browser under ADR 0015 (`@vellum/client` over
+OPFS/IndexedDB in a worker, with its own `PendingLogStore`) — the two pinned to each other by the merge-parity
+corpus and the Tier WA/WB/WC torture harnesses. This note remains the pre-implementation spec; where it and
+the code differ the code wins, and the two have not been reconciled line by line. · **Scope:** the client-side offline workspace that manages
 project spaces, server connections, user sessions, offline project data, and the folder
 overlay for a Vellum model repository.
 **Grounded in:** the existing `client/` Core SDK (`ProjectSpace`,

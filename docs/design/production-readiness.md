@@ -1,6 +1,11 @@
 # Design note — Production-readiness assessment
 
-**Status:** assessment / roadmap (gap analysis, not built) · **Scope:** what administrative and operational
+**Status:** **assessment / roadmap — since executed.** This note identified the gaps; the work it prioritised
+was then done and tracked in
+[production-readiness-checklist.md](production-readiness-checklist.md), which now stands at **56 of 56 items
+complete** (one downgraded to partial by the audit sweep — the container build; see its entry). Read this note
+for *why* each capability was judged P0/P1/P2 and the two deep-dives on the sharpest risks; read the checklist
+for current state. The "not built" this line used to carry described the day it was written. · **Scope:** what administrative and operational
 capability Vellum still needs to run as a production service, prioritized P0/P1/P2, with have-vs-need per
 item and two deep-dives on the sharpest risks · **Related:** the persistence, history-audit, real-time
 pub/sub, and admin-UI design notes; spec §12–§14.
