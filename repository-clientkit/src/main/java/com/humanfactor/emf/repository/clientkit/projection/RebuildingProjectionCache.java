@@ -53,6 +53,18 @@ public final class RebuildingProjectionCache<T> implements ProjectionCache<T> {
         this.deriver = Objects.requireNonNull(deriver, "deriver");
     }
 
+    /**
+     * As above, but stamped with the version {@code replica} already reflects — which is the honest answer for a
+     * cache built over a replica that is at some version, rather than {@code null} until the first advance. A
+     * consumer that pairs a read with {@link #version()} to say how current its answer is needs this one.
+     *
+     * @param at the version {@code replica} currently reflects, or {@code null} if it has not been advanced
+     */
+    public RebuildingProjectionCache(Project replica, Function<Project, T> deriver, VersionId at) {
+        this(replica, deriver);
+        this.version = at;
+    }
+
     @Override
     public T projection() {
         if (stale) {

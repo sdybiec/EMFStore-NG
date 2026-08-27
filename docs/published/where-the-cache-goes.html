@@ -1286,8 +1286,9 @@ XMIResource forReading = projection.get(follower.version());</pre>
           <tr>
             <td><strong>C</strong> — lazy projection</td>
             <td>Shipped</td>
-            <td><code>RebuildingProjectionCache</code> (<code>repository-clientkit</code>) — also the oracle every
-              other option is contract-tested against</td>
+            <td><code>LazyEmfProjection</code> (<code>repository-clientkit-emf</code>), over the neutral
+              <code>RebuildingProjectionCache</code> — which is also the oracle every other option is
+              contract-tested against, and is usable directly for a non-EMF derived value</td>
           </tr>
           <tr>
             <td><strong>D</strong> — live EMF projection</td>
@@ -1318,7 +1319,9 @@ XMIResource forReading = projection.get(follower.version());</pre>
     </div>
 
     <p><strong>If you write a stateful one, you inherit an obligation.</strong> Options C and F rebuild, so they
-      cannot drift. D, E and D+F mutate state in place, and a fold with a hole in it does not throw, does not log,
+      cannot drift — though note that "cannot drift" is narrower than "cannot be stale": a rebuilding projection
+      that is never told about a span keeps serving the version it last heard about, correctly and completely,
+      with its stamp naming that version. Stale and visibly so, rather than wrong and silent. D, E and D+F mutate state in place, and a fold with a hole in it does not throw, does not log,
       and does not look wrong — it serves a plausible answer indefinitely. That is why <code>verify()</code> is on
       the seam rather than in the tests, and why <code>IncrementalProjection</code> defines it as
       <em>re-derive and compare</em> so a subclass cannot fold forward without also being able to say what the

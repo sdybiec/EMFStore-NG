@@ -113,7 +113,7 @@ six answers to a question most adopters do not have.
 
 - **A, B, E** are metamodel-neutral — they cache query results or derived structures over the neutral replica.
   They belong in `repository-clientkit`.
-- **C, D, F, D+F** call `EmfModelMapper.toResource` and mutate `EObject`s. They belong in
+- **C, D, F, D+F** call `EmfModelMapper.toResource`; D, F and D+F additionally mutate `EObject`s. They belong in
   `repository-clientkit-emf`.
 - **Neither can go in `repository-core`**, which is framework-free and transpiled to JavaScript for the browser
   tier. Putting an EMF projection in the neutral kit would breach ADR 0008/0009 as well.
@@ -168,9 +168,10 @@ Phased, each phase independently useful:
    guards.~~ — **built.** `vellum-sdk-emf-sample`'s `ProjectionTour` runs both against one real loopback server, and
    the regression guards turned out to be counters rather than thresholds. See §"What phase 4 settled".
 5. ~~**Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the
-   tool for deciding whether you are in the minority that needs them.~~ — **built, and the list got shorter.** C
-   turned out to be already written, E turned out to be mostly shippable after all, and only F and D+F are left as
-   patterns. See §"What phase 5 settled".
+   tool for deciding whether you are in the minority that needs them.~~ — **built, and the list got shorter.** C's
+   mechanism turned out to be already written (and C itself was finished afterwards as `LazyEmfProjection`), E
+   turned out to be mostly shippable after all, and only F and D+F are left as patterns. See §"What phase 5
+   settled".
 
 ## The structural snag — resolved
 
@@ -367,13 +368,14 @@ two copies of the builder would have quietly stopped being comparable.
 Phase 5 was written as "leave the rest as documented patterns". Building it moved two of the four out of that
 list, and left the other two there for a better reason than the one originally given.
 
-**Option C was already written, in the wrong module.** `RebuildingProjectionCache` was built in phase 1 as the
-contract's oracle and lives in `repository-clientkit-testkit`, which is where fakes and contracts belong — but it
-is not a fake. It is a complete option C: derive on read, throw away on advance. Any adopter whose replica advances
-rarely relative to reads, or whose projection is read rarely relative to advances, wants exactly that, and would
-have had to depend on a test kit to get it. It is now `repository-clientkit/projection/RebuildingProjectionCache`,
-and the testkit imports it for the oracle role. Being the oracle and being a real cache are the same property seen
-twice: it cannot drift because it holds nothing across an advance that could drift.
+**The mechanism behind option C was already written, in the wrong module.** `RebuildingProjectionCache` was built
+in phase 1 as the contract's oracle and lived in `repository-clientkit-testkit`, which is where fakes and contracts
+belong — but it is not a fake. Derive on read, throw away on advance, with no EMF anywhere in it. Any adopter whose
+replica advances rarely relative to reads, or whose projection is read rarely relative to advances, wants exactly
+that mechanism and would have had to depend on a test kit to get it. It is now
+`repository-clientkit/projection/RebuildingProjectionCache`, and the testkit imports it for the oracle role. Being
+the oracle and being a real cache are the same property seen twice: it cannot drift because it holds nothing across
+an advance that could drift.
 
 **Option E is not shippable, but nine-tenths of it is.** The note argued that a kit can offer "the invalidation
 scaffolding and the verification harness, not the index". `IncrementalProjection` is that, and it turned out to be
@@ -396,6 +398,43 @@ stayed green without modification. Option D and option E — one EMF-specific an
 modules — differ only in `derive`, `fold` and `difference`. `NameIndexConformanceTest` is an entire option-E index
 in about twenty lines, and it passes the same seven contract cases as the memo, the oracle and the live EMF
 projection.
+
+**That was not the same thing as shipping option C, and this note said so on both sides at once.** The published
+page defines C in group two — *"build the EMF resource on demand, cache it, stamp it with the version it came
+from"* — and the module rule above places it in `repository-clientkit-emf` because it calls `toResource`. Phase 5
+nonetheless declared C shipped and pointed at a neutral class with no EMF in it. Both statements sat in this
+document, three sections apart, contradicting each other.
+
+What had actually shipped was the *mechanism* C is built from. An adopter following the page to option C got a
+class that made them supply this themselves:
+
+```java
+new RebuildingProjectionCache<>(replica,
+    p -> mapper.toResource(p, metamodel, mapper.newResourceSet(metamodel), URI.createURI("projection.xmi")))
+```
+
+— against option D's `new LiveEmfProjection(replica, metamodel, at)`. The asymmetry was the tell. `LazyEmfProjection`
+in `repository-clientkit-emf` now closes it, composing the neutral mechanism rather than reimplementing it, and
+both options materialize through one shared `EmfProjections.materialize` so they cannot drift apart in how they
+build a model.
+
+It also closed a coverage hole nobody had noticed. The mechanism was contract-tested with a *neutral* deriver, and
+the EMF materialization was contract-tested by *option D* — but a rebuilding cache over an EMF resource, which is
+exactly what the page tells option C readers to build, was exercised by nothing.
+
+**And writing its tests corrected a claim about option C.** The first version asserted that a missed span "cannot
+make this projection wrong" because the next read rebuilds. It fails: invalidation is driven by the version stamp,
+not by watching the replica, so a projection that is never told does not notice. The true statement is narrower and
+more useful:
+
+| a span reaches the replica but not the projection | option C | option D |
+|---|---|---|
+| what it serves | a faithful materialization of the version it last heard about | a hybrid — some elements advanced, some not, a state the model was never in |
+| what `version()` says | that older version, correctly | the new version, wrongly |
+| what notices | the stamp, immediately | only a rebuild-and-compare |
+
+Stale and visibly so, against wrong and silent — the same distinction the follower draws when the repository goes
+away. C is not immune to being forgotten; it is immune to being *incoherent*.
 
 **What is left as a pattern is F and D+F, and now for a sharper reason.** Both publish by swapping a reference to a
 spare copy, and making a spare copy is the one thing that is neither neutral nor generic: `Project.copy()` for a

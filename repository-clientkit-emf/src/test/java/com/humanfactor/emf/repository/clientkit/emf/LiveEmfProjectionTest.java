@@ -8,19 +8,12 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 
-import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,10 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class LiveEmfProjectionTest {
 
-    private static final String ECORE = "/models/projection-contract.ecore";
-
     private final EmfModelMapper mapper = new EmfModelMapper();
-    private final EPackage metamodel = mapper.loadMetamodel(mapper.newResourceSet(), ecoreUri()).get(0);
+    private final EPackage metamodel =
+            mapper.loadMetamodel(mapper.newResourceSet(), EmfProjectionContract.ecoreUri()).get(0);
     private final InMemoryProject replica = new InMemoryProject();
 
     LiveEmfProjectionTest() {
@@ -171,28 +163,5 @@ class LiveEmfProjectionTest {
     @Test
     void aSamplingIntervalBelowOneIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> projection().samplingVerifier(0, ignored -> { }));
-    }
-
-    private static URI ecoreUri() {
-        var url = LiveEmfProjectionTest.class.getResource(ECORE);
-        if (url == null) {
-            throw new IllegalStateException(ECORE + " is not on the test classpath");
-        }
-        try {
-            Path onDisk = Path.of(url.toURI());
-            if (Files.isRegularFile(onDisk)) {
-                return URI.createFileURI(onDisk.toAbsolutePath().toString());
-            }
-        } catch (RuntimeException | java.net.URISyntaxException notAFile) {
-            // packaged in a jar → copy it out
-        }
-        try (InputStream in = LiveEmfProjectionTest.class.getResourceAsStream(ECORE)) {
-            Path temp = Files.createTempFile("projection-contract", ".ecore");
-            temp.toFile().deleteOnExit();
-            Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-            return URI.createFileURI(temp.toAbsolutePath().toString());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 }

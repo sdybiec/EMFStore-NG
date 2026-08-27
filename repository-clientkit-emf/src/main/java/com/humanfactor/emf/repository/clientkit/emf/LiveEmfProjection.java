@@ -8,7 +8,6 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 
-import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
@@ -77,18 +76,13 @@ public final class LiveEmfProjection extends IncrementalProjection<XMIResource> 
     }
 
     public LiveEmfProjection(Project replica, EPackage metamodel, VersionId at, EmfModelMapper mapper) {
-        // The cold start and the verification rebuild go through the same static helper, so the value this is
-        // constructed with and the value verify() compares against cannot drift apart.
-        super(replica, materialize(replica, Objects.requireNonNull(metamodel, "metamodel"),
+        // The cold start and the verification rebuild go through the same helper — the same one option C uses —
+        // so the value this is constructed with and the value verify() compares against cannot drift apart.
+        super(replica, EmfProjections.materialize(replica, Objects.requireNonNull(metamodel, "metamodel"),
                 Objects.requireNonNull(mapper, "mapper")), at);
         this.metamodel = metamodel;
         this.mapper = mapper;
         this.live = new EmfProject(projection(), metamodel);
-    }
-
-    private static XMIResource materialize(Project replica, EPackage metamodel, EmfModelMapper mapper) {
-        return mapper.toResource(replica, metamodel, mapper.newResourceSet(metamodel),
-                URI.createURI("projection.xmi"));
     }
 
     /**
@@ -97,7 +91,7 @@ public final class LiveEmfProjection extends IncrementalProjection<XMIResource> 
      */
     @Override
     protected XMIResource derive(Project replica) {
-        return materialize(replica, metamodel, mapper);
+        return EmfProjections.materialize(replica, metamodel, mapper);
     }
 
     /**
