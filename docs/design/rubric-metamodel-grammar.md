@@ -469,17 +469,24 @@ The grammar is itself expressed as a JSON Schema (Draft&nbsp;2020-12) in
 [`rubric.schema.json`](rubric.schema.json) — a Rubric metamodel document validates against it, so "is this
 a well-formed metamodel?" is a machine check rather than prose.
 
-> **Nothing in this repo runs that check, and nothing pins the schema to the loader.** The meta-schema lives
-> under `docs/design/`, is referenced only from javadoc in `RubricParser`, `RubricException`, and
-> `package-info`, and is loaded by no code and no test. `RubricParser` enforces the same structural rules in
-> Java, independently. So the grammar is stated twice — once declaratively, once imperatively — and **no
-> artefact asserts the two agree**: a rule tightened in the parser and not in the schema (or the reverse) is
-> invisible until someone validates a document by hand with an external tool.
+> **The schema and the loader are now pinned to each other** by
+> `RubricSchemaConformanceTest` (`repository-clientkit-jsonld`). Before it, the grammar was stated twice —
+> declaratively here, imperatively in `RubricParser` — with **no artefact asserting the two agreed**: a rule
+> tightened on one side and not the other was invisible until someone hand-validated a document with an
+> external tool. "Machine-readable" is not the same as "machine-checked."
 >
-> That is the same defect this doc set keeps producing in prose, arriving here in a pair of machine-readable
-> files, which is a useful reminder that "machine-readable" is not the same as "machine-checked." The fix is
-> small and worth doing: ship the schema as a test resource and add a case that validates the parser's own
-> fixtures against it, so the two definitions are pinned to each other rather than to a reader's diligence. The meta-schema encodes the whole shape: the closed
+> The test asserts a **correspondence**, in both directions. A document `RubricParser` accepts must validate
+> against this schema (or the schema forbids something the grammar allows); a document the parser rejects *for a
+> structural reason* must fail this schema (or the schema permits something the grammar forbids). Semantic
+> rejections — unresolved type references, inheritance cycles, `lower<=upper` — are pinned the *other* way:
+> parser rejects, schema accepts, by design, because this schema disclaims them in its own `description`. That
+> split is where the two definitions are meant to differ, so it is asserted rather than assumed.
+>
+> The schema reaches the test classpath through a `testResource` mapping over `docs/design`, **not** a copy —
+> a third statement of the grammar would reintroduce the drift the test exists to catch. Validation uses a
+> small in-repo `MiniJsonSchema` covering exactly the keywords used below; it **fails closed**, throwing on any
+> keyword it does not implement, so extending this schema past that subset breaks the build loudly instead of
+> silently going unchecked. The meta-schema encodes the whole shape: the closed
 top-level (`additionalProperties:false` catches a mistyped key), the `$grammar` `const` pinning the dialect, the built-in
 datatype `enum`, the `oneOf` that makes an `enum` an array *or* a value map, and — the crux — the `feature` as a
 `oneOf[attribute, reference, featureMap]` where each branch is a closed object requiring exactly one of `attr` / `ref` /

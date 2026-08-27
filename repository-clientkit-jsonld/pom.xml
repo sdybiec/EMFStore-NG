@@ -35,4 +35,25 @@
     </dependency>
   </dependencies>
 
+  <build>
+    <testResources>
+      <testResource>
+        <directory>${project.basedir}/src/test/resources</directory>
+      </testResource>
+      <!--
+        Put the Rubric meta-schema on the test classpath from its canonical home rather than committing a
+        second copy here. The grammar is already stated twice — declaratively in rubric.schema.json and
+        imperatively in RubricParser — and RubricSchemaConformanceTest exists to pin those two to each other;
+        a third copy would reintroduce exactly the drift the test is meant to catch. One file, one truth,
+        loaded as /rubric.schema.json at test time.
+      -->
+      <testResource>
+        <directory>${project.basedir}/../docs/design</directory>
+        <includes>
+          <include>rubric.schema.json</include>
+        </includes>
+      </testResource>
+    </testResources>
+  </build>
+
 </project>
