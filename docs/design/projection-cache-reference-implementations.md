@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phase 1 built; phases 2–5 proposed ·
+**Status:** phases 1–2 built; phases 3–5 proposed ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -151,7 +151,8 @@ Phased, each phase independently useful:
    `clientkit/projection/ProjectionCache.java` is the seam;
    `clientkit/testkit/{ProjectionCacheContract,RebuildingProjectionCache}.java` are the contract and the oracle it
    compares against. See §"What phase 1 settled" below.
-2. **`VersionKeyedMemo`** in `repository-clientkit` — option B, contract-conformant.
+2. ~~**`VersionKeyedMemo`** in `repository-clientkit`~~ — **built.** Option B, contract-conformant, and it earns
+   its place by doing the two things a hand-rolled memo gets wrong. See §"What phase 2 settled".
 3. **`LiveEmfProjection`** in `repository-clientkit-emf` — option D, built on the follower's lock discipline, with a
    `verify()` rebuild-and-compare and a sampling mode.
 4. **A `ProjectionTour`** in the sample covering both end to end, with the existing benchmarks wired as regression
@@ -196,6 +197,35 @@ deletes — and asserts the oracle catches it. Same discipline the Tier WA tortu
 **One hook the neutral contract cannot supply itself:** `assertProjectionsEqual`. A neutral query result compares
 with `equals`; an EMF `Resource` does not, so the EMF binding in phase 3 must override it with a structural
 comparison. That is the one place this contract admits it does not know what equality means for a typed projection.
+
+## What phase 2 settled
+
+**Options B and C share a mechanism.** Writing the memo surfaced something the seven-option page obscures: a
+version-keyed memo and a lazy projection both invalidate on "the version moved" and recompute on the next read.
+They differ in what they hold and where they live, not in how they work. A naive `VersionKeyedMemo` would have
+been the testkit's `RebuildingProjectionCache` with a different name — so the question phase 2 actually had to
+answer was *what does a production memo do that the oracle deliberately does not?*
+
+Two things, and both are failure modes an adopter meets only under load:
+
+- **Single-flight recompute.** A follower serves many readers under a shared read lock, so the instant a version
+  lands, every reader in flight sees a stale memo at once — and the obvious implementation recomputes once per
+  reader. `VersionKeyedMemo` recomputes once per *version*: the hit path is lock-free (two volatile reads), and
+  the miss path is single-flighted through a monitor with a double-check, so the losers take the winner's value.
+  Pinned by a test that releases twenty readers from a barrier onto a freshly-invalidated memo and asserts one
+  evaluation.
+- **Telemetry.** The advice attached to this option is "start here and measure", and a memo with no hit rate is
+  not measurable. `stats()` reports hits, recomputes and single-flight waits, and every read lands in exactly one
+  of the three — asserted, because a counter that double-counts is worse than no counter.
+
+**Invalidation stays off the applier thread.** `onAdvanced` records the new version and returns; nothing is
+evaluated until a reader asks. That is what makes option B free on the write path, and it is asserted directly
+(a hundred advances with no read evaluate the query zero times).
+
+**A memo's `verify()` has real content**, unlike the oracle's. The oracle retains nothing between reads, so it
+cannot drift and its self-check is vacuous. A memo holds a value *across* reads, so its one failure mode is
+serving an answer the replica no longer supports — which `verify()` catches by re-evaluating and comparing. The
+test simulates the realistic cause: a replica mutated without `onAdvanced` being called.
 
 ## Still open
 
