@@ -1,6 +1,9 @@
 # ADR 0006 — Offline-first runtime architecture for the Vellum Workbench
 
-- **Status:** Proposed
+- **Status:** **Accepted — implemented.** All six roadmap phases below have shipped; the roadmap is kept as the
+  record of the order they were built in, not as remaining work. The one thing still genuinely open is the
+  speculative-shadow *transport* (Phase 5, §10.6) — the model is built and tested, the channel to stream a
+  peer's uncommitted ops is not.
 - **Date:** 2026-08-13
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the offline client-kit these seams live in),
@@ -231,12 +234,13 @@ half:
 - **Phase 0 — done.** Transparent transport re-auth (calls, streams, SSE reconnect); `ModelRepositoriesModel` no
   longer gates on the local lease; server-action gating on `isOnServer()`. (The reactive fixes, retroactively the
   foundation.)
-- **Phase 1 — ConnectivityMonitor + ClientSession.** The two state machines, a status-bar indicator, handlers and
+- **Phase 1 — done.** `ConnectivityMonitor` + `ClientSession`: the two state machines, a status-bar indicator, handlers and
   enablement keyed off state. Highest leverage: it names what the Phase-0 fixes did and prevents the next idle bug.
-- **Phase 2 — ProjectSyncStatus badges.** Derived status projection + Model Explorer/Repositories decorations.
-- **Phase 3 — SyncEngine.** Unify `AutoUpdater` + `RealtimeSynchronizer` (poll fallback); add the outbox drain on
+- **Phase 2 — done.** `ProjectSyncStatus` badges: derived status projection + Model Explorer/Repositories decorations.
+- **Phase 3 — done.** `SyncEngine` unifies `AutoUpdater` + `RealtimeSynchronizer` (poll fallback); add the outbox drain on
   reconnect with idempotent retry.
-- **Phase 4 — Conflict policy selection.** Per-project *Ask / Keep-mine / Keep-theirs / LWW (side-preference)* over
+- **Phase 4 — done.** Conflict policy selection (`ConflictPolicy`, `ConflictPolicyStore`, `PolicyMerge`,
+  and the workbench's `ConflictPolicyService`): per-project *Ask / Keep-mine / Keep-theirs / LWW (side-preference)* over
   the existing `Merger`, recorded in `MergeAuditLog`; wire into the auto-drain and `AutoUpdater` paths.
 - **Phase 5 — realtime §10 seams.** The four §10 stubs, made real in `clientkit.realtime` and tested:
   - **Admission (§10.4) — done and wired.** `UpdateAdmission` gates *whether* an auto-triggered update applies now.
@@ -244,10 +248,13 @@ half:
     it on the next commit/revert (`AutoUpdater.retryDeferred`); `IdleOnlyGuard` waits for a typing lull. The workbench
     exposes *Apply incoming updates: Immediately / When my edits are committed* (default immediate), so a peer's
     change never lands mid-edit.
-  - **Presence (§10.5) — model done, transport pending.** `PresenceRegistry` is the client-side ephemeral awareness
-    model (per-project, TTL-expiring, observable). It has no live cross-process source yet: presence rides an
-    out-of-band WebSocket the commit-only version-event SSE deliberately is not, so the model and its expiry are
-    pinned by tests, ready to bind when a WebSocket transport lands.
-  - **Speculative shadow (§10.6) — model done, transport pending.** `SpeculativeShadow` is the discardable
-    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), tested; streaming a peer's
-    *uncommitted* ops needs the same future bidirectional channel.
+  - **Presence (§10.5) — done, transport included.** `PresenceRegistry` is the client-side ephemeral awareness
+    model (per-project, TTL-expiring, observable), and the out-of-band WebSocket this entry called future has
+    since shipped end to end: the `PresenceTransport`/`PresenceChannel` seam and its `WebSocketPresenceTransport`
+    (with client heartbeat), a READ-gated Jetty `PresenceEndpoint` over `PresenceHub`/`PresenceWire`, cross-node
+    fan-out through `PresenceRelay`, and the workbench's `PresenceService` "also here" decoration — plus
+    per-element granularity and character-level cursors on the same channel. READ revocation drops the socket.
+  - **Speculative shadow (§10.6) — model done, transport still open.** `SpeculativeShadow` is the discardable
+    preview-overlay lifecycle (speculate → reconcile-on-commit → drop-on-abandon), tested. This is the one part
+    of the roadmap that remains: the presence channel now exists, so the blocker is no longer "no bidirectional
+    transport" but the decision to stream uncommitted ops over it.

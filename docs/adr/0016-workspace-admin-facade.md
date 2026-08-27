@@ -1,6 +1,7 @@
 # ADR 0016 — A unified `WorkspaceAdmin` facade for managing local client state
 
-- **Status:** Proposed — phasing steps 1–5 implemented. Step 1: `WorkspaceFacade.revert()`, atomic registry-aware
+- **Status:** **Accepted — steps 1–5 implemented**, step 6 (the parity checklist) written. It stopped
+  being a proposal once the phasing shipped; the step-by-step record below is kept as history. Step 1: `WorkspaceFacade.revert()`, atomic registry-aware
   `forget()`, `forgetAllWorkspaces()`. Step 2: `WorkspaceStore.reset()` (Memory + IndexedDB), `WorkspaceHost.usage()` /
   `WorkspaceFacade.usage()`, and the main-thread `workspaceUsage()` + `resetWorkspaces()` helpers. Step 3: a persisted
   `SettingsStore` (KV) and `ConflictPolicyStore` (per-project override + workspace default + effective-change listeners)
@@ -8,8 +9,9 @@
   `NetworkError` vs domain errors, `observe` / `checkNow` / navigator binding) and an opt-in `SessionStore` (`Memory` /
   `WebStorage`, off by default, with a documented threat model). Step 5: cache bounds/eviction/usage in **both** kits —
   the web read cache gains a `maxEntries` LRU cap (`trimReadCache` / `readCacheUsage`) and the Java `LocalBlobCache`
-  becomes a byte-budgeted LRU (`bytes()` / `clear()` / `evict()`). Unit-tested (web 267-test suite + build green; Java
-  `LocalBlobCacheTest` 6/6). Step 6: the Java↔web parity checklist — [workspace-admin-parity.md](../design/workspace-admin-parity.md).
+  becomes a byte-budgeted LRU (`bytes()` / `clear()` / `evict()`). Unit-tested (`LocalBlobCacheTest` 6/6 on the Java side; the
+  web suite is green — its size is stated once and dated in [IMPLEMENTATION.md](../../IMPLEMENTATION.md)
+  rather than pinned into an ADR that would then have to track it). Step 6: the Java↔web parity checklist — [workspace-admin-parity.md](../design/workspace-admin-parity.md).
   All six phasing steps landed. Beyond them, the parity-note follow-ons FO-0/FO-1/FO-2 are now built: the
   **web `WorkspaceAdmin`** (`src/admin/workspace-admin.ts`), and the **Java arc** — `WorkspaceView.usage()` /
   `WorkspaceStorageReport` (FO-1), `WorkspaceView.forgetAll()` / `reset()` (FO-2), and the **Java `WorkspaceAdmin`**

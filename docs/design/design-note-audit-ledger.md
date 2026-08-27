@@ -3,13 +3,17 @@
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
 what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
-(`README.md`, `IMPLEMENTATION.md`) and **the operator docs in `docs/`** — see
-[The root documents](#the-root-documents) and [The operator docs](#the-operator-docs) · **Method:** see
-[Method](#method) below.
+(`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, and **the 16 ADRs** — see
+[The root documents](#the-root-documents), [The operator docs](#the-operator-docs) and
+[The ADRs](#the-adrs) · **Method:** see [Method](#method) below.
 
-Coverage is checked, not asserted: every `*.md` here resolves either to a row in the Audited table or to a row
-in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`. What
-Both items this ledger once left for a human — the container build and the rendered HTML twins — are now resolved and guarded. Nothing is outstanding *within the scopes audited so far*; the root documents were added to that scope only after this ledger had already claimed completeness once, which is the lesson recorded there.
+Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
+or to a row in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`.
+
+Both items this ledger once left for a human — the container build and the rendered HTML twins — are resolved
+and guarded. Nothing is outstanding **within the scopes audited so far**, and that qualifier is the point: this
+ledger claimed completeness twice before its scope was widened, and each widening found more than the sweep
+that preceded it. What remains unread is the 2,067-line specification and the module READMEs.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -230,6 +234,50 @@ that is exactly how it survived: the table was complete for the question it aske
 **Both are now guarded.** `DocLinksTest` resolves every relative link in `docs/` plus the two root documents,
 and asserts every declared Prometheus alert is named in the runbook. Fault-injected in both directions: a dead
 link and a renamed alert each turn it red, naming the file and the target.
+
+## The ADRs
+
+Sixteen records, audited on the ledger's own test: **"draft" is a claim with an expiry date, and nothing
+expires it.** Five were marked *Proposed*. Three of those were correctly Proposed, which is the useful control
+— the status word is not systematically wrong, it goes wrong exactly where work happened after the record was
+filed:
+
+- **0002** (model-level access control) — correct. `AuthorizationStrategy.authorize(Session, projectId, Action)`
+  is still project-scoped; nothing sub-project shipped.
+- **0007** (MFA) — correct. No TOTP, WebAuthn or second-factor code exists.
+- **0010** (Import-Package-first for the workbench) — correct, and checkable: **every** one of the twelve
+  workbench bundles still carries `Require-Bundle`, and half have no `Import-Package` at all. The posture was
+  not adopted.
+- **0006** (offline-first runtime) — **wrong.** All four named components ship in `repository-clientkit`
+  (`ConnectivityMonitor`, `ClientSession`, `SyncEngine`, `ProjectSyncStatus`), wired across 3–10 workbench
+  files each, and *all six roadmap phases* are built while the roadmap still marked only Phase 0 done. Its
+  Phase 5 entry said presence was "model done, transport pending… ready to bind when a WebSocket transport
+  lands" — that transport shipped end to end (seam, `WebSocketPresenceTransport` with heartbeat, READ-gated
+  Jetty `PresenceEndpoint` over `PresenceHub`, cross-node `PresenceRelay`, the workbench decoration, plus
+  per-element granularity and character cursors). Corrected, with the one genuinely open item named: the
+  speculative-shadow transport.
+- **0016** (WorkspaceAdmin facade) — **wrong on its face**: "Proposed — phasing steps 1–5 implemented" is not a
+  proposal. Every step's artefacts exist. It also pinned a "web 267-test suite" count, now 278 — the third
+  hardcoded web count found in this sweep, and the reason IMPLEMENTATION.md is now the only place that states
+  one.
+
+**The index disagreed with the records in three places**, all pre-existing: `README.md` listed **0001** (the
+module split — the entire reactor) and **0008** (the `ModelMapper` seam) as *Proposed* years after they
+shipped, and **0006** as *Proposed* with everything built. A reader scanning the index for "what did we
+decide" got the wrong answer for three of the decisions most likely to matter. **0015** was a different
+failure: its status opens "phases 0–1" and then spends eleven lines describing phases 2 through 5 as done, so
+the summary and the detail contradicted each other inside one status line.
+
+`AdrIndexTest` now pins all of it: every ADR is in the index and vice versa, the index's status agrees with
+each record's own, and every record declares a status from a known vocabulary. It compares only the **leading
+word**, deliberately — "Accepted — implemented (phases 0–5)" and "Accepted" agree on what an index column is
+for, and demanding a full-cell match would push every detail edit through two files and make the guard the
+reason people stop writing detail. Fault-injected in both directions.
+
+The name triage over the ADRs found nothing again: `SchemaCoordinate` and `ModelType` are alternatives the
+prose explicitly floats ("could be named…"), `CallOutcome` and `CambiumContentTypeHandler` are proposal
+vocabulary, and the rest are Eclipse or platform types. **Four corpora in a row where every real finding was
+structural and none was a name.**
 
 ## Resolved: the container build
 

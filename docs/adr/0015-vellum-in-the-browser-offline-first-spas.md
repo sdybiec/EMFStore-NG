@@ -1,6 +1,7 @@
 # ADR 0015 — Vellum in the browser: an offline-first client tier for single-page apps
 
-- **Status:** Accepted — implemented (phases 0–1, every framework-independent piece of phases 3–4, and the phase-5
+- **Status:** **Accepted — implemented, phases 0–5.** (The detail, phase by phase: phases 0–1, every
+  framework-independent piece of phases 3–4, and the phase-5
   desktop sidecar host + native-packaging recipe; **phase 2's offline-first client loop is complete and verified end to
   end** — the merge/sync core transpiles and links, its **merge-algebra parity gate runs green through every runtime
   layer** (19/19), and a **real-browser + live-server exercise** drives the whole loop in Chromium over real OPFS +
@@ -10,7 +11,7 @@
   recipe is **built and run** — `electron-builder` produces a Linux **AppImage + `.deb`** bundling a trimmed `jlink`
   JRE + the `vellum-server` dist + the SPA, and the bundled JRE launches the real server from the packaged layout — and
   the **signed macOS/Windows builds are wired** as a per-OS CI workflow with signing/notarization driven by secrets, so
-  the only thing left is supplying the code-signing certificates — see Phase progress)
+  the only thing left is supplying the code-signing certificates — see Phase progress.)
 - **Date:** 2026-08-24
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0004](0004-offline-client-kit.md) (the SWT-free, EMF-free `repository-clientkit`),
