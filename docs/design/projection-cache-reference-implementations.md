@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–2 built; phases 3–5 proposed ·
+**Status:** phases 1–2 built and the phase-3 prerequisite resolved; phases 3–5 proposed ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -160,13 +160,45 @@ Phased, each phase independently useful:
 5. **Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the tool
    for deciding whether you are in the minority that needs them.
 
-## The structural snag to resolve first
+## The structural snag — resolved
 
-`ModelFollower` is sample code. If kit-level projections build on its lock discipline, that discipline has to move
-into the kit before phase 3 — otherwise an adopter takes the follower from the sample and the projection from the
-kit, and the seam between them is undefined and unversioned. Promoting the follower is therefore a prerequisite,
-not a follow-up, and it is the part of this proposal with real API-design content: what a follower exposes to a
-projection (a version stamp, a read accessor, an apply hook) is the actual interface being committed to.
+`ModelFollower` was sample code, so a kit-level projection would have had nothing versioned to attach to. The
+discipline is now `clientkit/projection/GuardedReplica`, and the sample's follower is one of its callers rather
+than the only copy of it.
+
+**What made this more than a file move** is that the mistake it guards against is an *ordering* mistake, and
+ordering is exactly what an API can own. The transport varies — HTTP, Hessian, in-process, a test double — so
+`advance` takes the fetch as a callback:
+
+```java
+replica.advance(base -> {
+    VersionId head = client.headOf(projectId, branch);          // round-trip 1
+    if (head.equals(base)) { return Span.upToDate(); }
+    return new Span(head, client.getChanges(projectId, base, head));  // round-trip 2
+});
+```
+
+Whatever that callback does happens with **no reader lock held**, under the applier lock so the base cannot move
+underneath it, and only the replay that follows takes the write lock. The bad version — the one that shipped here
+first and cost a ~90 ms reader stall instead of 3.7 ms — is not expressible through this API, because no method
+hands out the reader lock across a fetch.
+
+**Three decisions the promotion forced**, none of which was obvious from the sample:
+
+- **Projections advance inside the write lock; version listeners fire outside it.** A reader must never see a
+  projection at a different version from the replica it was derived from, so the fan-out is part of the atomic
+  step. The consequence is that `onAdvanced` sits on the reader-stall path — which is precisely what pushes an
+  implementation from "apply the span to the live projection" (D) to "do the work on a background thread and swap
+  under the lock" (F, D+F). The difference between those options is latency, not total CPU, and now the API says
+  so.
+- **`readProjection` exists** because calling `ProjectionCache.projection()` directly races the applier: a
+  projection that recomputes on read touches the replica while doing it. The safe path had to be the easy one.
+- **`Span.upToDate()` is a value, not a null.** The overwhelmingly common outcome of a pull is "already at head",
+  and that path must not advance, must not notify and must not be a special case the caller can forget.
+
+Every ordering claim is pinned by a positive assertion — a reader that must *complete* while a fetch is in
+flight, a projection that must already see the advanced replica. Negative timing assertions ("the reader did not
+finish within 100 ms") are the flaky kind and get deleted by whoever is on call when they misfire.
 
 ## What phase 1 settled
 
@@ -232,4 +264,6 @@ test simulates the realistic cause: a replica mutated without `onAdvanced` being
 - **Does the browser tier want any of this?** The neutral options are transpilable in principle; nothing in the
   browser tier asks for them yet, and speculative J2CL surface is a cost. `ProjectionCache` names only core types,
   so the option stays open without being taken.
-- **Where does the follower's lock discipline live?** Unchanged and now blocking phase 3 — see above.
+- **Should the kit ship a follower, not just a guarded replica?** `GuardedReplica` owns the discipline; the
+  sample still owns the checkout, the push subscription and the reconcile timer. Whether those belong in the kit
+  too is a separate question from this one, and nothing in phases 3–5 depends on the answer.

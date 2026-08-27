@@ -159,6 +159,13 @@ around two network round-trips. The first version of this sample did exactly tha
 **~90 ms reader stall** — the whole update — instead of 3.7 ms. Scoping the write lock to the replay alone removed
 ~24× of it.
 
+That discipline no longer lives in the sample. It is `clientkit/projection/GuardedReplica`, which owns the fair
+read/write lock, the applier lock, the version stamp and the projection fan-out, and takes the fetch as a callback
+so the bad version is not expressible through its API. `ModelFollower` is now one of its callers, holding only what
+is genuinely transport-specific: the checkout, the push subscription and the reconcile timer. See
+[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) §"The structural
+snag — resolved".
+
 The same trap is why a follower does not use `AutoUpdater`: it applies through an `UpdateGuard` wrapped around the
 whole of `update()`, leaving no seam to put the fetch outside the lock. `AutoUpdater` is the editing client's
 realtime path — admission gates, deferral, conflict hand-off — and a follower needs strictly less than it offers,
