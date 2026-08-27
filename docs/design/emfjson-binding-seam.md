@@ -149,8 +149,12 @@ JsonBinding binding = LayeredBinding.of(
   travels through the same catalog / per-project attachment seam (`MetamodelDistribution` B(i)/B(ii)) and the same
   metamodel-id persistence at share time — no new distribution machinery.
 - **Fidelity report, as ever.** Every degradation (schema-backed vs inferred kinds, id vs assigned identity) is a chain;
-  record which layer each object used, so a mid-fidelity/inferred import is loud, not silent — the same discipline
-  `MappingReport` enforces for the plain-JSON seam.
+  record which layer each object used, so a mid-fidelity/inferred import is loud, not silent — the same discipline the
+  plain-JSON seam calls for. **Owed on both seams:** `MappingReport` is proposed in
+  [jsonschema-binding-seam.md](jsonschema-binding-seam.md) and has never been built, so nothing enforces this
+  anywhere yet. `RubricLift` gets partway there by construction — it uses declarative kinds where the Rubric covers
+  a field and value-inspection where it does not — but which of the two happened for a given field is not recorded
+  or reported.
 
 ## The honest caveat
 

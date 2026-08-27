@@ -46,62 +46,59 @@ answers — the same shape as the pluggable
 One thing JSON gets *for free* that JSON-LD did not: **arrays are ordered**, matching Vellum's default — so the
 ordering/multiplicity point needs no adaptation (unlike the RDF set-default inversion in the JSON-LD sketch).
 
-## The seam — `JsonBinding` (the three answers) + `ModelMapper<JsonDocument>`
+## The seam — `JsonBinding` (the three answers)
+
+**This is the shipped interface**, not the sketch. The original sketch is preserved below it, because the
+difference between them is the substance of what building this taught.
 
 ```java
-package com.humanfactor.emf.repository.clientkit.json;
+package com.humanfactor.emf.repository.clientkit.jsonld.json;
 
-import java.util.Optional;
-
-/**
- * The Vellum↔JSON binding: the three facts a schema position must supply that raw JSON omits (ADR 0009 option A).
- * Sourced from custom {@code x-vellum-*} schema keywords, a recognized profile (JSON:API / HAL), or explicit config;
- * composed and layered (see {@code LayeredBinding}) so a document is answered by the strongest resolver that applies.
- */
 public interface JsonBinding {
 
-    /** The stable identity of {@code object} at schema position {@code path}; empty when none is determinable. */
-    Optional<String> identity(JsonObject object, SchemaPath path);
+    /** The metamodel id (schema / ontology IRI) Vellum persists with the project. */
+    String metamodelId();
 
-    /** The type name of {@code object}; empty when unresolved (an ambiguous {@code oneOf} with no discriminator). */
-    Optional<String> type(JsonObject object, SchemaPath path);
+    /** How the field {@code name} at position {@code at} maps. */
+    Field field(String name, JsonPath at);
 
-    /** How the field {@code name} maps: a datatype attribute, a contained child, or a cross-reference to another object. */
-    FieldKind fieldKind(String name, SchemaPath path);
+    /** A fixed type name for the object at {@code at} when no {@link Kind#TYPE} field supplies one, else null. */
+    default String typeConstant(JsonPath at) { return null; }
 
-    enum Kind { ATTRIBUTE, CONTAINMENT, REFERENCE }
+    /** The field name identity is written into when lowering back to JSON, or null to omit it (positional). */
+    default String idField(JsonPath at) { return null; }
 
-    /** {@code referenceTargetType} is the declared target type name for {@link Kind#REFERENCE}, else {@code null}. */
-    record FieldKind(Kind kind, String referenceTargetType) {}
-}
-```
+    /** The field name the type is written into when lowering back to JSON, or null to omit it. */
+    default String typeField(JsonPath at) { return null; }
 
-```java
-/**
- * The JSON-Schema implementation of the {@link ModelMapper} seam (ADR 0008/0009), parameterized by a {@link JsonBinding}.
- * {@link #metamodelId()} is the schema's {@code $id}. Identity/type/reference come from the binding, so the mapper is
- * generic over how a given JSON dialect supplies them; a document whose binding leaves objects unidentified degrades
- * gracefully (positional identity) and reports it, rather than silently mis-diffing.
- */
-public final class JsonModelMapping implements ModelMapper<JsonDocument> {
+    enum Kind { ID, TYPE, ATTRIBUTE, REFERENCE, CONTAINMENT }
 
-    private final String schemaId;     // $id → metamodelId (already ✅ in the ADR 0009 scorecard)
-    private final JsonBinding binding;
-    private final MappingReport report = new MappingReport(); // fidelity diagnostics (below)
-
-    public JsonModelMapping(String schemaId, JsonBinding binding) {
-        this.schemaId = schemaId;
-        this.binding = binding;
+    record Field(Kind kind, String referenceTargetType) {
+        public static Field of(Kind kind) { return new Field(kind, null); }
     }
-
-    @Override public String metamodelId() { return schemaId; }
-
-    @Override public Project toProject(JsonDocument doc) { /* walk objects; use binding for id/type/fieldKind */ }
-    @Override public JsonDocument toModel(Project project) { /* inverse; validate against the schema on the way out */ }
-
-    public MappingReport lastReport() { return report; } // which resolver layer each object used
 }
 ```
+
+<details>
+<summary>The original sketched seam, and why it changed</summary>
+
+The sketch proposed three per-object questions — `Optional<String> identity(JsonObject, SchemaPath)`,
+`Optional<String> type(JsonObject, SchemaPath)`, `FieldKind fieldKind(String, SchemaPath)` — plus a
+`JsonModelMapping implements ModelMapper<JsonDocument>` parameterized by the binding, holding a `MappingReport`.
+
+**Every one of those signatures changed.** The built seam asks *one* question about a field, and `ID` and `TYPE`
+became `Kind`s alongside `ATTRIBUTE`/`REFERENCE`/`CONTAINMENT` rather than separate per-object methods. That is
+the interesting difference, not a cosmetic one: identity and type stopped being things you *ask an object for*
+and became **roles a field plays**, which is what makes a binding a static declaration over schema positions
+rather than a visitor over data. `SchemaPath` became `JsonPath`; a `metamodelId()` was added (the sketch put the
+schema `$id` on the mapper, but the binding is what knows it); and the lowering direction needed
+`idField`/`typeField`/`typeConstant`, which the read-only sketch had no place for.
+
+`JsonModelMapping` was never built, and should not be: `JsonLift` lifts plain JSON into a `JsonLdDocument` and
+reuses `JsonLdModelMapping` to reach a `Project`, so no second `ModelMapper` re-implements the neutral
+round-trip. That is the "converges on a thin JSON-LD" thesis of this note arriving as code.
+
+</details>
 
 ## Shortcoming 1 — Identity (the gate; the other two depend on it)
 
@@ -150,14 +147,27 @@ The `JsonBinding` is composed from layered sources, strongest first — the same
 chains, lifted to the whole binding:
 
 1. **`SchemaAnnotationBinding`** — reads a small `x-vellum-*` vocabulary (`x-vellum-id`, `x-vellum-type`,
-   `x-vellum-ref`) from the schema. The house-JSON path: annotate an existing schema, change no data.
-2. **`JsonApiBinding` / `HalBinding`** — recognizes a standard profile and answers all three from it. The zero-config
-   path: if your JSON is already JSON:API, it is first-class immediately.
+   `x-vellum-ref`) from the schema. The house-JSON path: annotate an existing schema, change no data. **Built.**
+2. **A recognized profile** — answers all three from an in-data convention. **JSON:API is built**, as `JsonApi`
+   (plus its reverse `JsonApiLower`) — and note *what shape* it took: not a `JsonBinding` at all, but a dedicated
+   lifter. The profile's fixed `data`/`included`/`attributes`/`relationships` scaffolding needs structural
+   unwrapping, which a field-role binding cannot express. **HAL was never built**, and on the same evidence
+   probably should not be a `JsonBinding` either.
 3. **`ExplicitBinding`** — a hand-built config for JSON that can neither be annotated nor moved to a profile.
-4. **`PositionalBinding`** — the fallback: assigned identity (1B), no cross-references, type by named `$ref` only. Always
-   answers, always reports low fidelity.
+   **Built**, and it is the seam's reference implementation.
+4. **`PositionalBinding`** — the fallback: assigned identity (1B), no cross-references, every scalar an attribute,
+   all nesting containment, nothing typed. Always answers. **Built.**
+
+**The layering is a convention, not a mechanism.** There is no `LayeredBinding` composer: each source knows where
+it sits in the chain (`PositionalBinding`'s javadoc calls itself the low-fidelity floor), and a caller picks one.
+Two of the four "sources" also turned out not to be sources — `JsonApi` and `PositionalBinding` are
+value-inspecting lifters, because both make decisions that read the data the declarative seam never sees. A
+composer over a heterogeneous set like that would have to unify a static field-role table with two data walks,
+which is a harder abstraction than the problem currently justifies. It stays unbuilt deliberately; the sketched
+form below is what it would have looked like.
 
 ```java
+// SKETCHED, NOT BUILT — LayeredBinding does not exist.
 JsonBinding binding = LayeredBinding.of(
         new SchemaAnnotationBinding(schema),   // x-vellum-* if present
         JsonApiBinding.ifApplicable(schema),   // else the profile, if this is JSON:API
@@ -172,8 +182,13 @@ JsonBinding binding = LayeredBinding.of(
 - **Sequence by dependency.** Identity is the keystone; references depend on it; type is semi-independent polish. And
   change-capture fidelity is *entirely* downstream of identity — so identity-first (1A + 1C) is the leverage point.
 - **Layered resolvers with a fidelity report.** Every gap is a chain (declared → convention → assigned → error), and
-  `MappingReport` records which layer each object used ("fully keyed" vs "12 objects on positional identity"). Silent
-  degradation is the failure mode to design against.
+  a `MappingReport` would record which layer each object used ("fully keyed" vs "12 objects on positional identity").
+  Silent degradation is the failure mode to design against — **and this is the one part of the design that has not
+  been built.** `MappingReport` does not exist. What stands in for it today is coarser and structural: a caller
+  chooses `PositionalBinding` explicitly, so *whole-document* low fidelity is a visible decision at the call site.
+  What is still missing is the per-object grain — a mostly-keyed document with twelve anonymous objects in it
+  currently reports nothing at all. That is exactly the silent degradation this bullet argues against, so it is
+  the seam's most load-bearing gap, not a nicety.
 - **The schema pays a second dividend EMF does not.** JSON Schema is a *validation* vocabulary, so it does double duty:
   binding source **and** commit-time integrity check — validate on `toModel`/commit and reject non-conforming documents.
   Bonus reuse: `uniqueItems` / `propertyNames` map straight onto `FeatureConflictPolicy.unordered(...)` /
@@ -184,8 +199,40 @@ JsonBinding binding = LayeredBinding.of(
 
 ## What this sketch commits to (and doesn't)
 
-It commits the **seam** — `JsonBinding` (the three answers), `JsonModelMapping` parameterized by it, the layered binding
+It commits the **seam** — `JsonBinding` (the three answers), a mapper parameterized by it, the layered binding
 sources, and the fidelity report. It does **not** pick a JSON Schema library, define the exact `x-vellum-*` keyword
 grammar, implement `toModel`/validation, or specify the sidecar locator format. Those are the module's real work; the
 seam is what makes each an incremental decision rather than an architectural one — and what keeps *plain JSON* honest:
 first-class **when bound**, gracefully-degrading-and-loud when not.
+
+Of those four commitments, three shipped and one did not: **the fidelity report is still owed**, so today the
+"gracefully-degrading-**and-loud**" half of that promise holds only at whole-document granularity.
+
+## Audited against the code
+
+Read against `repository-clientkit-jsonld` per the
+[audit ledger](design-note-audit-ledger.md). The Status block was already careful — it conceded that
+`JsonModelMapping` gave way to lift-then-reuse, and it named what shipped. The body had not kept up with its own
+Status block, which is the recurring failure across this doc set: **a note is corrected where the correction is
+noticed, not everywhere the claim appears.**
+
+- **The central code block did not compile against reality.** Every signature in the sketched `JsonBinding`
+  differed from the shipped one — `identity`/`type`/`fieldKind` vs a single `field`, `SchemaPath` (a type that
+  exists nowhere in the repo) vs `JsonPath`, `FieldKind` vs `Field`, and no `metamodelId()`. A reader
+  implementing the seam from this note wrote something that would not build. The shipped interface is now the
+  code block; the sketch is kept in a fold because the *difference* is the finding: identity and type stopped
+  being questions you ask an object and became roles a field plays, which is what turned the binding into a
+  static declaration over schema positions.
+- **`LayeredBinding` was presented as the composer** in a javadoc comment and a runnable-looking sample. It does
+  not exist. Marked as sketched, with the reason it stayed unbuilt — two of the four "sources" are lifters, not
+  bindings, so there is no homogeneous set to compose.
+- **`HalBinding` sat in the chain as though it were part of the built set**, while the Status block said "all
+  four sketched binding sources … are now built" and listed four that do not include it. HAL is now called out
+  as never built, with the reason JSON:API's shape suggests it should not be a `JsonBinding` either.
+- **`MappingReport` is the design's own answer to its stated failure mode, and it is absent.** The bullet
+  asserting it now says so plainly and describes what actually stands in its place.
+- Package path in the sample was `clientkit.json`; the code is in `clientkit.jsonld.json` — itself the trace of
+  the convergence thesis, since the plain-JSON path lives *inside* the JSON-LD module by design.
+
+**Swept:** `emfjson-binding-seam.md` claimed `MappingReport` "enforces" this discipline for the plain-JSON seam —
+an existing-tense claim about a type that has never existed. Corrected there.

@@ -44,6 +44,9 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [read-only-model-followers.md](read-only-model-followers.md) | ✅ | Gaps 1 and 2 closed in code after the audit (single-flight; stream detach + explicit follower budget). Its `DbTailNotificationTransport` reference is correctly labelled a sketch. |
 | [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md) | ✅ | Drove three code fixes: bounded + coalescing SSE queues, async publish off the committing thread, READ-revocation drop. Status honestly records the fleet bridge as unbuilt. |
 | [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) | ✅ | Three audits (cards vs code, options vs each other, note vs code). All seven options now shipped. |
+| [jsonschema-binding-seam.md](jsonschema-binding-seam.md) | ✅ | The Status block was careful; the body had not kept up with it. Central `JsonBinding` code block matched nothing in the repo (every signature differed; `SchemaPath` exists nowhere). `LayeredBinding` presented as the composer — never built. `HalBinding` sat in the chain while Status said "all four … are now built" and listed four without it. `MappingReport` — the design's own answer to its stated failure mode — absent and unacknowledged. |
+| [emfjson-binding-seam.md](emfjson-binding-seam.md) | ✅ | One finding, from the sweep above: claimed `MappingReport` "enforces" the fidelity discipline for the plain-JSON seam, in the present tense, about a type that has never existed. |
+| [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
 ## Status corrected, full audit still owed
 
@@ -66,8 +69,8 @@ Ordered by expected yield: notes claiming **built** come first, because for them
 defect rather than a plan.
 
 **Claims built / implemented** — `customizing-conflict-detection.md`, `emf-extlibrary-sample-app.md`,
-`emf-goldenpaths-sample.md`, `emfjson-binding-seam.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
-`jsonld-model-mapper-seam.md`, `jsonschema-binding-seam.md`, `persistence-and-fleet-coordination.md`,
+`emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
+`persistence-and-fleet-coordination.md`,
 `reservation-conflict-detection.md`, `rubric-metamodel-grammar.md`, `tier-a-client.md`, `tier-b-buildout.md`,
 `tier-bc-client.md`, `version-format-migration.md`, `vellum-sdk.md`, `vellum-sdk-cookbook.md`,
 `vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
@@ -91,11 +94,10 @@ Names that appear in backticks in a note claiming to be built, and are not decla
 needs reading in context before it counts as a finding — some will be renames, some proposals the surrounding
 prose already marks as such.
 
-- `jsonschema-binding-seam.md` — `JsonModelMapping`, `MappingReport`, `HalBinding`, `JsonApiBinding`. The shipped
-  package has `JsonBinding`, `JsonApi`/`JsonApiLower`, `ExplicitBinding`, `PositionalBinding`,
-  `SchemaAnnotationBinding`. Line 6 already concedes the sketch "anticipated a standalone `JsonModelMapping`",
-  so the question is whether the rest of the note kept up with that concession.
-- `emfjson-binding-seam.md` — `MappingReport` (same type, same question).
+- ~~`jsonschema-binding-seam.md` / `emfjson-binding-seam.md`~~ — **resolved; both audited.** The rest of the note
+  had *not* kept up with the concession in its Status block, and the sweep found the same claim asserted as fact
+  in the sibling. `MappingReport` is now recorded as owed on both seams rather than described as enforcing
+  anything.
 - `vellum-sdk.md` — `WorkspaceModel`, `ProjectNode`, `DeferWhileDirty`, `IdleOnly`. The first moved to
   `repository-clientkit` under ADR 0004; the guards were built under the realtime admission work.
 - `reservation-conflict-detection.md` — `MapKeyReservation`, `OppositeReservationMap`, `ReservationSet`,
