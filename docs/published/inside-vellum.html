@@ -611,6 +611,8 @@ concurrent commits could each believe they were building on the current head.</p
     <tr><td>Persistence</td><td>Change-package log + snapshots</td></tr>
     <tr><td>Transport / gateway</td><td>Native protocol; opt-in REST/JSON gateway; legacy RPC port</td></tr>
     <tr><td>Large-value storage</td><td>Content-addressed blob store</td></tr>
+    <tr><td>Derived read models</td><td>Version-keyed memo, rebuild-on-read, live EMF projection; a base class
+      for incremental ones</td></tr>
     <tr><td>Partitioning (large models)</td><td>None — whole project as one partition</td></tr>
     <tr><td>Update notifications</td><td>Best-effort push (WebSocket / SSE); <strong>pull remains
       authoritative</strong></td></tr>
@@ -655,7 +657,10 @@ claim, its test architecture is a primary feature rather than a quality-assuranc
       TypeScript suite (23 files); and the RCP workbench's UI suite (40 classes, built under Tycho).</td></tr>
     <tr><td><strong>Conformance TCK</strong></td>
       <td>A shared test kit that every implementation of a client seam must pass — proving the in-memory fake and
-      the real HTTP gateway agree, so tests written against the fake mean something.</td></tr>
+      the real HTTP gateway agree, so tests written against the fake mean something. The same pattern covers the
+      derived read models: each is driven through forty randomised change spans and compared, at every version,
+      against an independent derivation from the replica — a check that does not consult the implementation's own
+      self-report, so a projection whose <code>verify()</code> lies is still caught.</td></tr>
     <tr><td><strong>Merge-algebra parity fixtures</strong></td>
       <td>A generated corpus covering every operation family — attributes, multi-valued attributes, references,
       containment, deletes, feature maps — asserting <strong>byte-identical</strong> results between the JVM
@@ -713,6 +718,76 @@ session, config — in both the Java and web kits, with a maintained parity chec
 and the two deliberate divergences (browsers persist a revocable session token rather than a credential; the two
 caches bound bytes and entries respectively).</p>
 
+<h3>Serving high-volume reads: replicas and projections</h3>
+
+<p>Many applications read a versioned model far more often than anyone edits it — a search indexer, a reporting
+service, a public catalog API. Asking the repository per read is the obvious design and the wrong one: it couples
+read volume to server load and puts a network round-trip in front of a question the process could answer from
+memory. Vellum's answer is the <strong>read-only follower</strong>: check the project out <em>once</em>, subscribe
+to the version-event stream, and replay each delta into a local replica. Steady-state cost then tracks the
+project's <em>edit rate</em> — never its size, and never the application's read rate. A follower installs no change
+recorder, so it has no pending work and every update is a pure fast-forward; the read-only case cannot conflict,
+which is why it is structurally simpler than the editing case rather than merely a subset of it.</p>
+
+<p>The part that is easy to get wrong is the threading, and it is wrong in a way that looks right. A replica is
+advanced on a background thread while application threads read it, so the write lock must cover the
+<em>replay</em> and not the <em>fetch</em> that preceded it — otherwise every reader waits out two network
+round-trips instead of an in-memory apply. Vellum's first implementation made exactly that mistake, and the
+diagnostic measured the reader stall at roughly twenty-four times what correct scoping gives. The fix was not a
+patch but a shape: the discipline lives in the client kit as <code>GuardedReplica</code>, whose
+<code>advance</code> takes the fetch as a callback, so <strong>there is no API through which the bad ordering can
+be expressed</strong>. The delay that grows with your infrastructure became the one nobody waits on.</p>
+
+<p>Once a replica is local, the next question is what to derive from it and how hard to cache that. Vellum
+measured the option space rather than asserting a recommendation — and the measurement collapsed most of it,
+because the expensive case turns out to be feature maps, an EMF feature most metamodels never use. On an ordinary
+metamodel a live projection applies a realistic change package at well under a microsecond per operation, flat
+across model sizes, so the elaborate double-buffered variants have nothing to buy. Four of the seven options ship
+as code against one seam, <code>ProjectionCache</code>, and one conformance contract:</p>
+
+<div class="tw">
+<table>
+  <thead><tr><th style="width:22%">Derived read model</th><th style="width:52%">What it does</th><th style="width:26%">Status</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Version-keyed memo</strong></td>
+      <td>Caches a query result against the replica's version stamp. Invalidation is free, because versions are
+      immutable and the stamp is monotone.</td>
+      <td><span class="pill p-solid">Shipped</span> — neutral kit</td></tr>
+    <tr><td><strong>Rebuild on read</strong></td>
+      <td>Derives on demand, discards on advance. Cannot drift, which also makes it the oracle every other option
+      is contract-tested against.</td>
+      <td><span class="pill p-solid">Shipped</span> — neutral kit</td></tr>
+    <tr><td><strong>Live typed projection</strong></td>
+      <td>One EMF model kept in step by applying each change span to it. Reads are typed and cost nothing; the
+      price is paid on the write path.</td>
+      <td><span class="pill p-solid">Shipped</span> — EMF kit</td></tr>
+    <tr><td><strong>Incremental index</strong></td>
+      <td>An index over the application's own queries, folded forward span by span. The index is yours; the
+      scaffolding — version stamp, counters, verification — is not.</td>
+      <td><span class="pill p-solid">Base class shipped</span></td></tr>
+    <tr><td><strong>Double-buffered variants</strong></td>
+      <td>Derive off-lock into a spare copy, publish by swapping the reference. Removes the replay from the
+      reader-stall path at the cost of one copy per version.</td>
+      <td><span class="pill p-hold">Documented pattern</span> — the copy is type-specific, so a class would save
+      nothing</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="note caution">
+  <span class="tag">A derived model that mutates in place can lie, quietly</span>
+  <p>Options that rebuild cannot diverge. Options that fold a change span into existing state can, and the failure
+  has no symptom: no exception, no log line, just a plausible wrong answer served for as long as the process
+  lives. Vellum treats that as a property of the <em>interface</em> rather than of the tests — every projection
+  must answer <code>verify()</code>, and the incremental base class defines it as <em>re-derive from the replica
+  and compare</em>, so an implementation cannot fold forward without also being able to say what the answer should
+  have been. In production it is sampled on a version listener, off both locks, so the re-derivation costs
+  staleness rather than a reader stall.</p>
+</div>
+
+<p>The full option analysis, including the measurements that ruled most of it out, is published separately as
+<a href="https://claude.ai/code/artifact/68929b44-d1ed-42a7-a91c-bc3781a1c7fc">Where the Cache Goes</a>.</p>
+
 <h3>Deployment models</h3>
 <ul>
   <li><strong>Embedded / local server</strong> — a server launched and supervised by the client application,
@@ -731,6 +806,14 @@ caches bound bytes and entries respectively).</p>
 edit and editor projects; a "golden paths" sample walking the canonical workflows end to end; a plain-SWT editor
 demonstrating the kit without Eclipse RCP; a CLI; and an example SPA exercising the browser kit, including a
 schema-driven editing surface and a local-data management panel.</p>
+
+<p>Two of those references are narrated <em>tours</em> — headless programs that print what they are doing and
+assert every claim they print, against a real loopback server rather than a mock. One attaches three followers to
+a live project, stops the repository outright to show reads continuing from the last good version, and restarts it
+to show the replicas catching up unaided. The other registers two derived read models on one follower and ends by
+building a third, never registering it, and showing exactly how quiet the resulting wrong answer is. Both run
+under <code>mvn test</code>, so a regression surfaces as a named assertion rather than as prose that has drifted
+from the code.</p>
 
 <!-- ============ 8 ============ -->
 <h2 id="s8"><span class="num">Section 08</span>Operating Vellum</h2>
@@ -800,6 +883,11 @@ to discount them.</p>
       <td>The high-latency transport harness, plus the offline-workflow harness.</td></tr>
     <tr><td>Fanout cost of realtime</td>
       <td>The notification-fanout harness.</td></tr>
+    <tr><td>Read throughput of a model-backed service</td>
+      <td>Not a repository question — a follower answers reads from memory, so the number is your own process's.
+      What the repository sees is one round-trip per commit plus the reconcile cadence you choose. The follower
+      reports its own fetch-versus-replay split; the projection harnesses measure the derivation cost against
+      <em>your</em> metamodel, which is the only shape whose numbers bind.</td></tr>
     <tr><td>When to add nodes</td>
       <td>A saturation ratio metric intended as the autoscaler target. Rising commit p99 with rising saturation
       means add nodes; rising p99 at <em>low</em> saturation points downstream, not at headcount.</td></tr>
@@ -831,6 +919,9 @@ an honest reading of where things stand.</p>
     <tr><td>RCP workbench</td><td><span class="pill p-hold">Verified, not yet proven in production</span></td>
       <td>UI suite runs against the real product under a display; reference frontend rather than a shipped
       product</td></tr>
+    <tr><td>Read-side replicas &amp; projections</td><td><span class="pill p-hold">Implemented, no field exposure</span></td>
+      <td>Conformance-contracted against a rebuild oracle and exercised end to end by a tour; recent, and no
+      production deployment has leaned on it yet</td></tr>
     <tr><td>Non-EMF families (JSON-LD, Rubric)</td><td><span class="pill p-hold">Implemented, narrower use</span></td>
       <td>Implemented and tested; less field exposure than the EMF path</td></tr>
     <tr><td>Partitioning for very large models</td><td><span class="pill p-hold">Designed, off by default</span></td>
@@ -898,6 +989,8 @@ decision records, roughly fifty design notes, and twenty-five operational guides
     <tr><td>Local-state management across kits</td><td>ADR 0016 and <code>docs/design/workspace-admin-parity.md</code></td></tr>
     <tr><td>Running it to a service level</td><td><code>deployment.md</code>, <code>config-reference.md</code>, <code>health-and-drain.md</code>, <code>slos-and-alerting.md</code>, <code>capacity.md</code></td></tr>
     <tr><td>Diagnosing a slowdown</td><td><code>docs/diagnosing-performance.md</code> — the symptom → signal → fix router</td></tr>
+    <tr><td>Serving reads at volume</td><td><code>docs/design/read-only-model-followers.md</code>, then
+      <code>projection-cache-reference-implementations.md</code> for what of it is shipped and why the rest is not</td></tr>
     <tr><td>The correctness evidence</td><td><code>docs/design/offline-torture-test-harness.md</code> and its SPA counterpart</td></tr>
   </tbody>
 </table>
