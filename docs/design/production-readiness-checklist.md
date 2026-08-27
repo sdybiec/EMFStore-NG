@@ -245,8 +245,12 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         SBOM / attest + admission verification;
   - [x] Helm chart / IaC — `deploy/helm/vellum` (fleet replicas, `VELLUM_*` config + referenced Secret,
         `/healthz`·`/readyz` probes + drain, TLS keystore Secret for rotation);
-  - [x] pinned dependencies + reproducible build — all `pom.xml` versions pinned, `SOURCE_DATE_EPOCH`,
-        pinned base digests (`docs/deployment.md`).
+  - [~] pinned dependencies + reproducible build — all `pom.xml` versions pinned ✅ and base digests pinned ✅,
+        but the **jar is not timestamp-normalised**: `deploy/Dockerfile` sets `ENV SOURCE_DATE_EPOCH=0`, which
+        Maven does not read. Reproducible jars need `<project.build.outputTimestamp>` in the POM, set in no
+        `pom.xml` here. **And `deploy/Dockerfile` cannot build this repo at all** — it predates the reactor
+        split and still does `COPY src ./src` against a root that has no `src/`. See the warning in
+        [`docs/deployment.md`](../deployment.md#container-image). Downgraded from `[x]` by the audit sweep.
 - **Depends on:** PROD-06 — done. **Refs:** `deploy/api/openapi.yaml`, `deploy/Dockerfile`,
   `deploy/helm/vellum/*`, `transport/OpenApiSpecTest.java`, `docs/deployment.md`.
 

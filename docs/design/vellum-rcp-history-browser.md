@@ -98,10 +98,25 @@ No new endpoint, no new store — only three fields on an existing wire record.
 
 ## 5. Row model & markers
 
-Each row is a `HistoryRowVM`; three are computed client-side from `ProjectSpace`/`headOf`:
+**Built as `clientkit.history.HistoryRow`:**
+
+```java
+public record HistoryRow(HistoryEntry entry, Set<HistoryMarker> markers, int lane) { }
+// HistoryMarker = { HEAD, BASE }
+```
+
+The sketch below is the *pre-implementation* row model and differs in shape. It carried each marker as its own
+field (`isBase`, `heads`, `isActiveHead`, `local`) and the lane as a `String`; the built form collapses the
+marker flags into one `Set<HistoryMarker>` and makes the lane an `int` column index. That is the more useful
+factoring — a renderer iterates markers rather than testing four booleans, and a new marker is an enum constant
+rather than a new field on every row — but the sketch is kept because the marker *semantics* below (what BASE
+means, what the synthetic Local-revision row is) are still exactly what the code implements. The synthetic
+local row is `LocalRevisionRow` in the RCP tier.
+
+The original sketch — three of these are computed client-side from `ProjectSpace`/`headOf`:
 
 ```text
-record HistoryRowVM:
+record HistoryRowVM:   // SKETCHED, NOT BUILT — see HistoryRow above
     summary: VersionSummary            // null for the synthetic Local-revision row
     lane:    String                    // branch → column position
     isBase:  bool                      // summary.id == ProjectSpace.baseVersion   → "BASE" / "*"

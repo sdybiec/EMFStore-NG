@@ -79,6 +79,12 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [emfstore-test-harvest.md](emfstore-test-harvest.md) | ✅ | **No findings, and the only count in this sweep that matched to the digit**: 19 harvest classes, 68 `@Test` methods, exactly as claimed. Its set lives in one package under one naming convention, so re-verifying is one `find`. The counts that rotted elsewhere described sets scattered across modules. Durability tracks cost-to-re-verify. |
 | [vellum-sdk-cookbook.md](vellum-sdk-cookbook.md) | ✅ | **No findings, structurally.** Its drift-guard claim was verified by fault injection, not taken on trust: injected one extra space into one quoted block → `docBlocksMatchTheCompiledRecipes` failed by name; restored → green. The only note in the set with a mechanical relationship to the code it describes, and the only one that has stayed exactly true with no discipline required. |
 | [vellum-sdk-golden-paths.md](vellum-sdk-golden-paths.md) | ✅ | **No findings.** All six options are marked BUILT and all six are; every named artefact exists (`WorkspaceProject`, `EmfWorkspace`/`EmfWorkspaceProject`, `cli.LocalServer`, `RemoteChangeWatch`, `SyncResults.orThrow`). Its "ten-scene tour" reference to `vellum-sdk-emf-sample` was independently confirmed in batch 8. |
+| [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) | ✅ | Its §5 row model is a pre-implementation sketch (`HistoryRowVM`, markers as four separate fields, lane a `String`) under a Status saying "done". Built as `clientkit.history.HistoryRow(HistoryEntry, Set<HistoryMarker>, int lane)`. Marked as sketched, with the built shape above it and why the factoring is better. |
+| [vellum-rcp-share-checkout.md](vellum-rcp-share-checkout.md) | ✅ | One wrong type name: `ProjectHandle` → `ProjectSpaceHandle`. |
+| [vellum-rcp-local-server-and-acl.md](vellum-rcp-local-server-and-acl.md) | ✅ | **No findings.** All seven `VELLUM_*` env vars it names are genuinely read — via `ConfigSource.env`'s generic `vellum.x.y` → `VELLUM_X_Y` transform against `VellumConfigKeys`, not literal `getenv` calls. Grepping for the literal name is the wrong probe and would have produced four false "missing" flags. |
+| [vellum-rcp-packaging-and-tests.md](vellum-rcp-packaging-and-tests.md) | ✅ | Its §9 reproducibility items are correctly written as *prospective*. The SWTBot tier it claims is real (35 test classes over `WorkbenchBotTest`). Chasing its `SOURCE_DATE_EPOCH` mention into the checklist is what surfaced the Dockerfile finding below. |
+| [vellum-rcp-developer-perspective.md](vellum-rcp-developer-perspective.md) | ✅ | **No findings.** `com.vellum.workbench.dev` exists with `DeveloperPerspectiveFactory`, `SyncTraceView`, `ChangePackageInspectorView`, `ServerStatusView`, `UserManagementView`, over the kit's `DiagnosticsRecorder`/`ChangePackageInspector`. |
+| [production-readiness-checklist.md](production-readiness-checklist.md) | ⚠️ | **A checked box that was false, on the highest-stakes document in the set** — see [the deployment finding](#owed-the-container-build-is-broken). Downgraded to `[~]` with the specifics. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -107,6 +113,32 @@ defect rather than a plan.
 `vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
 
 **Partly built / prototyped** — `offline-torture-test-harness.md`, `spa-offline-torture-test-harness.md`.
+
+## Owed: the container build is broken
+
+Chasing one `SOURCE_DATE_EPOCH` mention out of `vellum-rcp-packaging-and-tests.md` into
+`production-readiness-checklist.md`'s `[x] reproducible build` led to the most operationally consequential
+finding of the sweep, and it is not a documentation defect.
+
+**`deploy/Dockerfile` cannot build this repository.** It was last touched on 2026-08-05, before the reactor
+was carved into modules, and still assumes a single-module layout: `COPY src ./src` against a root that has no
+`src/` (the root POM is an aggregator, `<packaging>pom</packaging>`), then
+`COPY --from=build /src/target/repository-*.jar` for a jar that is now produced into each module's own
+`target/` and whose glob would be ambiguous across a dozen modules.
+
+**Why nobody noticed:** `.github/workflows/supply-chain.yml`'s `Build image` step is gated
+`if: startsWith(github.ref, 'refs/tags/')`. It runs only on a release tag. So the container path — the
+documented production deployment — is exercised on no ordinary commit and would fail at the moment it matters
+most. This is the CI equivalent of the pattern the whole sweep keeps finding: **the check exists, and the one
+condition under which it runs is the condition nobody tests.**
+
+Separately, `ENV SOURCE_DATE_EPOCH=0` does not make the jar reproducible: Maven does not read that variable.
+Reproducible jars require `<project.build.outputTimestamp>` in the POM, which is set in none of them.
+
+Both corrected in the prose (`docs/deployment.md`, the checklist's box downgraded to `[~]`). **Neither fixed in
+the tooling, deliberately** — the image should almost certainly build from `repository-dist`, which already
+assembles the server distribution, and choosing what ships is a deployment decision rather than an audit's to
+make. Ungating the image build from `refs/tags/` is the change that would stop this recurring.
 
 ## Owed: the rendered HTML twins
 

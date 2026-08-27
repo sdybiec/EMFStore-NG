@@ -167,7 +167,7 @@ classDiagram
 
 ## 8. Workspace state & persistence
 
-- The `Workspace` records each `ProjectHandle` (LOCAL/SHARED/CHECKED_OUT), its `ProjectSpace`, origin server, and
+- The `Workspace` records each `ProjectSpaceHandle` (LOCAL/SHARED/CHECKED_OUT), its `ProjectSpace`, origin server, and
   branch — persisted under the Eclipse workspace so state survives restart (parent §5, §11).
 - Re-opening reconnects a CHECKED_OUT project to its server for commit/update; an ORPHANED one stays editable
   locally (a detached LOCAL project).

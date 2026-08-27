@@ -84,12 +84,32 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 
 ## Container image
 
-[`deploy/Dockerfile`](../deploy/Dockerfile) is a multi-stage, reproducible build:
+> ### ⚠️ `deploy/Dockerfile` predates the reactor split and cannot build this repo
+>
+> It was last touched before the multi-module carve-up and still assumes a single-module project:
+> `COPY src ./src` (there is **no top-level `src/`** — the root `pom.xml` is an aggregator with
+> `<packaging>pom</packaging>`) and `COPY --from=build /src/target/repository-*.jar` (the jars are produced
+> into each module's own `target/`, and `repository-*` would be ambiguous across a dozen of them).
+>
+> This went unnoticed because the one CI step that would catch it — `supply-chain.yml`'s `Build image` — is
+> gated on `if: startsWith(github.ref, 'refs/tags/')`, so it runs **only on a release tag**. The container
+> path is therefore untested on every ordinary commit and would fail at the moment it matters most.
+>
+> Fixing it is a real decision rather than a typo: the image should almost certainly build from
+> `repository-dist` (which already assembles the server distribution) rather than from a root jar that no
+> longer exists. Left unfixed here deliberately — this note records the state; choosing what ships is a
+> deployment call.
+
+[`deploy/Dockerfile`](../deploy/Dockerfile) is *intended* as a multi-stage, reproducible build:
 
 - dependencies resolve from the **pinned** versions in `pom.xml` (every dependency is version-pinned; EMF,
   Hessian, servlet, and the logging binding are `provided` — a deployer adds them);
-- `SOURCE_DATE_EPOCH` + a JRE base keep the output byte-stable across builds;
-- runs **non-root** on a minimal `temurin-17-jre`.
+- runs **non-root** on a minimal `temurin-17-jre`;
+- it sets `ENV SOURCE_DATE_EPOCH=0` before `mvn package`. **That does not make the jar reproducible on its
+  own:** Maven does not read `SOURCE_DATE_EPOCH`; timestamp normalisation requires
+  `<project.build.outputTimestamp>` in the POM (conventionally `${env.SOURCE_DATE_EPOCH}`), which is set in
+  **no** `pom.xml` in this repo. `SOURCE_DATE_EPOCH` does normalise other timestamp-emitting steps in the
+  image build; the *jar* is not byte-stable until the POM property is added.
 
 Pin base images by **digest** in production. Sign and attest:
 
