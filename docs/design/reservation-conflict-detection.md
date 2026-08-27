@@ -11,9 +11,10 @@ drop-in, how the two domain rules become reservation *granularity*, and how the 
 and the two rules it reuses); spec §8.2 (conservative approximation), §8.4–§8.5 (the relations and the
 reference-index tables). **Grounded in**
 `conflict/{Reservation,Reservations,ReservationContributor,ReservationContributors,ReservationIndex,ReservationConflictDetector,ConflictDetector,OppositeReservations,FeatureConflictPolicy,FineGrainedConflictStrategy,Conflict,ConflictResult,Severity}.java`,
-`client/FineGrainedConflictDetection.java`, `merge/Merger.java`, `emf/{EmfModelMapper,NotificationTranslator}.java`,
+`client/FineGrainedConflictDetection.java`, `merge/Merger.java`,
+`clientkit/emf/{EmfModelMapper,NotificationTranslator}.java`,
 tests `conflict/{ReservationConflictDetectorTest,ReservationBackedDetectorTest,OppositeReservationTest,OppositeSyncPathTest}.java`,
-`emf/OppositeMetadataTest.java`, `example/GeneralizedReservationTest.java`.
+`clientkit/emf/OppositeMetadataTest.java`, `example/GeneralizedReservationTest.java`.
 
 ---
 
@@ -62,6 +63,7 @@ strategy exactly:
 | `Existence` | `CreateDeleteOperation` + every op's *refers-to* set | a delete and a use name the same element | element id |
 | `Slot` | `AttributeOperation`, `SingleReferenceOperation` | same `(element, feature, opType)`, different value → hard | owner element id |
 | `MultiReference` | `MultiReferenceOperation`, move | targets overlap — graded through the reference-index tables (shared target → Table 1, different → Table 2), **soft dropped to none for an unordered feature** | owner + each target id |
+| `MultiAttribute` | `MultiAttributeOperation`, move | the datatype analogue of `MultiReference` (spec §8.5): the same Table 1 / Table 2 grading over *values* rather than target ids, with the same order-relax drop | `(element, feature)` partition |
 | `KeyUniqueness` | keyed adds (`FeatureConflictPolicy.uniqueKey`) | same `(feature, key)`, different element → hard | `(feature, key)` partition |
 | `MapKey` | `MapOperation` (an EMap put/update/remove) | same `(element, feature, key)`, different resulting value → hard | `(element, feature, key)` partition |
 
@@ -237,3 +239,37 @@ strategy structurally cannot, and a developer's own rule is one record plus a `w
 outside the package, with no core change. One last simplification closed the loop: candidacy and grading now draw
 from the **same** `ReservationContributors.standard` vocabulary, so the sound over-approximation and the resolver
 have a single source of truth, and the old closed `ReservationSet` struct is gone.
+
+## Audited against the code
+
+Read against `repository-core/.../conflict` per the [audit ledger](design-note-audit-ledger.md). **One finding**,
+and the note came through the rest intact: the `Reservation` interface matches its code block exactly, every named
+test exists (`ReservationConflictDetectorTest`, `ReservationBackedDetectorTest`, `OppositeReservationTest`,
+`OppositeSyncPathTest`, `OppositeMetadataTest`, `GeneralizedReservationTest`), and the three names that read like
+missing types are all correct in context — `OppositeReservationMap` and `MapKeyReservation` are EMFStore's
+upstream names, `StatusEdit` is this note's own worked example of a developer-supplied claim, and `ReservationSet`
+is named precisely because it was *removed*.
+
+**`MultiAttribute` was missing from the vocabulary table.** `ReservationContributors.standard(policy)` returns six
+contributors; the table listed five. The many-valued *attribute* claim — the datatype analogue of
+`MultiReference`, with the same Table 1 / Table 2 grading and the same order-relax drop — arrived with the
+multi-attribute operation family and never reached the table, while its reference twin sat one row above it. Now
+added.
+
+The shape is by now familiar: **a table describing a set that later grew.** It is the third instance in this
+sweep — `server.tag`, `HalBinding`'s absence, and now this — and the common thread is that adding a member to a
+family in code is a one-file change, while the note listing that family lives somewhere the change never touches.
+The claim worth taking from it: **a design note that enumerates a set has taken on a maintenance obligation that
+nothing enforces**, and the honest options are to enumerate and audit on a schedule, or to point at the code that
+enumerates (`ReservationContributors.standard`) and describe only the *shape*.
+
+**One stale path, shared with three sibling notes.** The Grounded-in list pointed at `emf/EmfModelMapper` and
+`emf/NotificationTranslator`; both live in `clientkit/emf` since the EMF adapter moved to
+`repository-clientkit-emf`. The sweep found the same stale `emf/` prefix in
+[customizing-conflict-detection.md](customizing-conflict-detection.md),
+[tier-a-client.md](tier-a-client.md), and [tier-b-buildout.md](tier-b-buildout.md), covering six types between
+them — all corrected. The instructive part is the one that was *right*:
+`vellum-rcp-share-checkout.md`'s `emf/StructuredEmfRepository` is correct, because that single type is all
+`repository-emf`'s `emf` package still holds. A prefix that is stale in six places and accurate in the seventh
+cannot be fixed by find-and-replace, which is the argument for checking each reference against the code rather
+than pattern-matching the ones that look wrong.

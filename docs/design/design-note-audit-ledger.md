@@ -46,6 +46,8 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) | ✅ | Three audits (cards vs code, options vs each other, note vs code). All seven options now shipped. |
 | [jsonschema-binding-seam.md](jsonschema-binding-seam.md) | ✅ | The Status block was careful; the body had not kept up with it. Central `JsonBinding` code block matched nothing in the repo (every signature differed; `SchemaPath` exists nowhere). `LayeredBinding` presented as the composer — never built. `HalBinding` sat in the chain while Status said "all four … are now built" and listed four without it. `MappingReport` — the design's own answer to its stated failure mode — absent and unacknowledged. |
 | [emfjson-binding-seam.md](emfjson-binding-seam.md) | ✅ | One finding, from the sweep above: claimed `MappingReport` "enforces" the fidelity discipline for the plain-JSON seam, in the present tense, about a type that has never existed. |
+| [reservation-conflict-detection.md](reservation-conflict-detection.md) | ✅ | One finding: `MultiAttribute` missing from the vocabulary table — `ReservationContributors.standard` returns six contributors, the table listed five. Third instance of "a table describing a set that later grew". Plus the stale `emf/` prefix, swept into three siblings. |
+| [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
 ## Status corrected, full audit still owed
@@ -68,16 +70,20 @@ reconciled with the code line by line. That reconciliation is the outstanding wo
 Ordered by expected yield: notes claiming **built** come first, because for them a wrong name or count is a
 defect rather than a plan.
 
-**Claims built / implemented** — `customizing-conflict-detection.md`, `emf-extlibrary-sample-app.md`,
+**Claims built / implemented** — `emf-extlibrary-sample-app.md`,
 `emf-goldenpaths-sample.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
 `persistence-and-fleet-coordination.md`,
-`reservation-conflict-detection.md`, `rubric-metamodel-grammar.md`, `tier-a-client.md`, `tier-b-buildout.md`,
+`rubric-metamodel-grammar.md`, `tier-a-client.md`, `tier-b-buildout.md`,
 `tier-bc-client.md`, `version-format-migration.md`, `vellum-sdk.md`, `vellum-sdk-cookbook.md`,
 `vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
 `vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
 
 **Partly built / prototyped** — `offline-torture-test-harness.md`, `spa-offline-torture-test-harness.md`.
+
+> `tier-a-client.md` and `tier-b-buildout.md` have each taken **one sweep correction** (the stale `emf/` →
+> `clientkit/emf` prefix) without being audited. They stay in the queue: a note that has been corrected in one
+> spot is not a note that has been checked.
 
 **No Status line at all** — `README.md`, `production-readiness-checklist.md`, `vellum-rcp-index.md`,
 `workspace-admin-parity.md`. A note with no status claim cannot be checked against one; giving each a status is
@@ -100,8 +106,10 @@ prose already marks as such.
   anything.
 - `vellum-sdk.md` — `WorkspaceModel`, `ProjectNode`, `DeferWhileDirty`, `IdleOnly`. The first moved to
   `repository-clientkit` under ADR 0004; the guards were built under the realtime admission work.
-- `reservation-conflict-detection.md` — `MapKeyReservation`, `OppositeReservationMap`, `ReservationSet`,
-  `KeyUniqueness`.
+- ~~`reservation-conflict-detection.md`~~ — **resolved; audited.** All four were false positives with good
+  reasons: `MapKeyReservation`/`OppositeReservationMap` are EMFStore's upstream names, `ReservationSet` is named
+  because it was *removed*, and `KeyUniqueness` is a record nested in `Reservations`. The real finding was a type
+  the triage could not see: `MultiAttribute`, present in code and absent from the note's table.
 - `workspace-admin-parity.md` — `EncryptedFile`, `Keychain`, `DEFAULT_MAX_BYTES`.
 - `admin-operator-ui.md` — `AccessDenied`.
 - `vellum-rcp-history-browser.md` — `HistoryRowVM`; `vellum-rcp-merge-wizard.md` — `ConflictRowVM`;

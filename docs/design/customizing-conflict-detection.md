@@ -9,7 +9,8 @@ order-insensitivity rule) and where each is enforced. · **Related:** spec §8.2
 [tier-a-client.md](tier-a-client.md) (the `ChangeRecorder`/merge SDK). **Grounded in**
 `conflict/{FeatureConflictPolicy,FineGrainedConflictStrategy,ConflictDetectionStrategy,ConflictDetector}.java`,
 `client/{FineGrainedConflictDetection,SynchronizationController}.java`, `merge/Merger.java`,
-`emf/EmfModelMapper.java`, `integrity/{KeyedUniquenessConstraint,IntegrityChecker,SoftConflictService}.java`.
+`clientkit/emf/EmfModelMapper.java`, `integrity/{KeyedUniquenessConstraint,IntegrityChecker}.java`,
+`server/SoftConflictService.java`.
 
 ---
 

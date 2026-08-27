@@ -6,9 +6,9 @@ and the handful of choices that configure each new one — the client-side count
 notes. · **Related:** spec §3.1–3.2 (component responsibilities, client tiers), §5 (change recording), §7.4
 (offline / crash-durable pending), §9 (operation-based merge), §16 (extension points). **Grounded in**
 `client/{ChangeRecorder,ApiChangeRecorder,ProjectSpace,DurablePendingLog,SynchronizationController,
-ConflictDetection}.java`, `emf/{NotificationChangeRecorder,CommandStackChangeRecorder,
-TransactionalChangeRecorder,NotificationTranslator,EmfModelMapper,
-StructuredEmfRepository,EmfElementIds}.java`, `merge/{Merger,HeadlessMergePolicy,AbortOnHardConflictPolicy,
+ConflictDetection}.java`, `clientkit/emf/{NotificationChangeRecorder,CommandStackChangeRecorder,
+TransactionalChangeRecorder,NotificationTranslator,EmfModelMapper,EmfElementIds}.java`,
+`emf/StructuredEmfRepository.java`, `merge/{Merger,HeadlessMergePolicy,AbortOnHardConflictPolicy,
 PreferLocalPolicy,PreferIncomingPolicy,InteractiveMergePolicy,MergeAuditLog}.java`,
 `cli/Cli.java`, `transport/{RepositoryHttpClient,HessianRpcClient,HybridRepositoryClient}.java`.
 

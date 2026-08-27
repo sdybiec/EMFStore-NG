@@ -28,7 +28,7 @@ the concurrency + view layer, not the editing machinery. · **Related:**
 [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md),
 [persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md); spec §1.2, §3.2, §7. **Grounded
 in** `client/{ProjectSpace,ChangeRecorder,RealtimeSynchronizer}.java`,
-`emf/NotificationChangeRecorder.java`, `merge/Merger.java`, `server/SecuredRepositoryService.java`,
+`clientkit/emf/NotificationChangeRecorder.java`, `merge/Merger.java`, `server/SecuredRepositoryService.java`,
 `event/{NotificationTransport,VersionEvent}.java`, `protocol/LoadShedder.java`,
 `security/{SessionManager,SessionStore}.java`, `admin/{AdminEventBus,NodeHealth}.java`.
 
