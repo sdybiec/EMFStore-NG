@@ -4,8 +4,8 @@
 what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
-citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, and **the two
-OpenAPI contracts** — see [The root documents](#the-root-documents), [The operator docs](#the-operator-docs),
+citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
+OpenAPI contracts**, and **the package javadoc, CLI help text and npm manifests** — see [The root documents](#the-root-documents), [The operator docs](#the-operator-docs),
 [The ADRs](#the-adrs), [The two specifications](#the-two-specifications),
 [The module READMEs](#the-module-readmes), [The specification's prose](#the-specifications-prose) and
 [The API contracts](#the-api-contracts) ·
@@ -28,11 +28,15 @@ said so, the next widening was productive.
 
 **It was productive again, immediately.** Asking "what else is a document?" rather than "which documents are
 left?" surfaced [the API contracts](#the-api-contracts) — the two OpenAPI files, the only artefacts here that
-describe this system to people outside the repository, and both incomplete. That is now **four** widenings in a
-row (file extension, directory, document genre, artefact format), each one found by questioning the scope
-rather than by finishing the previous list. The pattern is stable enough to state as a rule: *this ledger's
-coverage claim has never once been wrong about the documents it had read, and never once been right about the
-documents that exist.*
+describe this system to people outside the repository, and both incomplete. Four widenings in a row (file
+extension, directory, document genre, artefact format), each one found by questioning the scope rather than by
+finishing the previous list.
+
+The fifth widening — [package javadoc, CLI help, npm manifests](#the-package-javadoc-the-cli-help-and-the-npm-manifests--three-clean-corpora-for-three-different-reasons) — found **no defects**,
+which is the first evidence that the productive streak is not infinite. It still found two gaps in the *link
+guard's* scope, by the same two axes that misled this sweep before. So the rule to carry forward is narrower
+than it looked: *widening the scope has never yet been wasted, but it has now stopped yielding defects and
+started yielding only unguarded-but-correct corpora* — which is what running out of drift should look like.
 
 So: the corpora listed below have been read, and the guards in `repository-integration-tests/.../it/docs/` fail
 the build on the defect classes they found. Nothing is named as unread — which, on this record, should be read
@@ -458,6 +462,66 @@ question cannot find a missing claim. The API contracts needed the opposite ques
 does not mention?* — and answering it required enumerating the code, not the document. Where a document is
 supposed to be exhaustive, only the second question works, and no amount of care with the first substitutes
 for it.
+
+## The package javadoc, the CLI help, and the npm manifests — three clean corpora, for three different reasons
+
+The fifth widening, and the first that found **no defects at all**. That is worth writing down in as much
+detail as a finding, because the three corpora are clean for three different reasons, and only one of those
+reasons generalises.
+
+**The CLI help text** — `VellumCli` (30 commands), `WorkspaceCli` (17), `Cli` (13) — matches its dispatch
+exactly, in both directions. Nothing advertised is missing; nothing dispatched is unadvertised. The reason is
+mundane and reliable: *help text is re-read by its author every time they use the tool.* It is the only
+documentation here with a feedback loop that tight.
+
+**The package javadoc** — 27 `package-info.java` files, 331 lines — makes 14 architectural promises
+("SWT-free and headless-testable" ×10, "nothing here may depend on EMF" ×2, "never `repository-server`" ×2).
+All 14 hold. But they cannot *not* hold: `repository-clientkit`'s POM has exactly two dependencies,
+`repository-client` and JUnit. SWT, EMF and the server tier are not on the classpath, so those files could not
+compile if the promise broke.
+
+That is the useful distinction, and it is new to this ledger: **a claim about what a thing does not depend on
+is usually already enforced by the build; a claim about what exists is not.** `OperationMigrator` was the
+second kind and drifted for the life of the document. "SWT-free" is the first kind and is free to write, free
+to trust, and impossible to break. A guard over these fourteen would be ceremony that looks like rigour — it
+would test the classpath, not the documentation. Deliberately not written.
+
+**The npm manifests** were checked and mostly dismissed. Their `files`/`main`/`types` entries point into
+`dist/`, which exists in a working tree only because someone built it; verifying it here proves the container's
+state, not the manifest's truth. Recorded as *not usefully checkable from the repository alone* rather than as
+clean.
+
+### What the round did find: two gaps in the link guard's scope
+
+Neither corpus was broken, but both sat outside what `DocLinksTest` looked at, and for the *same two reasons*
+already recorded as this sweep's scope errors:
+
+- **By directory.** `documents()` walked `docs/` plus the two root documents, so the 15 module `README.md`s —
+  audited by hand earlier in this sweep, and passing — were never link-checked afterwards. A set verified once
+  by inspection is a set that drifts from then on.
+- **By format.** The check reads Markdown. The **38 `docs/design/…` citations in Java comments** — how package
+  javadoc points a reader at the design note behind a package — were checked by nothing. Exactly the gap the
+  rendered HTML twins fell through.
+
+Both are now in the guard, with floor assertions so neither scope can quietly shrink back, and all four paths
+fault-injected (a broken module-README link, a javadoc citation to a vanished note, and each of the two walks
+collapsing to nothing).
+
+The citation check scans **comments only**, which is not an optimisation but the point: a `docs/` path in a
+*string literal* is data, not a claim, and `RenderedTwinsTest` deliberately names a note that does not exist to
+prove it reports a vanished source instead of passing silently. Method step 8 says never resolve that collision
+with an exemption — so the check distinguishes the two by where they live, and the fixture stays meaningful.
+
+### The negative result worth keeping
+
+A `SpecNamesTest`-style guard over javadoc was considered and rejected. There are **1,544 type-shaped
+`{@code Name}` references** across the Java sources; 273 distinct names have no declaration here, and almost
+all are legitimate — enum constants (`CONFLICT`, `MERGED`, `ADMIN`), JDK and EMF types, `.ecore` EClasses like
+`ProjectStructure`, upstream Hessian and Cambium names. An allowlist would run past 250 entries of pure noise
+to guard a handful of real names. This is the ledger's own lesson about triage precision, arriving at the point
+where the right answer is to *not build the check* — `{@link}` is compiler-verified and needs no help;
+`{@code}` is where the cross-module names live precisely because they cannot be linked, and no cheap tool
+separates the rotten ones from the rest.
 
 ## Owed: two intermittently-failing notification tests
 

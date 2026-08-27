@@ -29,6 +29,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The alert check exists because two of the three undocumented rules were {@code severity: page} with
  * {@code for: 0m} — an operator could be woken by an alert their runbook had never heard of.
+ *
+ * <p><b>Both gaps this test used to have were in its <em>scope</em>, not its logic</b> — the same shape as the
+ * two scope errors already recorded in the audit ledger. It walked {@code docs/} and the two root documents, so
+ * the module {@code README.md}s were never link-checked; and it read Markdown, so the <b>38 documentation paths
+ * cited from Java source</b> — the {@code docs/design/…} references that package javadoc uses to point a reader
+ * at the design note behind a package — were checked by nothing at all. Both sets happened to be clean when the
+ * scope was widened. That is the argument for widening it, not against: they were clean unobserved, and would
+ * have stayed unobserved when they stopped being.
  */
 class DocLinksTest {
 
@@ -36,6 +44,20 @@ class DocLinksTest {
     private static final Pattern EXTERNAL = Pattern.compile("^(https?:|mailto:|#).*");
 
     private static final Pattern MD_LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
+
+    /** A block or line comment — where a citation lives. A path in a string literal is data, not a claim. */
+    private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
+
+    private static final Pattern DOC_PATH =
+            Pattern.compile("\\b(docs/[A-Za-z0-9_./-]+\\.(?:md|html|yaml|json|png|svg))");
+
+    private static final List<String> SOURCE_SUFFIXES = List.of(".java", ".ts", ".tsx", ".js", ".mjs");
+
+    private static final List<String> NOT_SOURCE = List.of(
+            "/target/", "/node_modules/", "/dist/", "/build/", "/installers/",
+            // Staged build output: a content-hashed bundle, minified onto one line, where "//" inside every
+            // https:// URL reads as a line comment. Its docs/ path belongs to a vendored library, not to us.
+            "/resources/ui/assets/");
 
     @Test void everyRelativeLinkInTheDocsResolves() {
         List<String> broken = new ArrayList<>();
@@ -64,6 +86,37 @@ class DocLinksTest {
     }
 
     /**
+     * Package javadoc points a reader at the design note behind the package — {@code docs/design/…}, written in
+     * {@code @code} because a path is not a type. Nothing checked those until now: the Markdown link check above
+     * never opens a {@code .java} file, so these citations sat in the gap between two formats, exactly like the
+     * rendered HTML twins did.
+     *
+     * <p>Only comments are scanned. A {@code docs/} path in a <em>string literal</em> is data, not a claim —
+     * {@code RenderedTwinsTest} deliberately names a note that does not exist, to prove it reports a vanished
+     * source rather than passing silently. Scanning comments keeps that fixture meaningful without an exemption.
+     */
+    @Test void everyDocumentationPathCitedFromSourceResolves() {
+        List<String> broken = new ArrayList<>();
+        int cited = 0;
+        for (Path source : sources()) {
+            Matcher comments = COMMENT.matcher(read(source));
+            while (comments.find()) {
+                Matcher paths = DOC_PATH.matcher(comments.group());
+                while (paths.find()) {
+                    cited++;
+                    if (!Files.exists(repoRoot().resolve(paths.group(1)))) {
+                        broken.add(repoRoot().relativize(source) + " cites " + paths.group(1));
+                    }
+                }
+            }
+        }
+        assertTrue(cited > 20, "expected the source to cite the design notes, found " + cited + " citation(s)");
+        assertTrue(broken.isEmpty(),
+                broken.size() + " documentation path(s) cited from source point at nothing. A javadoc citation "
+                        + "is a link a reader follows and no compiler checks:\n  " + String.join("\n  ", broken));
+    }
+
+    /**
      * A rule that can wake someone must be in the document they read at 3am. The two security rules page on
      * the first evaluation ({@code for: 0m}), so an undocumented one is the worst case, not the mildest.
      */
@@ -87,7 +140,11 @@ class DocLinksTest {
 
     // ---- the filesystem -----------------------------------------------------------------------------------------
 
-    /** The documentation set: everything under docs/, plus the two documents a reader sees first. */
+    /**
+     * The documentation set: everything under {@code docs/}, the two documents a reader sees first, and every
+     * module {@code README.md}. The module READMEs were audited by hand and then left out of this walk — a set
+     * that is checked by inspection once is a set that drifts afterwards.
+     */
     private static List<Path> documents() {
         List<Path> docs = new ArrayList<>();
         try (Stream<Path> tree = Files.walk(repoRoot().resolve("docs"))) {
@@ -97,7 +154,48 @@ class DocLinksTest {
         }
         docs.add(repoRoot().resolve("README.md"));
         docs.add(repoRoot().resolve("IMPLEMENTATION.md"));
+        docs.addAll(moduleReadmes());
         return docs;
+    }
+
+    /** Every {@code README.md} outside {@code docs/} — the module-level documentation, one per module. */
+    private static List<Path> moduleReadmes() {
+        List<Path> readmes = new ArrayList<>();
+        try (Stream<Path> tree = Files.walk(repoRoot(), 3)) {
+            tree.filter(p -> p.getFileName().toString().equals("README.md"))
+                    .filter(p -> !p.getParent().equals(repoRoot()))
+                    .filter(DocLinksTest::isOurs)
+                    .filter(p -> !repoRoot().relativize(p).startsWith("docs"))
+                    .sorted()
+                    .forEach(readmes::add);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot walk the modules", e);
+        }
+        assertTrue(readmes.size() >= 10,
+                "expected a README in most modules, found " + readmes.size() + ". If the layout changed, widen "
+                        + "this walk — a shrinking document set makes this whole test pass on less.");
+        return readmes;
+    }
+
+    /** Hand-written source, as opposed to build output, dependencies or a packaged bundle. */
+    private static boolean isOurs(Path p) {
+        String s = p.toString();
+        return NOT_SOURCE.stream().noneMatch(s::contains);
+    }
+
+    private static List<Path> sources() {
+        List<Path> sources = new ArrayList<>();
+        try (Stream<Path> tree = Files.walk(repoRoot())) {
+            tree.filter(Files::isRegularFile)
+                    .filter(DocLinksTest::isOurs)
+                    .filter(p -> SOURCE_SUFFIXES.stream().anyMatch(p.getFileName().toString()::endsWith))
+                    .sorted()
+                    .forEach(sources::add);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot walk the source tree", e);
+        }
+        assertTrue(sources.size() > 500, "expected to find the source tree, found " + sources.size());
+        return sources;
     }
 
     private static Path repoRoot() {
