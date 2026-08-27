@@ -228,6 +228,19 @@
     font-family: var(--mono); font-size: .72rem; color: var(--faint);
     display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
   }
+
+  /* ---- "since this page was written" update note ---- */
+  .since {
+    margin: 1.6rem 0 2rem; padding: 1rem 1.15rem;
+    border: 1px solid var(--line, #ddd); border-left: 3px solid var(--accent, #0d6e78);
+    border-radius: 8px; background: var(--accent-tint, rgba(13,110,120,.07));
+  }
+  .since-h {
+    font-family: var(--mono, ui-monospace, monospace); font-size: .72rem; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--accent-ink, #0a565e); margin: 0 0 .55rem; font-weight: 600;
+  }
+  .since p { font-size: .9rem; color: var(--muted, #566772); margin: 0; }
+  .since p + p { margin-top: .6rem; }
 </style>
 </head>
 <body>
@@ -240,11 +253,30 @@
     <div class="meta">
       <span><b>Subject</b> the emfjson shape → the <code class="mono">ModelMapper</code> seam</span>
       <span><b>Refs</b> ADR 0008 · ADR 0009</span>
-      <span><b>Status</b> Proposal — not implemented</span>
+      <span><b>Status</b> Built — both halves shipped</span>
     </div>
   </header>
 
   <p class="thesis">emfjson is <span class="lead">Ecore's structural kernel already rendered as JSON</span> — the same kernel Vellum's neutral graph was distilled from. So the work is not reshaping the JSON; it is severing two Ecore couplings and giving the format the metamodel description it admits it lacks.</p>
+
+  <div class="since">
+    <p class="since-h">Since this page was written — both halves are built</p>
+    <p>This page argued a case; the case was accepted (<b>ADR&nbsp;0012</b>) and built, so read the analysis
+    below as the rationale for shipped code rather than as a proposal. The instance lifter is
+    <code class="mono">EmfJson</code> with its reverse <code class="mono">EmfJsonLower</code> in
+    <code class="mono">repository-clientkit-jsonld</code> — an id-mode document lifts to a
+    <code class="mono">JsonLdDocument</code> and on to a <code class="mono">Project</code> through the existing
+    <code class="mono">JsonLdModelMapping</code>, round-tripped by <code class="mono">EmfJsonTest</code> /
+    <code class="mono">EmfJsonLowerTest</code>, and with <b>no new <code class="mono">ModelMapper</code></b> —
+    exactly the landing this page predicted. The metamodel description it calls for shipped as the
+    <b>Rubric</b> JSON metamodel: a loader, a <code class="mono">RubricMetamodelBindingProvider</code> for the
+    <code class="mono">rubric-json</code> format, and <code class="mono">RubricLift</code>, which feeds resolved
+    feature kinds into the pipeline — declarative where the Rubric covers a field, value-inspection where it
+    does not.</p>
+    <p>The sketch names in the code block below (<code class="mono">LayeredBinding</code>,
+    <code class="mono">EmfJsonMetamodel</code>) are this page's own pseudocode and were never type names; the
+    shipped equivalents are the ones above.</p>
+  </div>
 
   <div class="body">
 
@@ -346,7 +378,7 @@ JsonBinding binding = LayeredBinding.<span class="k">of</span>(
     <section>
       <div class="bottom">
         <p class="kicker">The honest caveat</p>
-        <p>A companion schema <em>plus</em> mandated id-refs is very close to "JSON-LD with a schema" — most of what the existing <code class="mono">x-vellum-*</code> annotation path already is. The net-new value of the emfjson route is narrow but real: <strong>an existing tested wire format, Java tooling (emfjson-jackson), and a shape modelers arriving from EMF already recognize.</strong> Decide that fork first — it sets whether this is a weekend <code class="mono">EmfJson</code> lifter or a new metamodel-description spec.</p>
+        <p>A companion schema <em>plus</em> mandated id-refs is very close to "JSON-LD with a schema" — most of what the existing <code class="mono">x-vellum-*</code> annotation path already is. The net-new value of the emfjson route is narrow but real: <strong>an existing tested wire format, Java tooling (emfjson-jackson), and a shape modelers arriving from EMF already recognize.</strong> Decide that fork first — it sets whether this is a weekend <code class="mono">EmfJson</code> lifter or a new metamodel-description spec. <b>That fork was decided both ways:</b> the lifter shipped <em>and</em> so did the metamodel-description spec, as the Rubric JSON metamodel.</p>
       </div>
     </section>
 

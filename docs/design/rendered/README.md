@@ -1,37 +1,37 @@
 # Rendered design notes
 
-Self-contained, one-page HTML renderings of the [design notes](../) — the same
-pages published as interactive artifacts on claude.ai, committed here so they
-live with the repo. Each file is standalone: all CSS is inlined, Mermaid
-diagrams are pre-rendered to inline SVG (so they display offline, no JavaScript),
-and the pages are theme-aware (they follow the viewer's light/dark preference).
-Open any file directly in a browser.
+Self-contained, one-page HTML **adaptations** of the [design notes](../) — the same pages published as
+interactive artifacts on claude.ai, committed here so they live with the repo. Each file is standalone: all
+CSS is inlined, diagrams are pre-rendered to inline SVG (so they display offline, no JavaScript), and the
+pages are theme-aware. Open any file directly in a browser.
 
-The Markdown notes in [`../`](../) remain the source of record; these renderings
-are generated from them.
+## These are adaptations, not output
 
-> ### ⚠️ Eight of these pages are behind their source
->
-> **`customizing-conflict-detection`, `emfjson-binding-seam`,
-> `persistence-and-fleet-coordination`, `reservation-conflict-detection`,
-> `tier-a-client`, `tier-b-buildout`, `tier-bc-client`, `vellum-sdk`** were all
-> corrected in the [audit sweep](../design-note-audit-ledger.md) without their
-> renderings being regenerated. Read the Markdown for those eight. The live
-> artifacts linked below are equally behind — they are published copies of these
-> files.
->
-> This paragraph used to end "and refreshed when a note changes." That was a
-> **process claim with nothing behind it**: no generator is committed to this
-> repo, so "generated from them" is not reproducible by anyone reading this, and
-> nothing detects a note changing without its rendering following. The audit
-> sweep then proved the point by invalidating eight pages in a row without
-> noticing — the sweep's own rule is that a correction is only as wide as the
-> search that follows it, and every one of those searches covered `*.md` only.
->
-> **A second copy of a document is a second thing to keep true.** The options
-> are to commit the generator and run it in CI, or to stop shipping a copy and
-> link the Markdown. Deciding that is outstanding work, tracked in the ledger;
-> until then this banner is the honest state.
+This page used to say the renderings are "generated from" the notes "and refreshed when a note changes."
+Neither half was true, and the second half is what the [audit sweep](../design-note-audit-ledger.md) caught —
+it corrected a run of notes without any rendering following, because every search it ran covered `*.md` only.
+
+The first half is the more interesting error. **No generator exists, and none could produce these pages**:
+they carry hand-authored material that appears nowhere in the Markdown — a dek under each title, a curated
+`meta` row in place of the note's `Status`/`Grounded in` block, section kickers, and bespoke hand-drawn SVG
+diagrams. `tier-a-client.html` opens with an architecture figure the note does not contain. Calling them
+"generated" invited exactly the fix that would have destroyed that work: write a generator and regenerate.
+
+So a rendering is a **second document about the same subject**, written from the note, and it goes stale the
+ordinary way — when the note it was adapted from changes and nobody re-reads the pair.
+
+## What keeps them honest
+
+`rendered.lock` records, per page, the SHA-256 its source note had when the pair was last reviewed together.
+`RenderedTwinsTest` (in `repository-integration-tests`) recomputes those hashes on every `mvn verify` and
+fails when a note has moved ahead of its twin, naming the page and the note. It also checks that every page
+has a lock row, that no row is orphaned, and that this table lists exactly the pages on disk.
+
+The guard detects drift; it cannot repair it. When it fails: read the note's diff, bring the rendering into
+line with anything it now contradicts, then re-lock that row. **Re-locking without reading the diff defeats
+the guard** — a hash in that file is a claim that a human compared the two.
+
+The live artifacts linked below are published copies of these files and are only as fresh as the last publish.
 
 Grouped by the same themes as the [design-notes index](../README.md).
 

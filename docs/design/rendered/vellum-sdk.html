@@ -242,6 +242,19 @@
     font-family: var(--mono); font-size: .72rem; color: var(--faint);
     display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
   }
+
+  /* ---- "since this page was written" update note ---- */
+  .since {
+    margin: 1.6rem 0 2rem; padding: 1rem 1.15rem;
+    border: 1px solid var(--line, #ddd); border-left: 3px solid var(--accent, #0d6e78);
+    border-radius: 8px; background: var(--accent-tint, rgba(13,110,120,.07));
+  }
+  .since-h {
+    font-family: var(--mono, ui-monospace, monospace); font-size: .72rem; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--accent-ink, #0a565e); margin: 0 0 .55rem; font-weight: 600;
+  }
+  .since p { font-size: .9rem; color: var(--muted, #566772); margin: 0; }
+  .since p + p { margin-top: .6rem; }
 </style>
 </head>
 <body>
@@ -254,11 +267,22 @@
     <div class="meta">
       <span><b>Subject</b> packaging the client tiers behind one façade</span>
       <span><b>Refs</b> ADR 0011 · 0008 · 0009 · 0013</span>
-      <span><b>Status</b> Implemented — all phases complete</span>
+      <span><b>Status</b> Implemented — all phases complete (Java tier)</span>
     </div>
   </header>
 
   <p class="thesis">The central finding: <span class="lead">most of the SDK already exists.</span> The layering ADR 0004/0005 demanded already peeled a metamodel-agnostic, SWT-free client out of the workbench. The work was to <em>package</em> the existing tiers behind one documented façade, <em>finish</em> a handful of stubs, <em>de-couple</em> logic still trapped in the UI bundles, and <em>formalize</em> the binding seam already in use.</p>
+
+  <div class="since">
+    <p class="since-h">Scope — this page is the <em>Java</em> SDK</p>
+    <p>Since it was written, a second SDK shipped for an entirely different runtime: the offline-first
+    <b>browser tier</b> of <b>ADR&nbsp;0015</b> — the merge algebra transpiled to JavaScript,
+    <code>@vellum/client</code> over OPFS/IndexedDB in a worker, the framework adapters
+    <code>@vellum/react</code> / <code>@vellum/vue</code> / <code>@vellum/svelte</code>, and
+    <code>@vellum/desktop</code> packaging the whole thing with a jlinked server. <b>Nothing on this page covers
+    it</b>, and the tier map below is the Java tier map only — so "one first-class consumer, plus the CLI"
+    describes the Java side and is no longer true of Vellum as a whole. Read the two together.</p>
+  </div>
 
   <div class="body">
 

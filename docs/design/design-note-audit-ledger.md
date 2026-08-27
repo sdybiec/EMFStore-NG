@@ -7,7 +7,7 @@ the 6 RCP milestone specs reconciled in the section after it); `README.md` is th
 
 Coverage is checked, not asserted: every `*.md` here resolves either to a row in the Audited table or to a row
 in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`. What
-remains open is not *unread* notes but two decisions a human has to make — see the two **Owed** sections.
+remains open is not *unread* notes but one decision a human has to make — see **Owed: the container build**.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -43,7 +43,8 @@ Each audit reads the note against `src/main` and asks, in order:
 7. **Then sweep — across every format, not just `*.md`.** Every correction gets a repo-wide grep, because a
    cross-cutting fact drifts through every artefact that mentions it. A correction is only as wide as the
    search that follows it, and for six batches this sweep's searches were one file extension too narrow: see
-   [the rendered HTML twins](#owed-the-rendered-html-twins) below.
+   [the rendered HTML twins](#resolved-the-rendered-html-twins) below — fourteen of sixteen had drifted, and the
+   sweep saw eight.
 
 **The technique that actually works, where it applies.** `vellum-sdk-cookbook.md` quotes its code blocks
 verbatim from `Cookbook.java`, and `CookbookTest` both runs every recipe and asserts each block still matches
@@ -111,7 +112,7 @@ Three ways the triage lies, all of which have produced false "MISSING" verdicts 
 | [vellum-rcp-index.md](vellum-rcp-index.md) | ✅ | **No findings.** Every `vellum-rcp-*.md` note is listed, both ways. Its milestone tables record *scope and required extensions*, never build state — which is why they never went stale while eleven drill-down Status lines did. Given a Status line saying exactly that, and pointing at the drill-downs for build state. |
 | [reserved-structure-metamodel.md](reserved-structure-metamodel.md) | ✅ | Marked "draft / sketch"; the layer **ships** as the 13-file `client/workspace/directory` package plus `StructuredEmfRepository`/`ResourcePerModelMapper`, exercised as Golden Paths scene 24. Its own sketch names (`ProjectStructure`, `StructuredSync`, `IncrementalCheckout`) are not the built ones — flagged, since a reader would otherwise grep for types that never existed. |
 | [vellum-offline-client.md](vellum-offline-client.md) | ✅ | Marked "draft / spec"; built **twice** — the Java `ProjectSpace`/`DurablePendingLog`/`WorkspaceStore` line, and again for the browser under ADR 0015, the two pinned by the merge-parity corpus and the WA/WB/WC harnesses. |
-| [production-readiness.md](production-readiness.md) | ✅ | Marked "gap analysis, not built"; its roadmap was executed. The sibling checklist stands at 56 of 56 (one downgraded to partial by this sweep). Status now separates the durable part — *why* each item was P0/P1/P2 — from the current state, which lives in the checklist. |
+| [production-readiness.md](production-readiness.md) | ✅ | Marked "gap analysis, not built"; its roadmap was executed. The sibling checklist stands at 18 of 18 tracked items, over 57 acceptance criteria of which 56 are complete and one is partial (downgraded by this sweep). Status now separates the durable part — *why* each item was P0/P1/P2 — from the current state, which lives in the checklist. |
 | [history-audit-projection.md](history-audit-projection.md) | ✅ | **No findings.** "Sketch / proposal (not built)" is exactly right: no projection, read-model or projection-store artefact exists. The one draft in the set whose status was still true. |
 | [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) | ✅ | **No findings.** A comparison/gap-analysis genre that makes no build claim about itself; its upstream EMFStore class names are deliberate references to another project, which is why triage flagged 37 of them. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
@@ -181,29 +182,57 @@ the tooling, deliberately** — the image should almost certainly build from `re
 assembles the server distribution, and choosing what ships is a deployment decision rather than an audit's to
 make. Ungating the image build from `refs/tags/` is the change that would stop this recurring.
 
-## Owed: the rendered HTML twins
+## Resolved: the rendered HTML twins
 
-`docs/design/rendered/` holds sixteen one-page HTML renderings, also published as live artifacts. **Eight of
-them are now behind their source** because this sweep corrected the Markdown and nothing regenerated them:
-`customizing-conflict-detection`, `emfjson-binding-seam`, `persistence-and-fleet-coordination`,
-`reservation-conflict-detection`, `tier-a-client`, `tier-b-buildout`, `tier-bc-client`, `vellum-sdk`.
+`docs/design/rendered/` holds sixteen one-page HTML pages, also published as live artifacts. This sweep
+recorded eight as "behind their source". Both halves of that entry were wrong, and the correction is the
+finding.
 
-Their README claimed the renderings are "refreshed when a note changes". No generator is committed, so that
-was a process claim with nothing behind it — and the sweep proved it by invalidating eight pages in a row
-without noticing, because every one of its greps covered `*.md` only. The banner there now states the real
-position.
+**The count was wrong.** Comparing each page's last commit against its note's, **fourteen of sixteen** had
+drifted, not eight. The eight were the ones the sweep itself had touched; the rest had drifted earlier and
+nobody had checked.
 
-The decision is a fork and belongs to a human: **commit the generator and run it in CI, or stop shipping a
-second copy and link the Markdown.** A second copy of a document is a second thing to keep true.
+**The premise was wronger.** The old banner said the pages are "generated from" the notes, so the obvious fix
+was "commit the generator and run it in CI". **No generator could produce these pages.** They carry
+hand-authored material that exists nowhere in the Markdown — a dek under each title, a curated `meta` row in
+place of the note's `Status`/`Grounded in` block, section kickers, and bespoke hand-drawn SVG diagrams
+(`tier-a-client.html` opens with an architecture figure the note does not contain). Regenerating would have
+destroyed the work while appearing to fix the problem. A rendering is a **second document about the same
+subject**, and it goes stale the ordinary way.
 
-*(The queue is empty — every note in `docs/design/` has been read against the code. What remains is the two
-items in the sections above that need a human decision, and the line-by-line reconciliation still owed on the
-notes whose Status was corrected without a full re-read.)*
+**What "behind their source" actually meant.** Auditing the pages directly — every Status against its note's,
+every type name against the code — found the drift was far narrower than fourteen pages of prose. Most of the
+sweep's edits were to `Grounded in` package paths, which these pages deliberately do not render. Five pages
+carried a real defect:
+
+| Page | Finding |
+|---|---|
+| `emfjson-binding-seam` | Status read **"Proposal — not implemented"** for something built twice over (the `EmfJson` lifter *and* the Rubric metamodel). The worst class of staleness: a reader concludes the feature does not exist. |
+| `vellum-sdk` | Presents a Java-only tier map as the whole SDK; the browser tier (ADR 0015) shipped after it. Gained the note's scope caveat. |
+| `reservation-conflict-detection` | Vocabulary table missing its `MultiAttribute` row — **the same defect the Markdown had**, corrected there and not here. A table describing a set that later grew, for the fourth time. |
+| `persistence-and-fleet-coordination` | All fourteen `File.java:NN` citations, six of which the audit had already proved point elsewhere. Now `Type.method`. |
+| `tier-bc-client`, `tier-b-buildout` | A `transport/EditView*` glob that no longer matches (the classes moved a package deeper), and `SecuredService` for `SecuredRepositoryService`. |
+
+The name check over all sixteen pages also produced its usual false positives, and one instructive one:
+`reserved-structure-metamodel.html` flags `ProjectStructure` and `StructureNode`, which **are** live EClass
+names in `structure.ecore`. That page is right — and the reconciliation table this ledger added the day before
+was wrong, having recorded them as renamed to `Structure`/`DirNode`. Those are the *client-side Java* view of
+the same tree; `Structure` is a constants holder, not a rename. **Two live layers read as one stale name.**
+Corrected in all four notes that carried it.
+
+**What keeps them honest now.** `rendered/rendered.lock` records the SHA-256 each source note had when the pair
+was last reviewed together; `RenderedTwinsTest` (in `repository-integration-tests`, so it runs on every
+`mvn verify`) fails when a note moves ahead of its twin, and also checks that every page has a row, that no row
+is orphaned, and that the index lists exactly the pages on disk. Fault-injected in both directions before being
+believed: a real edit to a note turns it red, naming the page and both hashes.
+
+The guard detects drift; it cannot repair it. Re-locking a row without reading the diff defeats it — which is
+the honest limit of any hash-based guard over hand-written prose, and is stated in the lock file itself.
 
 **How the draft cohort resolved.** Five notes were exempt from the "named type must exist" test but still owed
 a check that nothing had quietly shipped. **Three had**: the structure/naming layer, the offline client (twice
-over — Java and browser), and the production-readiness roadmap, whose sibling checklist had reached 56 of 56
-while the assessment still said "not built". Two were accurate: `history-audit-projection.md` really is
+over — Java and browser), and the production-readiness roadmap, whose sibling checklist had reached
+56 of its 57 acceptance criteria while the assessment still said "not built". Two were accurate: `history-audit-projection.md` really is
 unbuilt, and the EMFStore comparison makes no claim about itself. That ratio is the argument for the check —
 **"draft" is a claim with an expiry date, and nothing expires it.**
 

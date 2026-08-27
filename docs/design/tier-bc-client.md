@@ -104,8 +104,8 @@ updates to the view.
 
 **Why it was a v1 non-goal (§1.2):** it **forgoes offline** by construction (the model isn't on the client) and
 adds stateful, memory-bound server sessions to an otherwise stateless, horizontally-scalable server — a
-different operational profile. It has since been **built as an extension** (`editsession/*`,
-`transport/EditView*`, `edit-view.html`); the full build-out is documented in
+different operational profile. It has since been **built as an extension** (`editsession/{server/EditSession,server/EditSessionHost,server/EditViewProtocol,ViewCommand,ViewSnapshot}`,
+`transport/http/{client/EditViewHttpClient,server/EditViewHttpServer}`, `edit-view.html`); the full build-out is documented in
 [tier-b-buildout.md](tier-b-buildout.md).
 
 ## The chooser

@@ -198,8 +198,8 @@ Everything not listed was checked and matches.
 
 | In this note | Built as |
 |---|---|
-| `ProjectStructure` | `client.workspace.directory.Structure` |
-| `File` / `Folder` / `Model` node kinds | `NodeKind.{FILE,FOLDER,MODEL}` |
+| `ProjectStructure` | **still `ProjectStructure`** — it is an EClass in `structure.ecore`, not a Java type. The client-side Java view of the same tree is `client.workspace.directory.{Structure,DirNode}`; `Structure` is a constants holder (`STRUCTURE_ROOT` + the feature names), not a rename of this EClass. |
+| `File` / `Folder` / `Model` node kinds | `NodeKind.{FILE,FOLDER,MODEL}` on the client-side `DirNode`. The EClasses of those names still exist in `structure.ecore`; the enum is the client's projection of them, not a rename. |
 
 Verified unchanged: `NodeKind.FILE` itself, `api.BlobRef`, the `blob` store family, and
 `MergeChoice.{ACCEPT_LOCAL,ACCEPT_INCOMING}` for the choose-side path. Shipped as the kit's `BlobService` plus

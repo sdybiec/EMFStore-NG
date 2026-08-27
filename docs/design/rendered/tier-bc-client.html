@@ -290,7 +290,7 @@
       <h2 class="def">Server-hosted editing, once a non-goal</h2>
       <div class="deferred">
         <span class="tier-tag">● built as an extension · was a v1 non-goal §1.2</span>
-        <p style="margin-top:.7rem">Tier&nbsp;B gives a browser <em>full editing</em> by moving the EMF runtime to the <strong>server</strong>: editing and change-tracking run in a server-hosted EMF session, one per client, and the browser is a pure view (the GLSP / EMF.cloud pattern). It needs the gateway plus a bidirectional channel so the server can push model updates down. Originally a v1 non-goal, it has since been <strong>built as an extension</strong> (<code>editsession/*</code>, <code>transport/EditView*</code>, <code>edit-view.html</code>); see the <a href="https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d">Tier&nbsp;B build-out</a> note.</p>
+        <p style="margin-top:.7rem">Tier&nbsp;B gives a browser <em>full editing</em> by moving the EMF runtime to the <strong>server</strong>: editing and change-tracking run in a server-hosted EMF session, one per client, and the browser is a pure view (the GLSP / EMF.cloud pattern). It needs the gateway plus a bidirectional channel so the server can push model updates down. Originally a v1 non-goal, it has since been <strong>built as an extension</strong> (<code>editsession/{server/EditSession,server/EditSessionHost,server/EditViewProtocol,ViewCommand,ViewSnapshot}</code>, <code>transport/http/{client/EditViewHttpClient,server/EditViewHttpServer}</code>, <code>edit-view.html</code>); see the <a href="https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d">Tier&nbsp;B build-out</a> note.</p>
 
         <p class="sub">What it required</p>
         <ul class="notes">

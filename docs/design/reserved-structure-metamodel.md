@@ -5,8 +5,9 @@
 conflict machinery (`Collision`, `OnConflict`, `AutoRename`, `DirectoryConflictResolver`,
 `FolderDeletePolicy`, `SearchQuery`/`SearchResult`) — over `emf.StructuredEmfRepository` and
 `clientkit.emf.ResourcePerModelMapper`, and is exercised end to end as scene 24 of the Golden Paths tour.
-The sketch's own names (`ProjectStructure`, `StructuredSync`, `IncrementalCheckout`) are *not* the built ones;
-read the shipped package for the current shape, or
+Two of the sketch's own names (`StructuredSync`, `IncrementalCheckout`) are *not* the built ones; the
+metamodel's EClass names (`ProjectStructure`, `StructureNode`, `Folder`, `Model`) **are** — they are still what
+`structure.ecore` declares. Read the shipped package for the current shape, or
 [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. This note
 remains the pre-implementation design; where it and the code differ, the code is
 authoritative. · **Scope:** how a project names and hierarchically organizes the
@@ -385,9 +386,10 @@ Everything not listed was checked and matches.
 
 | In this note | Built as |
 |---|---|
-| `ProjectStructure` | `client.workspace.directory.Structure` |
+| `ProjectStructure` | **still `ProjectStructure`** — it is an EClass in `structure.ecore`, not a Java type. The client-side Java view of the same tree is `client.workspace.directory.{Structure,DirNode}`; `Structure` is a constants holder (`STRUCTURE_ROOT` + the feature names), not a rename of this EClass. |
 | `StructuredSync`, `IncrementalCheckout` | **no equivalent** — neither name exists; the behaviours they stood for live in `DirectoryFacade` and the ordinary checkout path |
-| `Folder` / `Model` / `File` | `NodeKind.{FOLDER,MODEL,FILE}` |
+| `Folder` / `Model` / `File` | **still those EClasses** in `structure.ecore`. The client-side Java view flattens them to the `NodeKind.{FOLDER,MODEL,FILE}` enum on `DirNode` — a projection of the metamodel, not a replacement for it. |
+| `StructureNode` | **still `StructureNode`** (the abstract EClass). `DirNode` is the client-side record that stands in for one, carrying `(id, name, kind, path)`. |
 
 Verified unchanged: `Structure.STRUCTURE_ROOT` (exactly that constant), `Structure`'s feature names
 (`NAME`/`CONTAINER`/`CONTENTS`/`ROOT`/`METAMODEL_NS_URI`/`CONTENT_TYPE`/`SCHEMA_VERSION`), and both validating

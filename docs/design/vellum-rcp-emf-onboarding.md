@@ -360,7 +360,7 @@ Everything not listed was checked and matches.
 | In this note | Built as |
 |---|---|
 | `ReflectiveEditorID` | `ModelEditorSelector.VELLUM_REFLECTIVE_EDITOR_ID` and `.EMF_REFLECTIVE_EDITOR_ID` |
-| `ProjectStructure` | `client.workspace.directory.Structure` |
+| `ProjectStructure` | **still `ProjectStructure`** — it is an EClass in `structure.ecore`, not a Java type. The client-side Java view of the same tree is `client.workspace.directory.{Structure,DirNode}`; `Structure` is a constants holder (`STRUCTURE_ROOT` + the feature names), not a rename of this EClass. |
 
 Verified unchanged: `ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS` (exactly that name),
 `ReflectiveModelEditor` + its input and action-bar contributor, `WorkbenchEditorRegistry`, `ModelEditorOpener`,

@@ -1758,9 +1758,9 @@ Everything not listed was checked and matches.
 
 | In this note | Built as |
 |---|---|
-| `ProjectStructure` | `client.workspace.directory.Structure` |
+| `ProjectStructure` | **still `ProjectStructure`** — it is an EClass in `structure.ecore`, not a Java type. The client-side Java view of the same tree is `client.workspace.directory.{Structure,DirNode}`; `Structure` is a constants holder (`STRUCTURE_ROOT` + the feature names), not a rename of this EClass. |
 | `StructureNode` | `client.workspace.directory.DirNode` |
-| `FOLDER` / `MODEL` node kinds | `NodeKind.{FOLDER,MODEL}` (plus `FILE`, added later) |
+| `FOLDER` / `MODEL` node kinds | `NodeKind.{FOLDER,MODEL}` (plus `FILE`, added later) — the client-side projection of the `Folder`/`Model` EClasses, which keep their own names in `structure.ecore` |
 
 `Offline`, `Dirty`, `CatchingUp` and the other lifecycle words in this spec are **prose state names**, not
 types — no class or enum carries them, and none is needed: the conditions they describe are read from
