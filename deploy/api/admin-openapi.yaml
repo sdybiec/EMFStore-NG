@@ -4,7 +4,9 @@ info:
   version: 0.1.0
   description: >
     The operator control surface served by AdminHttpServer (design note admin-operator-ui): node drain,
-    campaign-job management, and tenant lifecycle / legal hold. Every command is gated by the server-operator
+    campaign jobs, tenant lifecycle and legal hold, project ACLs, quotas, snapshot intervals, runtime config,
+    the audit trail, backup/restore, local user accounts, and an event stream for the console. Every command
+    except the self-service password change is gated by the server-operator
     role (distinct from project ACLs) and recorded in the admin audit trail — the transport adds no privilege
     of its own. Run it on a separate internal port (TLS in production).
 
@@ -148,6 +150,14 @@ paths:
   /:
     get:
       summary: The operator console (self-contained HTML page)
+      security: []
+      responses:
+        "200": { description: The console page (text/html), served under a strict CSP. }
+
+  /ui:
+    get:
+      summary: The operator console, under its explicit path
+      description: The same page as GET / — the server treats an empty first segment and "ui" identically.
       security: []
       responses:
         "200": { description: The console page (text/html), served under a strict CSP. }
@@ -529,6 +539,103 @@ paths:
           description: Reverted.
           content: { application/json: { schema: { type: object } } }
         "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/events:
+    get:
+      summary: Stream admin events to a console (SSE)
+      description: >
+        Server-sent events for the operator console: one "data:" frame per published AdminEvent, with a periodic
+        heartbeat comment so idle streams and proxies stay alive. Operator-gated like every other route here. The
+        subscription is dropped on client disconnect or server stop.
+      responses:
+        "200": { description: An open text/event-stream. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /admin/users:
+    get:
+      summary: List local users
+      description: >
+        Username and enabled flag for each local-provider account. Carries no password material of any kind.
+        Operator-gated. Requires the local user provider to be configured.
+      responses:
+        "200":
+          description: The local users.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        username: { type: string }
+                        enabled: { type: boolean }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+    post:
+      summary: Create a local user
+      description: >
+        The body carries "username" and "password" (the initial password). Operator-gated and audited. The
+        password is zeroed from memory after the provider has hashed it.
+      parameters: [ { $ref: '#/components/parameters/Correlation' } ]
+      responses:
+        "200": { description: The user was created. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/users/self-password:
+    post:
+      summary: Change the caller's own password
+      description: >
+        The one route here that is authenticated but <b>not</b> operator-gated — it acts only on the caller's own
+        account. The body carries "oldPassword" and "newPassword"; the old one is verified, and every session for
+        the user is revoked, so the change logs them out everywhere. Audited under the caller's own name.
+      responses:
+        "200": { description: The password was changed. }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/users/{username}/password:
+    post:
+      summary: Administratively reset a local user's password
+      description: >
+        The body carries "password". Revokes the user's sessions. Operator-gated and audited. Unlike
+        self-password, this does not require the user's existing password.
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Correlation' }
+      responses:
+        "200": { description: The password was reset. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/users/{username}/enabled:
+    post:
+      summary: Enable or disable a local user
+      description: >
+        The body carries "enabled". Disabling also revokes the user's sessions, so it takes effect immediately
+        rather than at token expiry. Operator-gated and audited.
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Correlation' }
+      responses:
+        "200": { description: The account state was changed. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
+  /admin/users/{username}/delete:
+    post:
+      summary: Delete a local user
+      description: Removes the account and revokes its sessions. Operator-gated and audited.
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Correlation' }
+      responses:
+        "200": { description: The user was deleted. }
         "403": { $ref: '#/components/responses/Forbidden' }
         "501": { $ref: '#/components/responses/NotConfigured' }
 

@@ -4,27 +4,39 @@
 what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
-citations carried in the Java source**, and **the 16 module READMEs** — see [The root documents](#the-root-documents),
-[The operator docs](#the-operator-docs), [The ADRs](#the-adrs) and
-[The two specifications](#the-two-specifications) and [The module READMEs](#the-module-readmes) ·
+citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, and **the two
+OpenAPI contracts** — see [The root documents](#the-root-documents), [The operator docs](#the-operator-docs),
+[The ADRs](#the-adrs), [The two specifications](#the-two-specifications),
+[The module READMEs](#the-module-readmes), [The specification's prose](#the-specifications-prose) and
+[The API contracts](#the-api-contracts) ·
 **Method:** see [Method](#method) below.
 
 Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
 or to a row in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`.
 
 Both items this ledger once left for a human — the container build and the rendered HTML twins — are resolved
-and guarded. Nothing is outstanding **within the scopes audited so far**, and that qualifier is the point: this
+and guarded. One item is outstanding, found while auditing the API contracts and outside their scope:
+[two intermittently-failing notification tests](#owed-two-intermittently-failing-notification-tests). Nothing
+else is outstanding **within the scopes audited so far**, and that qualifier is the point: this
 ledger claimed completeness twice before its scope was widened, and each widening found more than the sweep
 that preceded it.
 
-The specification's prose was the last named gap and is now read — see
-[The specification's prose](#the-specifications-prose). It found the sweep's last structural defect: one section
-describing a design that was never built, in prose indistinguishable from the sixteen sections that were. **No
-scope is currently named as unread**, which is a weaker claim than it sounds and should be treated as one: every
-previous time this ledger said that, the next widening was productive. The honest form of the claim is that the
-corpora listed below have been read, that the guards in
-`repository-integration-tests/.../it/docs/` fail the build on the defect classes they found, and that no one
-has yet asked what the next corpus would be.
+The specification's prose was read — see [The specification's prose](#the-specifications-prose) — and found one
+section describing a design that was never built, in prose indistinguishable from the sixteen sections that
+were. At that point this ledger said no scope was named as unread, while warning that every previous time it
+said so, the next widening was productive.
+
+**It was productive again, immediately.** Asking "what else is a document?" rather than "which documents are
+left?" surfaced [the API contracts](#the-api-contracts) — the two OpenAPI files, the only artefacts here that
+describe this system to people outside the repository, and both incomplete. That is now **four** widenings in a
+row (file extension, directory, document genre, artefact format), each one found by questioning the scope
+rather than by finishing the previous list. The pattern is stable enough to state as a rule: *this ledger's
+coverage claim has never once been wrong about the documents it had read, and never once been right about the
+documents that exist.*
+
+So: the corpora listed below have been read, and the guards in `repository-integration-tests/.../it/docs/` fail
+the build on the defect classes they found. Nothing is named as unread — which, on this record, should be read
+as an invitation rather than a conclusion.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -81,6 +93,14 @@ Each audit reads the note against `src/main` and asks, in order:
    not bad luck. Two of the three were resolved by rewording and one by scoping the check past the
    meta-commentary — never by an exemption, because an exemption puts the blind spot in the one document most
    likely to discuss the defect.
+
+9. **Where a document is meant to be exhaustive, enumerate the code and subtract — asking whether each claim is
+   true cannot find a missing one.** Steps 1–6 all check claims that are present. That question is blind to
+   omission, and omission leaves no surface: no stale count, no dead link, no unresolvable name. Both
+   [API contracts](#the-api-contracts) were found this way and only this way — every claim in them was accurate,
+   and between them they were missing twenty routes. Applies to any set a document promises to cover in full:
+   route tables, extension-point tables, config-key lists, vocabulary tables. Four of this sweep's findings were
+   "a table describing a set that later grew", which is the same defect caught late.
 
 **The technique that actually works, where it applies.** `vellum-sdk-cookbook.md` quotes its code blocks
 verbatim from `Cookbook.java`, and `CookbookTest` both runs every recipe and asserts each block still matches
@@ -390,6 +410,74 @@ type, a never-built seam acquiring a declaration, the spec dropping its marker.
 whose *form* made built and unbuilt indistinguishable (this one). The first kind is what everyone expects
 documentation drift to be. The last kind is the expensive one, because nothing about the text looks stale —
 it looks exactly like the text next to it, which is the problem.
+
+## The API contracts
+
+The ledger had just claimed no scope was named as unread, while warning that every previous time it said that
+the next widening was productive. It was productive again, and the corpus was sitting in plain sight:
+`deploy/api/openapi.yaml` and `deploy/api/admin-openapi.yaml`.
+
+These are the only documents here that describe this system to people **outside** the repository. A client
+generated from one is code somebody else ships and somebody else operates. Every other corpus in this sweep
+misleads a reader; these mislead a build.
+
+Both were incomplete, and both read as complete.
+
+**The repository API declared 21 routes of 33.** Missing, among others: project `delete` — destructive,
+irreversible, and the only route that takes a confirmation string; `acl`, which is how a client learns who can
+read a project; `exportHistory` / `importHistory`, bulk data in and out; the `events` SSE stream; the
+server-wide `/metamodels` catalog; and `/stream-tickets`, which mints the short-lived credential the browser
+tiers authenticate their streams with. A browser client written from this contract could not have opened a
+stream at all — the route that makes it possible was not in the document.
+
+**The admin API omitted the entire `/admin/users` family**: list, create, delete, reset password,
+enable/disable, and the one self-service route on the server. The operator contract for a system with local
+accounts did not mention that accounts can be created. Also absent: `/admin/events` and the `/ui` alias. And
+its `info.description` — the first thing a reader sees — listed three of the eleven subsystems it covers, the
+same summary-lags-body shape found in `emf-goldenpaths-sample.md` and both torture-harness notes, here on the
+document with the widest audience.
+
+Neither direction of the check found anything *wrong*. Nothing documented was unserved; every declared route
+existed. **The defect was entirely one of omission, and omission has no surface** — no stale count, no dead
+link, no name that fails to resolve. The only way to see it is to enumerate the other side and subtract.
+
+Fixed by documenting all 12 missing repository routes and all 8 missing admin routes from the dispatch code
+that serves them, correcting the admin summary, and by `OpenApiCoverageTest`, which recovers the route set
+from each server's dispatch and compares it to its contract **in both directions**. The reverse direction
+matters more than the forward one: a route deleted from the server and left in the contract is a promise that
+now 404s for someone who never sees this repository.
+
+The guard has a third test that is really a test of itself. Its route sets come from parsing dispatch source
+by pattern, so a server rewritten to route some other way would quietly yield an empty set and both coverage
+checks would pass on nothing. `theDispatchTablesParseIntoRoutes` asserts a floor. Fault-injected by renaming
+switch labels until the parse collapsed: it fails with "the coverage checks are passing on almost nothing",
+which is the failure the other two cannot report about themselves.
+
+**What this adds to the method.** Every earlier corpus was checked by asking *is each claim here true?* That
+question cannot find a missing claim. The API contracts needed the opposite question — *what exists that this
+does not mention?* — and answering it required enumerating the code, not the document. Where a document is
+supposed to be exhaustive, only the second question works, and no amount of care with the first substitutes
+for it.
+
+## Owed: two intermittently-failing notification tests
+
+Not a documentation defect, and not fixed here — recorded because this ledger's job is to track what is owed,
+and while auditing the API contracts the full-module suite failed three times in five runs:
+
+| Test | Symptom |
+|---|---|
+| `PresenceOverJettyTest.twoClientsSeeEachOtherThroughTheRealTransportAndEndpoint` | `expected [ana, bob] but saw [ana]` — the second client's presence had not arrived when the await gave up. Twice. |
+| `EditSessionPushTest.updateEmitsUpdatedNotEdited` | `expected [UPDATED] but was [REMOTE_ADVANCED, UPDATED]` — an extra event, not a missing one. Once. |
+
+Both pass in isolation — 5/5 and 3/3 — and fail only under the whole module. Surefire here is sequential with
+no JUnit parallelism, so this is not test-on-test interference in the usual sense; both tests await real
+asynchronous delivery (a Jetty WebSocket, an event bus) and the timing that satisfies them is load-dependent.
+The `EditSessionPush` case is the more interesting of the two: an *extra* event means the assertion is exact
+where the contract may only be ordered, which is an assertion bug rather than a timing one.
+
+Left as owed rather than papered over with a longer timeout, because "the await was too short" is a guess and
+these are the tests standing between a notification regression and production. Whoever picks this up should
+decide, per test, whether the assertion or the wait is wrong — they look like different answers.
 
 ## The module READMEs
 

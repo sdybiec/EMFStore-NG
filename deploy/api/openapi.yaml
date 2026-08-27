@@ -106,6 +106,74 @@ paths:
                   ok: { type: boolean }
         "401": { $ref: '#/components/responses/Unauthorized' }
 
+  /stream-tickets:
+    post:
+      summary: Mint a short-lived ticket for the SSE and presence channels
+      description: >
+        An EventSource and a WebSocket handshake cannot set X-Session-Id, so a browser exchanges its session for a
+        short-lived ticket and puts that in the stream URL (ADR 0015 phase 0.2). The durable session id never
+        travels in a URL. An optional "projectId" in the body binds the ticket to one project; omitted, it is
+        usable for any project the session can READ. Requires a live session via the header.
+      parameters: [ { $ref: '#/components/parameters/Correlation' } ]
+      responses:
+        "200":
+          description: The ticket and its lifetime.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: { type: string }
+                  expiresInSeconds: { type: integer }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /projects:
+    get:
+      summary: The projects this session may see
+      responses:
+        "200":
+          description: The project ids.
+          content:
+            application/json:
+              schema: { type: object, properties: { projects: { type: array, items: { type: string } } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /metamodels:
+    get:
+      summary: The server-wide metamodel catalog, or one metamodel by nsUri
+      description: >
+        The content-addressed catalog shared across projects — a metamodel is a shared schema, so this is not
+        project-scoped and needs only an authenticated session. Without "nsUri" it lists the known nsUris; with
+        one it returns that metamodel's bytes (base64) and content hash, both null when the catalog has no entry.
+      parameters:
+        - { name: nsUri, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: The catalog listing, or the one metamodel.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties: { nsUris: { type: array, items: { type: string } } }
+                  - type: object
+                    properties:
+                      content: { type: string, nullable: true, description: base64 of the .ecore bytes }
+                      hash: { type: string, nullable: true }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Publish a metamodel to the catalog
+      description: >
+        The body carries "nsUri" and "content" (base64 of the .ecore bytes). The server stores them opaquely and
+        never parses them; the response is the content hash it was stored under.
+      responses:
+        "200":
+          description: The content hash.
+          content:
+            application/json:
+              schema: { type: object, properties: { hash: { type: string } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
   /projects/{projectId}/share:
     post:
       summary: Share a new project (creates v0)
@@ -250,6 +318,164 @@ paths:
           content:
             application/json:
               schema: { type: object, properties: { branches: { type: array, items: { type: string } } } }
+
+  /projects/{projectId}/events:
+    get:
+      summary: Stream this project's version events (SSE)
+      description: >
+        Server-sent events, one "data:" frame per commit, with a ": ping" heartbeat while idle; the stream ends
+        when the client disconnects (spec §14.5). READ-gated like every other project read. Because an EventSource
+        cannot set X-Session-Id, this route also accepts "?ticket=" from /stream-tickets. Push is best effort —
+        pull remains authoritative.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: ticket, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: An open text/event-stream. }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/delete:
+    post:
+      summary: Delete a project and its whole history
+      description: >
+        Destructive and irreversible — removes every version, branch, grant and blob reachability for the project.
+        Requires ADMINISTER, and the body must carry "confirm" matching the project id; a mismatch is rejected
+        rather than treated as a delete.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Correlation' }
+      responses:
+        "200":
+          description: The project was deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/contentType:
+    get:
+      summary: The project's recorded content type
+      description: The content type recorded at share time (ADR 0014), or null when none was recorded.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The content type (nullable).
+          content:
+            application/json:
+              schema: { type: object, properties: { contentType: { type: string, nullable: true } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/metamodelContent:
+    get:
+      summary: Download the project's metamodel bytes
+      description: >
+        The project's .ecore bytes, base64-in-JSON, stored and served opaquely — the server never parses them.
+        Null when the project has no metamodel content recorded.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The metamodel bytes (nullable).
+          content:
+            application/json:
+              schema: { type: object, properties: { content: { type: string, nullable: true } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Upload the project's metamodel bytes
+      description: The body carries "content", base64 of the .ecore bytes.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The project the metamodel was recorded against.
+          content:
+            application/json:
+              schema: { type: object, properties: { uploaded: { type: string } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/exportHistory:
+    get:
+      summary: Export the project's full history as a bundle
+      description: >
+        Every version across all branches, self-describing, base64-wrapped in JSON. Large histories are held whole
+        in the response rather than streamed — the same trade-off metamodelContent makes.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The bundle.
+          content:
+            application/json:
+              schema: { type: object, properties: { bundle: { type: string, description: base64 } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/importHistory:
+    post:
+      summary: Import a history bundle into the project
+      description: The body carries "bundle", base64 of a bundle produced by exportHistory.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The project the bundle was imported into.
+          content:
+            application/json:
+              schema: { type: object, properties: { imported: { type: string } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/acl:
+    get:
+      summary: The project's permission grants
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Username to role.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  grants: { type: object, additionalProperties: { type: string } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{projectId}/tags:
+    get:
+      summary: The project's version tags
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Tag name to version id.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tags: { type: object, additionalProperties: { type: string } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Tag a version
+      description: The body carries "name" and "version".
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The tag was recorded. }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    delete:
+      summary: Remove a tag
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: name, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Whether a tag was removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { removed: { type: boolean } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
 
   /projects/{projectId}/lock:
     post:
