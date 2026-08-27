@@ -601,6 +601,51 @@ already shipped" was true even while the stated reason for not finishing it was 
 answer is usually no: the doubled work is only worth moving off the lock when a single incremental apply is slow
 enough to be a visible stall, which on these measurements means a feature map.
 
+## The second audit — all seven built
+
+The first audit compared each card against whatever was implemented at the time, and found four discrepancies plus
+a fifth in this note's own reasoning. With all seven options built, a comparison becomes available that was not
+possible before: **the options can be read against each other.** Six findings, and the first one is not
+documentation at all.
+
+| card | what was wrong | kind |
+|---|---|---|
+| **C** | **A real gap in shipped code.** The card has said "needs single-flight, or every reader thread that misses will rebuild simultaneously" since before any of this was implemented. Option B was built with single-flight; option C was built without it. Measured: eight concurrent readers caused **eight** derivations on C and **one** on B. Worse on C than the wasted work suggests — C's derivation is a whole projection, so that is eight simultaneous EMF materializations and eight resident models against the 1.7× the page's memory budget accounts for — and the fields it mutated on the read path were unsynchronized besides. | **shipped code is worse than the page, and the page said so** |
+| **F** | "It is the one option that does not satisfy the shared conformance contract." True when written; false since D+F shipped and used the same `settle` hook. The table caption was corrected in the D+F commit and this paragraph was not, which is the shortest-lived discrepancy on record here. | stale after a later option shipped |
+| **F** | The card names `Stats.coalesced()` and not `Stats.failed()` — the counter you actually alarm on, and the one phase 5 added precisely because a permanently failing deriver retries forever while nothing else about the projection looks wrong. | page understates what shipped |
+| **F** | The card says "never blocks" flatly, in the diagram and in the beats. `BufferedProjection`'s javadoc and this note both carry the caveat that a *fair* lock queues a waiting applier ahead of later readers, so the claim is exact only when the derivation is short relative to the read rate. | **code more honest than the page** — the reverse of the usual direction |
+| **B** | The card explains the per-query hit rate and says nothing about single-flighting, which the class javadoc names as the *first* of the two things a hand-rolled memo gets wrong. Finding 1 is what makes that the more important half. | page understates what shipped |
+| **A** | "This is what `ModelFollower` does today" — sample code, when A's shipped form is `GuardedReplica.read(...)` and `ModelFollower` is now one of its callers. | page predates the kit |
+
+**What the C finding says about the method.** It survived three audits and two implementations, and none of the
+machinery in this repository was positioned to catch it:
+
+- The **conformance contract** is single-threaded, so it cannot express "concurrent readers cost one derivation".
+  It never could; that is not a defect in it.
+- **Each option's own tests** are single-threaded for the same reason, and each option in isolation looks correct —
+  C's javadoc said "deliberately not thread-safe", which was honest about the class and silent about the
+  composition it is used in.
+- **The card** stated the requirement, in the imperative, addressed to a reader building it themselves. Once the kit
+  shipped the option, that sentence stopped being advice and became a claim about shipped code, and nothing
+  re-read it in that light.
+- The one thing that did catch it was **reading two options against each other** — which is only possible once both
+  exist, and is not a comparison any single artefact is responsible for.
+
+That is the same shape as the D+F finding one phase earlier: a claim that no artefact owns is a claim nothing
+checks. The difference is that this time the unchecked claim was about code rather than about reasoning, and the
+consequence was a projection that cost eight times what its own page budgeted for.
+
+**The fix and its guard.** `RebuildingProjectionCache` now single-flights exactly as `VersionKeyedMemo` does — a
+volatile `(version, value)` pair replaced as one unit for the lock-free hit path, a monitor for the miss path — and
+reports `Stats(hits, derivations, singleFlightWaits)`. `ConcurrentReaderSingleFlightTest` holds eight readers
+inside the deriver until all eight have entered, so a regression shows as a count rather than as a flake, and it
+covers **both** options in one class, because the property is the family's rather than either one's.
+
+Two javadocs were overclaiming and now are not. `GuardedReplica.readProjection` said it was "the safe way" to call
+`projection()`; it is safe against the *applier*, and its read lock is shared by design, so it says nothing about
+other readers. `LazyEmfProjection` said "under the read guard that is safe" with the same ambiguity. Both now name
+what the guard excludes and what it does not.
+
 ## Still open
 
 - **Does the browser tier want any of this?** The neutral options are transpilable in principle; nothing in the

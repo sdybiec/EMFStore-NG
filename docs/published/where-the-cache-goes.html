@@ -426,8 +426,9 @@
           <h3>No cache</h3>
           <span class="verdict base">Baseline</span>
         </div>
-        <p class="lede">Every read walks the live neutral model. This is what <code>ModelFollower</code> does
-          today.</p>
+        <p class="lede">Every read walks the live neutral model. <code>GuardedReplica.read(...)</code> is the
+          whole of it — there is nothing to ship for this option, and every other option on this page is this one
+          plus something. The sample's <code>ModelFollower</code> is one caller of it.</p>
 
         <figure>
           <div class="figframe">
@@ -519,6 +520,14 @@ Shelf answer = replica.readProjection(shelf);   <span class="cm">// evaluated on
           these over the same replica, advanced together. That costs an object per query and buys three things a
           shared map does not: no eviction policy to choose, a hit rate per query for the first time one of the
           five turns out to be the expensive one, and a type parameter instead of <code>Object</code>.</p>
+
+        <p><strong>It also single-flights, which is the half of this that is easy to leave out.</strong> A follower
+          serves readers under a <em>shared</em> read lock, so the instant a version lands every reader in flight
+          misses at once and the naive memo recomputes once per reader. This one recomputes once per version
+          however many arrive together; <code>Stats.singleFlightWaits()</code> counts the recomputes that saved.
+          Easy to leave out because it is invisible until there are concurrent readers, and nothing single-threaded
+          — including the conformance contract — can see it. Option C shipped without it for exactly that reason;
+          see its card.</p>
 
         <div class="beats">
           <div class="beat"><span class="k">On commit</span><span class="v">Nothing. No invalidation pass, no
@@ -747,7 +756,23 @@ Shelf answer = replica.readProjection(shelf);   <span class="cm">// evaluated on
           <div class="beat"><span class="k">Avoid when</span><span class="v">Each commit is followed by roughly one
             read — then you pay ~335 ms to serve a single request.</span></div>
         </div>
-        <p>Needs single-flight, or every reader thread that misses will rebuild simultaneously.</p>
+        <div class="note warn">
+          <span class="t">Needs single-flight — and this is where saying so was not enough</span>
+          <p>Every reader thread that misses will rebuild simultaneously. That sentence has been on this card
+            since before any of these options were code, and when option C was finally built it was built without
+            it: measured, <strong>eight concurrent readers caused eight full derivations</strong>, against one for
+            option B, which has the identical &ldquo;recompute when the version moved&rdquo; mechanism and was
+            built <em>with</em> it.</p>
+          <p>It bites harder here than it does on a memo, because C's derivation is a whole projection rather than
+            a query result: eight simultaneous ~335 ms materializations, and eight models resident against the
+            <strong>1.7×</strong> the memory budget above accounts for. Note also that a follower's read lock is
+            <em>shared</em> — it excludes the applier and deliberately does not exclude other readers — so
+            &ldquo;read it under the guard&rdquo; never was the answer to this.</p>
+          <p><code>RebuildingProjectionCache</code> now single-flights, and
+            <code>Stats.singleFlightWaits()</code> counts the derivations that saves. The gap was invisible from
+            either option alone and from the conformance contract, which is single-threaded; it took reading B and
+            C against each other.</p>
+        </div>
       </article>
 
       <article class="opt">
@@ -900,11 +925,35 @@ XMIResource forReading = projection.get(follower.version());</pre>
           advance</em> rather than on access, so an idle projection rebuilds never and a burst of ten commits costs
           one derivation — with <code>Stats.coalesced()</code> counting the nine that folded in.</p>
 
-        <p>It is also the one option that <strong>does not satisfy the shared conformance contract</strong>, and
-          that is the point rather than a defect: the contract asserts the projection equals a fresh derivation the
-          instant an advance returns, and F deliberately does not. The contract grew a <code>settle</code> hook so
-          F can be held to the same claim <em>after</em> it lands, while every other option stays held to the
-          stricter one. If you want the newest answer rather than a fast one, you want C or D.</p>
+        <p><strong>Alarm on <code>Stats.failed()</code>.</strong> A derivation that throws in the background is
+          counted, not fatal: the last good value goes on serving and the re-arm retries, so a transient failure
+          heals itself. The consequence is that a <em>permanently</em> failing deriver retries forever at the
+          staleness cadence while nothing else about the projection looks wrong — it simply stops moving, and this
+          counter is the only thing that says why. (A refresh you ask for yourself with <code>refreshNow()</code>
+          throws instead: you asked, so you are told.)</p>
+
+        <div class="note">
+          <span class="t">&ldquo;Never blocks&rdquo; has one caveat, and it is a consequence of a deliberate choice
+            elsewhere</span>
+          <p>A follower's lock is <strong>fair</strong>, so that a sustained read load cannot starve the applier.
+            It follows that while a long derivation holds the read lock, an applier waiting for the write lock is
+            queued <em>ahead</em> of readers arriving afterwards — so those readers wait out the derivation too.
+            &ldquo;Reads never block&rdquo; is exact when the derivation is short relative to the read rate, and
+            approximate when it is not.</p>
+          <p>This is reasoned from the lock's documented fairness policy, not measured here, and it is marked that
+            way in the code. If a derivation is long enough to matter — a full EMF materialization of a large
+            feature-map model is hundreds of milliseconds — hand the projection a guard that copies under the lock
+            and derives outside it, trading one neutral copy per refresh for a stall bounded by the copy rather
+            than by the derivation. Which of those is cheaper is a question about your model, which is why it is a
+            guard you supply rather than a mode the class picks.</p>
+        </div>
+
+        <p>It is also one of the two options that <strong>do not satisfy the shared conformance contract</strong>
+          — D+F is the other, for the same reason — and that is the point rather than a defect: the contract asserts
+          the projection equals a fresh derivation the instant an advance returns, and both of these deliberately do
+          not. The contract grew a <code>settle</code> hook so they can be held to the same claim <em>after</em> it
+          lands, while the other five stay held to the stricter one. If you want the newest answer rather than a
+          fast one, you want C or D.</p>
 
         <p><strong>Do not reach for <code>expireAfterWrite</code>.</strong> On expiry the first reader blocks for
           the entire rebuild — around 270 ms at 16,000 elements, a full second at 32,000 — reinstating precisely
@@ -1426,6 +1475,13 @@ XMIResource forReading = projection.get(follower.version());</pre>
         one the rule does not cover: after the swap, the buffer a reader is <em>already on</em> is the next to be
         written. That is now on the card, along with the per-buffer locking it forces and the API consequence —
         this is the one option whose projection must not be read through the replica's guard.</li>
+      <li><strong>Audited once all seven were code, and that found something no earlier pass could.</strong>
+        Every previous audit checked cards against the implementations that existed at the time. With all seven
+        built, the options can be read <em>against each other</em> — and B and C, which share one mechanism, turned
+        out to differ: B single-flighted concurrent readers and C did not, though this card had said C needs it
+        since before either was written. Measured at eight concurrent readers: eight derivations against one. It is
+        fixed, and the counters are on both. Nothing single-threaded could see it, the conformance contract
+        included, which is why it survived three audits and two implementations.</li>
     </ul>
   </section>
 

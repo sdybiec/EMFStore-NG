@@ -50,12 +50,18 @@ import java.util.Optional;
  *
  * <h2>Threading</h2>
  *
- * <p>Not internally synchronized. Register it with a {@link GuardedReplica} — through
- * {@link GuardedReplica#registerNew}, which leaves no window for a span to land between construction and
- * subscription — and read it through {@link GuardedReplica#readProjection}, never by calling {@link #projection()}
- * directly. That matters more here than it looks: {@code projection()} <b>materializes on the reading thread</b>
- * when the replica has moved, so it reads the replica while doing so. Under the read guard that is safe and costs
- * the applier a little staleness; outside it, it races the applier.
+ * <p>Register it with a {@link GuardedReplica} — through {@link GuardedReplica#registerNew}, which leaves no
+ * window for a span to land between construction and subscription — and read it through
+ * {@link GuardedReplica#readProjection}, never by calling {@link #projection()} directly. That matters more here
+ * than it looks: {@code projection()} <b>materializes on the reading thread</b> when the replica has moved, so it
+ * reads the replica while doing so. Under the read guard that is safe against the applier and costs the applier a
+ * little staleness; outside it, it races the applier.
+ *
+ * <p><b>The guard does not exclude other readers</b> — its read lock is shared, which is the whole point of it.
+ * Concurrent readers arriving at a version nobody has materialized yet are handled one layer down, by
+ * {@link RebuildingProjectionCache}, which single-flights the derivation so eight readers cost one materialization
+ * rather than eight. That is worth knowing rather than assuming: it is exactly what this option lacked until an
+ * audit read it against option B, and the failure it caused was expensive rather than merely wasteful.
  */
 public final class LazyEmfProjection implements ProjectionCache<XMIResource> {
 

@@ -151,9 +151,18 @@ public final class GuardedReplica implements ReadGuard {
     }
 
     /**
-     * Reads a projection under the same read lock the replica uses — the safe way to call
-     * {@link ProjectionCache#projection()}, because a projection that recomputes on read touches the replica while
-     * doing so. Calling {@code projection()} directly is a race against the applier.
+     * Reads a projection under the same read lock the replica uses, because a projection that recomputes on read
+     * touches the replica while doing so. Calling {@code projection()} directly is a race against the applier.
+     *
+     * <p><b>Be precise about what this excludes.</b> The read lock is <em>shared</em>: it keeps the applier out,
+     * and it deliberately does not keep other readers out. A projection that mutates its own state on read — every
+     * derive-on-read option does — therefore needs internal synchronization of its own, which
+     * {@link VersionKeyedMemo} and {@link RebuildingProjectionCache} both have and which an implementation you
+     * write does not get for free from this method.
+     *
+     * <p>{@link BufferedIncrementalProjection} is the one shipped option this method is <b>not</b> sufficient for
+     * at all: its two buffers carry their own locks and this one says nothing about them. Read that option through
+     * its own {@code read(...)}.
      */
     public <T> T readProjection(ProjectionCache<T> projection) {
         Objects.requireNonNull(projection, "projection");

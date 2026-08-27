@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 /**
@@ -27,10 +28,23 @@ import java.util.function.Function;
  * price of being able to drift and needing {@code verify()} to notice. Choosing between them is choosing which of
  * those costs you would rather carry, and this one carries no correctness risk at all.
  *
- * <p>Deliberately not thread-safe and deliberately not lazy about correctness: {@link #projection()} rebuilds
- * whenever the replica has moved, so a caller that reads far more often than the replica advances pays the rebuild
- * per version rather than per read, and one that reads rarely pays it per read. Both are the documented cost of
- * option C.
+ * <h2>Threading — and why this class single-flights</h2>
+ *
+ * <p>A follower serves many readers under a <b>shared</b> read lock, so the instant a version lands, every reader
+ * in flight misses at once. This class derives <b>once per version</b> however many readers arrive together: the
+ * hit path is lock-free (two volatile reads), and the miss path is single-flighted through a monitor so the losers
+ * wait and then take the winner's value.
+ *
+ * <p>That is not a micro-optimization here, and it is the one thing this class got wrong for longer than any other
+ * projection in the kit. Option C's derivation is a <em>whole projection</em> — a full EMF materialization is
+ * hundreds of milliseconds and a resident model — so eight concurrent readers without this ran eight simultaneous
+ * materializations and held eight models, against the one the memory budget on the published page accounts for.
+ * {@link Stats#singleFlightWaits()} counts the derivations that saved.
+ *
+ * <p><b>The caller must still hold the replica's read guard.</b> A derivation reads the replica, and the replica is
+ * not thread-safe against a concurrent replay; the guard is what excludes the applier. This class's own
+ * synchronization excludes the other <em>readers</em>, which the guard by design does not. Read it through
+ * {@link GuardedReplica#readProjection} and both are handled.
  *
  * @param <T> the derived value
  */
@@ -39,9 +53,16 @@ public final class RebuildingProjectionCache<T> implements ProjectionCache<T> {
     private final Project replica;
     private final Function<Project, T> deriver;
 
-    private VersionId version;
-    private T cached;
-    private boolean stale = true;
+    private final Object deriveLock = new Object();
+    private final AtomicLong derivations = new AtomicLong();
+    private final AtomicLong hits = new AtomicLong();
+    private final AtomicLong singleFlightWaits = new AtomicLong();
+
+    /** The latest version the follower has reported. Written by the applier, read by every reader. */
+    private volatile VersionId head;
+
+    /** The derived value and the version it came from, replaced as one unit so a reader never tears. */
+    private volatile Derived<T> derived;
 
     /**
      * @param replica the follower's neutral replica; read, never written
@@ -62,21 +83,43 @@ public final class RebuildingProjectionCache<T> implements ProjectionCache<T> {
      */
     public RebuildingProjectionCache(Project replica, Function<Project, T> deriver, VersionId at) {
         this(replica, deriver);
-        this.version = at;
+        this.head = at;
     }
 
+    /**
+     * The derived value as of {@link #version()}, materialized now if the replica has moved since the last read.
+     * Concurrent callers at the same version cause <b>one</b> derivation, not one each.
+     */
     @Override
     public T projection() {
-        if (stale) {
-            cached = deriver.apply(replica);
-            stale = false;
+        Derived<T> current = derived;
+        VersionId at = head;
+        if (current != null && Objects.equals(current.version(), at)) {
+            hits.incrementAndGet();
+            return current.value();
         }
-        return cached;
+        synchronized (deriveLock) {
+            // Re-check: while we waited, the reader that won the race may already have derived this version.
+            Derived<T> afterWait = derived;
+            VersionId stillAt = head;
+            if (afterWait != null && Objects.equals(afterWait.version(), stillAt)) {
+                singleFlightWaits.incrementAndGet();
+                return afterWait.value();
+            }
+            T value = deriver.apply(replica);
+            derived = new Derived<>(stillAt, value);
+            derivations.incrementAndGet();
+            return value;
+        }
     }
 
+    /**
+     * The version {@link #projection()} will correspond to — the head the follower last reported. Because a read
+     * re-derives whenever the head has moved, what is served always matches this stamp.
+     */
     @Override
     public VersionId version() {
-        return version;
+        return head;
     }
 
     @Override
@@ -85,8 +128,7 @@ public final class RebuildingProjectionCache<T> implements ProjectionCache<T> {
         Objects.requireNonNull(span, "span");
         // The span is not read: this implementation rebuilds from the replica, which the follower has already
         // advanced. That is exactly why it cannot diverge, and exactly why it cannot be cheap.
-        this.version = head;
-        this.stale = true;
+        this.head = head;
     }
 
     @Override
@@ -95,4 +137,27 @@ public final class RebuildingProjectionCache<T> implements ProjectionCache<T> {
         // "prove" it would compare a fresh derivation against a fresh derivation.
         return Optional.empty();
     }
+
+    /** Derivation and hit counts. See {@link Stats}. */
+    public Stats stats() {
+        return new Stats(hits.get(), derivations.get(), singleFlightWaits.get());
+    }
+
+    /**
+     * @param hits              reads answered from the cached value without deriving
+     * @param derivations       reads that ran the deriver — at most one per version, unless the deriver throws
+     * @param singleFlightWaits reads that waited on a concurrent derivation and then used its result. Each one is
+     *                          a whole projection the naive implementation would have built in parallel with the
+     *                          one it then threw away
+     */
+    public record Stats(long hits, long derivations, long singleFlightWaits) {
+
+        /** Reads answered without deriving, as a fraction of all reads. NaN before the first read. */
+        public double hitRate() {
+            long reads = hits + derivations + singleFlightWaits;
+            return reads == 0 ? Double.NaN : (double) (hits + singleFlightWaits) / reads;
+        }
+    }
+
+    private record Derived<T>(VersionId version, T value) {}
 }
