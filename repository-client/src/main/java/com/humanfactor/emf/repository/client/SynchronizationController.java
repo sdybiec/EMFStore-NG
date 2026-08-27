@@ -263,7 +263,7 @@ public final class SynchronizationController {
 
     /**
      * Resolves the current divergence against the server head through an operation-based merge
-     * (spec §8.6), returning the raw {@link MergeResult} for callers that need the decision record
+     * (offline-client spec §8.6), returning the raw {@link MergeResult} for callers that need the decision record
      * (not just the update outcome {@link #update(HeadlessMergePolicy)} exposes). On {@code MERGED},
      * the workspace is rebased onto head: pending is replaced with the merged operations and the base
      * is advanced. On {@code ABORTED}, nothing is touched. When the local base already matches head

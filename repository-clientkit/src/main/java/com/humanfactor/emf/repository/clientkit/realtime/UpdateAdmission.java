@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.clientkit.realtime;
 
 /**
  * Decides <em>whether</em> an auto-triggered update may be applied to the local model right now, or should be
- * deferred until the editing state is quieter (spec §10.4). This is the counterpart to {@link UpdateGuard}, which
+ * deferred until the editing state is quieter (offline-client spec §10.4). This is the counterpart to {@link UpdateGuard}, which
  * decides <em>how</em> to apply (marshal to the UI thread, suspend the recorder): the {@link AutoUpdater} consults an
  * admission before it touches the model, and re-consults it (via {@link AutoUpdater#retryDeferred()}) when the local
  * state changes — so a peer's commit never yanks the model out from under an in-progress edit.

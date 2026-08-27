@@ -17,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * so the UI can open the Merge Wizard. SWT-free and headless-testable; the workbench supplies an
  * {@link UpdateGuard} that marshals onto the UI thread and suspends the change recorder.
  *
- * <p><b>Admission (spec §10.4).</b> Before it touches the model the updater asks an {@link UpdateAdmission} whether
+ * <p><b>Admission (offline-client spec §10.4).</b> Before it touches the model the updater asks an {@link UpdateAdmission} whether
  * now is a good moment. The default {@link UpdateAdmission#applyImmediately()} always says yes (the historical
  * behaviour); {@link DeferWhileDirtyGuard} / {@link IdleOnlyGuard} say no while the user is mid-edit, so the update is
  * <em>deferred</em> (a {@link AutoUpdateEvent#isDeferred() deferred} event fires, nothing is applied) and remembered.
@@ -56,7 +56,7 @@ public final class AutoUpdater implements AutoCloseable {
     }
 
     /**
-     * Sets the admission policy (spec §10.4) and the editor activity it weighs. Fluent, so it composes with
+     * Sets the admission policy (offline-client spec §10.4) and the editor activity it weighs. Fluent, so it composes with
      * {@code new AutoUpdater(...).withAdmission(...).start()}. Passing {@link UpdateAdmission#applyImmediately()}
      * restores the historical apply-on-arrival behaviour.
      */

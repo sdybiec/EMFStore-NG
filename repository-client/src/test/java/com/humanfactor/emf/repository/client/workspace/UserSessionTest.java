@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** P1 (spec §4.4): login mints a session from the authenticator; expiry is clock-driven. */
+/** P1 (offline-client spec §4.4): login mints a session from the authenticator; expiry is clock-driven. */
 class UserSessionTest {
 
     private static final ServerInfo SERVER = new ServerInfo("prod", "h", 8443, Protocol.HTTPS, "main");

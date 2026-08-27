@@ -67,7 +67,7 @@ public final class DirectoryFacade {
     public ModelElementId createFolder(String parentPath, String name) {
         ModelElementId parent = resolve(parentPath);
         requireFree(parent, name, parentPath);
-        ModelElementId id = ModelElementId.create();       // final id, offline (spec §6.5)
+        ModelElementId id = ModelElementId.create();       // final id, offline (offline-client spec §6.5)
         InMemoryModelElement folder = new InMemoryModelElement(id, FOLDER);
         folder.setAttribute(Structure.NAME, name);
         applyRecord(new CreateDeleteOperation(folder, false));
@@ -90,7 +90,7 @@ public final class DirectoryFacade {
     }
 
     /**
-     * Attaches a file under {@code folderPath} (spec §9.5; drill-down {@code vellum-rcp-file-attachments.md}). The
+     * Attaches a file under {@code folderPath} (offline-client spec §9.5; drill-down {@code vellum-rcp-file-attachments.md}). The
      * bytes live in the content-addressed blob store; the {@code File} node holds only the reference
      * ({@code blobHash}), so it versions, checks out, and merges like any structure element. Returns the new id.
      */

@@ -5,7 +5,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import java.util.List;
 
 /**
- * The <em>presence</em> seam behind the sample shell's "also here" decoration (spec §10.5, feature 3) — the ephemeral,
+ * The <em>presence</em> seam behind the sample shell's "also here" decoration (offline-client spec §10.5, feature 3) — the ephemeral,
  * advisory awareness of <em>who else</em> is editing a shared project and <em>which element</em> they are on. It is the
  * presence counterpart of {@link VellumConnection}: SWT-free, {@link #NONE off by default}, and swappable for a real
  * transport-backed implementation in a deployment.

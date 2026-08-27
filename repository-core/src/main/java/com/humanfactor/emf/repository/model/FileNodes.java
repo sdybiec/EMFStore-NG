@@ -4,7 +4,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * The reserved-structure {@code File} node vocabulary and blob reachability (spec §9.5; drill-down
+ * The reserved-structure {@code File} node vocabulary and blob reachability (offline-client spec §9.5; drill-down
  * {@code vellum-rcp-file-attachments.md}). A {@code File} is an ordinary structure element — type {@link #TYPE}
  * with a {@link #BLOB_HASH} attribute holding a content-addressed blob hash — so it versions with the project
  * like any model, and a conflict on its hash is an ordinary attribute conflict.

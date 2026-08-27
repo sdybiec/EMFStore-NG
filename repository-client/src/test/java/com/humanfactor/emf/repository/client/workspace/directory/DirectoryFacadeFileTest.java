@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** File attachments in the reserved structure (spec §9.5; drill-down {@code vellum-rcp-file-attachments.md}). */
+/** File attachments in the reserved structure (offline-client spec §9.5; drill-down {@code vellum-rcp-file-attachments.md}). */
 class DirectoryFacadeFileTest {
 
     private static DirectoryFacade facade() {

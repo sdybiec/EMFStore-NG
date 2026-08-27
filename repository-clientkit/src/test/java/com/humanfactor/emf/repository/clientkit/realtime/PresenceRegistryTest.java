@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
-/** The presence model (spec §10.5): live per-project awareness with TTL expiry and change notification. */
+/** The presence model (offline-client spec §10.5): live per-project awareness with TTL expiry and change notification. */
 class PresenceRegistryTest {
 
     private final AtomicLong now = new AtomicLong(0);

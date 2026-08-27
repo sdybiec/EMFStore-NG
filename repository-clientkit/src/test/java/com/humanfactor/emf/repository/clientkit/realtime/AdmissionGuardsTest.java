@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.humanfactor.emf.repository.clientkit.realtime.UpdateAdmission.Signals;
 import org.junit.jupiter.api.Test;
 
-/** The pure admission policies (spec §10.4): when each one lets an auto-update through. */
+/** The pure admission policies (offline-client spec §10.4): when each one lets an auto-update through. */
 class AdmissionGuardsTest {
 
     private static Signals signals(boolean dirty, boolean composite, long idleMs) {

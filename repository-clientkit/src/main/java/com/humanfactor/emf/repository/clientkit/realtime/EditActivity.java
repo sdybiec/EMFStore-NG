@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.realtime;
 
 /**
- * The transient editor activity an {@link UpdateAdmission} weighs beyond the committed/pending state (spec §10.4):
+ * The transient editor activity an {@link UpdateAdmission} weighs beyond the committed/pending state (offline-client spec §10.4):
  * whether a composite edit is open right now, and how long since the user's last local edit. The workbench backs
  * this with the active editor's change recorder and a last-keystroke timestamp; headless callers use {@link #NONE},
  * which reports no open composite and an unbounded idle time (so an idle policy always admits).

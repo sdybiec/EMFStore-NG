@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Blob reachability for File nodes (spec §9.5): the set a blob GC must keep, across one state and across all
+ * Blob reachability for File nodes (offline-client spec §9.5): the set a blob GC must keep, across one state and across all
  * retained versions.
  */
 class FileNodesTest {

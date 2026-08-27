@@ -10,7 +10,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** The speculative overlay lifecycle (spec §10.6): speculate → reconcile-on-commit → or drop-on-abandon. */
+/** The speculative overlay lifecycle (offline-client spec §10.6): speculate → reconcile-on-commit → or drop-on-abandon. */
 class SpeculativeShadowTest {
 
     @Test

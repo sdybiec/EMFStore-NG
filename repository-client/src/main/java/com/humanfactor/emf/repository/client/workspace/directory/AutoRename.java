@@ -8,7 +8,7 @@ import java.util.HexFormat;
 
 /**
  * Deterministic offline auto-rename: suffix a name with a short hash of the node's own id
- * (spec §6.5.5). Two independently-created nodes carry different ids, so their auto-names differ
+ * (offline-client spec §6.5.5). Two independently-created nodes carry different ids, so their auto-names differ
  * and never re-collide on merge — unlike a counter suffix. Re-running is idempotent: a name that
  * already ends in its own-id suffix is left unchanged.
  */

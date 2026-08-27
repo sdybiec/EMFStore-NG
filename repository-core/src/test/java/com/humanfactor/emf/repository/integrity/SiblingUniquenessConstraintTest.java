@@ -10,7 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** P4 (spec §6.4): per-folder sibling-name uniqueness as a soft integrity constraint. */
+/** P4 (offline-client spec §6.4): per-folder sibling-name uniqueness as a soft integrity constraint. */
 class SiblingUniquenessConstraintTest {
 
     private static final ModelElementId PARENT = ModelElementId.fromString("folder-parent");

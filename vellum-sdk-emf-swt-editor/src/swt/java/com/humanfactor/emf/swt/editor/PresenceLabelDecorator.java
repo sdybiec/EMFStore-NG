@@ -10,7 +10,7 @@ import org.eclipse.jface.viewers.LabelProviderChangedEvent;
 import org.eclipse.swt.graphics.Image;
 
 /**
- * The "also here" overlay for the editor tree (spec §10.5, feature 3): an {@link ILabelDecorator} that suffixes an
+ * The "also here" overlay for the editor tree (offline-client spec §10.5, feature 3): an {@link ILabelDecorator} that suffixes an
  * element's label with the other users present on it — the sample-shell counterpart of the RCP presence decoration.
  * It is wrapped around the tree's {@link org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider} in a
  * {@link DecoratingLabelProvider}, so the ItemProvider's own label and icon are kept and only a presence suffix is

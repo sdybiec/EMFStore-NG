@@ -3,9 +3,10 @@
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
 what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
-(`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, and **the 16 ADRs** — see
-[The root documents](#the-root-documents), [The operator docs](#the-operator-docs) and
-[The ADRs](#the-adrs) · **Method:** see [Method](#method) below.
+(`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
+citations carried in the Java source** — see [The root documents](#the-root-documents),
+[The operator docs](#the-operator-docs), [The ADRs](#the-adrs) and
+[The two specifications](#the-two-specifications) · **Method:** see [Method](#method) below.
 
 Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
 or to a row in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`.
@@ -13,7 +14,7 @@ or to a row in the reconciliation table, and every note is reachable from `READM
 Both items this ledger once left for a human — the container build and the rendered HTML twins — are resolved
 and guarded. Nothing is outstanding **within the scopes audited so far**, and that qualifier is the point: this
 ledger claimed completeness twice before its scope was widened, and each widening found more than the sweep
-that preceded it. What remains unread is the 2,067-line specification and the module READMEs.
+that preceded it. What remains unread is the specification's prose (its *citations* are now checked) and the module READMEs.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -278,6 +279,38 @@ The name triage over the ADRs found nothing again: `SchemaCoordinate` and `Model
 prose explicitly floats ("could be named…"), `CallOutcome` and `CambiumContentTypeHandler` are proposal
 vocabulary, and the rest are Eclipse or platform types. **Four corpora in a row where every real finding was
 structural and none was a name.**
+
+## The two specifications
+
+The spec was approached through its citations rather than its prose, because the citations are what the rest of
+the repository actually depends on: **2,299 `§N.M` references** across docs and Java source. Checking them
+found the sweep's largest single defect, and it is not a stale fact — it is an ambiguity nobody had noticed.
+
+**There are two specifications, and both number their sections.** `docs/EMFStore-NG-Specification.md` is the
+server-and-protocol spec; `docs/design/vellum-offline-client.md` is titled *Specification — Vellum Offline
+Client* and numbers its own sections independently. Both have a §4, a §6, a §9 and a §10.
+
+Of the explicit `spec §N.M` citations, **1,259 resolved and 65 did not** — and every one of the 65 was in
+**Java javadoc**, across 45 files, in production code (`UpdateAdmission`, `PresenceRegistry`,
+`SpeculativeShadow`, `DirectoryFacade`, `WorkspaceSdk`, `Collision`, `SiblingUniquenessConstraint`…). All 17
+distinct section numbers they named exist in the offline-client specification and **none** exists in the
+server spec. So the citations were not wrong about the content; they were wrong about the *document*, and a
+reader who followed one opened a specification that had no such section and nothing to explain why.
+
+The shape is worth naming, because it is not the drift this sweep kept finding. Nothing rotted: **two
+documents were both called "the spec" from the day the second one was written**, and the code adopted the
+shorter name. It is a defect of ambiguity, invisible to every method used so far — a name check passes (the
+types are all real), a link check passes (there are no links), a status check passes. Only resolving the
+citation finds it.
+
+Fixed by naming the document in all 61 rewritable citations (`offline-client spec §…`), by a header in the
+server spec that tells a reader the second specification exists and lists which section ranges live there, and
+by `SpecCitationTest`, which resolves every `spec §` / `offline-client spec §` in the Java source against the
+document it names and suggests the other one when the section exists there. Fault-injected both ways.
+
+One thing the guard caught immediately, and correctly: **its own javadoc**, which illustrated the defect with
+a literal bare citation. Reworded rather than exempted — an exemption would have put the hole in exactly the
+source most likely to discuss citations.
 
 ## Resolved: the container build
 

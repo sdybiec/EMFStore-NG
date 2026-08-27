@@ -6,6 +6,24 @@
 
 Status: Draft · Audience: implementers & architects · Deliverable: this document.
 
+> ### There are two specifications, and both number their sections
+>
+> This document is the **server-and-protocol specification**. The client-side offline workspace has its own —
+> [Specification — Vellum Offline Client](design/vellum-offline-client.md) — and it numbers *its* sections
+> independently. Both have a §4, a §6, a §9, a §10.
+>
+> A bare "spec §6.5" is therefore ambiguous, and for a while the code resolved it the wrong way: 61 javadoc
+> citations said "spec §" while meaning the offline-client document, across 45 files. They now say
+> **"offline-client spec §…"**, and `SpecCitationTest` fails the build if either form names a section its
+> document does not have.
+>
+> The sections that live in the offline-client specification, not this one: **§4.4–4.6** (session, workspace
+> locator, workspace directory), **§6.4–6.5.7** (uniqueness, search, and the whole directory-collision
+> taxonomy), **§8.6–8.7** (resolve and the merge-audit export), **§9.4–9.9** (export bundles, the
+> content-addressed blob set, neutral-object import, metamodel distribution), **§10.1–10.7** (the live layer:
+> event-driven pull, admission, presence, speculative shadow, offline↔live transitions) and **§13.7–13.9**
+> (server removal and the secret-handling rules).
+
 > **Vellum** is the product brand for this system (codename *EMFStore-NG*, used
 > throughout this document for the technical design). Underneath, the library carries the
 > neutral `com.humanfactor.emf.repository` package identity (artifact `repository`) — a

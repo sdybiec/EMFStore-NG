@@ -1,6 +1,6 @@
 package com.humanfactor.emf.repository.client.workspace.directory;
 
-/** A resolver's decision for one {@link Collision} (spec §6.5.6). */
+/** A resolver's decision for one {@link Collision} (offline-client spec §6.5.6). */
 public record Resolution(Kind kind, String newName) {
     public enum Kind { SKIP, RENAME, REPLACE, MERGE }
     public static Resolution skip()          { return new Resolution(Kind.SKIP, null); }

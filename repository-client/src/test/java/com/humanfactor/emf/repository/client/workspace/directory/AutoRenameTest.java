@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** P4 (spec §6.5.5): deterministic id-hash auto-rename — distinct across clients, idempotent. */
+/** P4 (offline-client spec §6.5.5): deterministic id-hash auto-rename — distinct across clients, idempotent. */
 class AutoRenameTest {
 
     @Test void twoClientsSameNameDistinctIdsDoNotReCollide() {

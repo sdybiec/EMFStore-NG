@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The import trust boundary (spec §9.6): neutral decode → seal verify → format gate →
+ * The import trust boundary (offline-client spec §9.6): neutral decode → seal verify → format gate →
  * bounded structural validation → reconstitute. Nothing is written until every check passes, so a
  * bad bundle never yields a live project space.
  */
@@ -36,7 +36,7 @@ public final class WorkspaceImporter {
             throw new UnsupportedOperationException(
                     "bundle format " + export.formatVersion() + " is newer than " + WorkspaceExport.CURRENT);
         }
-        // bounded structural validation — reject before touching the store (spec §9.6)
+        // bounded structural validation — reject before touching the store (offline-client spec §9.6)
         for (ProjectEntry e : export.projects()) {
             if (e.projectId() == null || e.projectId().isBlank()
                     || e.localName() == null || e.localName().isBlank()

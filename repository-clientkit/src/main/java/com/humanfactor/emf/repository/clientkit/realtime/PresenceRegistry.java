@@ -13,7 +13,7 @@ import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
 /**
- * The client-side model of who else is editing a project (spec §10.5): ephemeral, advisory awareness — never
+ * The client-side model of who else is editing a project (offline-client spec §10.5): ephemeral, advisory awareness — never
  * persisted, never authoritative. Peers {@linkplain #announce announce} their {@link Presence} (who, at which
  * structure node, since when) and the registry keeps a per-project view of the live ones, expiring any peer that
  * stops re-announcing within a TTL (so a crashed or disconnected client fades out instead of lingering). A UI binds
@@ -99,7 +99,7 @@ public final class PresenceRegistry {
     }
 
     /**
-     * The live peers present <em>at a specific structure element</em> in a project (per-element granularity, spec §10.5)
+     * The live peers present <em>at a specific structure element</em> in a project (per-element granularity, offline-client spec §10.5)
      * — those whose latest announce pinned them to {@code element}. Matching is by <b>element</b>: a peer carrying a
      * character-level caret ({@code element#42}) still matches {@code element}, so the "also here" decoration survives
      * the finer granularity. Sorted by username; prunes expired entries as it reads. A peer at another element (or at

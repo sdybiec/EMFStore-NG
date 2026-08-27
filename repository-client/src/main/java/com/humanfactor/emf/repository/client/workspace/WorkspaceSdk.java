@@ -257,7 +257,7 @@ public final class WorkspaceSdk {
     }
 
     /**
-     * Drop a registered server and every session held against it (spec §13.8). Project spaces checked out from
+     * Drop a registered server and every session held against it (offline-client spec §13.8). Project spaces checked out from
      * it must be {@link #forget forgotten} first — a server with live handles cannot be removed (their origin
      * would dangle).
      */
@@ -273,7 +273,7 @@ public final class WorkspaceSdk {
         persist();
     }
 
-    /** Clear the local session(s) held against a server (spec §13.8); the server registration itself is kept. */
+    /** Clear the local session(s) held against a server (offline-client spec §13.8); the server registration itself is kept. */
     public void logout(String serverId) {
         workspace.removeSessionsFor(serverId);
         persist(); // the in-memory token is discarded with the UserSession; nothing secret was ever persisted (spec §13.2)
@@ -307,7 +307,7 @@ public final class WorkspaceSdk {
     }
 
     /**
-     * Resolve the divergence against the server head through an operation-based merge (spec §8.6), returning
+     * Resolve the divergence against the server head through an operation-based merge (offline-client spec §8.6), returning
      * the raw {@link MergeResult} (its decision record and the rebased pending). On {@code MERGED} the base
      * snapshot and handle are advanced; {@code ABORTED} leaves the workspace untouched.
      */
@@ -349,13 +349,13 @@ public final class WorkspaceSdk {
         return export;
     }
 
-    /** Import a self-contained workspace bundle into {@code into} and open it with the default HTTPS provider (spec §9.6). */
+    /** Import a self-contained workspace bundle into {@code into} and open it with the default HTTPS provider (offline-client spec §9.6). */
     public static WorkspaceSdk importBundle(Path bundle, Path into, byte[] expectedDigest) {
         return importBundle(bundle, into, expectedDigest, ConnectionProvider.httpDefault());
     }
 
     /**
-     * Import a self-contained workspace bundle (spec §9.6): the bytes pass the full import trust boundary
+     * Import a self-contained workspace bundle (offline-client spec §9.6): the bytes pass the full import trust boundary
      * (seal + digest verify, format gate, structural validation) before anything is written under {@code into},
      * then the reconstituted workspace is opened with the given connection provider. A bad bundle yields no
      * live workspace.

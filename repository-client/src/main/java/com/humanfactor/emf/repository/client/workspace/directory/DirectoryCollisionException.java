@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 
 /**
  * Thrown by the no-clobber default when a move/rename/create would duplicate a sibling name
- * (spec §6.5). Carries the occupying node's id and a deterministic suggested name so a caller
+ * (offline-client spec §6.5). Carries the occupying node's id and a deterministic suggested name so a caller
  * (or CLI) can offer a resolution.
  */
 public final class DirectoryCollisionException extends RuntimeException {

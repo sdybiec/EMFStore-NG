@@ -174,7 +174,7 @@ public final class WorkspaceProject {
         return sdk.sync(name, message, policy);
     }
 
-    /** Resolve the divergence against head through an operation-based merge, returning the decision record (spec §8.6). */
+    /** Resolve the divergence against head through an operation-based merge, returning the decision record (offline-client spec §8.6). */
     public MergeResult resolve(HeadlessMergePolicy policy) {
         return sdk.resolve(name, policy);
     }

@@ -37,17 +37,17 @@ public final class Workspace {
         handles.add(handle);
     }
 
-    /** Drop the handle with the given local name from the registry, if present (spec §4.5 workspace removal). */
+    /** Drop the handle with the given local name from the registry, if present (offline-client spec §4.5 workspace removal). */
     public void removeHandle(String localName) {
         handles.removeIf(h -> h.localName().equals(localName));
     }
 
-    /** Drop a registered server by id (spec §13.8 server removal); sessions are cleared separately. */
+    /** Drop a registered server by id (offline-client spec §13.8 server removal); sessions are cleared separately. */
     public void removeServer(String id) {
         servers.removeIf(s -> s.id().equals(id));
     }
 
-    /** Drop every session held against the given server (spec §13.8 logout / server removal). */
+    /** Drop every session held against the given server (offline-client spec §13.8 logout / server removal). */
     public void removeSessionsFor(String serverId) {
         sessions.removeIf(u -> u.server().serverId().equals(serverId));
     }

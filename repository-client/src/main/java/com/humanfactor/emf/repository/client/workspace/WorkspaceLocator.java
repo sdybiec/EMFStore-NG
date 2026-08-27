@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Initializes, retrieves, and persists the workspace on the local file system (spec §4.5).
+ * Initializes, retrieves, and persists the workspace on the local file system (offline-client spec §4.5).
  * The only component the rest of the SDK uses to reach the managed {@link WorkspaceStore}.
  */
 public final class WorkspaceLocator {
@@ -35,7 +35,7 @@ public final class WorkspaceLocator {
     /** The opaque key for a project's slot under the managed store (spec §5.1). */
     public String projectSlot(String projectId) { return store.projectSlot(projectId); }
 
-    /** Delete a project's durable state from the managed store (spec §4.5 workspace removal). Best-effort. */
+    /** Delete a project's durable state from the managed store (offline-client spec §4.5 workspace removal). Best-effort. */
     public void deleteProject(String projectId) { store.deleteProject(projectId); }
 
     /**

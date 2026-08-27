@@ -2,7 +2,7 @@ package com.humanfactor.emf.repository.clientkit.realtime;
 
 /**
  * {@link UpdateAdmission} that applies an incoming update only once the editor has been idle at least
- * {@code idleMillis} and no composite is open (spec §10.4). Unlike {@link DeferWhileDirtyGuard}, it does not wait for
+ * {@code idleMillis} and no composite is open (offline-client spec §10.4). Unlike {@link DeferWhileDirtyGuard}, it does not wait for
  * the pending edits to clear — it waits for a lull in typing — so a peer's commit lands during a natural pause
  * rather than on every keystroke. The {@link AutoUpdater} re-attempts a deferred update on its idle re-check.
  */

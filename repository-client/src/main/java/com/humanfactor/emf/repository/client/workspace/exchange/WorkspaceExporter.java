@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Builds a {@link WorkspaceExport} from a workspace's managed-store files (spec §9.4): the registry
+ * Builds a {@link WorkspaceExport} from a workspace's managed-store files (offline-client spec §9.4): the registry
  * servers plus, per handle, the materialized {@code state.snap} and {@code pending.log}. Secrets and
  * sessions are never included — the export carries no token (spec §13.2).
  */

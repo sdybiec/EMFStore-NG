@@ -24,7 +24,7 @@ public record WorkspaceExport(FormatVersion formatVersion, List<ServerInfo> serv
                               List<ProjectEntry> projects, List<BundledBlob> blobs,
                               String algorithm, String digest, String canonical) {
 
-    /** The bundle format this build writes and accepts (spec §9.7). */
+    /** The bundle format this build writes and accepts (offline-client spec §9.7). */
     public static final FormatVersion CURRENT = FormatVersion.of(1, 0);
 
     private static final String TAB = "\t";

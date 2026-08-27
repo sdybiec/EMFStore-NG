@@ -14,7 +14,7 @@ public final class InMemoryCredentialStore implements CredentialStore {
     }
 
     @Override public void store(String serverId, String username, Secret secret) {
-        secrets.put(key(serverId, username), secret);   // overwrite = rotation (spec §13.8)
+        secrets.put(key(serverId, username), secret);   // overwrite = rotation (offline-client spec §13.8)
     }
 
     @Override public Optional<Secret> load(String serverId, String username) {

@@ -7,7 +7,7 @@ import java.util.Objects;
 
 /**
  * A discardable preview overlay of another client's <em>uncommitted</em> incoming operations — the L3 editing
- * frontier (spec §10.6). While a peer types, their not-yet-committed operations can be streamed in and
+ * frontier (offline-client spec §10.6). While a peer types, their not-yet-committed operations can be streamed in and
  * {@linkplain #apply speculatively applied} to a throwaway overlay so the local user sees the change forming live.
  * The speculation is never authoritative: on the peer's commit it is {@linkplain #reconcileOnCommit reconciled} to
  * the authoritative committed change (whatever the server actually recorded, which may differ from the preview), and
@@ -42,7 +42,7 @@ public final class SpeculativeShadow {
     }
 
     /**
-     * The peer committed: replace the speculation with the authoritative committed operations (spec §10.6). The
+     * The peer committed: replace the speculation with the authoritative committed operations (offline-client spec §10.6). The
      * preview is <em>replaced</em>, not appended to — the committed change is the source of truth and may differ from
      * what was speculatively shown.
      */
