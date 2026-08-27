@@ -13,7 +13,7 @@ commit), §12 (persistence seam), §13.2 (quotas), §14.5 (encryption at rest).
 
 A project is **not** stored as its current state. It is stored as an append-only history: a set of
 immutable `Version`s plus one head pointer per branch (`PersistenceProvider`). Each `Version`
-(`version/Version.java:21-28`) holds the `ChangePackage` (the operations + `LogMessage`) that transformed
+(`version/Version`'s field block) holds the `ChangePackage` (the operations + `LogMessage`) that transformed
 its predecessor into it, tree links (`previous`, `sequence`, `branch`), and — only at spaced intervals
 (default every 5 versions) and at branch points — a full-state `Snapshot`. State at any version is
 *derived*: nearest ancestor snapshot, replay the deltas forward.
@@ -43,7 +43,7 @@ cut from `v3`, so `v3` has two children. **Resolve reads the nearest ancestor sn
 `resolve(v9)` = snapshot `v7` + replay `v8 v9`. The snapshot cadence is what caps that replay window — a
 checkout never replays more than `snapshotInterval` deltas regardless of how long the history is.
 
-The durable schema (`JdbcPersistenceProvider.java:44-50`) is deliberately tiny and vendor-neutral
+The durable schema (`JdbcPersistenceProvider.init`) is deliberately tiny and vendor-neutral
 (`java.sql` only):
 
 ```
@@ -59,7 +59,7 @@ The coordination collaborators add a handful of small rows to the same store, co
 Path: `RepositoryService.commit → engine.commit → VersioningEngine.append → provider.append +
 provider.setBranchHead`.
 
-**Build the version** (`VersioningEngine.java:74-95`). `id = "v{seq}"` with `seq = versionCount`;
+**Build the version** (`VersioningEngine.append`). `id = "v{seq}"` with `seq = versionCount`;
 `previous = base.id`; the change package is carried verbatim; a `Snapshot` is attached only when
 `seq % snapshotInterval == 0` or this is a branch point. So a typical commit is a **pure delta**; every
 ~5th commit additionally embeds a full deep-copied `Project`.
@@ -96,7 +96,7 @@ graph), survives only as a **decode-only** legacy format that `decode` still rec
 stream magic.
 
 **Serializing a snapshot's deep copy.** A `Snapshot` holds a *deep-copied* `Project`: `Snapshot.of(project)`
-stores `project.copy()` and `state()` hands back a further fresh `copy()` (`version/Snapshot.java:22,27`), so a
+stores `project.copy()` and `state()` hands back a further fresh `copy()` (`version/Snapshot.of` / `.state`), so a
 snapshot never aliases live project state. That deep copy is **in-memory cloning, not serialization** — it is
 what isolates the snapshot; turning it into bytes is a separate step that happens only at a byte-backed store.
 (The in-memory provider skips it entirely and keeps the copied `Project` as a live object.)
@@ -349,7 +349,7 @@ AesGcmPayloadCipher.seal        :  [ 12-byte nonce | ciphertext | 16-byte GCM ta
 + VersionedPayloadCipher header :  [ 4-byte gen# ][ 12-byte nonce | ciphertext | 16-byte GCM tag ]
 ```
 
-(`AesGcmPayloadCipher.java:38-41`, `VersionedPayloadCipher.java:22,45-50`.) The 4-byte big-endian
+(`AesGcmPayloadCipher.seal`, `VersionedPayloadCipher.seal`.) The 4-byte big-endian
 generation stamp lets a blob written before a key rotation still open afterward.
 
 **Rows written**, per commit:
@@ -389,7 +389,7 @@ The choreography of one secured commit, in engagement order:
 | ⑨ after section | `JdbcKeyedQuota` | `<quota>` | `confirm` if it landed, else `cancel` — a rejected commit charges nothing |
 
 Steps ②–⑧ are the `commitCoordinator.inCriticalSection(projectId, …)` body in
-`RepositoryService.commit` (`server/RepositoryService.java:144-167`); the quota reserve/confirm wraps it in
+`RepositoryService.commit` (`server/RepositoryService.commit`); the quota reserve/confirm wraps it in
 `SecuredRepositoryService.commit`.
 
 ```mermaid
@@ -409,16 +409,16 @@ sequenceDiagram
 
 Why N nodes behave as one:
 
-- **Commit coordinator** (`JdbcCommitCoordinator.java:36-64`): while A holds the `commit_latch` row lock, B
+- **Commit coordinator** (`JdbcCommitCoordinator.inCriticalSection`): while A holds the `commit_latch` row lock, B
   blocks on the same row; B unblocks only after A's `c.commit()`, by which point A has advanced the head, so
   B's head check sees it and B is correctly rejected as stale. The row lock gives check-then-append the
   isolation of a distributed transaction without needing one.
-- **Lock store** (`JdbcLockStore.java:36-62`): acquisition takes a `FOR UPDATE` row lock and decides
+- **Lock store** (`JdbcLockStore.tryAcquire`): acquisition takes a `FOR UPDATE` row lock and decides
   free/expired/self → claim, live-and-other → deny; locks are **leased** (`expires_at`) so a crashed node's
   lock self-expires, and `token_id` is a random 64-bit value so a stale token cannot release a newer lease.
-- **Token store** (`JdbcCommitTokenStore.java:33-57`): keyed by `(project, token)`, so a retry landing on
+- **Token store** (`JdbcCommitTokenStore.find`): keyed by `(project, token)`, so a retry landing on
   *any* node returns the same version instead of appending a duplicate — exactly-once under loss/failover.
-- **Keyed quota** (`JdbcKeyedQuota.java:51-82`): concurrent reservations serialize on the subject row and
+- **Keyed quota** (`JdbcKeyedQuota.reserve`): concurrent reservations serialize on the subject row and
   cannot together overrun the limit; two-phase reserve→confirm/cancel means a rejected commit charges
   nothing.
 
@@ -429,14 +429,14 @@ enforce sync-exclusivity and exactly-once — all against the same store the ver
 ## 3. The checkout / resolve read path
 
 Path: `SecuredRepositoryService.checkout → RepositoryService.checkout → engine.requireBranch +
-engine.resolve`; reconstruction in `VersioningEngine.resolve` (`server/VersioningEngine.java:101-115`).
+engine.resolve`; reconstruction in `VersioningEngine.resolve` (`server/VersioningEngine.resolve`).
 
 1. **Authorize + read the head.** `guard(sid, projectId, READ)` (ACL, no DB lock), then `requireBranch` →
    `SELECT name, head FROM branches WHERE project=? AND name=?`. This single point read is the *only*
    race-exposed read on the path. (`checkoutVersion` skips it and resolves a caller-given id.)
 2. **Resolve = nearest snapshot + forward replay.** Read the target version
    (`SELECT data FROM versions WHERE project=? AND id=?`), walk back via `previous` (one SELECT per hop)
-   until a version `hasSnapshot`, take `snapshot.state()` (a fresh deep copy — `version/Snapshot.java:27`),
+   until a version `hasSnapshot`, take `snapshot.state()` (a fresh deep copy — `version/Snapshot.state`),
    then apply the intervening change packages forward.
 3. **Decode each blob** — the exact inverse of §1's encode. `BinaryVersionCodec.decode` sniffs the header and
    dispatches on the format byte (verifying `FORMAT_2`'s CRC32), still reading `FORMAT_1` and — by the
@@ -470,7 +470,7 @@ and is still consistent, because of append-only immutability:
   (or replicas); the only shared-state touch is the single-row head lookup.
 
 **Reencode caveat.** The `data` column is mutated only by re-encoding a version to a form that decodes to the
-same plaintext — `reencode()` (`JdbcPersistenceProvider.java:257`), the eager batch pass that re-seals each
+same plaintext — `reencode()` (`JdbcPersistenceProvider.reencode`), the eager batch pass that re-seals each
 blob under a new key during rotation and/or upgrades its format, and the opt-in reencode-on-read path that does
 the same lazily as a best-effort side effect of a read (see
 [version-format-migration.md](version-format-migration.md)). A checkout interleaving with a key rotation reads
@@ -488,3 +488,41 @@ plaintext is identical either way; only the sealing key (or wire format) differs
 - **One latch serializes commits per project; reads take no latch.** Writers coordinate; readers don't.
 - **Coordination = shared rows under `SELECT … FOR UPDATE`.** Latch, locks, tokens, and quotas are all
   rows in the same store, so a fleet of nodes is one logical server with no extra moving parts.
+
+## Audited against the code
+
+Read against `repository-server` and `repository-core` per the [audit ledger](design-note-audit-ledger.md).
+The prose is accurate — the write path, the fleet-coordination collaborators, the read path, and the
+encryption framing all describe what the code does. **The citations were another matter: six of fourteen
+`File.java:NN` references pointed somewhere else.**
+
+| Cited | Claimed | Actually at |
+|---|---|---|
+| `VersioningEngine.java:74-95` | "build the version" | `append` (~172-190); 74-95 is `provider()` and `lockFor()` |
+| `VersioningEngine.java:101-115` | `resolve` | `resolve` is at 238; 101-115 is the tail of a lock helper and the head of `share` |
+| `RepositoryService.java:144-167` | the `inCriticalSection` commit body | 333; 144-167 is the `withLockManager` setter |
+| `JdbcPersistenceProvider.java:44-50` | the durable schema | the DDL is in `init` at 62-70; 44-50 is `withCodec` |
+| `JdbcPersistenceProvider.java:257` | `reencode()`, "the eager batch pass" | `reencode` is at 338. **257 is `rewriteOnRead`** — the *lazy* on-read upgrade, the other mechanism, which the same sentence contrasts against |
+| `JdbcKeyedQuota.java:51-82` | the reservation transaction | `reserve` starts at 67; the citation opens in a javadoc for a different method |
+
+The other eight were right, which is what makes this worth recording rather than shrugging at. **A line
+number is a claim with a half-life**, and this note carries fourteen of them against six files under active
+development. That half of them survived is luck, not process — nothing recomputes them, and unlike a wrong
+class name they cannot be caught by grepping for a symbol that does not exist. The mechanical triage that
+found defects in six other notes is structurally blind to this entire class.
+
+The `reencode`/`rewriteOnRead` case is the one to remember: a stale line number does not merely fail to
+resolve, it silently resolves to *something else*, and here it landed on the exact mechanism the surrounding
+sentence was distinguishing itself from. A reader following the pointer would have concluded the note
+confused the eager and lazy paths, when the prose had them right.
+
+**Fixed by removing the failure mode, not the instances.** All fourteen citations are now method references
+(`VersioningEngine.append`, `JdbcPersistenceProvider.init`, `AesGcmPayloadCipher.seal`, …). A method name is
+as precise as a line range for navigation, survives every edit that does not rename it, and — unlike a
+number — *is* checkable by the same grep-for-a-missing-symbol pass that covers the rest of the note. This is
+the same move the sibling notes need: prefer the citation the tooling can verify.
+
+Worth contrasting with [read-only-model-followers.md](read-only-model-followers.md), whose own audit note
+observes that its line numbers were "the thing you would expect to rot; they did not." They did here. Two
+notes, same convention, opposite outcomes — which is the argument that the convention itself is the problem
+rather than the diligence of either author.

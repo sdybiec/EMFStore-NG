@@ -10,9 +10,9 @@ instead of polling on a timer · **Related:** spec §7.2 (update), §14.5 (notif
 `docs/design/persistence-and-fleet-coordination.md`, `docs/design/history-audit-projection.md`,
 `docs/design/read-only-model-followers.md` (the pattern that consumes this).
 **Grounded in** `event/{NotificationTransport,VersionEvent,InMemoryNotificationTransport}.java`,
-`server/RepositoryService.java:126` (`withNotifications`) and `:379-380` (the best-effort publish after append),
-`client/SynchronizationController.java:151` (`update`),
-`transport/http/server/RepositoryHttpServer.java:891-921` (the shipped SSE endpoint),
+`server/RepositoryService.withNotifications` (`withNotifications`) and the best-effort publish after append in `commit`,
+`client/SynchronizationController.update` (`update`),
+`transport/http/server/RepositoryHttpServer.streamVersionEvents` (the shipped SSE endpoint),
 `transport/hessian/server/SnapshotStreamServlet.java`.
 
 ## The seam already exists — and its semantics are the design
@@ -20,7 +20,7 @@ instead of polling on a timer · **Related:** spec §7.2 (update), §14.5 (notif
 `NotificationTransport` (`event/NotificationTransport.java`) is exactly this facility:
 `subscribe(projectId, listener)` + `publish(event)`, with `InMemoryNotificationTransport` as the single-JVM
 binding — still the only shipped implementation — and a best-effort `publish` from `RepositoryService.commit`
-after a successful append (`RepositoryService.java:379-380`). Its contract states the load-bearing decision
+after a successful append (in `RepositoryService.commit`). Its contract states the load-bearing decision
 outright:
 
 > best-effort hints — clients still pull via `update`, which remains authoritative … production binding is
@@ -30,7 +30,7 @@ Two consequences drive everything below:
 
 - **The event is a pointer, not the truth.** `VersionEvent(projectId, branch, version)` says "project
   advanced to vM." The authoritative path stays pull: `SynchronizationController.update` = `headOf` +
-  `getChanges` + integrate (`client/SynchronizationController.java:151`).
+  `getChanges` + integrate (`client/SynchronizationController.update`).
 - **Correctness never depends on delivery.** Because a lost, reordered, or coalesced hint is reconciled by
   the next pull, the pub/sub layer can be far cheaper than an at-least-once durable bus — that single fact
   simplifies fan-out, ordering, backpressure, and resumability all at once.
@@ -179,7 +179,7 @@ Gateway SSE endpoint  GET /projects/{p}/events  (Accept: text/event-stream):
 ```
 
 Commit-side wiring is unchanged: `RepositoryService.withNotifications(new DbTailNotificationTransport(...))`
-and the existing best-effort `publish` at `RepositoryService.java:164`. The tail (or `LISTEN/NOTIFY`) — not
+and the existing best-effort `publish` at `RepositoryService.commit`. The tail (or `LISTEN/NOTIFY`) — not
 `publish` — is what carries a hint across nodes; local `publish` is a latency shortcut for same-node
 subscribers.
 
@@ -293,8 +293,34 @@ rather than seeing a ghost until the TTL sweeps it.
 [read-only-model-followers.md](read-only-model-followers.md) was audited the same way and all eight of its
 citations held. `SynchronizationController.java:74-92` was cited as `update()`; it is the constructor tail and
 the ADR-0013 conformance-gate javadoc, and `update()` is at `:151` — which the follower note cites correctly.
-`RepositoryService.java:164` was cited as the best-effort publish; line 164 is a javadoc terminator and the
+`RepositoryService.commit` was cited as the best-effort publish; line 164 is a javadoc terminator and the
 publish is at `:379-380`. The difference between the two notes is not care taken at the time — it is that one
 describes code that kept being edited under it while the note stood still, and the other describes code that
 was itself written to match the note. The quoted `NotificationTransport` contract text, by contrast, is still
 verbatim correct: a quote survives refactoring in a way a line number does not.
+
+
+## Re-audited — and this time the sweep broke something itself
+
+The [ledger](design-note-audit-ledger.md) revisited this note while auditing
+[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md), which turned out to carry six
+stale line-number citations out of fourteen. The same check was re-run here, and it caught something sharper
+than a stale pointer.
+
+`RepositoryHttpServer.java:891-921` was cited as the shipped SSE endpoint. **It was correct when this note was
+first audited** — at commit `a71cf91`, line 891 is exactly `private void streamVersionEvents(...)`. It is not
+correct now: `streamVersionEvents` sits at 1066, because the four commits that came *out of* this note's own
+audit — the READ-revocation drop, the bounded/coalescing queues, moving publish off the committing thread, and
+the gap-2 stream detach — added some 175 lines above it.
+
+So the audit that validated this note is the reason the note is now wrong. Not through carelessness: every one
+of those commits updated the prose it affected. **A line number is invalidated by edits that have nothing to do
+with it** — the citation was broken by code added *above* the thing it points at, which no amount of care while
+editing that thing would catch.
+
+That is the argument against the convention rather than against any author, and it is why all of this note's
+citations, like the persistence note's, are now method references. `streamVersionEvents` will still be
+`streamVersionEvents` after the next four commits.
+
+(The earlier audit had already caught the two genuinely stale ones — `SynchronizationController.java:74-92`
+cited as `update()`, and `RepositoryService.java:164` cited as the publish site. Those are fixed the same way.)
