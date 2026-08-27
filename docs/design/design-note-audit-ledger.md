@@ -21,20 +21,21 @@ Each audit reads the note against `src/main` and asks, in order:
    document will eventually disagree with itself.
 3. **Do the named artefacts exist?** Classes, tests, config keys, endpoints — by declaration, not by filename
    (nested types have no file of their own).
-   *Corollary:* prefer `Type.method` citations over `File.java:NN`. A line number is a claim with a half-life,
-   it resolves silently to the wrong thing rather than to nothing, and no grep can check it — see
-   `persistence-and-fleet-coordination.md`, where six of fourteen had drifted.
 4. **Do the claimed edges hold?** Imports, dependency direction, cycles. A conclusion often outlives the
    evidence that supported it.
 5. **Are historical measurements marked as historical?** "The suite is green at N tests" is a fact about a
    commit, not about today.
-6. **Prefer citations the tooling can check.** `Type.method` over `File.java:NN`. Line numbers are invalidated
-   by edits that have nothing to do with them — code added *above* the target — and they resolve silently to
-   the wrong thing rather than to nothing. Converted across `persistence-and-fleet-coordination.md` and
-   `realtime-pubsub-notifications.md`; `history-audit-projection.md` and `production-readiness.md` still carry
-   some, both verified correct as of this pass.
-7. **Then sweep.** Every correction gets a repo-wide grep, because a cross-cutting fact drifts through every
-   note that mentions it. A correction is only as wide as the search that follows it.
+6. **Prefer citations the tooling can check.** `Type.method` over `File.java:NN`. A line number is a claim with
+   a half-life: it is invalidated by edits that have nothing to do with it (code added *above* the target), and
+   it resolves silently to the wrong thing rather than to nothing — no grep can catch that.
+   `persistence-and-fleet-coordination.md` had six of fourteen drifted, one of them onto the very mechanism the
+   sentence was contrasting against. Converted there and in `realtime-pubsub-notifications.md`;
+   `history-audit-projection.md` and `production-readiness.md` still carry a few, all verified correct as of
+   this pass.
+7. **Then sweep — across every format, not just `*.md`.** Every correction gets a repo-wide grep, because a
+   cross-cutting fact drifts through every artefact that mentions it. A correction is only as wide as the
+   search that follows it, and for six batches this sweep's searches were one file extension too narrow: see
+   [the rendered HTML twins](#owed-the-rendered-html-twins) below.
 
 A first-pass mechanical triage helps with steps 1 and 3: build an index of every declared type name in the repo,
 extract backticked CamelCase tokens from each note, and diff. It is noisy — enum constants, framework types, and
