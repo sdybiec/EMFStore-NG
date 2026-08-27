@@ -192,6 +192,8 @@ public abstract class ProjectionCacheContract<T> {
         private final ProjectionCache<T> cache;
         private final Function<Project, T> deriver;
         private final Random random = new Random(20260827L); // fixed: a failure must be reproducible
+        /** Target to referrer, so a deletion can remove the reference pointing at it before removing the element. */
+        private final java.util.Map<ModelElementId, ModelElementId> inbound = new java.util.LinkedHashMap<>();
         private int created;
 
         Fixture(InMemoryProject replica, ProjectionCache<T> cache, Function<Project, T> deriver) {
@@ -228,14 +230,45 @@ public abstract class ProjectionCacheContract<T> {
         /**
          * A span mixing the operation families a real change package mixes: attribute edits, element creation,
          * reference adds and a deletion. Deterministic per {@code round} so a failure reproduces exactly.
+         *
+         * <p><b>The span is well-formed, and that is load-bearing.</b> A deletion is preceded by removes for the
+         * references pointing at the doomed element, so no dangling reference is ever left behind. An earlier
+         * version of this generator deleted without doing that, and the three layers then disagreed in three
+         * different ways: the neutral replica kept the dangling id, {@code toResource} silently skipped it when
+         * rebuilding, and {@code EcoreUtil.remove} left a detached {@code EObject} that the mapper then minted a
+         * fresh UUID for. None of those is a projection bug — Vellum's merge reconciliation is what keeps
+         * delete-vs-reference out of real change packages, so a contract that generates one is testing a case the
+         * system never produces and cannot answer consistently.
+         *
+         * <p>Index-sensitive operations are emitted in the order that makes their indices valid: the removes come
+         * first, computed against the pre-span state, before anything in this span shifts a list.
          */
         List<AbstractOperation> mixedSpan(int round) {
             List<AbstractOperation> ops = new ArrayList<>();
 
+            // 1. Retire an earlier element, references first. Deletes are where stateful projections that track
+            //    their own element tables tend to drift, which is why every third round has one.
+            if (round % 3 == 0 && created > 1) {
+                ModelElementId doomed = ModelElementId.fromString("new" + (created - 2));
+                if (replica.contains(doomed)) {
+                    ModelElementId referrer = inbound.remove(doomed);
+                    if (referrer != null && replica.contains(referrer)) {
+                        int index = replica.element(referrer).references("related").indexOf(doomed);
+                        if (index >= 0) {
+                            ops.add(new MultiReferenceOperation(referrer, "related", false, index,
+                                    List.of(doomed)));
+                        }
+                    }
+                    ops.add(new CreateDeleteOperation(replica.element(doomed).deepCopy(), true));
+                }
+            }
+
+            // 2. Edit an attribute.
             ModelElementId edited = ModelElementId.fromString("e" + random.nextInt(SEED_ELEMENTS));
             ops.add(new AttributeOperation(edited, "name",
                     replica.element(edited).getAttribute("name"), "Round" + round));
 
+            // 3. Create an element and 4. point something at it.
             InMemoryModelElement fresh =
                     new InMemoryModelElement(ModelElementId.fromString("new" + created++), "Entry");
             fresh.setAttribute("name", "Fresh" + round);
@@ -243,15 +276,8 @@ public abstract class ProjectionCacheContract<T> {
 
             ModelElementId source = ModelElementId.fromString("e" + random.nextInt(SEED_ELEMENTS));
             ops.add(new MultiReferenceOperation(source, "related", true, 0, List.of(fresh.id())));
+            inbound.put(fresh.id(), source);
 
-            // Every third round, delete something created earlier — deletes are where stateful projections that
-            // track their own element tables tend to drift.
-            if (round % 3 == 0 && created > 1) {
-                ModelElementId doomed = ModelElementId.fromString("new" + (created - 2));
-                if (replica.contains(doomed)) {
-                    ops.add(new CreateDeleteOperation(replica.element(doomed).deepCopy(), true));
-                }
-            }
             return ops;
         }
     }

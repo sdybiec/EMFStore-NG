@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–2 built and the phase-3 prerequisite resolved; phases 3–5 proposed ·
+**Status:** phases 1–3 built; phases 4–5 proposed ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -153,8 +153,8 @@ Phased, each phase independently useful:
    compares against. See §"What phase 1 settled" below.
 2. ~~**`VersionKeyedMemo`** in `repository-clientkit`~~ — **built.** Option B, contract-conformant, and it earns
    its place by doing the two things a hand-rolled memo gets wrong. See §"What phase 2 settled".
-3. **`LiveEmfProjection`** in `repository-clientkit-emf` — option D, built on the follower's lock discipline, with a
-   `verify()` rebuild-and-compare and a sampling mode.
+3. ~~**`LiveEmfProjection`** in `repository-clientkit-emf`~~ — **built.** Option D, on `GuardedReplica`, with
+   `verify()` and `samplingVerifier`. See §"What phase 3 settled".
 4. **A `ProjectionTour`** in the sample covering both end to end, with the existing benchmarks wired as regression
    guards.
 5. **Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the tool
@@ -258,6 +258,40 @@ evaluated until a reader asks. That is what makes option B free on the write pat
 cannot drift and its self-check is vacuous. A memo holds a value *across* reads, so its one failure mode is
 serving an answer the replica no longer supports — which `verify()` catches by re-evaluating and comparing. The
 test simulates the realistic cause: a replica mutated without `onAdvanced` being called.
+
+## What phase 3 settled
+
+**The incremental apply needed no new code.** `EmfProject` is a `Project` implemented over a live `XMIResource`,
+so a neutral operation applied to it mutates EMF directly — the same seam the editing client already uses. Option D
+replays a span through exactly the machinery the rest of the system replays it through, rather than a second
+implementation that could disagree with the first. That is worth more than the ~60 lines it saved.
+
+**The `assertProjectionsEqual` hook was needed exactly where phase 1 predicted.** An `XMIResource` has no value
+equality, so the neutral default would have compared object identity and passed trivially. The EMF binding
+overrides it to map both sides back through `EmfModelMapper.toProject` and compare there — a structural comparison
+of what the models mean, which tolerates the EMF object identity differences that are expected (one side was just
+built, the other has been mutated forty times) while catching a difference in an attribute, a reference or the
+element set.
+
+**And the contract found a bug in itself.** On first run, four of the seven cases failed — and the cause was in
+the contract's own span generator, not in the projection. It deleted an element without first removing the
+references pointing at it, leaving a dangling reference that the three layers then resolved three different ways:
+
+| layer | what it did with a reference to a deleted element |
+|---|---|
+| neutral replica | kept the dangling id — `removeElement` does not scrub inbound references |
+| `toResource` rebuild | silently skipped it (`if (target == null) continue`) |
+| live EMF projection | `EcoreUtil.remove` detached the target but left the inbound cross-reference, and the mapper then minted a fresh UUID for the now-id-less object |
+
+None of those is wrong on its own, and none of them is a projection bug. The span was ill-formed: Vellum's merge
+reconciliation exists precisely to keep delete-vs-reference out of real change packages, so a contract generating
+one was testing a case the system never produces and cannot answer consistently. The generator now emits the
+reference removes before the delete, and orders index-sensitive operations so their indices are valid against the
+pre-span state.
+
+That is the contract working in an unexpected direction — the first implementation whose semantics differ from the
+oracle's found an unstated assumption in the oracle's fixture. Worth noting for phases 4–5: a new implementation
+failing this contract is not yet evidence that the implementation is wrong.
 
 ## Still open
 

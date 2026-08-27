@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The metamodel ProjectionCacheContract's fixture is written against: elements of type Entry carrying a "name"
+  attribute and a many-valued "related" cross-reference. Test-scoped and deliberately minimal — its only job is to
+  let an EMF projection be driven by the same neutral operations the shared contract generates for every other
+  implementation.
+-->
+<ecore:EPackage xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" xmi:version="2.0"
+    name="projectioncontract" nsURI="http://com.humanfactor/vellum/projection-contract" nsPrefix="pc">
+  <eClassifiers xsi:type="ecore:EClass" name="Entry">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="related" upperBound="-1" eType="#//Entry"/>
+  </eClassifiers>
+</ecore:EPackage>
