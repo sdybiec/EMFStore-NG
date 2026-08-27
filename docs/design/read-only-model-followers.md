@@ -8,7 +8,7 @@ projection is not the answer to this question · **Related:** [history-audit-pro
 [../snapshot-cache.md](../snapshot-cache.md); spec §7.2 (update), §10 (realtime), §14.5 (notifications).
 **Grounded in** `client/SynchronizationController.java`, `clientkit/realtime/{AutoUpdater,SseCommitNotifier,UpdateGuard}.java`,
 `transport/http/server/RepositoryHttpServer.java`, `event/InMemoryNotificationTransport.java`.
-**Runnable companion:** `vellum-sdk-emf-sample` — `ModelFollower` and `ReadOnlyFollowerTour`.
+**Runnable companion:** `vellum-sdk-emf-sample` — `ModelFollower`, `ReadOnlyFollowerTour` and `ProjectionTour`.
 
 ## The question
 
@@ -314,6 +314,20 @@ are not a performance claim; the *ratio* is the structural property, and the tes
 Which channel wins the recovery race also varies: the reconcile interval is 250 ms and the SSE reconnect backoff is
 usually slower, so the safety-net poll typically gets there first. Either outcome is correct — that is what having
 two channels, only one of them authoritative, buys.
+
+**Caching on top of the replica**
+
+- **`ProjectionTour`** — the same catalog, one follower, and the two shipped caches registered on its
+  `GuardedReplica` at once: a `VersionKeyedMemo` (option B) and a `LiveEmfProjection` (option D). It asserts that a
+  20,000-read burst of an O(model) aggregate costs one evaluation, that a commit invalidates without recomputing on
+  the applier thread, that both caches carry the replica's version stamp the moment it advances, that option D
+  applies the span rather than rebuilding — and that a projection built and never registered then serves a wrong
+  answer indefinitely, with `verify()` the only thing that notices. `ProjectionTourTest` runs it under `mvn test`.
+
+Both tours share `SampleServer` and `SampleCatalog`, so their numbers are directly comparable: the same 205-element
+model, the same single-operation commits. See
+[projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) for what each cache
+guarantees and why the tour asserts counts rather than durations.
 
 **The benchmarks**
 

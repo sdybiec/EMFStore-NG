@@ -7,16 +7,12 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
-import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
-import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
-import com.humanfactor.emf.repository.server.RepositoryService;
-import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
@@ -24,21 +20,13 @@ import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-import org.eclipse.emf.common.util.EList;
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.EStructuralFeature;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
 /**
@@ -81,22 +69,16 @@ public final class ReadOnlyFollowerTour {
     /** Short so the transcript does not idle; a real follower's reconcile is the staleness bound you can tolerate. */
     private static final Duration RECONCILE_EVERY = Duration.ofMillis(250);
 
-    private static final ModelElementId FEATURED = ModelElementId.fromString("b0");
+    private static final ModelElementId FEATURED = SampleCatalog.FEATURED;
     private static final String RETITLED = "The Litigators (second edition)";
     private static final String RETITLED_AGAIN = "The Litigators (third edition)";
 
     private final EmfModelMapper mapper = new EmfModelMapper();
     private final EPackage extlib;
-    private final EClass libraryClass;
-    private final EClass bookClass;
-    private final EClass writerClass;
     private long clock = 2_000; // deterministic commit timestamps; never Instant.now()
 
     public ReadOnlyFollowerTour() {
         this.extlib = mapper.loadMetamodel(mapper.newResourceSet(), ExtendedLibraryTour.ecoreUri()).get(0);
-        this.libraryClass = (EClass) extlib.getEClassifier("Library");
-        this.bookClass = (EClass) extlib.getEClassifier("Book");
-        this.writerClass = (EClass) extlib.getEClassifier("Writer");
     }
 
     public static void main(String[] args) {
@@ -134,7 +116,7 @@ public final class ReadOnlyFollowerTour {
         SessionManager sessions = new SessionManager(new InMemoryAuthenticationStrategy().addUser(USER, PASSWORD));
         AclAuthorizationStrategy acl = new AclAuthorizationStrategy();
 
-        Server server = Server.start(store, sessions, acl, 0);
+        SampleServer server = SampleServer.start(store, sessions, acl, 0, USER, PASSWORD);
         int port = server.port();
         List<ModelFollower> followers = new ArrayList<>();
         try {
@@ -203,7 +185,7 @@ public final class ReadOnlyFollowerTour {
                     + "replica still stamps " + frozenAt + " — stale, never wrong, and visibly so");
 
             // ---- Scene 6: it comes back, and the replicas catch up by themselves ------------------------------------
-            server = Server.start(store, sessions, acl, port); // same port, same data, fresh process-equivalent
+            server = SampleServer.start(store, sessions, acl, port, USER, PASSWORD); // same port, same data
             RepositoryHttpClient reconnected = server.login();
             VersionId afterSecond = new Curator(reconnected).retitle(FEATURED, RETITLED_AGAIN, "third edition");
             say("7. Repository back on the same port; curator committed " + afterSecond + " while the followers were "
@@ -246,7 +228,7 @@ public final class ReadOnlyFollowerTour {
 
     // ---- the two roles --------------------------------------------------------------------------------------------
 
-    private ModelFollower attach(String name, Server server) {
+    private ModelFollower attach(String name, SampleServer server) {
         return ModelFollower.attach(name, server.login(), PROJECT_ID, Branch.DEFAULT, RECONCILE_EVERY);
     }
 
@@ -344,53 +326,7 @@ public final class ReadOnlyFollowerTour {
 
     /** A deterministic Extended Library with {@value #BOOKS} books, big enough that "delta, not model" is visible. */
     private XMIResource buildCatalog() {
-        ResourceSet rs = mapper.newResourceSet(extlib);
-        XMIResource seed = (XMIResource) rs.createResource(URI.createURI("library-catalog.xmi"));
-
-        EObject library = create(seed, "lib", libraryClass);
-        library.eSet(feature(libraryClass, "name"), "Metropolitan Central Library");
-        seed.getContents().add(library);
-
-        EObject[] writers = new EObject[4];
-        for (int w = 0; w < writers.length; w++) {
-            writers[w] = create(seed, "w" + w, writerClass);
-            writers[w].eSet(feature(writerClass, "firstName"), "Writer");
-            writers[w].eSet(feature(writerClass, "lastName"), "Number" + w);
-            seed.getContents().add(writers[w]);
-        }
-
-        addBook(library, seed, "b0", "The Litigators", 380, writers[0]);
-        for (int b = 1; b < BOOKS; b++) {
-            addBook(library, seed, "b" + b, "Catalog Title " + b, 120 + (b % 400), writers[b % writers.length]);
-        }
-        return seed;
-    }
-
-    private void addBook(EObject library, XMIResource resource, String id, String title, int pages, EObject author) {
-        EObject book = create(resource, id, bookClass);
-        book.eSet(feature(bookClass, "title"), title);
-        book.eSet(feature(bookClass, "pages"), pages);
-        elements(library, "stock").add(book);           // containment
-        book.eSet(feature(bookClass, "author"), author); // bidirectional single ref
-    }
-
-    private EObject create(XMIResource resource, String id, EClass type) {
-        EObject o = EcoreUtil.create(type);
-        resource.setID(o, id);
-        return o;
-    }
-
-    private EStructuralFeature feature(EClass type, String name) {
-        EStructuralFeature f = type.getEStructuralFeature(name);
-        if (f == null) {
-            throw new IllegalStateException("no feature " + name + " on " + type.getName());
-        }
-        return f;
-    }
-
-    @SuppressWarnings("unchecked")
-    private EList<EObject> elements(EObject owner, String featureName) {
-        return (EList<EObject>) owner.eGet(feature(owner.eClass(), featureName));
+        return SampleCatalog.build(mapper, extlib, BOOKS);
     }
 
     private LogMessage log(String author, String comment) {
@@ -424,49 +360,5 @@ public final class ReadOnlyFollowerTour {
 
     private static void say(String line) {
         System.out.println(line);
-    }
-
-    /**
-     * A loopback Vellum server the tour can stop and restart. The {@link PersistenceProvider}, {@link SessionManager}
-     * and {@link AclAuthorizationStrategy} are passed in and outlive it, so a restart keeps the data, the logged-in
-     * sessions and the project's grants — the followers reconnect rather than re-authenticate from scratch. The
-     * notification bus, by contrast, is per-server: it is live routing state, and the new server rebuilds it as
-     * clients re-subscribe.
-     */
-    private static final class Server implements AutoCloseable {
-        private final RepositoryHttpServer server;
-        private final java.net.URI baseUri;
-
-        private Server(RepositoryHttpServer server, java.net.URI baseUri) {
-            this.server = server;
-            this.baseUri = baseUri;
-        }
-
-        static Server start(PersistenceProvider store, SessionManager sessions, AclAuthorizationStrategy acl,
-                            int port) {
-            NotificationTransport bus = new InMemoryNotificationTransport();
-            RepositoryService service = new RepositoryService(store).withNotifications(bus);
-            SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, acl);
-            RepositoryHttpServer http = new RepositoryHttpServer(secured, sessions, port)
-                    .withWorkerThreads(12) // one thread per open SSE stream, plus headroom for request traffic
-                    .withNotifications(bus)
-                    .start();
-            return new Server(http, java.net.URI.create("http://localhost:" + http.port()));
-        }
-
-        int port() {
-            return server.port();
-        }
-
-        RepositoryHttpClient login() {
-            RepositoryHttpClient client = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
-            client.login(USER, PASSWORD);
-            return client;
-        }
-
-        @Override
-        public void close() {
-            server.stop();
-        }
     }
 }

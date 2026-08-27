@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–3 built; phases 4–5 proposed ·
+**Status:** phases 1–4 built; phase 5 proposed ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -155,8 +155,9 @@ Phased, each phase independently useful:
    its place by doing the two things a hand-rolled memo gets wrong. See §"What phase 2 settled".
 3. ~~**`LiveEmfProjection`** in `repository-clientkit-emf`~~ — **built.** Option D, on `GuardedReplica`, with
    `verify()` and `samplingVerifier`. See §"What phase 3 settled".
-4. **A `ProjectionTour`** in the sample covering both end to end, with the existing benchmarks wired as regression
-   guards.
+4. ~~**A `ProjectionTour`** in the sample covering both end to end, with the existing benchmarks wired as regression
+   guards.~~ — **built.** `vellum-sdk-emf-sample`'s `ProjectionTour` runs both against one real loopback server, and
+   the regression guards turned out to be counters rather than thresholds. See §"What phase 4 settled".
 5. **Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the tool
    for deciding whether you are in the minority that needs them.
 
@@ -292,6 +293,63 @@ pre-span state.
 That is the contract working in an unexpected direction — the first implementation whose semantics differ from the
 oracle's found an unstated assumption in the oracle's fixture. Worth noting for phases 4–5: a new implementation
 failing this contract is not yet evidence that the implementation is wrong.
+
+## What phase 4 settled
+
+**The regression guards had to be counts, not times.** The phase list asked for "the existing benchmarks wired as
+regression guards", and the straightforward reading — assert a throughput floor — is the one thing the measurements
+in this repository say not to do. The numbers behind `where-the-cache-goes.html` needed per-mode forks and
+median-of-windows because throughput on a shared machine moves 80–106% between runs, and an earlier version of that
+harness produced a confident 15–25% figure that was an ordering artifact. A tour asserting "the memo must be 20×
+faster" fails on a loaded CI box and proves nothing on a quiet one.
+
+Every claim those benchmarks measure in nanoseconds has an exact integer shadow, and that is what the tour asserts:
+
+| the benchmark's claim | the tour's guard |
+|---|---|
+| a memo amortizes an O(model) query across reads | evaluations == versions read, whatever the read count |
+| invalidation costs nothing on the applier thread | a commit raises the version without raising the evaluation count |
+| option D applies rather than rebuilds | `operationsApplied() == span.size()` |
+| ...and keeps applying, rather than degrading to a rebuild | the `XMIResource` is the same object it was at cold start |
+
+The timings are still printed — 20,000 reads of a 205-element aggregate came out at 7 ms memoized against 365 ms
+unmemoized on this machine — but nothing asserts them.
+
+**Registration has a window, and the kit does not close it.** Building a projection from the replica and then
+registering it are two calls, and a span landing between them is applied to neither copy: the projection is born
+stale and stays that way. The tour closes it by doing both inside one `follower.read(...)`, since the applier takes
+the write lock to replay and therefore cannot be running:
+
+```java
+VersionKeyedMemo<Shelf> memo = follower.read(replica -> {
+    VersionKeyedMemo<Shelf> m = new VersionKeyedMemo<>(replica, ProjectionTour::shelfOf);
+    follower.register(m);
+    return m;
+});
+```
+
+That works, but it is a discipline an adopter has to know about — exactly the category of mistake `GuardedReplica`
+exists to make unexpressible. A `registerNew(Function<Project, ProjectionCache<?>>)` on `GuardedReplica` would do
+it in one call and leave no window to miss. Not built here, because it changes committed kit API on the strength of
+one sample; recorded as the phase-5 candidate it is.
+
+**`samplingVerifier` reports off both locks, which means its answer is not a snapshot.** That is the right default
+— a verification under the write lock stalls every reader for a full rebuild — but it has a consequence phase 3 did
+not state: a span landing mid-verification leaves it comparing a live model at version N+1 against a rebuild
+straddling both, so a false report is possible. The fix is not to move the sampler; it is to treat its complaint as
+a reason to investigate, and to re-check definitively under the read guard:
+
+```java
+Optional<String> definitive = follower.read(ignored -> projection.verify());
+```
+
+which costs the *applier* a little staleness and costs readers nothing. The tour uses that form for every assertion
+it makes about drift and the sampler's form only for the production-posture scene, and says so in its transcript.
+
+**The tours now share a server and a model.** `SampleServer` and `SampleCatalog` were lifted out of
+`ReadOnlyFollowerTour` so both tours bootstrap identically — "a commit costs one operation against 205 elements"
+and "the projection applied one operation instead of rebuilding 205" are the same measurement from two sides, and
+two copies of the builder would have quietly stopped being comparable.
 
 ## Still open
 
