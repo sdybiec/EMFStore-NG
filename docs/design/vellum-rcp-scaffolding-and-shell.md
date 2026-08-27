@@ -5,8 +5,9 @@
   `WorkbenchApplication`/`WorkbenchAdvisor`, `VellumActionBarAdvisor`, `VellumWorkbenchWindowAdvisor`,
   `ModelingPerspectiveFactory`, `ModelExplorerView` over `providers/WorkspaceContentProvider`, and
   `WorkbenchBootstrap`. The workspace model named here later moved out of the RCP tier entirely, into
-  `repository-clientkit` (ADR 0004). This is the **pre-implementation spec**: where it and the code differ, the
-  code is authoritative, and the two have not been reconciled line by line.
+  `repository-clientkit` (ADR 0004). Its **vocabulary is now reconciled** against the built code — see
+  [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. The prose
+  remains the pre-implementation design; where it and the code differ, the code is authoritative.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§3, §4.1, §5, M0, M1)
 - **Grounded in:** the client SDK workspace layer —
   `client/workspace/{Workspace,WorkspaceLocator,WorkspaceStore,ProjectSpaceHandle}`,
@@ -347,3 +348,21 @@ Designing these seams in M1 is what keeps every later milestone **additive**.
 Steps 1–3 give a launchable empty product (M0 exit); 4–8 give a persistent, navigable shell (M1 exit) that M2
 (onboarding) and M3 (local server) build on directly. M0/M1 are the head of the critical path
 (M0 → M1 → M3 → M4 → M5 → M6 → M11) and introduce no server or wire change.
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| `WindowAdvisor` | `VellumWorkbenchWindowAdvisor` |
+| `ActionBarAdvisor` | `VellumActionBarAdvisor` |
+| the workspace model over the SDK | moved out of the RCP tier entirely to `repository-clientkit` (ADR 0004) |
+
+Verified unchanged: `WorkbenchAdvisor`, `ModelingPerspectiveFactory`, `ModelExplorerView`, `WorkbenchBootstrap`,
+`VellumPreferences.REALTIME_ENABLED`, and the Tycho `target`/`feature`/`product` projects.

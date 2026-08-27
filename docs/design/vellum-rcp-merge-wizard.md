@@ -3,8 +3,9 @@
 - **Status:** **Spec draft, implemented since.** M6 shipped: `ui/dialogs/{MergeWizard,MergeWizardPage}` over the
   kit's `MergeSession`, wired end to end through `SyncGateway.conflicts()`/`resolveWith()`, with
   `ui/services/{WorkbenchConflictResolution,ConflictPolicyService}` added after this note for policy-driven
-  auto-resolution and `FeatureJoinDialog` for the join seam. This is the **pre-implementation spec**: where it and
-  the code differ, the code is authoritative, and the two have not been reconciled line by line.
+  auto-resolution and `FeatureJoinDialog` for the join seam. Its **vocabulary is now reconciled** against the built code — see
+  [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. The prose
+  remains the pre-implementation design; where it and the code differ, the code is authoritative.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.5, M6)
 - **Grounded in:** `client/SynchronizationController.java`, `client/workspace/{ConflictSurface,ConflictInbox,
   MergePreview}.java`, `merge/{Merger,InteractiveMergePolicy,Decision,MergeChoice,MergeResult}.java`,
@@ -239,3 +240,22 @@ sequenceDiagram
 5. **SWTBot + integration** for the mixed / all‑mine / all‑theirs / cancel matrices.
 
 Steps 1 lands before any UI (mirrors the existing `InteractiveMergeTest`); steps 2–5 are pure RCP.
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| `AbortOnHardConflict` | `merge.AbortOnHardConflictPolicy` |
+| `PreferLocal` / `PreferIncoming` | `merge.PreferLocalPolicy` / `merge.PreferIncomingPolicy` |
+| `ConflictRowVM` | **no equivalent** — the wizard renders conflicts directly in `MergeWizardPage`; there is no per-row view-model type |
+
+Verified unchanged: `MergeChoice.{ACCEPT_LOCAL,ACCEPT_INCOMING}`, `MergeResult`'s `ABORTED`/`MERGED`, and the
+`ConflictSurface`/`ConflictInbox`/`MergePreview` trio. Added after this note: `WorkbenchConflictResolution` and
+`ConflictPolicyService` (policy-driven auto-resolution) and `FeatureJoinDialog` (the join seam).

@@ -3,8 +3,9 @@
 - **Status:** **Spec draft, implemented since.** M9 shipped: the kit's `BlobService` (attach/open/replace/remove
   with a local cache and commit-time upload) under
   `ui/handlers/{Attach,OpenAttachment,ReplaceAttachment,RemoveAttachment}Handler`, plus the choose-side
-  file-conflict rendering in the Merge Wizard. This is the **pre-implementation spec**: where it and the code
-  differ, the code is authoritative, and the two have not been reconciled line by line.
+  file-conflict rendering in the Merge Wizard. Its **vocabulary is now reconciled** against the built code — see
+  [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. The prose
+  remains the pre-implementation design; where it and the code differ, the code is authoritative.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.8, M9)
 - **Grounded in:** `blob/{BlobStore,InMemoryBlobStore,FilesystemBlobStore}`, `api/BlobRef`,
   `client/…/RepositoryHttpClient.{putBlob,getBlob}`, the reserved structure (`Structure`, `NodeKind`,
@@ -185,3 +186,21 @@ Different files in the same folder (different nodes) do not conflict.
 6. **Integration + SWTBot** — the round-trip, lazy, merge, and GC matrices.
 
 Steps 1–3 are headless server/SDK (reuse the blob-store suites); 4–6 are RCP + the M6 merge hook.
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| `ProjectStructure` | `client.workspace.directory.Structure` |
+| `File` / `Folder` / `Model` node kinds | `NodeKind.{FILE,FOLDER,MODEL}` |
+
+Verified unchanged: `NodeKind.FILE` itself, `api.BlobRef`, the `blob` store family, and
+`MergeChoice.{ACCEPT_LOCAL,ACCEPT_INCOMING}` for the choose-side path. Shipped as the kit's `BlobService` plus
+`ui/handlers/{Attach,OpenAttachment,ReplaceAttachment,RemoveAttachment}Handler`.

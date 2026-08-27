@@ -14,8 +14,10 @@
   and the reusable `changetree.ChangeNodes` / `ChangeTreeLabelProvider`.
 - **Parent:** [vellum-rcp-history-browser.md](vellum-rcp-history-browser.md) (M7). That note designs the data,
   markers, lanes, compare, and element-scope; this one is strictly the **flat-table → tree** view-layer change.
-- **Grounded in (current code):**
-  - View — `com.vellum.workbench.ui/src/com/vellum/workbench/ui/HistoryBrowserView.java` (a flat `TableViewer`).
+- **Grounded in (the code as it stood when this note was written; §1 describes that starting point):**
+  - View — `com.vellum.workbench.ui/src/com/vellum/workbench/ui/HistoryBrowserView.java`, then a flat
+    `TableViewer`. **It is now the lazy `TreeViewer`** this note proposes (`SWT.VIRTUAL`, owner-drawn graph
+    column), so read the file for the current shape, not this bullet.
   - View-model — `repository-clientkit/…/clientkit/history/{HistoryModel,HistoryRow,HistoryEntry,HistoryMarker,VersionDiff,HistoryGateway}.java`.
   - Reusable lazy tree — `com.vellum.workbench.ui/…/changetree/{ChangeTree,ChangeTreeContentProvider,ChangeTreeLabelProvider}.java`.
   - Reference — EMFStore `org.eclipse.emf.emfstore.internal.client.ui.views.historybrowserview` (inspected; see §8).
@@ -40,9 +42,11 @@ rendering of a richer model.
 | A version's own changes (for expansion) | `HistoryModel.compareSingle(id) → VersionDiff.operations()` (lazy, via `changesBetween(previous, id)`) |
 | A lazy tree that renders `AbstractOperation`s | `changetree/` — `ChangeTreeContentProvider` (an `ILazyTreeContentProvider`), `ChangeTreeLabelProvider`, the element-aware renderer, the `change_*.svg` icon set, and a filter box — already used by the Commit/Update/Compare dialogs |
 
-What is **not** present: the view is a `TableViewer` with `ArrayContentProvider` and five text columns, and there is
-**no custom SWT cell-painting anywhere in `repository-rcp`** (no `SWT.PaintItem`/`MeasureItem`/`OwnerDrawLabelProvider`).
-So the branch graph is genuinely new ground; the expansion is largely assembly of existing parts.
+What was **not** present when this note was written: the view was a `TableViewer` with `ArrayContentProvider`
+and five text columns, and there was **no custom SWT cell-painting anywhere in `repository-rcp`** (no
+`SWT.PaintItem`/`MeasureItem`/`OwnerDrawLabelProvider`). So the branch graph was genuinely new ground; the
+expansion was largely assembly of existing parts. Both gaps are now closed — `HistoryBrowserView` registers
+`SWT.PaintItem`/`SWT.MeasureItem` listeners that delegate to `HistoryGraphPainter`.
 
 ## 2. Two orthogonal features
 

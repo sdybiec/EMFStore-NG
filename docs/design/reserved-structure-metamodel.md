@@ -6,8 +6,10 @@ conflict machinery (`Collision`, `OnConflict`, `AutoRename`, `DirectoryConflictR
 `FolderDeletePolicy`, `SearchQuery`/`SearchResult`) — over `emf.StructuredEmfRepository` and
 `clientkit.emf.ResourcePerModelMapper`, and is exercised end to end as scene 24 of the Golden Paths tour.
 The sketch's own names (`ProjectStructure`, `StructuredSync`, `IncrementalCheckout`) are *not* the built ones;
-read the shipped package for the current shape. This note remains the pre-implementation design and has not
-been reconciled with it line by line. · **Scope:** how a project names and hierarchically organizes the
+read the shipped package for the current shape, or
+[Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. This note
+remains the pre-implementation design; where it and the code differ, the code is
+authoritative. · **Scope:** how a project names and hierarchically organizes the
 multiple models it holds · **Related:** spec §4.1 (project graph), §14.4 (Tessera partitioning),
 §8 (conflict/merge), §6.1 (EMF mapping).
 **Validated by** `structure.ecore` + `StructureManipulationSpikeTest` (metamodel loads; create /
@@ -371,3 +373,24 @@ children)`. Cheap, because structure is just elements already in the checked-out
 3. Should `Model.metamodelNsUri` be authoritative for validation/migration routing, or derived from
    the domain root's type?
 4. Do we allow a model to sit directly under `ProjectStructure` (no folder), or force a default folder?
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| `ProjectStructure` | `client.workspace.directory.Structure` |
+| `StructuredSync`, `IncrementalCheckout` | **no equivalent** — neither name exists; the behaviours they stood for live in `DirectoryFacade` and the ordinary checkout path |
+| `Folder` / `Model` / `File` | `NodeKind.{FOLDER,MODEL,FILE}` |
+
+Verified unchanged: `Structure.STRUCTURE_ROOT` (exactly that constant), `Structure`'s feature names
+(`NAME`/`CONTAINER`/`CONTENTS`/`ROOT`/`METAMODEL_NS_URI`/`CONTENT_TYPE`/`SCHEMA_VERSION`), and both validating
+tests plus their `structure.ecore` / `catalog.ecore` fixtures. The shipped package adds collision handling this
+sketch does not describe: `Collision`, `OnConflict`, `AutoRename`, `DirectoryConflictResolver`,
+`FolderDeletePolicy`, `SearchQuery`/`SearchResult`.

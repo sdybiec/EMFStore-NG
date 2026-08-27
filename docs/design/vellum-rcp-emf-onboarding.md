@@ -4,8 +4,9 @@
   `ReflectiveModelEditor` (+ its input and action-bar contributor), `WorkbenchEditorRegistry` and
   `ModelEditorOpener` (content-type editor selection with a reflective fallback), `RegisterMetamodelHandler` /
   `WorkbenchMetamodels` / `MetamodelStartup` (the onboarding registry), `ImportModelHandler` / `NewModelHandler` /
-  `OpenModelHandler`, and the `VellumLiveResource` family. This is the **pre-implementation spec**: where it and
-  the code differ, the code is authoritative, and the two have not been reconciled line by line.
+  `OpenModelHandler`, and the `VellumLiveResource` family. Its **vocabulary is now reconciled** against the built code — see
+  [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. The prose
+  remains the pre-implementation design; where it and the code differ, the code is authoritative.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§6, M2)
 - **Grounded in:** `repository-emf` — `EmfModelMapper`, `EmfProject`, `EmfModelElement`, `EmfElementIds`,
   `NotificationChangeRecorder`, `NotificationTranslator`, `CommandStackChangeRecorder`, `StructuredEmfRepository`,
@@ -346,3 +347,21 @@ operation and Commit would report "nothing to commit."
 6. **Round-trip + suppression tests** (headless), then SWTBot.
 
 Steps 1, 3, 6 are headless SDK/adapter work (reuse `repository-emf`); 2, 4, 5 are RCP.
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| `ReflectiveEditorID` | `ModelEditorSelector.VELLUM_REFLECTIVE_EDITOR_ID` and `.EMF_REFLECTIVE_EDITOR_ID` |
+| `ProjectStructure` | `client.workspace.directory.Structure` |
+
+Verified unchanged: `ModelEditorSelector.DEFAULT_FALLBACK_EDITOR_IDS` (exactly that name),
+`ReflectiveModelEditor` + its input and action-bar contributor, `WorkbenchEditorRegistry`, `ModelEditorOpener`,
+`RegisterMetamodelHandler`/`WorkbenchMetamodels`/`MetamodelStartup`, and the `VellumLiveResource` family.

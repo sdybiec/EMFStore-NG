@@ -2,10 +2,12 @@
 
 **Status:** **assessment / roadmap — since executed.** This note identified the gaps; the work it prioritised
 was then done and tracked in
-[production-readiness-checklist.md](production-readiness-checklist.md), which now stands at **56 of 56 items
-complete** (one downgraded to partial by the audit sweep — the container build; see its entry). Read this note
-for *why* each capability was judged P0/P1/P2 and the two deep-dives on the sharpest risks; read the checklist
-for current state. The "not built" this line used to carry described the day it was written. · **Scope:** what administrative and operational
+[production-readiness-checklist.md](production-readiness-checklist.md): **all 18 tracked items done**, and of
+the 57 acceptance criteria beneath them **56 are complete and one is partial** — the container build, which the
+audit sweep downgraded from `[x]`; see its entry under PROD-18. Read this note for *why* each capability was
+judged P0/P1/P2 and the two deep-dives on the sharpest risks; read the checklist for current state. The "not
+built" this line used to carry described the day it was written. See
+[Reconciled against the code](#reconciled-against-the-code) for the item-by-item map. · **Scope:** what administrative and operational
 capability Vellum still needs to run as a production service, prioritized P0/P1/P2, with have-vs-need per
 item and two deep-dives on the sharpest risks · **Related:** the persistence, history-audit, real-time
 pub/sub, and admin-UI design notes; spec §12–§14.
@@ -156,3 +158,30 @@ P2  (scale + governance)
 the **blob-format** and **schema-migration** risks first (they gate every release), add the basic
 survivability plumbing (logging, health/drain, backup-DR, config/secrets), then day-2 ops. The admin UI is
 real work but it is the last mile — it rides on the admin API these P0/P1 items build out.
+
+
+## Reconciled against the code
+
+The Status line records that this note is the **assessment that set the roadmap**, and that current state
+lives in the checklist. This section is that reconciliation. Unlike the sibling design notes, this one
+proposes no vocabulary of its own — a sweep of every type name it cites found **no name that the code does not
+still carry**, because the note was written against the code that already existed and named only what it
+found. What it *predicted* was capability, and that is what the checklist tracks item by item.
+
+So the reconciliation is a pointer plus one correction:
+
+| This note's P0/P1/P2 line | Where it landed |
+|---|---|
+| versioned blob format behind `VersionCodec` | `server/codec/{VersionCodec,JavaSerializationVersionCodec}` — PROD-01 |
+| versioned DB schema migrations | `server/persistence/SchemaMigrator` — PROD-02 |
+| structured logging + correlation ids | `logging/CorrelationContext` (**not** a `CorrelationId` type) — PROD-03 |
+| tracing | `tracing/{TraceContext,SpanContext}` — PROD-07 |
+| retention execution + orphan GC | `admin/retention/RetentionPolicy` — PROD-09 |
+| WORM / legal-hold | `governance/WormAuditLog` — PROD-16 |
+| admin job orchestration | `api/admin/Job` — PROD-11 |
+| key DR | `crypto/TenantKeyring` — PROD-05 |
+
+The one item this note's "bottom line" would still get wrong today is **deploy artifacts**: PROD-18 shipped
+the OpenAPI spec, Helm chart and image *recipe*, but `deploy/Dockerfile` cannot build the current reactor
+layout, so that criterion stands at `[~]`, not `[x]`. Everything else in the P0/P1 survivability list is
+built and referenced from the checklist entry that claims it.

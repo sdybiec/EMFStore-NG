@@ -4,8 +4,10 @@
 `client/{ProjectSpace,PendingLog,DurablePendingLog}` + `client/workspace/{Workspace,WorkspaceStore,
 FilesystemWorkspaceStore,WorkspaceSdk}`, and again for the browser under ADR 0015 (`@vellum/client` over
 OPFS/IndexedDB in a worker, with its own `PendingLogStore`) — the two pinned to each other by the merge-parity
-corpus and the Tier WA/WB/WC torture harnesses. This note remains the pre-implementation spec; where it and
-the code differ the code wins, and the two have not been reconciled line by line. · **Scope:** the client-side offline workspace that manages
+corpus and the Tier WA/WB/WC torture harnesses. Its **vocabulary is now reconciled** against the built code —
+see [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. This
+note remains the pre-implementation spec; where it and the code differ the code
+wins. · **Scope:** the client-side offline workspace that manages
 project spaces, server connections, user sessions, offline project data, and the folder
 overlay for a Vellum model repository.
 **Grounded in:** the existing `client/` Core SDK (`ProjectSpace`,
@@ -1744,3 +1746,27 @@ Reused throughout and **not** re-listed: `ProjectSpace`, `SynchronizationControl
 ---
 
 *End of specification.*
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| `ProjectStructure` | `client.workspace.directory.Structure` |
+| `StructureNode` | `client.workspace.directory.DirNode` |
+| `FOLDER` / `MODEL` node kinds | `NodeKind.{FOLDER,MODEL}` (plus `FILE`, added later) |
+
+`Offline`, `Dirty`, `CatchingUp` and the other lifecycle words in this spec are **prose state names**, not
+types — no class or enum carries them, and none is needed: the conditions they describe are read from
+`ProjectSpace.hasUncommittedChanges()`, the pending log, and `ConnectivityMonitor`.
+
+Verified unchanged: `ProjectSpace`, `PendingLog`, `DurablePendingLog`, `Workspace`, `WorkspaceStore`,
+`FilesystemWorkspaceStore`, `WorkspaceSdk`, and the `ACCEPT_LOCAL`/`ACCEPT_INCOMING`/`ABORT` merge vocabulary.
+The browser realisation of this same spec (ADR 0015) uses its own names — `@vellum/client`, `PendingLogStore`,
+`WorkspaceHost` — and is pinned to the Java line by the merge-parity corpus rather than by shared identifiers.

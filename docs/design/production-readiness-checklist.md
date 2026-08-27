@@ -6,7 +6,9 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
 > risks and are deep-dived in the assessment note. **All 18 production-readiness items (P0 + P1 + P2) are
-> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed.
+> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed. Of the 57 acceptance
+> criteria beneath them, 56 are `[x]` and one is `[~]`: the reproducible/container build under PROD-18, which
+> the audit sweep downgraded because `deploy/Dockerfile` cannot build the current reactor layout.
 
 **Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.

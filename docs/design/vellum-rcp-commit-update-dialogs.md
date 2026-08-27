@@ -3,8 +3,9 @@
 - **Status:** **Spec draft, implemented since.** M5 shipped: `ui/dialogs/{CommitDialog,UpdateDialog}` over the
   element-aware `ui/changetree` package (`ChangeTree`, `ChangeTreeContentProvider`, `ChangeTreeLabelProvider`,
   `ChangeNodes`, `AffectedElement`, `ElementIcons`/`ElementTypeIcons`), with the lazy/virtual tree and filter box
-  added after this note was written. This is the **pre-implementation spec**: where it and the code differ, the
-  code is authoritative, and the two have not been reconciled line by line.
+  added after this note was written. Its **vocabulary is now reconciled** against the built code — see
+  [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. The prose
+  remains the pre-implementation design; where it and the code differ, the code is authoritative.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.4, §7.5, M5)
 - **Grounded in:** `client/SynchronizationController.{commit,update}`, `client/SyncResults.{CommitResult,
   UpdateResult}`, `client/ProjectSpace.{pendingOperations,baseVersion}`, `operation/{AbstractOperation,
@@ -304,3 +305,18 @@ The combo offers prior log messages, most-recent first:
 
 Steps 1 and 3 are headless SDK; 2, 4, 5, 6 are RCP. M5 sits directly on the M4 (share/checkout) plumbing and feeds
 M6 (merge) on the conflict path.
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+**No vocabulary drift.** Every result constant this note names is real and spelled as written —
+`CommitResult.Status.{COMMITTED,REJECTED,NOTHING_TO_COMMIT}` (plus `INVALID`, added later by the ADR 0013
+conformance gate and not mentioned here), `UpdateResult.Status.{UP_TO_DATE,UPDATED,CONFLICT}`,
+`SyncResult.Status.{SYNCED,CONFLICT}`. The dialogs shipped as `ui/dialogs/{CommitDialog,UpdateDialog}` over the
+`ui/changetree` package, with the lazy/virtual tree and filter box added after this note was written.

@@ -4,8 +4,9 @@
   carries `WorkbenchApplication`, `WorkbenchAdvisor`, `VellumActionBarAdvisor`, `VellumWorkbenchWindowAdvisor`, and
   `ModelingPerspectiveFactory`, over the `com.vellum.workbench.{ui,emf,dev,minimal,tests}` bundles and the Tycho
   `feature`/`product`/`target` projects. The per-milestone drill-downs linked from the index carry the current
-  state of each milestone. This note remains the **pre-implementation spec**: where it and the code differ, the
-  code is authoritative, and the two have not been reconciled line by line.
+  state of each milestone. Its **vocabulary is now reconciled** against the built code — see
+  [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. The prose
+  remains the pre-implementation design; where it and the code differ, the code is authoritative.
 - **Module:** `repository-rcp` (a Tycho/OSGi module in this reactor)
 - **Audience:** Vellum maintainers, RCP contributors
 - **Related:** [ADR 0001](../adr/0001-repository-module-split.md) (client/server/emf module split this app consumes),
@@ -600,3 +601,22 @@ prerequisites.
 > **Detailed drill-down for M11:** [vellum-rcp-packaging-and-tests.md](vellum-rcp-packaging-and-tests.md) (Tycho
 > only on `repository-rcp`, p2-wrapping client+emf, cross-platform product + bundled server dist, the four-tier
 > unit/integration/SWTBot/end-to-end test matrix, and the `ci`-profile extension for product SBOM + reproducibility).
+
+
+## Reconciled against the code
+
+The Status line above records that this note is the **pre-implementation spec** and that the code is
+authoritative where the two differ. This section is that reconciliation, done the cheap and durable way: rather
+than rewrite a design document into a description of its own outcome, it maps the **sketch vocabulary below to
+the built vocabulary**, so a reader who greps a name from this note lands on the type that actually exists.
+Everything not listed was checked and matches.
+
+| In this note | Built as |
+|---|---|
+| project states `LOCAL` / `SHARED` / `CHECKED_OUT` | `clientkit.ProjectState` (kit-side, not on the handle) |
+| `File` / `Folder` / `Model` node kinds | `client.workspace.directory.NodeKind.{FILE,FOLDER,MODEL}` |
+| `ProjectHandle` | `client.workspace.ProjectSpaceHandle` |
+
+Verified unchanged: the `CONFLICT`/`UPDATED` result constants (`SyncResults.UpdateResult.Status`), the bundle
+and feature layout of §3, and the M0–M11 milestone set — each milestone's own drill-down carries its build
+state, and all eleven were corrected in the audit sweep.

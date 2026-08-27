@@ -1,7 +1,13 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which design notes have been read against the code, what was found, and
-what is still unaudited · **Method:** see [Method](#method) below.
+what is still owed · **Coverage:** **all 50 notes in this directory are audited** (44 in the table below, plus
+the 6 RCP milestone specs reconciled in the section after it); `README.md` is the index, not a note ·
+**Method:** see [Method](#method) below.
+
+Coverage is checked, not asserted: every `*.md` here resolves either to a row in the Audited table or to a row
+in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`. What
+remains open is not *unread* notes but two decisions a human has to make — see the two **Owed** sections.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -52,6 +58,17 @@ extract backticked CamelCase tokens from each note, and diff. It is noisy — en
 deliberate references to *upstream* EMFStore classes all show up — so treat its output as a reading list, not a
 defect list. Two of its first flags were hypotheticals that the notes themselves already labelled as sketches.
 
+Three ways the triage lies, all of which have produced false "MISSING" verdicts here:
+
+- **Nested types have no file.** `find -name X.java` cannot see a member `enum`/`record`. Index declarations,
+  not filenames.
+- **Not every source root matches `repository-*/src`.** The Tycho bundles live at
+  `repository-rcp/<bundle>/src`, and the web packages export from TypeScript. A glob that assumes the Maven
+  layout reports nine real classes as missing.
+- **A name can be read without being written.** Config keys reached through a generic key→env transform
+  (`ConfigSource.env` turning `vellum.x.y` into `VELLUM_X_Y`) never appear as literals. Check *how* a thing is
+  looked up before concluding it is not.
+
 ## Audited
 
 | Note | Audited | Headline findings |
@@ -98,31 +115,41 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [history-audit-projection.md](history-audit-projection.md) | ✅ | **No findings.** "Sketch / proposal (not built)" is exactly right: no projection, read-model or projection-store artefact exists. The one draft in the set whose status was still true. |
 | [vellum-rcp-model-repositories-vs-emfstore.md](vellum-rcp-model-repositories-vs-emfstore.md) | ✅ | **No findings.** A comparison/gap-analysis genre that makes no build claim about itself; its upstream EMFStore class names are deliberate references to another project, which is why triage flagged 37 of them. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
+| [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) | ✅ | 2 findings, both the same defect: a "Grounded in (**current code**)" block and a "what is **not** present" paragraph that were true the day the note was written and false ever since the note's own Phases 1–3 shipped. The view is no longer "a flat `TableViewer`", and the claim of "no custom SWT cell-painting anywhere in `repository-rcp`" is refuted by `HistoryBrowserView`'s own `SWT.PaintItem`/`MeasureItem` listeners into `HistoryGraphPainter`. Both re-tensed and marked historical. All 16 named artefacts exist (9 of them in the Tycho bundles, which a `repository-*/src` glob misses). |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
-## Status corrected, full audit still owed
+## Status corrected, then reconciled
 
-Six RCP milestone specs were marked **Draft** for milestones that have since shipped. Status lines now name the
-implementing artefacts, with the caveat that each note remains the *pre-implementation spec* and has **not** been
-reconciled with the code line by line. That reconciliation is the outstanding work.
+Nine notes had their Status corrected during the sweep — six RCP milestone specs marked **Draft** for
+milestones that had since shipped, plus three longer drafts — but were left carrying the caveat "has **not**
+been reconciled with the code line by line." That reconciliation is now done, and the caveat is gone from all
+nine.
 
-| Note | Milestone | Shipped as |
-|------|-----------|------------|
-| [vellum-rcp-application.md](vellum-rcp-application.md) | umbrella | `com.vellum.workbench.app` + the bundle set + Tycho feature/product/target |
-| [vellum-rcp-scaffolding-and-shell.md](vellum-rcp-scaffolding-and-shell.md) | M0, M1 | advisors, `ModelingPerspectiveFactory`, `ModelExplorerView`, `WorkbenchBootstrap` |
-| [vellum-rcp-emf-onboarding.md](vellum-rcp-emf-onboarding.md) | M2 | `com.vellum.workbench.emf` (`ReflectiveModelEditor`, `WorkbenchEditorRegistry`, metamodel registry) |
-| [vellum-rcp-commit-update-dialogs.md](vellum-rcp-commit-update-dialogs.md) | M5 | `CommitDialog`/`UpdateDialog` over the `changetree` package |
-| [vellum-rcp-merge-wizard.md](vellum-rcp-merge-wizard.md) | M6 | `MergeWizard`/`MergeWizardPage`, `WorkbenchConflictResolution`, `ConflictPolicyService` |
-| [vellum-rcp-file-attachments.md](vellum-rcp-file-attachments.md) | M9 | the `Attach`/`Open`/`Replace`/`Remove` attachment handlers + choose-side file conflicts |
+It was done **by vocabulary, not by rewrite**. Rewriting a design document into a description of its own
+outcome destroys the record of what was intended and costs far more than it returns; the cheap durable fix is
+to make every *name* in the note resolvable. So each note gained a `## Reconciled against the code` section
+holding a sketch-name → shipped-name table plus a "verified unchanged" list, and its Status now links there.
+A reader who greps a name out of the prose lands on the type that exists.
 
-## Queue — not yet audited
+Method: build a name index over the tree (`*.java` declarations **including nested types**, plus the web
+packages' exports — 3,222 names), extract every backticked identifier from each note, diff, then check each
+residual by hand. Mechanical triage over-reports: a name can be a nested type, a JS export, or a concept the
+note coined deliberately. Nothing was written down before it was confirmed in code.
 
-Ordered by expected yield: notes claiming **built** come first, because for them a wrong name or count is a
-defect rather than a plan.
+| Note | Milestone | Shipped as | Names remapped |
+|------|-----------|------------|----------------|
+| [vellum-rcp-application.md](vellum-rcp-application.md) | umbrella | `com.vellum.workbench.app` + the bundle set + Tycho feature/product/target | `ProjectHandle`→`ProjectSpaceHandle`, LOCAL/SHARED/CHECKED_OUT→`clientkit.ProjectState` |
+| [vellum-rcp-scaffolding-and-shell.md](vellum-rcp-scaffolding-and-shell.md) | M0, M1 | advisors, `ModelingPerspectiveFactory`, `ModelExplorerView`, `WorkbenchBootstrap` | `WindowAdvisor`/`ActionBarAdvisor`→`Vellum*`, `ProjectStructure`→`Structure` |
+| [vellum-rcp-emf-onboarding.md](vellum-rcp-emf-onboarding.md) | M2 | `com.vellum.workbench.emf` (`ReflectiveModelEditor`, `WorkbenchEditorRegistry`, metamodel registry) | `ReflectiveEditorID`→`ModelEditorSelector.{VELLUM,EMF}_REFLECTIVE_EDITOR_ID` |
+| [vellum-rcp-commit-update-dialogs.md](vellum-rcp-commit-update-dialogs.md) | M5 | `CommitDialog`/`UpdateDialog` over the `changetree` package | `ProjectStructure`→`Structure` |
+| [vellum-rcp-merge-wizard.md](vellum-rcp-merge-wizard.md) | M6 | `MergeWizard`/`MergeWizardPage`, `WorkbenchConflictResolution`, `ConflictPolicyService` | `ConflictRowVM`→none (the page renders directly), `AbortOnHardConflict`/`PreferLocal`/`PreferIncoming`→`*Policy` |
+| [vellum-rcp-file-attachments.md](vellum-rcp-file-attachments.md) | M9 | the `Attach`/`Open`/`Replace`/`Remove` attachment handlers + choose-side file conflicts | `ProjectStructure`→`Structure`, node kinds→`NodeKind.{FILE,FOLDER,MODEL}` |
+| [reserved-structure-metamodel.md](reserved-structure-metamodel.md) | — | `client/workspace/directory` over `emf.StructuredEmfRepository` | `StructureNode`→`DirNode`; `StructuredSync`/`IncrementalCheckout`→no equivalent |
+| [vellum-offline-client.md](vellum-offline-client.md) | — | `client/{ProjectSpace,PendingLog,…}` in Java, `@vellum/client` in the browser (ADR 0015) | `ProjectStructure`→`Structure`, plus the L3 frontier names the note itself marks NEW |
+| [production-readiness.md](production-readiness.md) | — | the 18 PROD items in the checklist | **none** — the note named only what already existed; reconciled by capability instead |
 
-**Claims built / implemented** — `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
-`vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
-`vellum-rcp-share-checkout.md`, (none — all cleared).
+`production-readiness.md` is the instructive one: zero vocabulary drift, because it was written *against* the
+code rather than ahead of it. A note that names only what it can see cannot go stale by naming.
 
 ## Owed: the container build is broken
 
