@@ -1,6 +1,9 @@
 # An offline multi-user torture / stress test harness
 
-**Status:** design note + **Tier-A skeleton prototyped and green.** This records the options and the seams a
+**Status:** design note + **built well past the first tier.** Tier A is green, and so are **Tier B** (the EMF
+driver), **Tier C** (the HTTP substrate over a loopback Jetty server) and **Tier D** (the JDBC fleet) — each
+recorded in its own realization section below, alongside the shrinker, the adversarial axes and the extra oracle
+layers. §Prototype status describes the Tier-A spine only, and is the *first* tier rather than the last. This records the options and the seams a
 harness stands on. Its whole substrate already exists as headless, injectable pieces (the offline-first client
 runtime, the operation algebra, the conflict/merge engine, the in-process server), and several existing tests are
 two-thirds of the way there ([`ConcurrencyInvariantTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/server/ConcurrencyInvariantTest.java),

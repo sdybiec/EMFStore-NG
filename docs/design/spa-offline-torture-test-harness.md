@@ -1,6 +1,11 @@
 # Torturing the SPA client — applying the offline harness to the browser tier
 
-**Status:** design note + **Tier-WA spine prototyped and green.** This records the options and considerations for
+**Status:** design note + **all three browser tiers built.** Tier WA (Node, deterministic) is green, and so are
+**Tier WB** (`e2e/run-wb.mjs` — N actors in isolated Chromium contexts over real OPFS / IndexedDB / workers /
+Web Locks against a live server) and **Tier WC** (`e2e/run-wc.mjs` — each user in a *separate* Chromium process,
+sharing nothing but the server). Both cite this note's build order as what they implement. §Prototype status and
+the build order below describe WA only and still speak of WB/WC in the future tense; they are the plan as
+written, not the current state. This records the options and considerations for
 applying the Java [offline multi-user torture / stress harness](offline-torture-test-harness.md) to the **browser (SPA)
 client tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md), written against the shape the Java
 harness already has. The recommended first tier is **built** — see [§Prototype status](#prototype-status).
@@ -52,7 +57,7 @@ bug** — exactly the new surface. That is "parity, at torture scale, through th
 - **The live E2E** (`vellum-client-web/e2e/run-live-loop.mjs`) is a **one-actor Tier-WB skeleton**: the transpiled engine
   in a real Web Worker over real OPFS + IndexedDB, sharing / checking out / committing (buffered **and** forced NDJSON
   `commit-stream`) against a live `vellum-server`, and recovering an uncommitted edit across a worker restart — 12/12
-  checks in headless Chromium. Scaling it to N actors is Tier WB.
+  checks in headless Chromium. **Scaling it to N actors is done** — that is `e2e/run-wb.mjs`.
 - **The browser actor surface already exists.** [`WorkspaceFacade`](../../vellum-client-web/src/runtime/facade.ts) is a
   ready-made `ClientActor` equivalent: `edit([ops])` takes the exact `WireCodec.encodeOp` neutral op shape the Java
   neutral recorder emits (the E2E's `titleOp` *is* that shape), and `commit` / `update` / `sync` / `conflicts` /
@@ -166,9 +171,11 @@ terminate / tab reload / OPFS-handle loss).
 2. **Tier WA first** — N `WorkspaceHost` actors in Node over Memory stores + a fake endpoint + the logical scheduler +
    the differential-vs-Java oracle. Deterministic, fast, CI-friendly; the highest bug-yield-per-line for browser **host**
    code (a bad reopen, a lost pending op, a store-flush ordering slip).
-3. **Then Tier WB** — the live E2E scaled to N actors over real OPFS / IndexedDB / workers with worker-restart crash;
-   the browser-substrate soak, gated. Add the browser-only invariants here (they need real stores).
-4. **Then Tier WC** — multi-browser vs one live server, the true multi-user soak, slowest, gated.
+3. ~~**Then Tier WB**~~ — **built** (`e2e/run-wb.mjs`): the live E2E scaled to N actors over real OPFS /
+   IndexedDB / workers with worker-restart crash; the browser-substrate soak, gated, carrying the browser-only
+   invariants that need real stores (the multi-tab single-writer lock among them).
+4. ~~**Then Tier WC**~~ — **built** (`e2e/run-wc.mjs`): each user in its own Chromium process against one live
+   server, sharing nothing else — genuine OS-level concurrency, slowest, gated.
 5. **Keep shrinking in WA / Java.** A failing WB / WC soak can't easily persist-and-shrink in-process; capture its seed +
    plan JSON and re-run the *same plan* in Tier WA (or the Java harness) to shrink deterministically. The shared-workload
    design (step 1) is what makes this work.
