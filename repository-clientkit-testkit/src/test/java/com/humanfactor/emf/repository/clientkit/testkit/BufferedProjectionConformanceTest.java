@@ -23,8 +23,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * short-circuited by deriving on the test thread.
  *
  * <p>What the contract therefore covers is the derivation; what it does not cover is the scheduling. That half is
- * pinned by {@link BufferedProjectionTest} — the coalescing count, the re-arm, and the value served before the
- * refresh lands.
+ * {@link BufferedProjectionContract} — the coalescing count, the re-arm, and the value served before the refresh
+ * lands — which this class's sibling {@link BufferedProjectionSchedulingConformanceTest} runs against the same
+ * implementation. Passing only this one means the value is eventually right, which option C also manages.
  */
 class BufferedProjectionConformanceTest extends ProjectionCacheContract<List<String>> {
 

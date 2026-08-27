@@ -905,25 +905,66 @@ Shelf answer = replica.readProjection(shelf);   <span class="cm">// evaluated on
             in a burst cost one rebuild, and an idle projection rebuilds never — which a timer cannot express.</p>
         </div>
 
-<pre><span class="cm">// Guava: asynchronous refresh — the old projection keeps serving while the new one builds.</span>
-<span class="cm">// This IS the double buffering, with single-flight included.</span>
-LoadingCache&lt;VersionId, XMIResource&gt; projection = CacheBuilder.newBuilder()
-    .maximumSize(2)
+<div class="warn">
+          <h4>The obvious Guava shape does not build F — measured</h4>
+          <p>Keying a <code>LoadingCache</code> by <code>VersionId</code> and leaning on
+            <code>refreshAfterWrite</code> looks exactly right and is exactly wrong. <strong>A version advance
+            produces a new key, and a new key is a cache miss</strong>, so the reader calls <code>load</code> and
+            blocks for the whole derivation. <code>refreshAfterWrite</code> only refreshes a key that already
+            exists and is accessed again — which means a <em>single-key</em> cache, not a version-keyed one.</p>
+          <p>Transcribed literally against a 300&nbsp;ms derivation, the read after an advance blocked
+            300&nbsp;ms. That is option C with extra machinery: the guarantee F exists for, gone, in code that
+            reads as though it were free. The corrected shape is below.</p>
+        </div>
+
+<pre><span class="cm">// Guava: asynchronous refresh — the old value keeps serving while the new one builds.</span>
+<span class="cm">// ONE key. The version travels in the value, not in the key: a version-keyed cache</span>
+<span class="cm">// turns every advance into a miss, and a miss blocks.</span>
+<span class="kw">record</span> Published(XMIResource value, VersionId at) {}   <span class="cm">// swapped as a unit, so no reader tears</span>
+
+LoadingCache&lt;String, Published&gt; projection = CacheBuilder.newBuilder()
     .refreshAfterWrite(staleness)          <span class="cm">// the knob the application sets</span>
     .build(<span class="kw">new</span> CacheLoader&lt;&gt;() {
-        <span class="kw">public</span> XMIResource load(VersionId at)            { <span class="kw">return</span> rebuild(at); }
-        <span class="kw">public</span> ListenableFuture&lt;XMIResource&gt; reload(VersionId at, XMIResource old) {
-            <span class="kw">return</span> executor.submit(() -&gt; rebuild(at));  <span class="cm">// old stays readable throughout</span>
+        <span class="kw">public</span> Published load(String key)                  { <span class="kw">return</span> derive(); }
+        <span class="kw">public</span> ListenableFuture&lt;Published&gt; reload(String key, Published old) {
+            <span class="kw">return</span> executor.submit(() -&gt; derive());     <span class="cm">// old stays readable throughout</span>
         }
     });
 
-XMIResource forReading = projection.get(follower.version());</pre>
+<span class="cm">// derive() reads the replica UNDER THE GUARD and stamps the version it read at —</span>
+<span class="cm">// a derivation racing the applier sees a half-applied model.</span>
+Published derive() { <span class="kw">return</span> guard.read(m -&gt; <span class="kw">new</span> Published(rebuild(m), follower.version())); }
+
+Published serving = projection.getUnchecked("the-projection");
+XMIResource forReading = serving.value();      <span class="cm">// version() is serving.at(), NOT follower.version()</span></pre>
 
         <p><strong>This one ships now too</strong>, as <code>BufferedProjection</code> (neutral) and
-          <code>BufferedEmfProjection</code> (typed). The Guava sketch above remains a perfectly good way to build
-          it if you already depend on Guava; the shipped version differs in debouncing on the <em>version
-          advance</em> rather than on access, so an idle projection rebuilds never and a burst of ten commits costs
-          one derivation — with <code>Stats.coalesced()</code> counting the nine that folded in.</p>
+          <code>BufferedEmfProjection</code> (typed). Even corrected, the Guava shape is a starting point rather
+          than a finished F — Guava debounces on <em>access</em>, and F debounces on the <em>version advance</em>,
+          which is a difference in behaviour and not only in wiring: an idle projection rebuilds never, and a
+          burst of ten commits costs one derivation with <code>Stats.coalesced()</code> counting the nine that
+          folded in. Guava has no "the input changed" hook, so <code>onAdvanced</code> has to arm the rebuild
+          itself.</p>
+
+        <div class="note">
+          <h4>If you build F on Guava: what the library gives you, and what it does not</h4>
+          <table>
+            <tr><th>Property</th><th>Guava</th><th>You add</th></tr>
+            <tr><td>Reader never blocks across an advance</td><td>only with a single key</td><td>drop <code>VersionId</code> as the key; stamp it into the value</td></tr>
+            <tr><td>Debounce on the version advance</td><td>no — refresh is access-triggered</td><td><code>onAdvanced</code> arms the rebuild</td></tr>
+            <tr><td>Idle ⇒ never derives</td><td>yes</td><td>—</td></tr>
+            <tr><td><code>version()</code> is what is <em>published</em></td><td>no</td><td>publish <code>(value, version)</code> as one unit</td></tr>
+            <tr><td>Derivation under the replica's read guard</td><td>no</td><td>the loader must take the guard</td></tr>
+            <tr><td>Coalesced / failed counters</td><td>no</td><td>the failed counter is the only signal a permanently failing deriver gives</td></tr>
+            <tr><td>Re-arm when the replica moved during a refresh</td><td>no</td><td>otherwise a commit landing mid-rebuild is invisible until the next one</td></tr>
+          </table>
+          <p><strong>You do not have to take that table on trust.</strong> Extend
+            <code>BufferedProjectionContract</code> in <code>repository-clientkit-testkit</code>: supply
+            construction, a bounded wait, and the three counters, and it asks the question this page could not
+            — <em>did I build F, or did I build C without noticing?</em> The version-keyed sketch above fails five
+            of its six cases, the first with <code>expected &lt;v1-value&gt; but was &lt;v2-value&gt;</code>. <code>ProjectionCacheContract</code> is the other half and passes it
+            completely, which is the point: correctness of the value cannot tell F from C.</p>
+        </div>
 
         <p><strong>Alarm on <code>Stats.failed()</code>.</strong> A derivation that throws in the background is
           counted, not fatal: the last good value goes on serving and the re-arm retries, so a transient failure

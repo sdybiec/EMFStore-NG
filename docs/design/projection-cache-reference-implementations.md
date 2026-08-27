@@ -715,6 +715,61 @@ under whatever load CI has that day. The winner now holds the deriver open until
 `BLOCKED` on the monitor — the same thread-state technique §"What phase 5 settled" praises in the `registerNew`
 test — and fails with a count if they never arrive. It is also forty times faster.
 
+## The fourth audit — the option page's Guava sketch does not build F
+
+Prompted by a question rather than by a sweep: *if a developer built F on Guava instead, what guidance would
+they need?* Answering it required checking whether the page's Guava sketch works, and it does not.
+
+**What the sketch says.** The F card carries a `LoadingCache<VersionId, XMIResource>` with `maximumSize(2)` and
+`refreshAfterWrite(staleness)`, an async `reload`, and the comment *"This IS the double buffering, with
+single-flight included."*
+
+**What it does.** `refreshAfterWrite` only refreshes a key that **already exists and is accessed again**. A
+version advance produces a *new key*, and a new key is a cache miss — so `get(follower.version())` calls `load`
+and blocks for the whole derivation. Guava 33.4.0, a 300 ms derivation, measured:
+
+```
+first read at v7      -> projection@v7   blocked 354 ms   (a cold miss must block; expected)
+read after advance→v8 -> projection@v8   blocked 300 ms   ← F's guarantee, absent
+single-key, stale read -> projection@v7   blocked  11 ms   (serves old, refreshes behind it)
+```
+
+The version-keyed shape is **option C with extra machinery**. `refreshAfterWrite` earns its keep only in a
+single-key cache, with the version travelling in the *value*.
+
+**Why nothing caught it.** The derivation contract cannot: a cache that blocks the reader on every advance
+satisfies `ProjectionCacheContract` completely, because what it eventually publishes is correct. The assertions
+that *would* have caught it — serve the finished value across an advance, coalesce a burst, re-arm behind, count
+a background failure — existed, and were sitting in `BufferedProjectionTest`, a package-private unit test of one
+class. **The gap was not missing knowledge; it was knowledge scoped to the wrong artefact.** An adopter had the
+seam, the derivation contract, and no way to ask the only question that matters: *did I build F, or did I build
+C without noticing?*
+
+**The fix, in two parts.**
+
+`BufferedProjectionContract` is now published in `repository-clientkit-testkit` beside the derivation contract:
+six cases, expressed through four hooks (construction, a bounded wait, three counters, close), so a Guava,
+Caffeine or hand-rolled F can run them. `BufferedProjectionTest` keeps only what is genuinely specific to the
+shipped class — `refreshNow()` and `GuardedReplica` registration — and the six moved rather than being
+duplicated. The counters are in the contract deliberately: `coalesced()` is the only number that says whether
+the staleness bound does anything, and `failed()` is the only signal a permanently failing deriver gives.
+
+The card now carries the corrected single-key sketch, a seven-row table of what Guava provides versus what an
+implementer must add, and a pointer at the contract.
+
+**The contract was validated against the defect, not just against the fix.** The published sketch, transcribed
+literally as a `ProjectionCache` and run against the new contract, **fails five of its six cases** — the first
+with `expected <v1-value> but was <v2-value>`, and the re-arm case with *"the refresh must have started on a
+background thread — if it did not, the deriver ran on the advancing thread and this implementation is not
+buffering at all."* Guava was added as a test dependency for that run and removed afterwards; the repository
+keeps its zero third-party runtime dependencies, and the contract asserts through the seam, not through Guava.
+
+**The lesson, which is not about Guava.** This note has said since phase 1 that F's value is what it does
+*before* it settles. It shipped a contract that measures after. The two halves were both written, both correct,
+and only one of them published — so the page could carry a sketch that contradicts the design for as long as
+nobody transcribed it. *A property worth designing for is worth publishing a contract for; a property pinned
+only in a unit test is advice, and advice does not survive being reimplemented elsewhere.*
+
 ## Still open
 
 - **Does the browser tier want any of this?** *Narrower than it was.* The seam is clean — `ProjectionCache` names
