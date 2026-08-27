@@ -387,7 +387,14 @@ Read against `vellum-sdk-emf-goldenpaths-sample` per the [audit ledger](design-n
 **29**. Every scene from 20 to 29 — pessimistic locking, the SDK extension it motivated, repository
 administration, local-server adoption, the directory hierarchy, export/import bundles, the metamodel catalog,
 multi-server workspaces, presence richness, and `previewUpdate` — is documented *in this note's own body*, at
-length, with the design rationale for each. Only the count in the Status line was left behind.
+length, with the design rationale for each.
+
+Sharper than a lag: **the note disagreed with itself.** Seventy lines below the Status line, the Realized
+section opens "**Twenty-nine asserted scenes**". One document, two counts, spelled differently enough that no
+search for `19` would surface the pair. This is the third self-contradicting count in the sweep — after
+`transport-package-structure.md`'s 5-vs-6-vs-9 and `server-package-structure.md`'s five-vs-six — and the
+pattern is now firm enough to state as a rule: **a quantity written in two places will eventually disagree,
+and writing one of them in words hides the disagreement from the grep that would have caught it.**
 
 That is worth separating from the other count defects in this sweep. In `server-package-structure.md` and
 `reservation-conflict-detection.md` the body had gone stale and the reader was misled about the substance.
