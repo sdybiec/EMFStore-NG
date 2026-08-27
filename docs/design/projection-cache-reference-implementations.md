@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–5 built ·
+**Status:** phases 1–5 built; options A–F shipped, D+F documented ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -446,12 +446,9 @@ adopter nothing. Otherwise it is an `IncrementalProjection` folding into a back 
 the work for it.
 
 **F copies nothing.** It *re-derives*, which is what the generic deriver already does — so the argument above does
-not apply to it, and the earlier draft's claim that it did was simply false. F's missing pieces are an executor and
-a staleness policy, and the published page is right that refresh policy "is the real design surface": both are the
-application's decisions rather than a kit's, and `LoadingCache.refreshAfterWrite` already implements the mechanism
-around them over any deriver. What has changed is the size of what is left: now that option C ships, F is that
-sketch with `LazyEmfProjection` in place of the hand-written rebuild. Small enough that shipping it is a real
-option rather than a project, if an adopter asks for it.
+not apply to it, and the earlier draft's claim that it did was simply false. That correction is what made F small
+enough to build, and it has since been built: `BufferedProjection` in `repository-clientkit` and
+`BufferedEmfProjection` in `repository-clientkit-emf`. See §"What building F settled".
 
 `BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need either.
 
@@ -491,6 +488,56 @@ code was written second, and where the code made a *better* decision than the pa
 change the page. That failure is invisible from either side alone — the code is right, the page is coherent, and
 only reading them against each other finds it. It is also the failure a conformance contract cannot catch, because
 the contract tests implementations against each other, not against prose.
+
+## What building F settled
+
+**F is the first implementation that does not satisfy the contract, and that is the point.**
+`ProjectionCacheContract` asserts that the projection equals a fresh derivation *the instant the advance returns*.
+F deliberately does not: an advance leaves readers on the finished value and schedules the next one. It would fail
+`projectionMatchesAFreshDerivationAtEveryVersion` and `projectionTracksTheVersionItWasAdvancedTo`, not through a
+defect but through doing exactly what it is for.
+
+That is a better account of why F is different from C, D and E than either justification this note previously
+offered. The contract encodes *synchronous* correspondence; F trades it for never making a reader wait. So the
+contract grew one hook:
+
+```java
+protected void settle(ProjectionCache<T> cache) { }   // synchronous by default
+```
+
+`BufferedProjectionConformanceTest` overrides it with a **bounded wait on a condition** — not a sleep, and not a
+derive-on-the-test-thread shortcut — so the real asynchronous path is exercised and then measured after it lands.
+Every other implementation still gets the no-op default and is still held to the stronger reading. What the
+contract therefore covers for F is the derivation; what it does not cover is the scheduling, and that half is
+`BufferedProjectionTest`: the coalescing count, the re-arm, and the value served before the refresh lands.
+
+**Two things the build turned up.**
+
+*`ReadGuard` cannot be a lambda.* Deriving on a background thread means reading the replica off the applier's
+path, so the guard had to become a parameter rather than something a caller might forget — but a
+`<T> T read(Function<Project, T>)` is a generic method, and Java has no lambda for that. Every call site would
+have written the same anonymous class. `ReadGuard.unguarded(Project)` is the named, deliberately awkward factory
+for the cases where that is genuinely correct (single-threaded tools, tests), so the unsafe thing at least has to
+be spelled out.
+
+*A failing derivation was invisible.* The first version of the failure test asserted the projection would stay at
+its last good version. It does not: the re-arm sees the published version is behind the replica and tries again, so
+a transient failure heals itself — better than the assertion was. But the same logic means a *permanently* failing
+deriver retries forever at the staleness cadence, serving a value that never moves, with nothing anywhere saying
+why. `Stats.failed()` is the counter to alarm on, and it exists because a test asserted the wrong thing and the
+right thing turned out to be a gap.
+
+**One claim here is reasoned, not measured**, and is marked as such in the javadoc. `GuardedReplica`'s lock is
+fair, so while a long derivation holds the read lock, an applier waiting for the write lock queues ahead of readers
+arriving afterwards — which means "reads never block" is exact only when the derivation is short relative to the
+read rate. That follows from `ReentrantReadWriteLock`'s documented fairness policy rather than from a measurement
+on this code, and it is stated that way. The escape hatch is a guard that copies under the lock and derives outside
+it, which `BufferedProjection`'s javadoc shows; whether the copy is cheaper than the derivation is a question for
+your model, which is why the guard is supplied rather than chosen.
+
+**What is left is D+F alone**, and for the reason that survived the audit: two *stateful* buffers, each fed every
+span, needing a duplication step that is neither neutral nor generic.
+`BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need it.
 
 ## Still open
 

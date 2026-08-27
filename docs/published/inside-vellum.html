@@ -653,7 +653,7 @@ claim, its test architecture is a primary feature rather than a quality-assuranc
   <thead><tr><th style="width:26%">Layer</th><th>What it establishes</th></tr></thead>
   <tbody>
     <tr><td><strong>Unit &amp; module suites</strong></td>
-      <td>529 JVM test classes across core, client, server, client kit and integration modules; the web kit's
+      <td>532 JVM test classes across core, client, server, client kit and integration modules; the web kit's
       TypeScript suite (23 files); and the RCP workbench's UI suite (40 classes, built under Tycho).</td></tr>
     <tr><td><strong>Conformance TCK</strong></td>
       <td>A shared test kit that every implementation of a client seam must pass — proving the in-memory fake and
@@ -765,11 +765,16 @@ as code against one seam, <code>ProjectionCache</code>, and one conformance cont
       <td>An index over the application's own queries, folded forward span by span. The index is yours; the
       scaffolding — version stamp, counters, verification — is not.</td>
       <td><span class="pill p-solid">Base class shipped</span></td></tr>
-    <tr><td><strong>Double-buffered variants</strong></td>
-      <td>Prepare the next value off-lock, publish by swapping the reference — re-deriving it, or folding each
-      span into both buffers. Removes the work from the reader-stall path at the cost of holding two.</td>
-      <td><span class="pill p-hold">Documented pattern</span> — what is left is an executor and a staleness
-      policy, which are the application's call</td></tr>
+    <tr><td><strong>Buffered re-derivation</strong></td>
+      <td>Prepares the next value on a background thread and publishes it by swapping the reference, debouncing on
+      the version advance so a burst of commits costs one derivation. Readers never wait for one; they may be a
+      version behind, and the stamp says so.</td>
+      <td><span class="pill p-solid">Shipped</span> — neutral kit, plus a typed EMF form</td></tr>
+    <tr><td><strong>Buffered incremental</strong></td>
+      <td>The same swap, but folding each change span into two stateful buffers rather than re-deriving. Cheapest
+      per commit; the only option with a throughput ceiling to design around.</td>
+      <td><span class="pill p-hold">Documented pattern</span> — duplicating a stateful projection is the step that
+      is neither neutral nor generic</td></tr>
   </tbody>
 </table>
 </div>

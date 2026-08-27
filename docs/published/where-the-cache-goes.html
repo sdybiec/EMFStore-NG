@@ -894,10 +894,17 @@ LoadingCache&lt;VersionId, XMIResource&gt; projection = CacheBuilder.newBuilder(
 
 XMIResource forReading = projection.get(follower.version());</pre>
 
-        <p><code>rebuild(at)</code> above is now a shipped call rather than something to write:
-          <code>new LazyEmfProjection(replica, metamodel, at).projection()</code>. What F adds on top of option C
-          is the executor and the staleness policy — and that is exactly why it stays a pattern here. Those two are
-          the application's decisions, and a cache library already implements the mechanism around them.</p>
+        <p><strong>This one ships now too</strong>, as <code>BufferedProjection</code> (neutral) and
+          <code>BufferedEmfProjection</code> (typed). The Guava sketch above remains a perfectly good way to build
+          it if you already depend on Guava; the shipped version differs in debouncing on the <em>version
+          advance</em> rather than on access, so an idle projection rebuilds never and a burst of ten commits costs
+          one derivation — with <code>Stats.coalesced()</code> counting the nine that folded in.</p>
+
+        <p>It is also the one option that <strong>does not satisfy the shared conformance contract</strong>, and
+          that is the point rather than a defect: the contract asserts the projection equals a fresh derivation the
+          instant an advance returns, and F deliberately does not. The contract grew a <code>settle</code> hook so
+          F can be held to the same claim <em>after</em> it lands, while every other option stays held to the
+          stricter one. If you want the newest answer rather than a fast one, you want C or D.</p>
 
         <p><strong>Do not reach for <code>expireAfterWrite</code>.</strong> On expiry the first reader blocks for
           the entire rebuild — around 270 ms at 16,000 elements, a full second at 32,000 — reinstating precisely
@@ -1271,8 +1278,8 @@ XMIResource forReading = projection.get(follower.version());</pre>
   <section>
     <h2><span class="kicker">What you get</span>What ships, and what you write yourself</h2>
 
-    <p>Four of the seven options are code in this repository; three are patterns you assemble. The split is not
-      arbitrary. An option is shippable when its mechanism is the whole of it — a memo is a memo whatever it
+    <p>Five of the seven options are code in this repository; the rest is A, which is the follower with nothing
+      added, and D+F. The split is not arbitrary. An option is shippable when its mechanism is the whole of it — a memo is a memo whatever it
       memoizes. It is not shippable when the useful part is the part only you can write: option E's index is over
       <em>your</em> queries, and a kit that shipped one would be shipping a guess. What the kit ships instead, for
       those, is the scaffolding that makes writing one small and the drift catchable.</p>
@@ -1281,7 +1288,9 @@ XMIResource forReading = projection.get(follower.version());</pre>
       <table>
         <caption>Everything below satisfies one seam, <code>ProjectionCache</code>, and one conformance contract,
           <code>ProjectionCacheContract</code> — so a projection can be swapped for another option without its
-          readers noticing, and no implementation gets to define correctness for itself.</caption>
+          readers noticing, and no implementation gets to define correctness for itself. F is the single exception,
+          and an instructive one: it satisfies the contract only after it has settled, which is exactly what it
+          trades away in return for never blocking a reader.</caption>
         <thead>
           <tr>
             <th>Option</th>
@@ -1321,15 +1330,18 @@ XMIResource forReading = projection.get(follower.version());</pre>
           </tr>
           <tr>
             <td><strong>F</strong> — double buffer</td>
-            <td>Pattern</td>
-            <td>Derive into a spare copy off-lock, swap the reference under the lock. The copy is type-specific,
-              which is why it is a pattern and not a class</td>
+            <td>Shipped</td>
+            <td><code>BufferedEmfProjection</code> (<code>repository-clientkit-emf</code>) over the neutral
+              <code>BufferedProjection</code>. Debounces on the version advance; publishes asynchronously, so it is
+              the one option that trades the contract's synchronous correspondence for never blocking a reader</td>
           </tr>
           <tr>
             <td><strong>D+F</strong> — buffered incremental</td>
             <td>Pattern</td>
-            <td>An <code>IncrementalProjection</code> folding into a back buffer, published by swap. Only worth
-              building if <code>BufferedProjectionCeilingBenchmark -Dshape=</code> says you are near the ceiling</td>
+            <td>An <code>IncrementalProjection</code> folding into a back buffer, published by swap — the last one
+              still unbuilt, because two <em>stateful</em> buffers need a duplication step that is neither neutral
+              nor generic. Only worth building if <code>BufferedProjectionCeilingBenchmark -Dshape=</code> says you
+              are near the ceiling</td>
           </tr>
         </tbody>
       </table>

@@ -57,7 +57,7 @@ import java.util.function.Function;
  * <p>Keep read functions short and self-contained. They run while the write lock is blocked, and a read function
  * that calls back into this object to advance it will deadlock.
  */
-public final class GuardedReplica {
+public final class GuardedReplica implements ReadGuard {
 
     /**
      * Fetches the operations that move the replica from {@code base} to the current head. Runs <b>outside</b> the
@@ -138,6 +138,7 @@ public final class GuardedReplica {
     }
 
     /** Runs {@code query} against the replica under the read lock. No network; this is the call made at volume. */
+    @Override
     public <T> T read(Function<Project, T> query) {
         Objects.requireNonNull(query, "query");
         lock.readLock().lock();

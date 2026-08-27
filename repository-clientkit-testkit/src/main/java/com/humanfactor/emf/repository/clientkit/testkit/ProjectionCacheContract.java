@@ -77,6 +77,23 @@ public abstract class ProjectionCacheContract<T> {
         assertEquals(expected, actual, message);
     }
 
+    /**
+     * Called after every advance, before the contract looks at the cache. The default does nothing, which holds
+     * every synchronous implementation to the strict reading: <b>the projection corresponds to the replica the
+     * instant the advance returns.</b>
+     *
+     * <p>Override it only for a cache that publishes <em>asynchronously</em> — option F is the one implementation
+     * that does, deliberately, because not blocking a reader is the whole of what it buys. For those, the contract
+     * measures eventual correspondence instead: the same claim, after the cache has settled. Waiting here rather
+     * than weakening the assertions keeps the difference visible in exactly one place, and keeps every other
+     * implementation held to the stronger version.
+     *
+     * <p>Wait for a condition with a bounded timeout; never sleep for a duration.
+     */
+    protected void settle(ProjectionCache<T> cache) {
+        // synchronous by default
+    }
+
     // ---- the contract -------------------------------------------------------------------------------------------
 
     @Test
@@ -179,7 +196,7 @@ public abstract class ProjectionCacheContract<T> {
             replica.addElement(element);
         }
         Function<Project, T> deriver = deriver();
-        return new Fixture<>(replica, cacheOver(replica, deriver), deriver);
+        return new Fixture<>(replica, cacheOver(replica, deriver), deriver, this::settle);
     }
 
     /**
@@ -191,15 +208,18 @@ public abstract class ProjectionCacheContract<T> {
         private final InMemoryProject replica;
         private final ProjectionCache<T> cache;
         private final Function<Project, T> deriver;
+        private final java.util.function.Consumer<ProjectionCache<T>> settle;
         private final Random random = new Random(20260827L); // fixed: a failure must be reproducible
         /** Target to referrer, so a deletion can remove the reference pointing at it before removing the element. */
         private final java.util.Map<ModelElementId, ModelElementId> inbound = new java.util.LinkedHashMap<>();
         private int created;
 
-        Fixture(InMemoryProject replica, ProjectionCache<T> cache, Function<Project, T> deriver) {
+        Fixture(InMemoryProject replica, ProjectionCache<T> cache, Function<Project, T> deriver,
+                java.util.function.Consumer<ProjectionCache<T>> settle) {
             this.replica = replica;
             this.cache = cache;
             this.deriver = deriver;
+            this.settle = settle;
         }
 
         ProjectionCache<T> cache() {
@@ -215,6 +235,7 @@ public abstract class ProjectionCacheContract<T> {
                 op.apply(replica);
             }
             cache.onAdvanced(head, span);
+            settle.accept(cache);
         }
 
         List<AbstractOperation> attributeSpan(int n) {
