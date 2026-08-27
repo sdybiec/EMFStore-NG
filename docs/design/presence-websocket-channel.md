@@ -1,11 +1,13 @@
 # Design note — Server-side WebSocket channel for presence
 
-- **Status:** Proposed (scope)
-- **Date:** 2026-08-14
+- **Status:** **Built** — phases 1–6 and the production wiring are all done; see §"Phasing", which has been kept
+  current while this header was not. Originally written as a plan, and the framing sections below still read that
+  way in places; §"Audited against the code" records what that cost.
+- **Date:** 2026-08-14 (written); audited against the code since
 - **Depends on:** [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md) (the version-event SSE push),
   [ADR 0006 §Phase 5](../adr/0006-offline-first-client-architecture.md) (the client-side presence model)
 - **Scope of this note:** what it takes to give the workbench's already-built `PresenceRegistry` a live
-  cross-client source. It is a plan, not an implementation.
+  cross-client source. Written as a plan; it is now a description of shipped code.
 
 ## What already exists — and what it leaves open
 
@@ -90,22 +92,26 @@ Server → client:
 - The server sends a **full `present` snapshot** on every change (join, move, leave, expiry) — the client's
   `PresenceRegistry` is snapshot-oriented already, and per-project peer counts are small (a handful of
   collaborators), so snapshots are cheaper than a delta protocol and need no client-side reconciliation.
-- **Heartbeat / TTL.** The client re-announces (or `ping`s) every ~10 s; the server expires a peer after ~30 s
-  without a frame — the same TTL the client `PresenceRegistry` already applies to its own view, so both ends fade a
-  crashed peer out consistently.
+- **Heartbeat / TTL.** The client re-announces (or `ping`s) every **20 s** (`WebSocketPresenceTransport.DEFAULT_HEARTBEAT`
+  — this said ~10 s until an audit, while §"Phasing" phase 4 said 20 s in the same document); the server expires a
+  peer after 30 s without a frame — the same TTL the client `PresenceRegistry` already applies to its own view, so
+  both ends fade a crashed peer out consistently. The 20/30/60 ladder is deliberate: heartbeat under hub TTL under
+  socket idle timeout. The heartbeat is also the tick the socket re-authorizes on.
 
 ## Server components
 
 Two new server-side pieces, both ephemeral and off every durable/critical path:
 
-- **`PresenceHub`** — the server-side registry: per-project `Map<SessionId, Entry(Presence, lastSeenMillis)>`, TTL
-  expiry on read, and fan-out to the connected sockets of that project. Purely in-memory, **never persisted, never
+- **`PresenceHub`** — the server-side registry: per-project `Map<connectionId, Connection(username, sink, lastSeen)>`
+  (this note said `Map<SessionId, …>`; it is keyed by connection, which is why `disconnect` matches on **username**
+  — one user may hold several sockets), TTL expiry on read, and fan-out to the connected sockets of that project. Purely in-memory, **never persisted, never
   audited** (presence is ephemeral awareness — distinct from the merge audit trail, which is durable and
   security-relevant). It is the server mirror of the client `PresenceRegistry`, and can reuse the same shape and TTL
   logic.
 - **`PresenceEndpoint`** — the Jetty WebSocket endpoint adapting each socket ↔ the hub: on connect (post-auth)
-  register with the hub; on `announce`/`withdraw`/`ping` update the hub; on any hub change for the project, push a
-  `present` snapshot to this socket. Per-connection **bounded** outbound queue with drop-oldest (a slow client never
+  register with the hub; on `announce`/`withdraw`/`ping` **re-check the handshake gate** (see §"Auth, revocation,
+  and session expiry") and then update the hub; on any hub change for the project, push a `present` snapshot to
+  this socket. Per-connection **bounded** outbound queue with drop-oldest (a slow client never
   stalls the hub), matching the `q.offer(event)` non-blocking rule the SSE fan-out already follows.
 
 Neither touches the `commit_latch` critical section, the `versions` log, or the ACL store beyond the read check —
@@ -118,11 +124,30 @@ presence has no interaction with commit, projection, or audit.
   project must be closed — reuse the same ACL/revocation hook the realtime note calls for on the SSE side ("a user
   whose READ is revoked must have live subscriptions dropped, not merely be blocked from future commits"). The hub
   drops the peer and re-snapshots the rest.
-- **Session expiry → reconnect.** The 30-minute `SessionManager` TTL closes an idle socket server-side. The client
-  handles this exactly as the offline-first work already handles it for JSON calls, streaming reads, and the SSE
-  subscription: transparent re-authentication (`RepositoryHttpClient.withAutoReauthentication`) plus the capped
-  exponential-backoff reconnect the SSE subscription already implements. The presence transport reuses both, so an
-  idle client silently drops out of and rejoins the presence view rather than throwing.
+- **Session expiry → the socket is severed, then reconnected.** *This bullet used to say "the 30-minute
+  `SessionManager` TTL closes an idle socket server-side", and that mechanism never existed:* `SessionManager`
+  expires **lazily** — a session is found dead the next time somebody resolves it, never removed at a moment
+  anything could act on — and it has no way to reach a socket. Nothing closed a presence socket when its session
+  died. A client that kept pinging kept publishing its user's name, location and cursor to their colleagues, and
+  kept showing them as "here", indefinitely.
+
+  The claim was *approximately* true by accident, for an idle client only: the 60-second socket idle timeout would
+  drop a silent socket, and the reconnect would then be denied. **Phase 4's client heartbeat removed even that** —
+  its whole purpose is to stop a quiet client being dropped for idleness — so the accident that stood in for this
+  bullet was retired two sections below it, by this same note, without anyone noticing the bullet.
+
+  What closes the socket now is `ChannelReauthorization`: the endpoint re-runs the handshake's own
+  `PresenceAuthorizer` gate on the client's heartbeat, throttled, and severs on anything but `AUTHORIZED` — leaving
+  the hub first, so peers stop seeing the user rather than seeing a ghost until the TTL sweeps. The client then
+  behaves as this bullet always described: transparent re-authentication
+  (`RepositoryHttpClient.withAutoReauthentication`) plus the capped-backoff reconnect, so a returning user rejoins
+  and a genuinely expired one is refused at 401. See `realtime-pubsub-notifications.md` §"The other half: expiry,
+  which nothing can announce" — the version-event stream had the identical hole and is fixed the same way, through
+  the same class.
+
+  *Distinguish this from the idle-drop that phase 4 tests.* "Idle expiry → reconnect" is about a **silent socket**
+  and is a liveness mechanism. "Session expiry" is about a **dead credential** and is a security one. Conflating
+  them under one heading is what let the second go unbuilt while the first was tested.
 
 ## Client components
 
@@ -250,12 +275,48 @@ READ-gated by `RepositoryPresenceAuthorizer`, which resolves the session and req
 boots a node through the actual launcher and proves it end-to-end: two authorized users see each other, a user
 without READ is denied at the handshake, and presence is absent when the flag is off.
 
-## Open decisions for sign-off
+## Decisions, as signed off
 
-1. **Jetty-only acceptable?** Presence requires the Jetty host; JDK-default deployments get none. (Recommended: yes —
-   consistent with Jetty already being the production, opt-in host.)
-2. **Structure-node granularity for v1?** (Recommended: yes — cursors/selection ranges are a later refinement.)
-3. **Per-node presence for v1?** (Resolved: yes for the default — complete for single-node/Local Vellum — with the
-   fleet relay (`vellum.presence.relay=jdbc`) available for multi-node deployments.)
-4. **Jetty WebSocket API flavor** — `jakarta.websocket` (JSR-356, portable) vs the Jetty-native API (more control over
-   backpressure/limits). (Leaning Jetty-native, to match the connector-level control `JettyConnectors` already uses.)
+All four were open when this note was written; all four were settled by building it.
+
+1. **Jetty-only — yes.** Presence requires the Jetty host and a JDK-default deployment gets none, consistent with
+   Jetty already being the production, opt-in host. Shipped that way, behind `vellum.presence.enabled=true` under
+   `vellum.http.provider=jetty`.
+2. **Structure-node granularity for v1 — yes, and it went finer.** Shipped at element granularity, then extended:
+   `PresenceLocation` carries an optional caret/selection in the same opaque pointer, so the "later refinement"
+   this decision deferred is in the channel and the client model already. Only the painting awaits a text editor.
+3. **Per-node presence for v1 — yes for the default**, with the fleet relay (`vellum.presence.relay=jdbc`) available
+   for multi-node deployments. Both shipped.
+4. **Jetty WebSocket API flavour — Jetty-native**, as the note was leaning. `PresenceEndpoint` is built on
+   `org.eclipse.jetty.websocket.api` (`@OnWebSocketOpen`/`@OnWebSocketMessage`/`@OnWebSocketClose`), matching the
+   connector-level control `JettyConnectors` uses.
+
+## Audited against the code
+
+Fourth note through this exercise, and the most lopsided so far. **The Phasing section is the best-maintained
+prose in the repository** — six phases, each marked done as it landed, each naming the tests that pin it, including
+the sub-bullets for the heartbeat, per-element granularity and cursors. The detail was tended carefully. **The
+framing at the top was never touched again**, and every finding is there.
+
+| where | what was wrong |
+|---|---|
+| Status and scope | "Proposed (scope)" and "It is a plan, not an implementation", roughly 165 lines above a Phasing section that marks all six phases and the production wiring **done**. The same document, disagreeing with itself about whether the feature exists. |
+| §"Auth, revocation, and session expiry" | Claimed the `SessionManager` TTL closed an idle socket server-side. **That mechanism never existed** — expiry is lazy and cannot reach a socket. See the bullet for the full account, including how phase 4's own heartbeat removed the accident that had been standing in for it. |
+| §"Wire protocol" | Put the client heartbeat at "~10 s"; it is 20 s, and phase 4 of this same note says 20 s. |
+| §"Server components" | Described the hub as `Map<SessionId, …>`. It is keyed by connection id, which is exactly why revocation matches on username. |
+| §"Open decisions for sign-off" | All four had been settled by shipping — including the API-flavour question, still recorded as "leaning" toward the option that was then used. |
+
+**What held, and is worth recording because the identical claim failed next door.** §"Server components" specifies
+"per-connection **bounded** outbound queue with drop-oldest (a slow client never stalls the hub)". `PresenceEndpoint`
+does exactly that — `ArrayBlockingQueue(64)` behind a single-thread executor with `DiscardOldestPolicy` — and phase
+3 records that building it is what made the rule real. The version-event stream, whose design note states the *same*
+rule, still uses an unbounded queue. One channel honoured the shared rule and the other did not, and only reading
+the two notes against each other shows it. The wire protocol section is also exact: `present`/`pong` frames,
+server-owned username, snapshot-on-change, all as described.
+
+**The pattern this note adds.** The previous audits found claims nothing checked. This one found something
+narrower and more insidious: a safety property asserted in one section, and **a later phase in the same document
+retiring the only mechanism that had been providing it** — phase 4 added the client heartbeat precisely so a quiet
+socket would not be dropped, which is what the expiry bullet had been silently relying on. Both edits were correct
+in isolation. Nothing connected them, because the connection only exists if you read the note as one argument
+rather than as a log of phases. That is what a document is, and it is the part nobody re-reads.
