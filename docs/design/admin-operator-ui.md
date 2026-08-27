@@ -1,9 +1,9 @@
 # Design note — Administrator / operator UI
 
 **Status:** steps 1–2 of the recommendation are **built** — the admin HTTP endpoint
-(`transport/http/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
+(`transport/http/server/AdminHttpServer`) and a thin server-rendered operator console (`src/main/resources/admin-ui.html`,
 served at `GET /`), plus the follow-on **admin OpenAPI spec** (`deploy/api/admin-openapi.yaml`, drift-guarded)
-and typed **`transport/http/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
+and typed **`transport/http/client/AdminHttpClient`**; covered by `transport/{AdminHttpTransportTest,AdminHttpClientTest,
 AdminOpenApiSpecTest}`, a **multi-node picker** (node-scoped drain targets a selected node; opt-in allowlisted
 CORS lets one console reach the fleet), and **real-time push** (`AdminEventBus` → operator-gated SSE at
 `GET /admin/events` → the console re-pulls on each hint, with a live indicator + reconnect), over either the
@@ -51,7 +51,7 @@ Shape it exactly like the repository transport so it inherits the same disciplin
   `POST /admin/tenants/{t}/hold|release`;
 - the **operator session + role gate** reused verbatim (an operator login, `X-Session-Id`, the operator
   username set) — the UI carries no privilege of its own;
-- domain-exception → HTTP-status mapping like `RepositoryHttpServer.statusFor`, so `AccessDenied` → 403,
+- domain-exception → HTTP-status mapping like `RepositoryHttpServer.statusFor`, so `AccessDeniedException` → 403,
   legal-hold refusal / bad confirmation → 409/400, an unwired subsystem → 501;
 - the same correlation-id / trace / audit wiring, so an operator action is traceable end to end and the audit
   trail already records who did it.
@@ -96,7 +96,7 @@ build before a web UI; a TUI needs none of it.
 ## Recommendation — a staged, thin path
 
 1. ✅ **Admin HTTP endpoint** over `AdminControlApi` — the genuine missing layer; **built** as
-   `transport/http/AdminHttpServer` (reuses the operator session/role gate, audit, and correlation/trace scope;
+   `transport/http/server/AdminHttpServer` (reuses the operator session/role gate, audit, and correlation/trace scope;
    error-status mapping mirrors the repository transport). Keep it on a separate internal port, TLS in prod.
 2. ✅ **Server-rendered control UI** — **built** as `src/main/resources/admin-ui.html`, a self-contained page
    (inline CSS + vanilla JS, no external deps, strict CSP) served by `AdminHttpServer` at `GET /`. Scoped to

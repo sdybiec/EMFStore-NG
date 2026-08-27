@@ -49,7 +49,7 @@ in the other or record the deferral in [Follow-ons](#follow-ons).
 | --- | --- | --- | --- |
 | Login / logout | `ServerSession.login()` / `logout()` | `VellumClient.login()` / `logout()` | ✅ |
 | Adopt a restored session id | via `CredentialStore` + `UserSession` | `VellumClient.useSession()` | ✅ |
-| Credential / session **persistence** | `CredentialStore` (`store`/`load`/`delete` username+secret; `EncryptedFile` / `InMemory` / `Keychain`) | `SessionStore` (session id only; `Memory` / `WebStorage`; `rememberSession` / `restoreSession`) | ◐ **intentional divergence** — browser threat model persists the *token*, never the password; off by default |
+| Credential / session **persistence** | `CredentialStore` (`store`/`load`/`delete` username+secret; `EncryptedFile` / `InMemory` / `Keychain` / `EquinoxSecure` — the RCP tier's, bound to the same client-side interface) | `SessionStore` (session id only; `Memory` / `WebStorage`; `rememberSession` / `restoreSession`) | ◐ **intentional divergence** — browser threat model persists the *token*, never the password; off by default |
 | Connectivity signal | `ConnectivityMonitor` (`checkNow` / `startHeartbeat` / `reportFailure`) | `ConnectivityMonitor` (`checkNow` / `observe` / `bindNavigatorConnectivity`) | ✅ |
 | Commit-token introspection / stuck-commit recovery | `ProjectSpace.commitToken()` / `clearCommitToken()` / `currentCommitToken()` | `WorkspaceFacade.pendingCommit()` → `CommitStatus` / `clearStuckCommit()` (`WorkspaceAdmin.pendingCommit` / `clearStuckCommit`) | ✅ |
 

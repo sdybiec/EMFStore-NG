@@ -85,6 +85,9 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [vellum-rcp-packaging-and-tests.md](vellum-rcp-packaging-and-tests.md) | ✅ | Its §9 reproducibility items are correctly written as *prospective*. The SWTBot tier it claims is real (35 test classes over `WorkbenchBotTest`). Chasing its `SOURCE_DATE_EPOCH` mention into the checklist is what surfaced the Dockerfile finding below. |
 | [vellum-rcp-developer-perspective.md](vellum-rcp-developer-perspective.md) | ✅ | **No findings.** `com.vellum.workbench.dev` exists with `DeveloperPerspectiveFactory`, `SyncTraceView`, `ChangePackageInspectorView`, `ServerStatusView`, `UserManagementView`, over the kit's `DiagnosticsRecorder`/`ChangePackageInspector`. |
 | [production-readiness-checklist.md](production-readiness-checklist.md) | ⚠️ | **A checked box that was false, on the highest-stakes document in the set** — see [the deployment finding](#owed-the-container-build-is-broken). Downgraded to `[~]` with the specifics. |
+| [admin-operator-ui.md](admin-operator-ui.md) | ✅ | Every artefact exists (`AdminHttpClient`, the OpenAPI spec, `admin-ui.html`, all three tests, the `/admin/events` SSE route). Two stale role-split paths — `transport/http/{Admin…}` → `.../server/` and `.../client/` — the **fifth** note carrying that prefix. Plus `AccessDenied` → `AccessDeniedException`, which is what `statusFor` actually matches. |
+| [workspace-admin-parity.md](workspace-admin-parity.md) | ✅ | A note that explicitly promises to "stay in step with the code", and its numbers do: `LocalBlobCache.DEFAULT_MAX_BYTES` is 64 MiB exactly as claimed, and the web `Memory`/`WebStorage` session stores are real. But its `CredentialStore` row listed three implementations where the client-side interface has **four** — `EquinoxSecureCredentialStore` in the RCP tier binds the same interface. Fourth instance of "a table describing a set that later grew". |
+| [vellum-rcp-startup-font-prewarm.md](vellum-rcp-startup-font-prewarm.md) | ✅ | **No findings.** `AwtFontPrewarm.start()` really is the first statement in `WorkbenchApplication.start`, before `PlatformUI.createDisplay()`, with the reasoning in a comment beside it; `UiFreezeWatchdog` exists as the note says. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -110,7 +113,7 @@ defect rather than a plan.
 
 **Claims built / implemented** — `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
 `vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
-`vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
+`vellum-rcp-share-checkout.md`, (none — all cleared).
 
 **Partly built / prototyped** — `offline-torture-test-harness.md`, `spa-offline-torture-test-harness.md`.
 
@@ -159,9 +162,9 @@ position.
 The decision is a fork and belongs to a human: **commit the generator and run it in CI, or stop shipping a
 second copy and link the Markdown.** A second copy of a document is a second thing to keep true.
 
-**No Status line at all** — `README.md`, `production-readiness-checklist.md`, `vellum-rcp-index.md`,
-`workspace-admin-parity.md`. A note with no status claim cannot be checked against one; giving each a status is
-part of auditing it.
+**No Status line at all** — `README.md`, `vellum-rcp-index.md`. A note with no status claim cannot be checked
+against one; giving each a status is part of auditing it. (`production-readiness-checklist.md` and
+`workspace-admin-parity.md` have since been audited on their content instead.)
 
 **Draft / sketch / assessment** — `history-audit-projection.md`, `production-readiness.md`,
 `reserved-structure-metamodel.md`, `vellum-offline-client.md`,
