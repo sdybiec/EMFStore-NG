@@ -653,7 +653,7 @@ claim, its test architecture is a primary feature rather than a quality-assuranc
   <thead><tr><th style="width:26%">Layer</th><th>What it establishes</th></tr></thead>
   <tbody>
     <tr><td><strong>Unit &amp; module suites</strong></td>
-      <td>532 JVM test classes across core, client, server, client kit and integration modules; the web kit's
+      <td>535 JVM test classes across core, client, server, client kit and integration modules; the web kit's
       TypeScript suite (23 files); and the RCP workbench's UI suite (40 classes, built under Tycho).</td></tr>
     <tr><td><strong>Conformance TCK</strong></td>
       <td>A shared test kit that every implementation of a client seam must pass — proving the in-memory fake and
@@ -742,8 +742,10 @@ be expressed</strong>. The delay that grows with your infrastructure became the 
 measured the option space rather than asserting a recommendation — and the measurement collapsed most of it,
 because the expensive case turns out to be feature maps, an EMF feature most metamodels never use. On an ordinary
 metamodel a live projection applies a realistic change package at well under a microsecond per operation, flat
-across model sizes, so the elaborate double-buffered variants have nothing to buy. Four of the seven options ship
-as code against one seam, <code>ProjectionCache</code>, and one conformance contract:</p>
+across model sizes, so the elaborate double-buffered variants have nothing to buy on most metamodels — which is a
+reason to know which one you are on, not a reason to leave them unbuilt. <strong>Six of the seven options ship as
+code</strong> against one seam, <code>ProjectionCache</code>, and one conformance contract; the seventh is the
+no-cache baseline, which is the replica itself:</p>
 
 <div class="tw">
 <table>
@@ -772,9 +774,9 @@ as code against one seam, <code>ProjectionCache</code>, and one conformance cont
       <td><span class="pill p-solid">Shipped</span> — neutral kit, plus a typed EMF form</td></tr>
     <tr><td><strong>Buffered incremental</strong></td>
       <td>The same swap, but folding each change span into two stateful buffers rather than re-deriving. Cheapest
-      per commit; the only option with a throughput ceiling to design around.</td>
-      <td><span class="pill p-hold">Documented pattern</span> — duplicating a stateful projection is the step that
-      is neither neutral nor generic</td></tr>
+      per commit; the only option with a throughput ceiling to design around, and the only one whose buffers need
+      locks of their own — after a swap, the buffer a reader is already on is the next to be written.</td>
+      <td><span class="pill p-solid">Shipped</span> — neutral kit, plus a typed EMF form</td></tr>
   </tbody>
 </table>
 </div>

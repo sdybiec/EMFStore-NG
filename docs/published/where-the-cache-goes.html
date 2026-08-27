@@ -978,8 +978,27 @@ XMIResource forReading = projection.get(follower.version());</pre>
           buffer A, stranded at v7 while B moves to v8, can never be advanced by the v8→v9 span alone.</p>
 
         <p>The fix is to keep them in <strong>lockstep</strong>: apply the span to the spare, swap, then apply the
-          <em>same</em> span to the buffer that just stopped serving. Both stamps stay equal, every buffer sees
-          every span exactly once, and the only rule to enforce is "write the spare, never the server".</p>
+          <em>same</em> span to the buffer that just stopped serving. Both stamps stay equal and every buffer sees
+          every span exactly once. The rule that falls out is "write the spare, never the server" — which is
+          necessary, and, as building it showed, not sufficient.</p>
+
+        <div class="note warn">
+          <span class="t">The hazard "write the spare" does not cover</span>
+          <p>The instant the swap happens, <strong>the old server <em>becomes</em> the spare</strong> — and a reader
+            that picked it up a microsecond earlier is still on it when the second fold begins. The rule is obeyed
+            at every instant and the reader is still watching its own model mutate underneath it. No other option
+            here has this: C and F publish immutable finished values, and D mutates one model under the follower's
+            own write lock.</p>
+          <p>So each buffer needs <strong>its own lock</strong>. The applier takes a buffer's write lock before
+            folding, which on the retired buffer means waiting for its in-flight readers to drain; readers
+            <code>tryLock</code> the serving buffer and re-read the pointer if it fails. At most one buffer is
+            write-locked at a time, so a reader always finds a free one immediately — which is what makes "readers
+            never block" true rather than merely intended. The waiting is done by the applier, bounded by the
+            longest read in flight, and that is the right way round.</p>
+          <p>The consequence for the API is that this is <strong>the one option whose projection you must not read
+            through the replica's guard</strong>. That lock protects the replica; it says nothing about these
+            buffers.</p>
+        </div>
 
         <div class="beats">
           <div class="beat"><span class="k">On commit</span><span class="v"><strong>2×</strong> the EMF work of
@@ -1278,19 +1297,20 @@ XMIResource forReading = projection.get(follower.version());</pre>
   <section>
     <h2><span class="kicker">What you get</span>What ships, and what you write yourself</h2>
 
-    <p>Five of the seven options are code in this repository; the rest is A, which is the follower with nothing
-      added, and D+F. The split is not arbitrary. An option is shippable when its mechanism is the whole of it — a memo is a memo whatever it
-      memoizes. It is not shippable when the useful part is the part only you can write: option E's index is over
-      <em>your</em> queries, and a kit that shipped one would be shipping a guess. What the kit ships instead, for
-      those, is the scaffolding that makes writing one small and the drift catchable.</p>
+    <p><strong>Six of the seven options are code in this repository</strong>; the seventh is A, which is the
+      follower with nothing added. The split that remains is not between shipped and unshipped but between a whole
+      mechanism and a partial one. An option is shippable when its mechanism is the whole of it — a memo is a memo
+      whatever it memoizes. It is not shippable when the useful part is the part only you can write: option E's
+      index is over <em>your</em> queries, and a kit that shipped one would be shipping a guess. What the kit ships
+      instead, for that one, is the scaffolding that makes writing an index small and its drift catchable.</p>
 
     <div class="scroll">
       <table>
         <caption>Everything below satisfies one seam, <code>ProjectionCache</code>, and one conformance contract,
           <code>ProjectionCacheContract</code> — so a projection can be swapped for another option without its
-          readers noticing, and no implementation gets to define correctness for itself. F is the single exception,
-          and an instructive one: it satisfies the contract only after it has settled, which is exactly what it
-          trades away in return for never blocking a reader.</caption>
+          readers noticing, and no implementation gets to define correctness for itself. F and D+F are the two
+          instructive exceptions: both satisfy the contract only after they have settled, which is exactly what
+          each trades away in return for never blocking a reader.</caption>
         <thead>
           <tr>
             <th>Option</th>
@@ -1337,11 +1357,13 @@ XMIResource forReading = projection.get(follower.version());</pre>
           </tr>
           <tr>
             <td><strong>D+F</strong> — buffered incremental</td>
-            <td>Pattern</td>
-            <td>An <code>IncrementalProjection</code> folding into a back buffer, published by swap — the last one
-              still unbuilt, because two <em>stateful</em> buffers need a duplication step that is neither neutral
-              nor generic. Only worth building if <code>BufferedProjectionCeilingBenchmark -Dshape=</code> says you
-              are near the ceiling</td>
+            <td>Shipped</td>
+            <td><code>BufferedIncrementalEmfProjection</code> (<code>repository-clientkit-emf</code>) over the
+              neutral <code>BufferedIncrementalProjection</code> — literally two <code>IncrementalProjection</code>s
+              and a pointer. Read it through its own <code>read(...)</code>, <em>not</em>
+              <code>readProjection</code>: the buffers carry their own locks and the replica's lock does not protect
+              them. The only option for which that is true. Reach for it only if
+              <code>BufferedProjectionCeilingBenchmark -Dshape=</code> says you are near the ceiling</td>
           </tr>
         </tbody>
       </table>
@@ -1399,13 +1421,18 @@ XMIResource forReading = projection.get(follower.version());</pre>
       <li><strong>Measured incidentally:</strong> EMF releases detached objects from a resource's id map (90,000
         entries churned through a 16,000-entry map leaves it at 16,001), so a long-lived projection does not leak
         there. Assigning XMI ids costs roughly 5% of throughput and most of the allocation pressure.</li>
+      <li><strong>Built, and it corrected this page.</strong> D+F was the last option still described only as a
+        protocol, and its card said the lockstep rule was "the only rule to enforce". Building it found a second
+        one the rule does not cover: after the swap, the buffer a reader is <em>already on</em> is the next to be
+        written. That is now on the card, along with the per-buffer locking it forces and the API consequence —
+        this is the one option whose projection must not be read through the replica's guard.</li>
     </ul>
   </section>
 
   <footer>
     <p>Design notes: <code>docs/design/read-only-model-followers.md</code> (the replica) and
-      <code>docs/design/projection-cache-reference-implementations.md</code> (what of this is shipped, and why the
-      rest is not) · Runnable follower, projections and diagnostic: <code>ModelFollower</code>,
+      <code>docs/design/projection-cache-reference-implementations.md</code> (what of this is shipped, and what
+      three drafts of it got wrong about why) · Runnable follower, projections and diagnostic: <code>ModelFollower</code>,
       <code>ReadOnlyFollowerTour</code>, <code>ProjectionTour</code>, <code>FollowerDelayProbe</code> in
       <code>vellum-sdk-emf-sample</code>.</p>
     <p>Related: the follower's own delay split (staleness versus stall) is documented in the design note's

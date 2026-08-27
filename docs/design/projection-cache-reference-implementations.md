@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–5 built; options A–F shipped, D+F documented ·
+**Status:** phases 1–6 built; **all seven options shipped** (A–F and D+F) ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -46,9 +46,10 @@ Worth stating plainly, because the gap is larger than it looks from the publishe
 
 So **none of A–F is implemented as reusable code**. Every adopter starts from the page.
 
-> *As of phase 5, this section describes the starting position, not the current one.* B, C and D are shipped
-> classes, E is a base class plus twenty lines of your own, and F and D+F are the only two still in the state
-> described above. The table below the phase list, and §"What phase 5 settled", are the current inventory.
+> *As of phase 6, this section describes the starting position, not the current one.* B, C, D, F and D+F are
+> shipped classes and E is a base class plus twenty lines of your own — nothing is left in the state described
+> above. The phase list below, and §"What phase 6 settled", are the current inventory; the published page's
+> "What ships, and what you write yourself" table is the reader-facing version of the same thing.
 
 ## Option 1 — Ship them as sample code
 
@@ -168,10 +169,15 @@ Phased, each phase independently useful:
    guards.~~ — **built.** `vellum-sdk-emf-sample`'s `ProjectionTour` runs both against one real loopback server, and
    the regression guards turned out to be counters rather than thresholds. See §"What phase 4 settled".
 5. ~~**Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the
-   tool for deciding whether you are in the minority that needs them.~~ — **built, and the list got shorter.** C's
+   tool for deciding whether you are in the minority that needs them.~~ — **built, and then the list emptied.** C's
    mechanism turned out to be already written (and C itself was finished afterwards as `LazyEmfProjection`), E
-   turned out to be mostly shippable after all, and only F and D+F are left as patterns. See §"What phase 5
+   turned out to be mostly shippable after all, F was built once its justification for being a pattern was found
+   to be false, and D+F went the same way one phase later. See §"What phase 5 settled" and §"What phase 6
    settled".
+6. ~~**Build D+F**~~ — **built.** The last one, and the one whose "leave it as a pattern" reasoning had survived
+   two audits before turning out to rest on a step the option does not perform.
+   `BufferedIncrementalProjection` (`repository-clientkit`) and `BufferedIncrementalEmfProjection`
+   (`repository-clientkit-emf`). See §"What phase 6 settled".
 
 ## The structural snag — resolved
 
@@ -206,6 +212,10 @@ hands out the reader lock across a fetch.
   so.
 - **`readProjection` exists** because calling `ProjectionCache.projection()` directly races the applier: a
   projection that recomputes on read touches the replica while doing it. The safe path had to be the easy one.
+  *Phase 6 found its one exception.* `BufferedIncrementalProjection` holds two buffers behind locks of their own,
+  and the replica's read lock says nothing about them — so that option supplies its own `read` and its javadoc says
+  `readProjection` is not sufficient. It is the only one of the seven for which that is true, which is worth
+  knowing before a reader assumes the guard covers everything hanging off it.
 - **`Span.upToDate()` is a value, not a null.** The overwhelmingly common outcome of a pull is "already at head",
   and that path must not advance, must not notify and must not be a special case the caller can forget.
 
@@ -436,19 +446,19 @@ more useful:
 Stale and visibly so, against wrong and silent — the same distinction the follower draws when the repository goes
 away. C is not immune to being forgotten; it is immune to being *incoherent*.
 
-**What is left as a pattern is F and D+F — and the reason is not the same for both**, which an earlier draft of
-this section got wrong by treating them as one case.
+**What was left as a pattern here was F and D+F — and the reason given was false for both**, in the same way and
+for the same underlying mistake: this note assumed each of them made a copy, and neither does.
 
-**D+F** holds two *stateful* buffers, each fed every span in lockstep. Duplicating a projection is the thing that
-is neither neutral nor generic — `Project.copy()` for a neutral value, an EMF copier for a resource, something else
-for an index — and a kit class would have to take that duplication as a strategy, at which point it saves the
-adopter nothing. Otherwise it is an `IncrementalProjection` folding into a back buffer, so phase 5 shipped most of
-the work for it.
-
-**F copies nothing.** It *re-derives*, which is what the generic deriver already does — so the argument above does
-not apply to it, and the earlier draft's claim that it did was simply false. That correction is what made F small
-enough to build, and it has since been built: `BufferedProjection` in `repository-clientkit` and
+**F copies nothing.** It *re-derives*, which is what the generic deriver already does. That correction is what made
+F small enough to build, and it has since been built: `BufferedProjection` in `repository-clientkit` and
 `BufferedEmfProjection` in `repository-clientkit-emf`. See §"What building F settled".
+
+**D+F copies nothing either**, which took one audit longer to notice because "double-buffered" sounds like a copy.
+Both buffers are materialized independently at cold start and each is then fed every span — "the accumulated result
+of every span ever applied to it", as the page has always said. There is no duplication step to make neutral or
+generic. It has since been built: `BufferedIncrementalProjection` in `repository-clientkit` and
+`BufferedIncrementalEmfProjection` in `repository-clientkit-emf`. See §"What phase 6 settled" for the thing that
+*is* hard about it, which none of the three drafts of this paragraph had named.
 
 `BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need either.
 
@@ -468,7 +478,8 @@ against the broken version too.
 
 Prompted by the option C mismatch, every other card on the published page was checked the same way: what the card
 says the option *is*, what this note claims ships for it, and whether the shipped thing does that. Four more
-discrepancies, of three kinds — none of them a bug in shipped code, all of them documentation that had drifted
+discrepancies at the time, of three kinds — and a fifth, in this note's own reasoning, found only when the
+option it excused was finally built — none of them a bug in shipped code, all of them documentation that had drifted
 away from what got built.
 
 | card | what was wrong | kind |
@@ -477,6 +488,7 @@ away from what got built.
 | **D** | The card lists the recorder-echo hazard under "Also carries". `LiveEmfProjection` materializes into a resource set of its own, so nothing is listening and the hazard does not apply — but the class says so nowhere, and a reader of the card cannot tell whether it inherits the problem. | shipped code is *better* than the card, silently |
 | **E** | The card advises adding "a debug mode that rebuilds the index from scratch and compares". `IncrementalProjection` makes that mandatory rather than optional. The card understates what shipped. | page predates the scaffolding |
 | **F** | This note justified leaving F as a pattern because "making a spare copy is neither neutral nor generic". F does not copy — the page's own text says C and F *rebuild*. The justification was true of D+F and of the measured-out deep-copy variant, and false of F. | this note's reasoning, not the page's |
+| **D+F** | *Found one phase later, and by then this note had asserted it three times, including in the row above.* The same justification was kept for D+F on the grounds that it was "true of D+F" — and it is not. The page says each buffer holds "the accumulated result of every span ever applied to it": both are materialized independently and each is fed every span, so there is no duplication step at all. See §"What phase 6 settled". | this note's reasoning, not the page's |
 
 Two counting errors came out of the same pass: the page said "the six options" and listed "C, D and F" as three
 competing answers, while the section immediately below said "these four" — D+F was added as an option after that
@@ -535,9 +547,59 @@ on this code, and it is stated that way. The escape hatch is a guard that copies
 it, which `BufferedProjection`'s javadoc shows; whether the copy is cheaper than the derivation is a question for
 your model, which is why the guard is supplied rather than chosen.
 
-**What is left is D+F alone**, and for the reason that survived the audit: two *stateful* buffers, each fed every
-span, needing a duplication step that is neither neutral nor generic.
-`BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need it.
+## What phase 6 settled
+
+**The reason for not building D+F was wrong three times, in the same way each time.** This note said D+F needed "a
+duplication step that is neither neutral nor generic" — in the original phase list, in the F write-up, and again in
+the audit's own conclusion, where it was recorded as *the* justification that had survived scrutiny. It had not
+survived scrutiny; it had never been checked against the page it claimed to be summarizing. The page's protocol
+text says each buffer holds "the accumulated result of every span ever applied to it". Nothing is copied from one
+buffer to the other, at cold start or ever. `BufferedIncrementalProjection` materializes both buffers from the
+replica through the same factory and feeds each one every span, and there is no copier anywhere in it.
+
+Worth naming, because it is the audit's own failure mode recurring one level up: the audit checked *cards against
+code* and found four discrepancies, and this note's reasoning was not on either side of that comparison. A claim
+that no artefact is responsible for is a claim nothing checks.
+
+**What is actually hard about D+F is a hazard none of the three justifications mentioned.** "Write the spare, never
+the server" is the invariant everyone states, and it is necessary and **not sufficient**. The instant the swap
+happens, the old server *becomes* the spare — and a reader that picked it up a microsecond earlier is still reading
+it when the second fold begins. No other option in the family has this: C and F publish immutable finished values,
+D mutates one model under the follower's own write lock, and E is a single structure.
+
+So each buffer carries its own `ReentrantReadWriteLock`. The applier takes the write lock before folding, which on
+the retired buffer means **waiting for its in-flight readers to drain**; readers `tryLock` the serving buffer and
+re-read the pointer if it fails. At most one buffer is write-locked at a time, so a reader always finds a free one
+immediately — which is what makes "readers never block" true here rather than merely intended. The waiting is done
+by the applier, bounded by the longest read in flight, and that is the right way round.
+
+That has a consequence for the API. **`GuardedReplica.readProjection` is not sufficient for this option**, and it
+is the only one of the seven for which that is true: it holds the *replica's* read lock, which has nothing to do
+with these buffers. `BufferedIncrementalProjection.read` is the supported path; `projection()` exists to satisfy
+the seam and is safe only inside it. Both javadocs say so in those words.
+
+**Both new tests were watched failing before being believed.**
+
+- Removing the buffer write lock leaves `aReaderOnTheRetiringBufferIsWaitedForRatherThanRacedWith` failing on
+  exactly its stated claim — a reader observed its own value change under it — and leaves the other six passing,
+  so the test measures the hazard and nothing else.
+- Removing the second fold — the lockstep half — leaves `BufferedIncrementalProjectionConformanceTest` failing at
+  **v2 of 40**, which is the signature of the failure: the pair is correct at v1, wrong the moment the buffers
+  alternate, and permanently wrong afterwards, because a buffer stranded at v1 can never be repaired by the v2→v3
+  span alone.
+
+**The conformance test reuses option E's `NameIndex` verbatim**, so the only difference between the E run and the
+D+F run is the pairing, and a failure in the D+F run is the pairing's. The EMF run does the same with
+`LiveEmfProjection`: forty mixed spans folded into two live EMF models, the serving one mapped back to the neutral
+model and compared at every version. It is the heaviest run of the contract in the repository.
+
+**`IncrementalProjection` needed no changes at all.** D+F is two of it plus a pointer, a lock apiece and a queue —
+which is the strongest evidence phase 5 put the seam in the right place, and is also why "most of the work was
+already shipped" was true even while the stated reason for not finishing it was false.
+
+`BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need this option, and the
+answer is usually no: the doubled work is only worth moving off the lock when a single incremental apply is slow
+enough to be a visible stall, which on these measurements means a feature map.
 
 ## Still open
 
@@ -546,4 +608,4 @@ span, needing a duplication step that is neither neutral nor generic.
   so the option stays open without being taken.
 - **Should the kit ship a follower, not just a guarded replica?** `GuardedReplica` owns the discipline; the
   sample still owns the checkout, the push subscription and the reconcile timer. Whether those belong in the kit
-  too is a separate question from this one, and nothing in phases 3–5 depends on the answer.
+  too is a separate question from this one, and nothing in phases 3–6 depends on the answer.
