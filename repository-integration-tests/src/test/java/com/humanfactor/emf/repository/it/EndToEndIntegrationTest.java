@@ -173,7 +173,7 @@ class EndToEndIntegrationTest {
 
     @Test
     void commitPublishesNotificationsToSubscribers() {
-        List<VersionEvent> events = new ArrayList<>();
+        List<VersionEvent> events = java.util.Collections.synchronizedList(new ArrayList<>());
         transport.subscribe(P, events::add);
 
         Cli alice = new Cli(secured, sessions);
@@ -182,6 +182,14 @@ class EndToEndIntegrationTest {
         alice.execute("set book title watch-me");
         alice.execute("commit note");
 
+        // Version-event fan-out is off the committing thread, so a slow subscriber cannot add commit latency;
+        // waiting on the dispatch is what replaces asserting in the same breath as the commit.
+        try {
+            assertTrue(transport.awaitDelivered(java.time.Duration.ofSeconds(10)), "the event must be dispatched");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted waiting for version-event dispatch", e);
+        }
         assertEquals(1, events.size());
         assertEquals(P, events.get(0).projectId());
     }

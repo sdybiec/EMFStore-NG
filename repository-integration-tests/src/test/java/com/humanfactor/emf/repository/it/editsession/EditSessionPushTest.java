@@ -45,6 +45,7 @@ class EditSessionPushTest {
 
     private SecuredRepositoryService server;
     private EditSessionHost host;
+    private InMemoryNotificationTransport transport;
     private SessionId alice;
     private SessionId bob;
 
@@ -54,7 +55,7 @@ class EditSessionPushTest {
                 .addUser("alice", "pw").addUser("bob", "pw");
         SessionManager sessions = new SessionManager(users);
         AclAuthorizationStrategy acl = new AclAuthorizationStrategy();
-        InMemoryNotificationTransport transport = new InMemoryNotificationTransport();
+        transport = new InMemoryNotificationTransport();
         server = new SecuredRepositoryService(
                 new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(transport), sessions, acl);
         host = new EditSessionHost(new ClientEditSessionSdkFactory(), server, 8).withNotifications(transport);
@@ -74,6 +75,7 @@ class EditSessionPushTest {
 
         a.editor().setAttribute(BOOK, "title", "from-A");
         VersionId v = a.commit(LOG);
+        settle(); // the hint is fanned out off the committing thread
 
         // The peer is hinted to update; the committer is not told about its own commit.
         assertTrue(bEvents.stream().anyMatch(e -> e.kind() == Kind.REMOTE_ADVANCED && e.head().equals(v)));
@@ -119,6 +121,7 @@ class EditSessionPushTest {
 
         a.editor().setAttribute(BOOK, "title", "from-A");
         a.commit(LOG);
+        settle(); // b's pull runs on the dispatch thread, so wait for the dispatch rather than for a clock
 
         // The hint fired and b re-pulled, so b's model already reflects the peer's commit — no manual update.
         assertEquals("from-A", b.project().element(BOOK).getAttribute("title"));
@@ -172,5 +175,20 @@ class EditSessionPushTest {
         book.setAttribute("title", "orig");
         project.addElement(book);
         return project;
+    }
+
+    /**
+     * Waits for every published version event to have been fanned out. Dispatch is deliberately off the committing
+     * thread — a slow subscriber must not add commit latency — so a test that commits and then asserts on a hint
+     * has to wait for it. Bounded wait on the queue draining, never a sleep.
+     */
+    private void settle() {
+        try {
+            assertTrue(transport.awaitDelivered(java.time.Duration.ofSeconds(10)),
+                    "version events must be dispatched");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted waiting for version-event dispatch", e);
+        }
     }
 }

@@ -311,7 +311,8 @@ framing at the top was never touched again**, and every finding is there.
 does exactly that — `ArrayBlockingQueue(64)` behind a single-thread executor with `DiscardOldestPolicy` — and phase
 3 records that building it is what made the rule real. The version-event stream, whose design note states the *same*
 rule, used an unbounded queue until this audit surfaced the asymmetry — it now coalesces to the latest head per
-branch, bounded, which for a pointer payload is lossless. One channel honoured the shared rule and the other did
+branch, bounded, which for a pointer payload is lossless, and its `publish` was moved off the committing thread in
+the same pass. One channel honoured the shared rule and the other did
 not, and only reading the two notes against each other showed it. The wire protocol section is also exact: `present`/`pong` frames,
 server-owned username, snapshot-on-change, all as described.
 

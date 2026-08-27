@@ -91,13 +91,16 @@ ten deltas. Plain drop-oldest would have been worse, discarding another branch's
 **What is still worth doing before running many followers per node** is the other half of that rule: `publish` is
 synchronous on the committing thread (below), so fan-out is charged to the per-project commit critical section.
 
-### Fan-out still runs on the committing thread
+### Fan-out no longer runs on the committing thread — *since an audit*
 
-The HTTP layer subscribes to the bus once per project and then loops `offer` over every connected queue inline. The
-only shipped `NotificationTransport` is `InMemoryNotificationTransport`, which dispatches *synchronously on the
-committing thread* — `NotificationFanoutBenchmarkTest` exists to measure exactly that commit tax. At high follower
-counts on one hot project, you are taxing the one thing Vellum cannot scale: the per-project commit critical section
-([../capacity.md](../capacity.md)).
+It did. `InMemoryNotificationTransport` dispatched *synchronously on the committing thread*, so at high follower
+counts on one hot project you were taxing the one thing Vellum cannot scale: the per-project commit critical section
+([../capacity.md](../capacity.md)). `NotificationFanoutBenchmarkTest` exists to measure exactly that commit tax.
+
+It now hands each event to a single daemon dispatch thread through a bounded, discard-oldest queue and returns, so
+what the committing thread pays is one queue offer and no subscriber runs there. `InMemoryNotificationTransport`
+is still the only shipped `NotificationTransport`, and `dropped()` is the counter to watch: non-zero means
+subscribers are slower than this node's commit rate, and those followers fall back to the reconcile timer.
 
 This also inverts a stated assumption: *"Per-project fan-out is small (a few collaborators); the scale axis is many
 projects."* Many followers on one project is the opposite shape. Nothing breaks; you are simply off the tuned path.
@@ -286,7 +289,8 @@ All three are smaller than building the projection:
    coalesces to the latest head per branch, bounded at 64). What remains from that same rule is moving `publish`
    off the committing thread — see gap 2 and §"Fan-out still runs on the committing thread".
 2. **Set the worker pool and shed cap from an explicit follower budget**, or move the SSE endpoint off the
-   pooled-thread model. Today an open stream costs a thread *and* a shedder permit for its whole life.
+   pooled-thread model. Today an open stream costs a thread *and* a shedder permit for its whole life. *With the
+   queue bounded and the fan-out off the commit path, this is now the largest remaining follower-scaling item.*
 3. **Carry version events on a fleet transport** if followers must attach to read replicas. Still the only genuine
    blocker to scaling followers beyond one node's event fan-out — but no longer a from-scratch design: point a
    `NotificationTransport` at the DB-tail pattern `JdbcAdminEventBus` and `JdbcPresenceRelay` already implement.

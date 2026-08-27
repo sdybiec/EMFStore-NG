@@ -60,6 +60,7 @@ class EventNotificationSyncTest {
 
         Version v1 = service.commit(PROJECT, Branch.DEFAULT, base, retitle("Grimms' Fairy Tales (annotated)"), log("edit 1"));
         Version v2 = service.commit(PROJECT, Branch.DEFAULT, v1.id(), retitle("Grimms' Fairy Tales (2nd ed.)"), log("edit 2"));
+        settle(); // fan-out is off the committing thread; this waits on the dispatch rather than sleeping
 
         assertEquals(2, received.size());
         assertEquals(List.of(v1.id(), v2.id()), received.stream().map(VersionEvent::version).toList());
@@ -76,6 +77,7 @@ class EventNotificationSyncTest {
         events.subscribe("cambium-manual", otherProject::add);
 
         service.commit(PROJECT, Branch.DEFAULT, base, retitle("Grimms' Fairy Tales (annotated)"), log("edit"));
+        settle();
 
         assertEquals(1, healthy.size());     // the throwing subscriber didn't stop delivery to this one
         assertTrue(otherProject.isEmpty());  // a subscriber to another project hears nothing
@@ -94,7 +96,22 @@ class EventNotificationSyncTest {
 
         // A peer commits; the push fires the client's listener, which pulls the change — no poll loop.
         service.commit(PROJECT, Branch.DEFAULT, base, retitle("Grimms' Fairy Tales (annotated)"), log("peer edit"));
+        settle(); // the listener's update() runs on the dispatch thread, so wait for it rather than for a clock
         assertEquals("Grimms' Fairy Tales (annotated)", space.project().element(book).getAttribute("title"));
+    }
+
+    /**
+     * Waits for every published event to have been fanned out. Version-event dispatch is deliberately <b>off the
+     * committing thread</b> — a slow subscriber must not add commit latency — so a test that commits and then
+     * asserts on a subscriber has to wait for the dispatch. A bounded wait on the queue draining, never a sleep.
+     */
+    private void settle() {
+        try {
+            assertTrue(events.awaitDelivered(java.time.Duration.ofSeconds(10)), "version events must be dispatched");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted waiting for version-event dispatch", e);
+        }
     }
 
     // ---- helpers ---------------------------------------------------------------
