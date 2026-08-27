@@ -108,6 +108,11 @@ public final class RepositoryHttpServer {
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
     private static final Object HANDLED = new Object();
 
+    /** Default follower budget: streams admitted concurrently before subscribing is refused. */
+    public static final int DEFAULT_MAX_EVENT_STREAMS = 256;
+
+    private static final AtomicInteger streamThreads = new AtomicInteger();
+
     /** Default per-blob upload cap (spec §14.7): a DoS backstop on streamed binary payloads. */
     private static final long DEFAULT_MAX_BLOB_BYTES = 256L * 1024 * 1024;
 
@@ -146,6 +151,30 @@ public final class RepositoryHttpServer {
 
     /** How often an open stream re-runs its READ gate; see {@link #withStreamReauthorizationInterval}. */
     private java.time.Duration streamReauthorizeEvery = java.time.Duration.ofSeconds(20);
+
+    /**
+     * The follower budget. An open version-event stream is parked almost all of its life, but on a blocking
+     * provider it still owns a thread — so the question is only ever <em>whose</em> thread, and how many. Before
+     * this, the answer was "one of the request pool's, plus a load-shedder permit, for the connection's whole
+     * life": 200 followers against a {@code LoadShedder(256)} left 56 permits for real traffic, and the 503s that
+     * followed looked like overload but were bookkeeping.
+     *
+     * <p>Streams now run on their own executor, admitted by their own semaphore, so they cannot consume request
+     * capacity at all and their ceiling is a number an operator sets rather than one that emerges. Past it,
+     * subscribing is refused with a 503 that means what it says.
+     */
+    private int maxEventStreams = DEFAULT_MAX_EVENT_STREAMS;
+    private java.util.concurrent.Semaphore streamPermits =
+            new java.util.concurrent.Semaphore(DEFAULT_MAX_EVENT_STREAMS);
+    private final java.util.concurrent.atomic.AtomicInteger openEventStreams =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicLong rejectedEventStreams =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final ExecutorService streamExecutor = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "vellum-events-" + streamThreads.incrementAndGet());
+        thread.setDaemon(true);
+        return thread;
+    });
 
     /**
      * One open SSE stream: the heads it has not written yet, and <b>the user it belongs to</b>, which is what makes
@@ -497,6 +526,21 @@ public final class RepositoryHttpServer {
     }
 
     /**
+     * How many version-event streams this node admits at once — the <b>explicit follower budget</b> that replaces
+     * the emergent one. Streams have their own executor and their own permits, so this number does not come out of
+     * the worker pool or the load shedder; size it from your expected follower count, and watch
+     * {@code vellum_event_streams_open} against it. Subscribing past the budget is refused with 503 + Retry-After.
+     */
+    public RepositoryHttpServer withMaxEventStreams(int streams) {
+        if (streams < 1) {
+            throw new IllegalArgumentException("maxEventStreams must be at least 1");
+        }
+        this.maxEventStreams = streams;
+        this.streamPermits = new java.util.concurrent.Semaphore(streams);
+        return this;
+    }
+
+    /**
      * On {@link #stop()}, waits up to {@code seconds} for in-flight exchanges to complete before
      * forcing the socket closed (spec §14.7) — a graceful drain so a shutdown mid-request does not
      * sever a client. {@code 0} (the default) stops immediately.
@@ -542,6 +586,7 @@ public final class RepositoryHttpServer {
         if (ownedExecutor != null) {
             ownedExecutor.shutdown(); // release the worker pool we created
         }
+        streamExecutor.shutdownNow(); // held-open streams are parked; interrupt them rather than wait
     }
 
     private static ThreadFactory namedDaemonFactory() {
@@ -733,7 +778,16 @@ public final class RepositoryHttpServer {
                 .counter("vellum_http_requests_total", "HTTP requests handled", counters.requests())
                 .counter("vellum_http_errors_total", "HTTP requests answered with an error status", counters.errors())
                 .counter("vellum_http_rate_limited_total", "HTTP requests rejected by the rate limiter",
-                        counters.rateLimited());
+                        counters.rateLimited())
+                // The follower budget, made visible: open against the cap is the number to alarm on before
+                // subscribing starts being refused, and rejections are the proof that it already is.
+                .gauge("vellum_event_streams_open", "Version-event streams currently held open",
+                        openEventStreams.get())
+                .gauge("vellum_event_streams_max", "Version-event streams this node admits at once",
+                        maxEventStreams)
+                .counter("vellum_event_streams_rejected_total",
+                        "Version-event subscriptions refused because the stream budget was full",
+                        rejectedEventStreams.get());
         if (metricsSource != null) {
             ServerMetrics m = metricsSource.get();
             exporter.gauge("vellum_projects", "Shared projects", m.projectCount())
@@ -1012,6 +1066,58 @@ public final class RepositoryHttpServer {
     private void streamVersionEvents(ServerExchange ex, SessionId sid, String projectId) throws IOException {
         server.headOf(sid, projectId, Branch.DEFAULT); // authorize READ (throws cleanly before we hold the stream)
         String username = sessions.resolve(sid).username(); // the session is valid — headOf above would have thrown
+
+        // The follower budget, taken after authorization so an unauthorized caller cannot probe or consume it.
+        if (!streamPermits.tryAcquire()) {
+            rejectedEventStreams.incrementAndGet();
+            ex.setResponseHeader("Retry-After", "5");
+            respond(ex, 503, Json.obj("error", "event-stream capacity reached; retry"));
+            return;
+        }
+        // Hand the connection to a stream thread so the request thread — and the load-shedder permit it holds —
+        // are released now rather than when the follower disconnects. A provider that cannot detach streams
+        // inline, which is what every provider did before this.
+        Runnable completion = ex.detach();
+        if (completion == null) {
+            try {
+                serveVersionEvents(ex, sid, projectId, username);
+            } finally {
+                streamPermits.release();
+            }
+            return;
+        }
+        try {
+            streamExecutor.execute(() -> {
+                try {
+                    serveVersionEvents(ex, sid, projectId, username);
+                } catch (IOException disconnected) {
+                    // the client went away mid-stream — the normal way one of these ends
+                } catch (RuntimeException unexpected) {
+                    // never let a stream thread die silently with the permit still held
+                } finally {
+                    streamPermits.release();
+                    completion.run();
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException stopping) {
+            streamPermits.release();
+            completion.run(); // the server is shutting down; complete the exchange rather than leak it
+        }
+    }
+
+    /** The held-open loop. Runs on a stream thread once the request thread has handed the connection over. */
+    private void serveVersionEvents(ServerExchange ex, SessionId sid, String projectId, String username)
+            throws IOException {
+        openEventStreams.incrementAndGet();
+        try {
+            streamVersionEventsLoop(ex, sid, projectId, username);
+        } finally {
+            openEventStreams.decrementAndGet();
+        }
+    }
+
+    private void streamVersionEventsLoop(ServerExchange ex, SessionId sid, String projectId, String username)
+            throws IOException {
         ex.setResponseHeader("Content-Type", "text/event-stream; charset=utf-8");
         ex.setResponseHeader("Cache-Control", "no-cache");
         ex.setResponseHeader("Connection", "keep-alive");

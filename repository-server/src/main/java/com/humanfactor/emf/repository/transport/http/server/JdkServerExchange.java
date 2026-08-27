@@ -18,6 +18,8 @@ final class JdkServerExchange implements ServerExchange {
 
     private final HttpExchange ex;
 
+    private volatile boolean detached; // true ⇒ a stream thread owns the response, so close() defers to it
+
     JdkServerExchange(HttpExchange ex) {
         this.ex = ex;
     }
@@ -68,6 +70,18 @@ final class JdkServerExchange implements ServerExchange {
 
     @Override
     public void close() {
-        ex.close();
+        if (!detached) {
+            ex.close();
+        }
+    }
+
+    /**
+     * A {@code com.sun.net.httpserver} exchange is not tied to the handler thread — the connection stays open
+     * until the exchange is closed, whoever closes it — so detaching is simply declining to close it here.
+     */
+    @Override
+    public Runnable detach() {
+        detached = true;
+        return ex::close;
     }
 }

@@ -49,4 +49,24 @@ public interface ServerExchange extends AutoCloseable {
     /** Releases the exchange (idempotent). */
     @Override
     void close();
+
+    /**
+     * Detaches this exchange from the calling thread, so a <b>held-open</b> response — a version-event stream —
+     * can be finished on another one and the request-serving thread returned to its pool immediately.
+     *
+     * <p>Providers differ in what that costs. The JDK {@code com.sun.net.httpserver} exchange is not bound to the
+     * handler thread, so detaching is only a matter of not closing it when the handler returns. A servlet
+     * container <em>does</em> complete the response when {@code service()} returns, so its binding starts an
+     * async context instead. Both hand back the same thing: the handle that completes the response.
+     *
+     * <p>After a successful detach, {@link #close()} must do nothing — the returned handle is what finishes the
+     * exchange, and calling it is the caller's obligation.
+     *
+     * @return the completion handle, or {@code null} if this provider cannot detach — in which case the caller
+     *         streams inline on the calling thread, which is correct but holds a request thread for the
+     *         connection's life
+     */
+    default Runnable detach() {
+        return null;
+    }
 }

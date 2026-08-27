@@ -64,17 +64,31 @@ reason is documented: the transient per-checkout heap peaks at roughly *concurre
 
 ## What you are buying into
 
-### Followers per node are capped, and lower than you would guess
+### Followers per node are capped — by their own budget, not by the request pool
 
-The SSE handler blocks on `queue.poll(20s)` in a loop for the lifetime of the connection
-(`RepositoryHttpServer.java:900-912`), holding a thread from the fixed worker pool (`:349`). The load shedder's
-permit is acquired at `:516` and released at `:529` — around the whole dispatch — so **every open version-event
-stream permanently consumes one of `maxConcurrent`**.
+*This section used to describe a much worse situation, and it is worth keeping the description because it is what
+you will find in any deployment that has not taken this change.* The SSE handler blocked on its poll loop for the
+lifetime of the connection **inside `route(...)`**, holding a thread from the fixed worker pool *and* the load
+shedder's permit — acquired around the whole dispatch — so every open stream permanently consumed one of
+`maxConcurrent`. A `LoadShedder(256)` with 200 followers left 56 permits for real traffic, and the `503`s that
+followed looked like an overload but were bookkeeping.
 
-Practical rule: size both the worker pool and the shed cap as `peak followers + peak request concurrency + headroom`.
-A `LoadShedder(256)` with 200 followers leaves 56 permits for real traffic, and the `503`s that follow look like an
-overload but are bookkeeping. If follower counts per node get large, the fix is to move the event stream off the
-pooled-thread model (async dispatch), not to raise the cap indefinitely.
+Streams are now **detached** once established: the request thread and its permit are released at subscribe time,
+and the held-open loop continues on a dedicated stream executor. Detaching is a `ServerExchange` capability, so
+both providers do it properly — the JDK exchange simply is not closed by the handler, and the servlet binding
+starts an async context. A provider that cannot detach falls back to streaming inline, which is what every
+provider did before.
+
+The ceiling is now **explicit**: `withMaxEventStreams(n)` (default 256) admits streams against their own
+semaphore, and subscribing past it is refused with `503` + `Retry-After` — a refusal that means what it says.
+Watch `vellum_event_streams_open` against `vellum_event_streams_max`, and alarm on
+`vellum_event_streams_rejected_total`.
+
+**What has not changed** is that a parked stream still owns a thread: this is Java 17, the provider I/O is
+blocking, and there is no way around that short of virtual threads or a non-blocking rewrite. The change is
+*whose* thread and *how many* — followers can no longer starve request serving, and their number is a figure an
+operator sets rather than one that emerges. Size the stream budget from your expected follower count; size the
+worker pool and shed cap for request traffic alone.
 
 ### The per-connection event queues are bounded and coalescing — *since an audit*
 
@@ -288,9 +302,11 @@ All three are smaller than building the projection:
 1. ~~**Bound and coalesce the per-connection event queues**~~ — **done** (`RepositoryHttpServer.connectEvents`
    coalesces to the latest head per branch, bounded at 64). What remains from that same rule is moving `publish`
    off the committing thread — see gap 2 and §"Fan-out still runs on the committing thread".
-2. **Set the worker pool and shed cap from an explicit follower budget**, or move the SSE endpoint off the
-   pooled-thread model. Today an open stream costs a thread *and* a shedder permit for its whole life. *With the
-   queue bounded and the fan-out off the commit path, this is now the largest remaining follower-scaling item.*
+2. ~~**Set the worker pool and shed cap from an explicit follower budget**, or move the SSE endpoint off the
+   pooled-thread model.~~ — **done, and both.** Streams detach from the request thread at subscribe time (so
+   neither a worker thread nor a shedder permit is held for the connection's life) and are admitted against their
+   own `withMaxEventStreams` budget, exported as `vellum_event_streams_open` / `_max` / `_rejected_total`. A
+   parked stream still owns a thread on this JVM baseline — see §"Followers per node are capped".
 3. **Carry version events on a fleet transport** if followers must attach to read replicas. Still the only genuine
    blocker to scaling followers beyond one node's event fan-out — but no longer a from-scratch design: point a
    `NotificationTransport` at the DB-tail pattern `JdbcAdminEventBus` and `JdbcPresenceRelay` already implement.

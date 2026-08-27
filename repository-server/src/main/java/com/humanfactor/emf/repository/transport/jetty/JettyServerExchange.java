@@ -76,5 +76,18 @@ final class JettyServerExchange implements ServerExchange {
     @Override
     public void close() {
         // The servlet container commits and closes the response once service() returns; nothing to release here.
+        // When detached, the async context is what completes it — see detach().
+    }
+
+    /**
+     * A servlet container completes the response when {@code service()} returns, so a held-open stream must start
+     * an async context first. The timeout is cleared: a version-event stream is idle by design between commits,
+     * and the container must not time it out.
+     */
+    @Override
+    public Runnable detach() {
+        jakarta.servlet.AsyncContext async = request.startAsync();
+        async.setTimeout(0);
+        return async::complete;
     }
 }
