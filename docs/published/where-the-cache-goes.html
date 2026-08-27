@@ -405,13 +405,13 @@
         consumers as a stall rather than as staleness.</figcaption>
     </figure>
 
-    <p>That split is the useful way to hold the six options in your head. They are not one menu of six; they are
-      two questions:</p>
+    <p>That split is the useful way to hold the seven options in your head. They are not one menu of seven; they
+      are two questions:</p>
     <ul class="plain">
       <li><strong>A, B and E</strong> are about answering queries over the neutral replica you already have. They
         compose — B and E together is a reasonable pair.</li>
-      <li><strong>C, D and F</strong> are three competing answers to a different question: <em>what if consumers
-        need a typed EMF view?</em> Pick at most one, and only if the answer is yes.</li>
+      <li><strong>C, D, F and D+F</strong> are four competing answers to a different question: <em>what if
+        consumers need a typed EMF view?</em> Pick at most one, and only if the answer is yes.</li>
     </ul>
   </section>
 
@@ -470,8 +470,8 @@
           <h3>Version-keyed memo</h3>
           <span class="verdict start">Start here</span>
         </div>
-        <p class="lede">Remember the <em>answer</em> to a query, keyed by the query plus the version it was
-          computed at.</p>
+        <p class="lede">Remember the <em>answer</em> to a query, and throw it away when the version it was
+          computed at stops being the current one.</p>
 
         <figure>
           <div class="figframe">
@@ -504,18 +504,21 @@
             a miss the walk happens once and the result is stored under the current version.</figcaption>
         </figure>
 
-<pre><span class="cm">// the whole mechanism</span>
-record Key(String query, VersionId at) {}
-Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
+<pre><span class="cm">// what ships — one memo per query, registered on the guarded replica</span>
+VersionKeyedMemo&lt;Shelf&gt; shelf = replica.registerNew(
+        model -&gt; <span class="kw">new</span> VersionKeyedMemo&lt;&gt;(model, MyQueries::shelfOf));
 
-&lt;T&gt; T cached(String query, Function&lt;Project,T&gt; f) {
-    <span class="kw">return</span> memo.computeIfAbsent(<span class="kw">new</span> Key(query, version()), k -&gt; read(f));
-}</pre>
+Shelf answer = replica.readProjection(shelf);   <span class="cm">// evaluated once per version, not once per read</span></pre>
 
-        <p>The elegance is the invalidation: <strong>there isn't any.</strong> Versions are immutable and the
-          follower's stamp only moves forward, so when the replica goes v7 → v8 every v7 key simply stops matching.
-          Nothing has to reason about whether an entry is stale. All you owe it is a size bound so old entries get
-          evicted.</p>
+        <p>The elegance is the invalidation: <strong>there isn't any</strong> to reason about. Versions are
+          immutable and the follower's stamp only moves forward, so "is this stale?" is one reference comparison
+          and never a question about which parts of the model changed.</p>
+
+        <p><strong>One memo is one query</strong>, rather than one map keyed by <code>(query, version)</code> —
+          which is what this page used to sketch here, and is not what got built. Five hot queries are five of
+          these over the same replica, advanced together. That costs an object per query and buys three things a
+          shared map does not: no eviction policy to choose, a hit rate per query for the first time one of the
+          five turns out to be the expensive one, and a type parameter instead of <code>Object</code>.</p>
 
         <div class="beats">
           <div class="beat"><span class="k">On commit</span><span class="v">Nothing. No invalidation pass, no
@@ -581,6 +584,10 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
           <p>If you build this: keep the maintenance in one place next to the replay loop, and add a debug mode
             that rebuilds the index from scratch and compares. That check is cheap to write and is the whole
             difference between this being safe and being a slow-burn bug.</p>
+          <p><code>IncrementalProjection</code> in the client kit makes it structural rather than remembered. A
+            subclass supplies <code>derive</code> and <code>fold</code>; <code>verify()</code> is <em>defined</em>
+            as the first compared against the second, so there is no way to fold a span forward without also being
+            able to say what the answer should have been.</p>
         </div>
 
         <div class="beats">
@@ -795,6 +802,11 @@ Map&lt;Key, Object&gt; memo;   <span class="cm">// bounded LRU</span>
           <div class="beat"><span class="k">Also carries</span><span class="v">The recorder-echo hazard: with a
             change recorder attached, applied operations re-record as local edits.</span></div>
         </div>
+
+        <p><code>LiveEmfProjection</code> closes that last hazard by construction rather than by warning about it:
+          it materializes its model into a resource set of its own, so nothing is listening to it. The hazard is
+          real for a hand-rolled option D that projects into an <em>editing</em> client's resource — which is the
+          shape the RCP workbench has, and why that client guards updates instead.</p>
       </article>
 
       <article class="opt">
@@ -881,6 +893,11 @@ LoadingCache&lt;VersionId, XMIResource&gt; projection = CacheBuilder.newBuilder(
     });
 
 XMIResource forReading = projection.get(follower.version());</pre>
+
+        <p><code>rebuild(at)</code> above is now a shipped call rather than something to write:
+          <code>new LazyEmfProjection(replica, metamodel, at).projection()</code>. What F adds on top of option C
+          is the executor and the staleness policy — and that is exactly why it stays a pattern here. Those two are
+          the application's decisions, and a cache library already implements the mechanism around them.</p>
 
         <p><strong>Do not reach for <code>expireAfterWrite</code>.</strong> On expiry the first reader blocks for
           the entire rebuild — around 270 ms at 16,000 elements, a full second at 32,000 — reinstating precisely

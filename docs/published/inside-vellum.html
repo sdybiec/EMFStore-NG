@@ -766,10 +766,10 @@ as code against one seam, <code>ProjectionCache</code>, and one conformance cont
       scaffolding — version stamp, counters, verification — is not.</td>
       <td><span class="pill p-solid">Base class shipped</span></td></tr>
     <tr><td><strong>Double-buffered variants</strong></td>
-      <td>Derive off-lock into a spare copy, publish by swapping the reference. Removes the replay from the
-      reader-stall path at the cost of one copy per version.</td>
-      <td><span class="pill p-hold">Documented pattern</span> — the copy is type-specific, so a class would save
-      nothing</td></tr>
+      <td>Prepare the next value off-lock, publish by swapping the reference — re-deriving it, or folding each
+      span into both buffers. Removes the work from the reader-stall path at the cost of holding two.</td>
+      <td><span class="pill p-hold">Documented pattern</span> — what is left is an executor and a staleness
+      policy, which are the application's call</td></tr>
   </tbody>
 </table>
 </div>

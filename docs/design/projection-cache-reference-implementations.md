@@ -436,11 +436,23 @@ more useful:
 Stale and visibly so, against wrong and silent — the same distinction the follower draws when the repository goes
 away. C is not immune to being forgotten; it is immune to being *incoherent*.
 
-**What is left as a pattern is F and D+F, and now for a sharper reason.** Both publish by swapping a reference to a
-spare copy, and making a spare copy is the one thing that is neither neutral nor generic: `Project.copy()` for a
-neutral value, an EMF copier for a resource, something else for an index. A kit class would have to take the copy
-as a strategy, at which point it is not saving the adopter anything. D+F, additionally, is a
-`IncrementalProjection` folding into a back buffer — so what phase 5 shipped is most of the work for it anyway.
+**What is left as a pattern is F and D+F — and the reason is not the same for both**, which an earlier draft of
+this section got wrong by treating them as one case.
+
+**D+F** holds two *stateful* buffers, each fed every span in lockstep. Duplicating a projection is the thing that
+is neither neutral nor generic — `Project.copy()` for a neutral value, an EMF copier for a resource, something else
+for an index — and a kit class would have to take that duplication as a strategy, at which point it saves the
+adopter nothing. Otherwise it is an `IncrementalProjection` folding into a back buffer, so phase 5 shipped most of
+the work for it.
+
+**F copies nothing.** It *re-derives*, which is what the generic deriver already does — so the argument above does
+not apply to it, and the earlier draft's claim that it did was simply false. F's missing pieces are an executor and
+a staleness policy, and the published page is right that refresh policy "is the real design surface": both are the
+application's decisions rather than a kit's, and `LoadingCache.refreshAfterWrite` already implements the mechanism
+around them over any deriver. What has changed is the size of what is left: now that option C ships, F is that
+sketch with `LazyEmfProjection` in place of the hand-written rebuild. Small enough that shipping it is a real
+option rather than a project, if an adopter asks for it.
+
 `BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need either.
 
 **`registerNew` closes the window phase 4 found.** Building a projection and registering it were two calls, and a
@@ -454,6 +466,31 @@ starts an applier, waits until that thread is confirmed *parked* while the facto
 returns. Injecting the naive build-then-register implementation makes it fail with `applier never parked; it is
 TERMINATED` — the applier sailed through the window. Without that thread-state wait the test would have passed
 against the broken version too.
+
+## What the option-card audit found
+
+Prompted by the option C mismatch, every other card on the published page was checked the same way: what the card
+says the option *is*, what this note claims ships for it, and whether the shipped thing does that. Four more
+discrepancies, of three kinds — none of them a bug in shipped code, all of them documentation that had drifted
+away from what got built.
+
+| card | what was wrong | kind |
+|---|---|---|
+| **B** | The card sketched a `Map<Key(query, version), Object>` with a bounded LRU. `VersionKeyedMemo` is deliberately one memo per query with no map and no eviction — and the page still told readers to build the map and choose a size bound they do not need. | page describes a design that was considered and rejected |
+| **D** | The card lists the recorder-echo hazard under "Also carries". `LiveEmfProjection` materializes into a resource set of its own, so nothing is listening and the hazard does not apply — but the class says so nowhere, and a reader of the card cannot tell whether it inherits the problem. | shipped code is *better* than the card, silently |
+| **E** | The card advises adding "a debug mode that rebuilds the index from scratch and compares". `IncrementalProjection` makes that mandatory rather than optional. The card understates what shipped. | page predates the scaffolding |
+| **F** | This note justified leaving F as a pattern because "making a spare copy is neither neutral nor generic". F does not copy — the page's own text says C and F *rebuild*. The justification was true of D+F and of the measured-out deep-copy variant, and false of F. | this note's reasoning, not the page's |
+
+Two counting errors came out of the same pass: the page said "the six options" and listed "C, D and F" as three
+competing answers, while the section immediately below said "these four" — D+F was added as an option after that
+framing text was written and nothing went back to reconcile it. (The standfirst's "six places to put a cache" is
+right as written: A is the no-cache baseline, so there are seven options and six caches.)
+
+**The pattern worth naming.** Three of the four are the same failure as option C's: the page was written first, the
+code was written second, and where the code made a *better* decision than the page's sketch nobody went back to
+change the page. That failure is invisible from either side alone — the code is right, the page is coherent, and
+only reading them against each other finds it. It is also the failure a conformance contract cannot catch, because
+the contract tests implementations against each other, not against prose.
 
 ## Still open
 
