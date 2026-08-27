@@ -170,6 +170,14 @@ public final class ModelFollower implements AutoCloseable {
         replica.register(projection);
     }
 
+    /**
+     * Builds a projection from the replica and registers it as one step, leaving no window in which a span can
+     * land unseen. Prefer this to {@link #register}: see {@link GuardedReplica#registerNew}.
+     */
+    public <P extends ProjectionCache<?>> P registerNew(Function<Project, P> factory) {
+        return replica.registerNew(factory);
+    }
+
     /** The guarded replica itself, for callers that want to read a registered projection under the read lock. */
     public GuardedReplica replica() {
         return replica;

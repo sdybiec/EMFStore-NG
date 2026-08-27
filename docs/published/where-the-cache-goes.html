@@ -1252,6 +1252,85 @@ XMIResource forReading = projection.get(follower.version());</pre>
   </section>
 
   <section>
+    <h2><span class="kicker">What you get</span>What ships, and what you write yourself</h2>
+
+    <p>Four of the seven options are code in this repository; three are patterns you assemble. The split is not
+      arbitrary. An option is shippable when its mechanism is the whole of it — a memo is a memo whatever it
+      memoizes. It is not shippable when the useful part is the part only you can write: option E's index is over
+      <em>your</em> queries, and a kit that shipped one would be shipping a guess. What the kit ships instead, for
+      those, is the scaffolding that makes writing one small and the drift catchable.</p>
+
+    <div class="scroll">
+      <table>
+        <caption>Everything below satisfies one seam, <code>ProjectionCache</code>, and one conformance contract,
+          <code>ProjectionCacheContract</code> — so a projection can be swapped for another option without its
+          readers noticing, and no implementation gets to define correctness for itself.</caption>
+        <thead>
+          <tr>
+            <th>Option</th>
+            <th>Status</th>
+            <th>Where</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>A</strong> — no cache</td>
+            <td>Nothing to ship</td>
+            <td><code>GuardedReplica.read(...)</code> is the whole of it</td>
+          </tr>
+          <tr>
+            <td><strong>B</strong> — version-keyed memo</td>
+            <td>Shipped</td>
+            <td><code>VersionKeyedMemo</code> (<code>repository-clientkit</code>)</td>
+          </tr>
+          <tr>
+            <td><strong>C</strong> — lazy projection</td>
+            <td>Shipped</td>
+            <td><code>RebuildingProjectionCache</code> (<code>repository-clientkit</code>) — also the oracle every
+              other option is contract-tested against</td>
+          </tr>
+          <tr>
+            <td><strong>D</strong> — live EMF projection</td>
+            <td>Shipped</td>
+            <td><code>LiveEmfProjection</code> (<code>repository-clientkit-emf</code>)</td>
+          </tr>
+          <tr>
+            <td><strong>E</strong> — incremental index</td>
+            <td>Scaffolding shipped, index is yours</td>
+            <td>Extend <code>IncrementalProjection</code>: supply <code>derive</code> and <code>fold</code>, and
+              the version stamp, the counters and <code>verify()</code> come with it. Worked example:
+              <code>NameIndexConformanceTest</code></td>
+          </tr>
+          <tr>
+            <td><strong>F</strong> — double buffer</td>
+            <td>Pattern</td>
+            <td>Derive into a spare copy off-lock, swap the reference under the lock. The copy is type-specific,
+              which is why it is a pattern and not a class</td>
+          </tr>
+          <tr>
+            <td><strong>D+F</strong> — buffered incremental</td>
+            <td>Pattern</td>
+            <td>An <code>IncrementalProjection</code> folding into a back buffer, published by swap. Only worth
+              building if <code>BufferedProjectionCeilingBenchmark -Dshape=</code> says you are near the ceiling</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><strong>If you write a stateful one, you inherit an obligation.</strong> Options C and F rebuild, so they
+      cannot drift. D, E and D+F mutate state in place, and a fold with a hole in it does not throw, does not log,
+      and does not look wrong — it serves a plausible answer indefinitely. That is why <code>verify()</code> is on
+      the seam rather than in the tests, and why <code>IncrementalProjection</code> defines it as
+      <em>re-derive and compare</em> so a subclass cannot fold forward without also being able to say what the
+      answer should have been. Sample it in production through
+      <code>samplingVerifier</code>, registered as a version listener so the re-derivation happens off both locks.</p>
+
+    <p>Runnable, against a real server: <code>ProjectionTour</code> in <code>vellum-sdk-emf-sample</code> runs B and
+      D together on one follower, and ends by building a projection, never registering it, and showing exactly how
+      quiet the resulting wrong answer is.</p>
+  </section>
+
+  <section>
     <h2><span class="kicker">Before you rely on this</span>What is measured and what isn't</h2>
     <ul class="plain">
       <li><strong>Measured, and reproducible:</strong> neutral versus EMF feature-map append at four sizes; full
@@ -1292,8 +1371,10 @@ XMIResource forReading = projection.get(follower.version());</pre>
   </section>
 
   <footer>
-    <p>Design note: <code>docs/design/read-only-model-followers.md</code> · Runnable follower and diagnostic:
-      <code>ModelFollower</code>, <code>ReadOnlyFollowerTour</code>, <code>FollowerDelayProbe</code> in
+    <p>Design notes: <code>docs/design/read-only-model-followers.md</code> (the replica) and
+      <code>docs/design/projection-cache-reference-implementations.md</code> (what of this is shipped, and why the
+      rest is not) · Runnable follower, projections and diagnostic: <code>ModelFollower</code>,
+      <code>ReadOnlyFollowerTour</code>, <code>ProjectionTour</code>, <code>FollowerDelayProbe</code> in
       <code>vellum-sdk-emf-sample</code>.</p>
     <p>Related: the follower's own delay split (staleness versus stall) is documented in the design note's
       “What delays consumers see”; the per-project commit ceiling that bounds the write side is in

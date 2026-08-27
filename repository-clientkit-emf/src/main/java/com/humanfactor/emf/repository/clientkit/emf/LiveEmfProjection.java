@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.clientkit.projection.GuardedReplica;
-import com.humanfactor.emf.repository.clientkit.projection.ProjectionCache;
+import com.humanfactor.emf.repository.clientkit.projection.IncrementalProjection;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -15,8 +15,6 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
 
 /**
  * Option D of {@code docs/published/where-the-cache-goes.html}: one live EMF model, kept in step with the neutral
@@ -31,11 +29,18 @@ import java.util.function.Consumer;
  *
  * <p><b>It is stateful, so it can drift — and that is the interesting part.</b> Options that rebuild from the
  * replica cannot diverge; this one mutates a model in place, over and over, and nothing about a wrong answer looks
- * wrong. {@link #verify()} is the answer: rebuild from the replica and compare. Use
- * {@link #samplingVerifier(int, Consumer)} to run it periodically in production, registered as a
- * {@link GuardedReplica#addVersionListener version listener} so the rebuild happens <b>off both locks</b> — a
- * verification inside the write lock would stall every reader for the length of a full rebuild, which is the exact
- * cost this option exists to avoid.
+ * wrong. {@link IncrementalProjection} is where that concern lives: it defines {@code verify()} as
+ * {@link #derive} compared against the folded value, so this class cannot fold forward without also being able to
+ * say what the answer should have been. {@link IncrementalProjection#samplingVerifier samplingVerifier} runs that
+ * check periodically in production, registered as a {@link GuardedReplica#addVersionListener version listener} so
+ * the rebuild happens <b>off both locks</b> — a verification inside the write lock would stall every reader for the
+ * length of a full rebuild, which is the exact cost this option exists to avoid.
+ *
+ * <p><b>What is left here is the EMF-specific half</b>, which is all a binding of this family should be: how to
+ * materialize the model ({@link #derive}), how to advance it ({@link #fold}), and how to compare two of them
+ * ({@link #difference}). The version stamp, the counters, the sampling verifier and the rebuild-and-compare
+ * definition of {@code verify()} are shared with every other stateful option — including neutral ones, which is
+ * the point of the base class living in {@code repository-clientkit} rather than here.
  *
  * <p><b>Why the incremental apply needs no new code.</b> {@link EmfProject} is a {@link Project} implemented over a
  * live {@link XMIResource}, so a neutral operation applied to it mutates EMF directly. That is the same seam the
@@ -47,24 +52,17 @@ import java.util.function.Consumer;
  *
  * <h2>Threading</h2>
  *
- * <p>Not internally synchronized, by design: it expects to be registered with a {@link GuardedReplica}, which
- * advances it under the write lock and hands out reads under the read lock. Read it through
+ * <p>Not internally synchronized, by design: it expects to be registered with a {@link GuardedReplica} — through
+ * {@link GuardedReplica#registerNew}, which leaves no window for a span to land between materializing and
+ * subscribing — and is then advanced under the write lock and read under the read lock. Read it through
  * {@link GuardedReplica#readProjection}, never by calling {@link #projection()} directly — a caller who does that
  * is reading an EMF model that the applier may be mutating.
  */
-public final class LiveEmfProjection implements ProjectionCache<XMIResource> {
+public final class LiveEmfProjection extends IncrementalProjection<XMIResource> {
 
-    private final Project replica;
     private final EPackage metamodel;
     private final EmfModelMapper mapper;
-    private final XMIResource resource;
     private final EmfProject live;
-
-    private final AtomicLong operationsApplied = new AtomicLong();
-    private final AtomicLong verifications = new AtomicLong();
-    private final AtomicLong advances = new AtomicLong();
-
-    private volatile VersionId version;
 
     /**
      * Builds the projection from {@code replica} as it stands — one full materialization, the cold start this
@@ -79,97 +77,61 @@ public final class LiveEmfProjection implements ProjectionCache<XMIResource> {
     }
 
     public LiveEmfProjection(Project replica, EPackage metamodel, VersionId at, EmfModelMapper mapper) {
-        this.replica = Objects.requireNonNull(replica, "replica");
-        this.metamodel = Objects.requireNonNull(metamodel, "metamodel");
-        this.mapper = Objects.requireNonNull(mapper, "mapper");
-        this.version = at;
-        this.resource = mapper.toResource(replica, metamodel, mapper.newResourceSet(metamodel),
+        // The cold start and the verification rebuild go through the same static helper, so the value this is
+        // constructed with and the value verify() compares against cannot drift apart.
+        super(replica, materialize(replica, Objects.requireNonNull(metamodel, "metamodel"),
+                Objects.requireNonNull(mapper, "mapper")), at);
+        this.metamodel = metamodel;
+        this.mapper = mapper;
+        this.live = new EmfProject(projection(), metamodel);
+    }
+
+    private static XMIResource materialize(Project replica, EPackage metamodel, EmfModelMapper mapper) {
+        return mapper.toResource(replica, metamodel, mapper.newResourceSet(metamodel),
                 URI.createURI("projection.xmi"));
-        this.live = new EmfProject(resource, metamodel);
     }
 
     /**
-     * The live typed model. Call it through {@link GuardedReplica#readProjection}; calling it directly races the
-     * applier, and an EMF model read mid-mutation does not fail loudly.
+     * Re-materializes the model from the replica — the oracle {@link #verify()} checks the live one against, and
+     * the same code path that built it.
      */
     @Override
-    public XMIResource projection() {
-        return resource;
-    }
-
-    @Override
-    public VersionId version() {
-        return version;
+    protected XMIResource derive(Project replica) {
+        return materialize(replica, metamodel, mapper);
     }
 
     /**
      * Applies the span to the live model. Runs under the follower's write lock, so it is on the reader-stall path:
      * cost is O(span x per-operation apply cost), which is the trade this option makes against rebuilding.
+     *
+     * <p>{@code projection} is this projection's own resource, which {@link #live} already wraps; the parameter is
+     * the base class handing back what it holds rather than a second model.
      */
     @Override
-    public void onAdvanced(VersionId head, List<AbstractOperation> span) {
-        Objects.requireNonNull(head, "head");
-        Objects.requireNonNull(span, "span");
+    protected void fold(XMIResource projection, VersionId head, List<AbstractOperation> span) {
         for (AbstractOperation op : span) {
             op.apply(live);
         }
-        operationsApplied.addAndGet(span.size());
-        advances.incrementAndGet();
-        this.version = head;
     }
 
     /**
-     * Rebuilds from the replica and compares, naming the first element that differs. Empty means the projection
-     * still corresponds to the replica.
+     * Compares a fresh materialization against the live model, naming the first element that differs.
      *
-     * <p>Both sides are compared through {@link EmfModelMapper#toProject}, so any asymmetry in the neutral-to-EMF
-     * round trip cancels out and what is left is a genuine difference in the model. Costs a full rebuild — sample
-     * it, and sample it off the write lock.
+     * <p>An {@code XMIResource} has no value equality, so the base class's default would compare object identity
+     * and report a divergence on every check. Both sides are instead mapped back through
+     * {@link EmfModelMapper#toProject} and compared there: any asymmetry in the neutral-to-EMF round trip cancels
+     * out, EMF object identity — expected to differ, since one side was just built and the other has been mutated
+     * in place — is ignored, and what is left is a genuine difference in an attribute, a reference or the element
+     * set.
      */
     @Override
-    public Optional<String> verify() {
-        verifications.incrementAndGet();
-        Project fromLive = mapper.toProject(resource);
-        XMIResource rebuilt = mapper.toResource(replica, metamodel, mapper.newResourceSet(metamodel),
-                URI.createURI("verify.xmi"));
-        Project fromReplica = mapper.toProject(rebuilt);
-        return firstDifference(fromReplica, fromLive);
-    }
-
-    /**
-     * A version listener that verifies every {@code everyNth} advance and reports any divergence to
-     * {@code onDivergence}. Register it with {@link GuardedReplica#addVersionListener}, which fires listeners off
-     * both locks — that is what makes periodic verification affordable in production, because the rebuild it
-     * performs would otherwise stall every reader.
-     *
-     * @param everyNth     verify on every nth advance; 1 verifies every time, which is a test setting
-     * @param onDivergence called with the description when the projection has drifted. Treat a call as a defect:
-     *                     the projection is serving wrong answers and rebuilding it is the only repair
-     */
-    public Consumer<VersionId> samplingVerifier(int everyNth, Consumer<String> onDivergence) {
-        if (everyNth < 1) {
-            throw new IllegalArgumentException("everyNth must be >= 1, was " + everyNth);
-        }
-        Objects.requireNonNull(onDivergence, "onDivergence");
-        return head -> {
-            if (advances.get() % everyNth == 0) {
-                verify().ifPresent(onDivergence);
-            }
-        };
-    }
-
-    /** @param operationsApplied operations replayed into the live model since it was built
-     *  @param advances          spans applied
-     *  @param verifications     times {@link #verify()} ran — each one a full rebuild */
-    public record Stats(long operationsApplied, long advances, long verifications) {}
-
-    public Stats stats() {
-        return new Stats(operationsApplied.get(), advances.get(), verifications.get());
+    protected Optional<String> difference(XMIResource expected, XMIResource actual) {
+        return firstDifference(mapper.toProject(expected), mapper.toProject(actual));
     }
 
     @Override
     public String toString() {
-        return "LiveEmfProjection[@" + version + ", " + metamodel.getNsURI() + "]";
+        return "LiveEmfProjection[@" + version() + ", " + metamodel.getNsURI() + "]";
     }
 
     /** Names the first element that differs, so a divergence report is actionable rather than merely alarming. */

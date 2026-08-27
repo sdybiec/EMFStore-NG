@@ -54,8 +54,9 @@ import java.util.concurrent.TimeUnit;
  * <p><b>What the transcript proves</b>, each assertion enforced by {@code require}:
  *
  * <ol>
- *   <li><b>Registration is atomic against the applier.</b> Both projections are built and registered inside one read
- *       guard, so no commit can land in the window between materializing a projection and subscribing it.</li>
+ *   <li><b>Registration is atomic against the applier.</b> Both projections go in through
+ *       {@link com.humanfactor.emf.repository.clientkit.projection.GuardedReplica#registerNew}, so no commit can
+ *       land in the window between materializing a projection and subscribing it.</li>
  *   <li><b>A memo evaluates once per version, not once per read.</b> {@value #READS} reads of an O(model) aggregate
  *       cost exactly one evaluation.</li>
  *   <li><b>Invalidation is lazy and correct.</b> A commit invalidates without recomputing; the next read recomputes
@@ -156,25 +157,19 @@ public final class ProjectionTour {
             try (ModelFollower follower = ModelFollower.attach("catalog-api", server.login(), PROJECT_ID,
                     Branch.DEFAULT, RECONCILE_EVERY)) {
 
-                // Built and registered inside a single read guard. The applier takes the write lock to replay, so
-                // while this runs no span can land — which closes the window between "materialize from the replica
-                // as it stands" and "start being told about changes". Build outside the guard and a commit that
-                // arrives in between is applied to neither copy, and the projection is born stale.
-                VersionKeyedMemo<Shelf> memo = follower.read(replica -> {
-                    VersionKeyedMemo<Shelf> m = new VersionKeyedMemo<>(replica, ProjectionTour::shelfOf);
-                    follower.register(m);
-                    return m;
-                });
-                LiveEmfProjection typed = follower.read(replica -> {
-                    LiveEmfProjection t = new LiveEmfProjection(replica, extlib, follower.version(),
-                            new EmfModelMapper());
-                    follower.register(t);
-                    return t;
-                });
+                // registerNew, not build-then-register. The factory runs under the read guard and the projection
+                // is subscribed before it is released, so there is no window in which a commit lands unseen — one
+                // that did would be applied to neither copy, and the projection would be born stale and stay that
+                // way. Phase 4 of the design note had to close that window by hand here; phase 5 moved it into
+                // GuardedReplica, where it cannot be forgotten.
+                VersionKeyedMemo<Shelf> memo =
+                        follower.registerNew(replica -> new VersionKeyedMemo<>(replica, ProjectionTour::shelfOf));
+                LiveEmfProjection typed = follower.registerNew(replica ->
+                        new LiveEmfProjection(replica, extlib, follower.version(), new EmfModelMapper()));
                 XMIResource coldStart = typed.projection();
                 say("2. Two projections registered on the follower's guarded replica — a version-keyed memo "
-                        + "(option B) and a live EMF model (option D), both built and subscribed inside one read "
-                        + "guard so no commit can slip into the gap");
+                        + "(option B) and a live EMF model (option D), each built and subscribed in one "
+                        + "registerNew call so no commit can slip into the gap");
 
                 // ---- Scene 2: the read burst — an O(model) aggregate, evaluated once ------------------------------
                 long memoStart = System.nanoTime();

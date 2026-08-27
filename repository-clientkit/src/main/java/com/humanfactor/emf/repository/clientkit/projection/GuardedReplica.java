@@ -173,9 +173,50 @@ public final class GuardedReplica {
     /**
      * Registers a projection to be advanced with the replica. Notified under the write lock, so keep
      * {@link ProjectionCache#onAdvanced} short — see the class javadoc.
+     *
+     * <p>Prefer {@link #registerNew} when the projection is being built from this replica: building and
+     * registering as two calls leaves a window in which a span can land, and a projection that misses a span is
+     * born stale and stays that way.
      */
     public void register(ProjectionCache<?> projection) {
         projections.add(Objects.requireNonNull(projection, "projection"));
+    }
+
+    /**
+     * Builds a projection from the replica and registers it as one indivisible step, so no span can land in
+     * between. Returns what the factory built.
+     *
+     * <pre>{@code
+     * LiveEmfProjection typed = guarded.registerNew(replica ->
+     *         new LiveEmfProjection(replica, metamodel, guarded.version()));
+     * }</pre>
+     *
+     * <p><b>Why this is not the same as calling {@link #register} afterwards.</b> A projection materializes from
+     * the replica at some version, and is then told about every span after it. Do those in two calls and a commit
+     * arriving in the gap is applied to neither: the replica moves, the projection's snapshot does not, and
+     * {@code onAdvanced} is never called for the span that would have reconciled them. Nothing throws; the
+     * projection simply answers one version behind, for the life of the process, until a {@code verify()} sample
+     * notices. That is the same silent-drift failure the stateful options are dangerous for, arriving before the
+     * projection has served a single read.
+     *
+     * <p>The factory runs under the <b>read</b> lock, which excludes the applier's replay without excluding other
+     * readers. Materializing a large projection therefore costs the applier a little staleness and costs readers
+     * nothing — the right way round. Keep the factory to building: it must not advance this replica, which would
+     * deadlock.
+     *
+     * @param factory builds the projection from the replica, which is at {@link #version()} for the duration
+     * @return the projection the factory returned, already registered
+     */
+    public <P extends ProjectionCache<?>> P registerNew(Function<Project, P> factory) {
+        Objects.requireNonNull(factory, "factory");
+        lock.readLock().lock();
+        try {
+            P projection = Objects.requireNonNull(factory.apply(replica), "factory returned null");
+            projections.add(projection);
+            return projection;
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
     /** Registers a listener fired off both locks whenever the replica advances. */

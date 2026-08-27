@@ -1,6 +1,6 @@
 # Design note — Reference implementations for cached projections
 
-**Status:** phases 1–4 built; phase 5 proposed ·
+**Status:** phases 1–5 built ·
 **Scope:** how to ship the follower's caching options as code an adopter can depend on rather than as prose they
 must reimplement — where each piece lives, what it must guarantee, and which options are worth implementing at all ·
 **Related:** [read-only-model-followers.md](read-only-model-followers.md) (the pattern and its measured costs),
@@ -45,6 +45,10 @@ Worth stating plainly, because the gap is larger than it looks from the publishe
 | The other three benchmarks | Cost, memory and shape measurements | Measurement |
 
 So **none of A–F is implemented as reusable code**. Every adopter starts from the page.
+
+> *As of phase 5, this section describes the starting position, not the current one.* B, C and D are shipped
+> classes, E is a base class plus twenty lines of your own, and F and D+F are the only two still in the state
+> described above. The table below the phase list, and §"What phase 5 settled", are the current inventory.
 
 ## Option 1 — Ship them as sample code
 
@@ -136,6 +140,11 @@ it.
 
 Shipping B as API and E as a documented pattern is not an inconsistency — it is the difference between them.
 
+*Phase 5 sharpened this.* The scaffolding-not-the-index line held, but the scaffolding turned out to be larger and
+more general than expected: `IncrementalProjection` is the shared mechanism behind D, E **and** D+F, not a
+concession made for E. What is left of an option-E implementation once it is subtracted is `derive` and `fold` —
+which is exactly "the index", and exactly what a kit cannot know.
+
 ### Testing: reuse what is already here
 
 The repository has a torture-harness tier (random operation streams, convergence oracles, shrinking) and the
@@ -158,8 +167,10 @@ Phased, each phase independently useful:
 4. ~~**A `ProjectionTour`** in the sample covering both end to end, with the existing benchmarks wired as regression
    guards.~~ — **built.** `vellum-sdk-emf-sample`'s `ProjectionTour` runs both against one real loopback server, and
    the regression guards turned out to be counters rather than thresholds. See §"What phase 4 settled".
-5. **Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the tool
-   for deciding whether you are in the minority that needs them.
+5. ~~**Leave C, F, E and D+F as documented patterns**, with `BufferedProjectionCeilingBenchmark -Dshape=` as the
+   tool for deciding whether you are in the minority that needs them.~~ — **built, and the list got shorter.** C
+   turned out to be already written, E turned out to be mostly shippable after all, and only F and D+F are left as
+   patterns. See §"What phase 5 settled".
 
 ## The structural snag — resolved
 
@@ -330,8 +341,8 @@ VersionKeyedMemo<Shelf> memo = follower.read(replica -> {
 
 That works, but it is a discipline an adopter has to know about — exactly the category of mistake `GuardedReplica`
 exists to make unexpressible. A `registerNew(Function<Project, ProjectionCache<?>>)` on `GuardedReplica` would do
-it in one call and leave no window to miss. Not built here, because it changes committed kit API on the strength of
-one sample; recorded as the phase-5 candidate it is.
+it in one call and leave no window to miss. Not built in phase 4, because it changes committed kit API on the
+strength of one sample; **built in phase 5**, and the tour now uses it.
 
 **`samplingVerifier` reports off both locks, which means its answer is not a snapshot.** That is the right default
 — a verification under the write lock stalls every reader for a full rebuild — but it has a consequence phase 3 did
@@ -350,6 +361,60 @@ it makes about drift and the sampler's form only for the production-posture scen
 `ReadOnlyFollowerTour` so both tours bootstrap identically — "a commit costs one operation against 205 elements"
 and "the projection applied one operation instead of rebuilding 205" are the same measurement from two sides, and
 two copies of the builder would have quietly stopped being comparable.
+
+## What phase 5 settled
+
+Phase 5 was written as "leave the rest as documented patterns". Building it moved two of the four out of that
+list, and left the other two there for a better reason than the one originally given.
+
+**Option C was already written, in the wrong module.** `RebuildingProjectionCache` was built in phase 1 as the
+contract's oracle and lives in `repository-clientkit-testkit`, which is where fakes and contracts belong — but it
+is not a fake. It is a complete option C: derive on read, throw away on advance. Any adopter whose replica advances
+rarely relative to reads, or whose projection is read rarely relative to advances, wants exactly that, and would
+have had to depend on a test kit to get it. It is now `repository-clientkit/projection/RebuildingProjectionCache`,
+and the testkit imports it for the oracle role. Being the oracle and being a real cache are the same property seen
+twice: it cannot drift because it holds nothing across an advance that could drift.
+
+**Option E is not shippable, but nine-tenths of it is.** The note argued that a kit can offer "the invalidation
+scaffolding and the verification harness, not the index". `IncrementalProjection` is that, and it turned out to be
+the shared mechanism behind *every* stateful option rather than a concession made for E:
+
+```java
+protected abstract T derive(Project replica);                              // the cold start — and the oracle
+protected abstract void fold(T projection, VersionId head, List<AbstractOperation> span);
+protected Optional<String> difference(T expected, T actual);               // defaults to value equality
+```
+
+Everything else — the version stamp, `projection()`, `onAdvanced`, the counters, `samplingVerifier`, and the
+definition of `verify()` — is inherited. The consequence worth stating is not the line count. It is that
+**`verify()` is now `derive` compared against the folded value, and a subclass cannot have one without the other**.
+You may only fold forward if you can also say what the answer should have been. That was previously a discipline
+the page recommended; it is now a shape the type system enforces.
+
+The proof that it generalises is that `LiveEmfProjection` was refactored onto it and all fourteen of its tests
+stayed green without modification. Option D and option E — one EMF-specific and one metamodel-neutral, in different
+modules — differ only in `derive`, `fold` and `difference`. `NameIndexConformanceTest` is an entire option-E index
+in about twenty lines, and it passes the same seven contract cases as the memo, the oracle and the live EMF
+projection.
+
+**What is left as a pattern is F and D+F, and now for a sharper reason.** Both publish by swapping a reference to a
+spare copy, and making a spare copy is the one thing that is neither neutral nor generic: `Project.copy()` for a
+neutral value, an EMF copier for a resource, something else for an index. A kit class would have to take the copy
+as a strategy, at which point it is not saving the adopter anything. D+F, additionally, is a
+`IncrementalProjection` folding into a back buffer — so what phase 5 shipped is most of the work for it anyway.
+`BufferedProjectionCeilingBenchmark -Dshape=` remains the tool for deciding whether you need either.
+
+**`registerNew` closes the window phase 4 found.** Building a projection and registering it were two calls, and a
+span landing between them left the projection born stale — the stateful options' silent-drift failure, arriving
+before the first read. `GuardedReplica.registerNew(factory)` runs the factory under the read lock, which excludes
+the applier's replay without excluding other readers, and subscribes before releasing. Materializing a large
+projection therefore costs the applier a little staleness and costs readers nothing, which is the right way round.
+
+The test for it is worth describing, because a concurrency test that passes proves very little on its own: it
+starts an applier, waits until that thread is confirmed *parked* while the factory is still running, and only then
+returns. Injecting the naive build-then-register implementation makes it fail with `applier never parked; it is
+TERMINATED` — the applier sailed through the window. Without that thread-state wait the test would have passed
+against the broken version too.
 
 ## Still open
 

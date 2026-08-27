@@ -152,6 +152,87 @@ class GuardedReplicaTest {
     }
 
     /**
+     * {@link GuardedReplica#registerNew} exists to close a window, so the test has to open it: an applier is
+     * started and gets as far as trying to advance while the factory is still building, and the assertion is that
+     * the span it carried was nevertheless delivered to the projection the factory returned.
+     *
+     * <p>The thread-state wait is what makes this a proof rather than a coincidence. Without it the applier might
+     * simply have been slow, and the test would pass against a build-then-register implementation too; with it,
+     * the applier is confirmed parked on the write lock <em>while the factory is still running</em>, which is the
+     * exclusion being claimed.
+     */
+    @Test
+    void registerNewLeavesNoWindowForASpanToLandIn() throws Exception {
+        List<VersionId> deliveredToProjection = new ArrayList<>();
+        CountDownLatch factoryRunning = new CountDownLatch(1);
+
+        Thread applier = new Thread(() -> {
+            awaitLatch(factoryRunning);
+            replica.advance(VersionId.of("v2"), rename("before", "after"));
+        }, "applier");
+        applier.start();
+
+        ProjectionCache<String> registered = replica.registerNew(model -> {
+            factoryRunning.countDown();
+            awaitBlocked(applier); // it is now parked on the write lock, and cannot replay until we return
+            return recording(deliveredToProjection);
+        });
+
+        applier.join(TimeUnit.SECONDS.toMillis(10));
+        assertNotNull(registered);
+        assertEquals(List.of(VersionId.of("v2")), deliveredToProjection,
+                "the span that raced registration must still reach the projection");
+        assertEquals("after", name(), "and the replica must have advanced normally");
+    }
+
+    /** A projection that records nothing but the versions it was advanced to. */
+    private static ProjectionCache<String> recording(List<VersionId> into) {
+        return new ProjectionCache<>() {
+            @Override
+            public String projection() {
+                return "unused";
+            }
+
+            @Override
+            public VersionId version() {
+                return into.isEmpty() ? null : into.get(into.size() - 1);
+            }
+
+            @Override
+            public void onAdvanced(VersionId head, List<AbstractOperation> span) {
+                into.add(head);
+            }
+
+            @Override
+            public Optional<String> verify() {
+                return Optional.empty();
+            }
+        };
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("latch never opened");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Waits until {@code thread} is parked — bounded, so a thread that never parks fails loudly rather than hangs. */
+    private static void awaitBlocked(Thread thread) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (thread.getState() != Thread.State.BLOCKED && thread.getState() != Thread.State.WAITING) {
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException(thread.getName() + " never parked; it is " + thread.getState());
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    /**
      * Version listeners fire off both locks. Asserted positively: the listener starts a reader and requires it to
      * finish, which can only happen if the write lock is already released.
      */

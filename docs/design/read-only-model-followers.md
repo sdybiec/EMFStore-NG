@@ -329,6 +329,12 @@ model, the same single-operation commits. See
 [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) for what each cache
 guarantees and why the tour asserts counts rather than durations.
 
+Four of the seven caching options are now shipped classes rather than prose: `VersionKeyedMemo` (B) and
+`RebuildingProjectionCache` (C) in `repository-clientkit`, `LiveEmfProjection` (D) in `repository-clientkit-emf`,
+and `IncrementalProjection` — the `derive`/`fold` base class that makes an option-E index about twenty lines and
+makes its rebuild-and-compare check mandatory rather than advisory. Register any of them with
+`GuardedReplica.registerNew`, which builds and subscribes in one step so no span can land in between.
+
 **The benchmarks**
 
 - **`FollowerDelayProbe`** — the diagnostic behind §"What delays consumers see". Run it with your own model size,

@@ -1,6 +1,5 @@
-package com.humanfactor.emf.repository.clientkit.testkit;
+package com.humanfactor.emf.repository.clientkit.projection;
 
-import com.humanfactor.emf.repository.clientkit.projection.ProjectionCache;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -15,11 +14,18 @@ import java.util.function.Function;
  * it again on the next read. This is option C — the lazy projection — of
  * {@code docs/published/where-the-cache-goes.html}.
  *
- * <p><b>It is the oracle, not a stand-in.</b> The other fakes in this testkit stand in for something real during a
- * test. This one defines what "correct" means: a projection is correct exactly when it equals what this would have
- * produced. It cannot drift, because it holds nothing between reads that could drift — which makes it useless as a
- * cache under a high commit rate and ideal as the thing every other implementation is compared against.
- * {@code ProjectionCacheContract} uses it in precisely that role.
+ * <p><b>It is a real cache and it is the oracle, and those are the same property seen twice.</b> It cannot drift,
+ * because it holds nothing across an advance that could drift. That makes it useless under a high commit rate —
+ * every advance throws the work away — and it makes it the definition of correct: a projection is correct exactly
+ * when it equals what this would have produced. {@code ProjectionCacheContract} in the testkit uses it in that
+ * second role, comparing every other implementation against it at every version.
+ *
+ * <p><b>When to use it in production.</b> When the replica advances rarely relative to reads, or when the
+ * projection is read rarely relative to advances. In the first case you pay one derivation per version and amortize
+ * it across many reads; in the second you skip derivations for versions nobody looked at. The option it loses to is
+ * {@link IncrementalProjection} — which folds spans forward and is therefore cheap under a high commit rate, at the
+ * price of being able to drift and needing {@code verify()} to notice. Choosing between them is choosing which of
+ * those costs you would rather carry, and this one carries no correctness risk at all.
  *
  * <p>Deliberately not thread-safe and deliberately not lazy about correctness: {@link #projection()} rebuilds
  * whenever the replica has moved, so a caller that reads far more often than the replica advances pays the rebuild

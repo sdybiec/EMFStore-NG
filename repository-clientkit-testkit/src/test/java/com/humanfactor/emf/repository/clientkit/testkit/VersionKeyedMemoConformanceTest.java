@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.testkit;
 
+import com.humanfactor.emf.repository.clientkit.projection.RebuildingProjectionCache;
 import com.humanfactor.emf.repository.clientkit.projection.ProjectionCache;
 import com.humanfactor.emf.repository.clientkit.projection.VersionKeyedMemo;
 import com.humanfactor.emf.repository.model.Project;
