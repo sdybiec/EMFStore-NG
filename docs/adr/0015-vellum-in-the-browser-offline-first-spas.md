@@ -123,7 +123,7 @@ key; `realtime/*` threading is excluded and reimplemented over native `EventSour
 ### D. Web-tech desktop app hosting the headless SDK as a sidecar
 A Tauri/Electron shell whose web UI calls a bundled JVM (or GraalVM native-image) running `WorkspaceSdk` over localhost.
 **Pro:** full fidelity, near-zero client-logic port. **Con:** not a *browser* SPA — ships a binary. The right answer only
-if "SPA" means a web-tech desktop app. Realized as phase 5 in [`vellum-desktop`](../vellum-desktop) (`@vellum/desktop`):
+if "SPA" means a web-tech desktop app. Realized as phase 5 in [`vellum-desktop`](../../vellum-desktop) (`@vellum/desktop`):
 the sidecar supervisor + client bootstrap are built and tested, the installer build has been run on Linux
 (`electron-builder` → an AppImage + `.deb` bundling a trimmed `jlink` JRE + the server dist + the SPA), and the signed
 macOS/Windows builds are wired as a per-OS CI workflow whose only unmet input is the code-signing certificates.
@@ -442,7 +442,7 @@ follows.
   that advances the live head (10/10); `run-adapters-online.mjs` drives the online `projectsStore` / `versionEventsStore`
   / `presenceStore` (and the Vue trio) against the real server same-origin — listing the catalog, seeing a live commit
   arrive over the version-event SSE, and opening the presence WebSocket (6/6). The **reference docs** are done too:
-  [`docs/vellum-web-sdk-reference.md`](vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
+  [`docs/vellum-web-sdk-reference.md`](../vellum-web-sdk-reference.md) maps every `WorkspaceSdk` verb to its browser
   equivalent (available-now / engine-gated / n/a) and documents the full `@vellum/client` + `@vellum/react` +
   `@vellum/svelte` + `@vellum/vue` surface.
   The **Rubric-driven example SPA** (`vellum-example-spa/`, `@vellum/example-rubric-spa`) is done too: a Vite + React
@@ -492,12 +492,12 @@ follows.
   route (Option D) needs no J2CL — it runs the *real* Java server as a loopback sidecar and points `@vellum/client` at
   it, so `@vellum/desktop` (`vellum-desktop/`) is the framework-neutral host that landed: `LocalVellumServer` (the
   TypeScript counterpart of the RCP `LocalServerController`) allocates a free `127.0.0.1` port, launches the standalone
-  [`vellum-server`](../repository-dist) dist with the matching `VELLUM_*` env (`VELLUM_REPOSITORY_PORT`, `VELLUM_USERS`,
+  [`vellum-server`](../../repository-dist) dist with the matching `VELLUM_*` env (`VELLUM_REPOSITORY_PORT`, `VELLUM_USERS`,
   `VELLUM_ALLOWED_ORIGINS`), waits for it to answer HTTP (`httpReadyProbe` — any status ⇒ up; a crash-before-ready
   rejects with `ServerExitedError`), and tears it down on exit. `startLocalVellum` returns a **logged-in** `VellumClient`
   at the loopback base URL — the "zero engine port" path proven end to end. `runDesktopApp` over a shell-neutral
   `DesktopHost` seam (with an `electronHost` adapter) starts the sidecar and stops it on quit — the bundled SPA being the
-  phase-4 [`vellum-example-spa`](../vellum-example-spa) built for production. **The sidecar serves the SPA itself**, at
+  phase-4 [`vellum-example-spa`](../../vellum-example-spa) built for production. **The sidecar serves the SPA itself**, at
   `/` off the same origin as the API (`VELLUM_UI_DIR` → the server's `StaticSite` fallback), so the shell loads the
   renderer from the server's own origin — one origin for UI + API, no CORS, no cross-origin handoff. This is what makes
   the SPA's absolute asset paths and its offline-engine Web Worker's secure context (OPFS) work: a `file://` load

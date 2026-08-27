@@ -9,8 +9,8 @@ and the drilled key-DR path — with the RPO/RTO targets.
 
 | Layer | Tool | Captured? |
 |---|---|---|
-| Durable history — versions + branch heads + per-project metamodel id | [`server/persistence/StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java) | **yes** — the data |
-| Tenant keys (all generations) | key **escrow** ([`crypto/EscrowVault`](../src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java)) | **yes** — see [Key DR](#key-disaster-recovery) |
+| Durable history — versions + branch heads + per-project metamodel id | [`server/persistence/StoreBackup`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java) | **yes** — the data |
+| Tenant keys (all generations) | key **escrow** ([`crypto/EscrowVault`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java)) | **yes** — see [Key DR](#key-disaster-recovery) |
 | Coordination tables — locks, commit tokens, cumulative quota counters | — | **no** (rebuilt / reset on restore) |
 
 The coordination tables are **operational state**, not history: a restored node rebuilds them or starts
@@ -23,7 +23,7 @@ fresh. The tradeoff to accept and document:
 ## The archive respects encryption at rest
 
 `StoreBackup` serializes every version through the **same `VersionCodec` the store uses**. With an
-[`EncryptingVersionCodec`](../src/main/java/com/humanfactor/emf/repository/server/codec/EncryptingVersionCodec.java)
+[`EncryptingVersionCodec`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/codec/EncryptingVersionCodec.java)
 the archive is **ciphertext**, sealed under the tenant keys — exactly like the live store. Two consequences:
 
 1. A backup file is not a plaintext leak; losing a backup tape does not expose model content.
@@ -76,9 +76,9 @@ of external systems. For a fleet, restore is single-writer per store, then bring
 ## Key disaster recovery
 
 Losing the operational keyring must **not** mean losing the data. The operational
-[`TenantKeyring`](../src/main/java/com/humanfactor/emf/repository/crypto/TenantKeyring.java) is armed with
+[`TenantKeyring`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/TenantKeyring.java) is armed with
 **escrow**: every data key it mints is wrapped under the escrow *public* key and parked in an
-[`EscrowVault`](../src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java). The vault never
+[`EscrowVault`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java). The vault never
 holds a usable key — only ciphertext openable by the offline escrow *private* key.
 
 ```java
@@ -89,7 +89,7 @@ StoreBackup backup = new StoreBackup(new EncryptingVersionCodec(recovered, tenan
 backup.restore(archiveIn, freshStore);                                       // now decodable
 ```
 
-The [`KeyDisasterRecoveryDrillTest`](../src/test/java/com/humanfactor/emf/repository/example/KeyDisasterRecoveryDrillTest.java)
+The [`KeyDisasterRecoveryDrillTest`](../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/KeyDisasterRecoveryDrillTest.java)
 drills this end to end: an encrypted store is backed up to a ciphertext archive; with the keyring lost the
 archive **cannot** be restored (`CipherException`) and `verify` reports the missing key; after escrow
 recovery the archive verifies clean and restores into a fresh store that reads the history again. **Restore

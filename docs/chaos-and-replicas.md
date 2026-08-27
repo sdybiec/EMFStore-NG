@@ -5,7 +5,7 @@ dependency failures, and documents the read-replica topology for scaling the loc
 
 ## Fault injection
 
-[`FaultInjectingPersistenceProvider`](../src/main/java/com/humanfactor/emf/repository/chaos/FaultInjectingPersistenceProvider.java)
+[`FaultInjectingPersistenceProvider`](../repository-server/src/main/java/com/humanfactor/emf/repository/chaos/FaultInjectingPersistenceProvider.java)
 is a `PersistenceProvider` decorator that arms a countdown of failures on the read or write path and throws a
 `PersistenceException` for each — a flaky/failed datastore, reproducibly. Use it in CI (or a staging chaos
 run) to assert the behaviors that matter:

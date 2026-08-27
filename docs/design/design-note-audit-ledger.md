@@ -3,7 +3,8 @@
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
 what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
-(`README.md`, `IMPLEMENTATION.md`) — see [The root documents](#the-root-documents) · **Method:** see
+(`README.md`, `IMPLEMENTATION.md`) and **the operator docs in `docs/`** — see
+[The root documents](#the-root-documents) and [The operator docs](#the-operator-docs) · **Method:** see
 [Method](#method) below.
 
 Coverage is checked, not asserted: every `*.md` here resolves either to a row in the Audited table or to a row
@@ -47,11 +48,14 @@ Each audit reads the note against `src/main` and asks, in order:
    `serialVersionUID`. The class is at 17. Nothing about the citation looked stale, which is the whole point:
    a line number that misses resolves to *something*, so a reader checking it sees code and moves on. "Verified
    correct" is exactly the claim this defect class defeats.
-7. **Then sweep — across every format, not just `*.md`.** Every correction gets a repo-wide grep, because a
+7. **Then sweep — across every format *and every directory*, not just `docs/design/*.md`.** Every correction gets a repo-wide grep, because a
    cross-cutting fact drifts through every artefact that mentions it. A correction is only as wide as the
-   search that follows it, and for six batches this sweep's searches were one file extension too narrow: see
-   [the rendered HTML twins](#resolved-the-rendered-html-twins) below — fourteen of sixteen had drifted, and the
-   sweep saw eight.
+   search that follows it, and this sweep got the scope wrong twice. Once by **file extension** — searches
+   covered `*.md` only, so [the rendered HTML twins](#resolved-the-rendered-html-twins) drifted unseen
+   (fourteen of sixteen; the sweep saw eight). Once by **directory** — the scope was `docs/design/`, so
+   [the root documents](#the-root-documents) and [the operator docs](#the-operator-docs) were never read at
+   all, and between them held the sweep's largest findings. Both times the ledger reported completeness while
+   the gap was in the question, not the answer.
 
 **The technique that actually works, where it applies.** `vellum-sdk-cookbook.md` quotes its code blocks
 verbatim from `Cookbook.java`, and `CookbookTest` both runs every recipe and asserts each block still matches
@@ -197,6 +201,35 @@ The name-index triage was also run over both documents and found **nothing** —
 EMF type, a Caucho/Hessian type, a method name, or an upstream product's class (Cambium's
 `UpgradingResourceSet` / `EModelEvolutionModelUpgrader`, correctly attributed in the prose). Consistent with
 the taxonomy below: **every real finding here was numeric or structural, and a name index cannot see either.**
+
+## The operator docs
+
+The ~20 runbooks in `docs/` — deployment, capacity, retention, governance, backup/DR, alerting — audited after
+the root documents, on the same reasoning: these are what somebody follows *during an incident*, so a wrong
+line here costs more than a wrong line in a design note.
+
+**60 broken links.** Fifty-one of them pointed at `../src/main/java/…`, across 13 of the runbooks. There is no
+top-level `src/`, and has not been since the reactor split — so **every "here is the class that does this"
+link in the operator documentation set 404s**, and had for months. Four were doubly stale, naming packages
+that had also moved (`security` → `security.server`, `transport.http` → `transport.http.{client,server}`,
+`admin.job.Job` → `api.admin.Job`). The remaining nine were ordinary path errors: a sibling addressed as
+`../`, a repo-root directory addressed from `docs/adr/` as if from `docs/`.
+
+This is the **fifth** artifact class holding the same fossil sentence, after `deploy/Dockerfile`,
+`IMPLEMENTATION.md`, README's "Modules" heading, and the spec's own module description. The pattern is worth
+stating plainly: **a refactor invalidates every artifact that describes the old shape, and only the artifacts
+somebody executes ever object.** The Dockerfile's copy was found because a build eventually tried it. The
+other four were found because someone finally looked.
+
+**Three undocumented alerts.** `prometheus-alerts.yml` declares eight rules; `slos-and-alerting.md` documented
+five. The three missing were the non-SLO ones — and two of them are `severity: page` with `for: 0m`, so they
+fire on the first evaluation that crosses the line. **An operator could be woken by an alert their runbook had
+never heard of.** The omission is explicable (the doc's table is organised by SLO, and these are not SLOs) and
+that is exactly how it survived: the table was complete for the question it asked itself.
+
+**Both are now guarded.** `DocLinksTest` resolves every relative link in `docs/` plus the two root documents,
+and asserts every declared Prometheus alert is named in the runbook. Fault-injected in both directions: a dead
+link and a renamed alert each turn it red, naming the file and the target.
 
 ## Resolved: the container build
 

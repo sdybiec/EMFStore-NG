@@ -10,13 +10,13 @@ log ids.
 Exactly like the [logging](logging.md) story, the core carries **no tracing framework**. It depends only on
 its own tiny interfaces:
 
-- [`tracing/Tracer`](../src/main/java/com/humanfactor/emf/repository/tracing/Tracer.java) — `Span start(String name)`.
-- [`tracing/Span`](../src/main/java/com/humanfactor/emf/repository/tracing/Span.java) — `attribute(...)`, `recordError(...)`, `end()` (AutoCloseable).
-- [`tracing/TraceContext`](../src/main/java/com/humanfactor/emf/repository/tracing/TraceContext.java) — the current [`SpanContext`](../src/main/java/com/humanfactor/emf/repository/tracing/SpanContext.java) on the thread + W3C `traceparent` propagation.
+- [`tracing/Tracer`](../repository-core/src/main/java/com/humanfactor/emf/repository/tracing/Tracer.java) — `Span start(String name)`.
+- [`tracing/Span`](../repository-core/src/main/java/com/humanfactor/emf/repository/tracing/Span.java) — `attribute(...)`, `recordError(...)`, `end()` (AutoCloseable).
+- [`tracing/TraceContext`](../repository-core/src/main/java/com/humanfactor/emf/repository/tracing/TraceContext.java) — the current [`SpanContext`](../repository-core/src/main/java/com/humanfactor/emf/repository/tracing/SpanContext.java) on the thread + W3C `traceparent` propagation.
 
 The default is `Tracer.NOOP`: the core is instrumented for free and records nothing until a deployer wires a
 real tracer. A deployer supplies a thin **OpenTelemetry adapter** (below) — the same shape as supplying an
-SLF4J binding at deploy time. [`RecordingTracer`](../src/main/java/com/humanfactor/emf/repository/tracing/RecordingTracer.java)
+SLF4J binding at deploy time. [`RecordingTracer`](../repository-core/src/main/java/com/humanfactor/emf/repository/tracing/RecordingTracer.java)
 is the in-memory reference implementation (and the template for that adapter).
 
 ## What is traced
@@ -51,7 +51,7 @@ the server thread during the commit it drives.
 
 ## Runtime sampling (an incident knob)
 
-[`SamplingTracer`](../src/main/java/com/humanfactor/emf/repository/tracing/SamplingTracer.java) wraps the wired
+[`SamplingTracer`](../repository-core/src/main/java/com/humanfactor/emf/repository/tracing/SamplingTracer.java) wraps the wired
 tracer and samples **whole traces** at a runtime-mutable rate — `vellum.tracing.sample-rate` (`0` off, `1`
 every trace, `N` ~1-in-N), retunable live through the operator control surface (`POST /admin/config`, see
 [config-reference](config-reference.md)) with no restart. The decision is **head-based and coherent**:

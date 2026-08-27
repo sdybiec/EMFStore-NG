@@ -13,7 +13,7 @@ is a silent no-op, so the JDK-only core stays framework-free.
 A **deployer** turns logging on by adding, at deploy time:
 
 - a binding — e.g. `ch.qos.logback:logback-classic`; and
-- a config file — the sample [`src/main/resources/logback.xml`](../src/main/resources/logback.xml), which
+- a config file — the sample [`src/main/resources/logback.xml`](../repository-core/src/main/resources/logback.xml), which
   emits **one JSON object per line** with the correlation context as top-level fields.
 
 logback-classic does not bundle a JSON encoder in its core; the sample references logback-contrib's
@@ -23,7 +23,7 @@ the file stays valid without a JSON encoder.
 
 ## The correlation context
 
-[`logging/CorrelationContext`](../src/main/java/com/humanfactor/emf/repository/logging/CorrelationContext.java)
+[`logging/CorrelationContext`](../repository-core/src/main/java/com/humanfactor/emf/repository/logging/CorrelationContext.java)
 is a per-thread diagnostic context:
 
 - a **thread-local map** is the source of truth (readable even with no binding present);

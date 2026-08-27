@@ -5,10 +5,10 @@ trail; per-tenant data residency; and a legal hold that overrides everything.
 
 ## WORM audit trail
 
-[`WormAuditLog`](../src/main/java/com/humanfactor/emf/repository/governance/WormAuditLog.java) is a
+[`WormAuditLog`](../repository-server/src/main/java/com/humanfactor/emf/repository/governance/WormAuditLog.java) is a
 write-once-read-many audit log: records are **append-only** and **tamper-evident**. Each record carries the
 SHA-256 hash of the running chain (`hash(prevHash, seq, event)`), so any alteration, reorder, or interior
-deletion breaks every subsequent hash — [`verifyIntegrity`](../src/main/java/com/humanfactor/emf/repository/governance/WormAuditLog.java)
+deletion breaks every subsequent hash — [`verifyIntegrity`](../repository-server/src/main/java/com/humanfactor/emf/repository/governance/WormAuditLog.java)
 (and the static `verifyChain`, for a persisted/exported chain) detects it.
 
 ```java
@@ -25,7 +25,7 @@ history: add and read, never quietly rewrite the past.
 
 ## Data residency
 
-[`ResidencyRegistry`](../src/main/java/com/humanfactor/emf/repository/governance/ResidencyRegistry.java) pins
+[`ResidencyRegistry`](../repository-server/src/main/java/com/humanfactor/emf/repository/governance/ResidencyRegistry.java) pins
 each tenant to a region and refuses to serve it from anywhere else:
 
 ```java
@@ -42,7 +42,7 @@ that regulated data never leaves its jurisdiction. An unpinned tenant is servabl
 
 ## Legal hold — overrides retention and crypto-shred
 
-[`LegalHoldRegistry`](../src/main/java/com/humanfactor/emf/repository/governance/LegalHoldRegistry.java) is the
+[`LegalHoldRegistry`](../repository-server/src/main/java/com/humanfactor/emf/repository/governance/LegalHoldRegistry.java) is the
 **single authority** for holds, shared across the three subsystems so "on hold" means the same thing
 everywhere:
 

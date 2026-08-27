@@ -6,7 +6,7 @@ pool. All in a JDK-only `resilience` package.
 
 ## Retry with backoff — transient failures
 
-[`Retry`](../src/main/java/com/humanfactor/emf/repository/resilience/Retry.java) retries a **transient**
+[`Retry`](../repository-core/src/main/java/com/humanfactor/emf/repository/resilience/Retry.java) retries a **transient**
 failure with exponential backoff, up to a bound. A `retryOn` predicate decides what is transient — a dropped
 connection, a momentary timeout — and anything else is rethrown at once.
 
@@ -21,7 +21,7 @@ into a bypass.
 
 ## Circuit breaker — shed load off a sick dependency
 
-[`CircuitBreaker`](../src/main/java/com/humanfactor/emf/repository/resilience/CircuitBreaker.java) trips after
+[`CircuitBreaker`](../repository-core/src/main/java/com/humanfactor/emf/repository/resilience/CircuitBreaker.java) trips after
 N consecutive failures: it **opens** and fails fast (`CircuitOpenException`) for a cooldown, so a failing
 backend is not hammered and callers get an immediate error instead of piling onto timeouts. After the
 cooldown it goes **half-open** for one trial — success **closes** it, failure re-**opens** it.
@@ -38,7 +38,7 @@ forever.
 
 ## TLS certificate rotation without downtime
 
-[`ReloadableSslContext`](../src/main/java/com/humanfactor/emf/repository/resilience/ReloadableSslContext.java)
+[`ReloadableSslContext`](../repository-core/src/main/java/com/humanfactor/emf/repository/resilience/ReloadableSslContext.java)
 holds a hot-swappable `SSLContext`. The HTTPS server binds a configurator that reads the **live** context on
 every new handshake, so rotating a cert is a `reload` — no restart, existing connections finish undisturbed.
 

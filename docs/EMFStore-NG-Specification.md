@@ -1197,7 +1197,7 @@ Retention and quota behavior are pluggable policies (`RetentionPolicy`,
 
 The **Monitoring & health** row above splits into two audiences. SLO/latency signals —
 operation-duration histograms and error counters from the tracing seam (§14.5), see
-[`docs/slos-and-alerting.md`](../slos-and-alerting.md) — answer *is the server healthy?*
+[`docs/slos-and-alerting.md`](slos-and-alerting.md) — answer *is the server healthy?*
 This subsection covers the complementary **tuning** signals: the numbers an operator
 weighs when turning the two knobs the version tree is most sensitive to — **snapshot
 spacing** (§6.2) and **commit / lock contention** (§7).
@@ -1642,7 +1642,7 @@ bottlenecks*, the other *hunts races* — and they need opposite designs (determ
 single-thread timing vs adversarial multi-thread interleaving), so they are kept separate.
 
 The suite at a glance — every benchmark fed by the shared `GutenbergFixture`, grouped by the
-dimension it stresses (a rendered copy is in [`docs/diagrams`](../diagrams/benchmark-index.svg)):
+dimension it stresses (a rendered copy is in [`docs/diagrams`](diagrams/benchmark-index.svg)):
 
 ```mermaid
 graph TB

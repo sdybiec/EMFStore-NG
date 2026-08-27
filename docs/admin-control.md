@@ -5,7 +5,7 @@ authenticated API + a CLI) lands first and a thin UI rides on top.
 
 ## The operator API
 
-[`AdminControlApi`](../src/main/java/com/humanfactor/emf/repository/admin/AdminControlApi.java) ties together
+[`AdminControlApi`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/AdminControlApi.java) ties together
 the fleet controls built across the backlog behind **one operator auth tier** and a **complete admin-action
 audit trail**:
 
@@ -24,9 +24,9 @@ project ACLs), and records an `AuditEvent` — so who did what privileged action
 record. A command against a subsystem the deployment didn't wire is refused, not silently ignored.
 
 **The audit trail is durable and fleet-wide.** Those `AuditEvent`s flow into the wired
-[`AuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/AuditLog.java): the default
+[`AuditLog`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/audit/AuditLog.java): the default
 `InMemoryAuditLog` is node-local and lost on restart, but a
-[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/JdbcAuditLog.java) makes the trail
+[`JdbcAuditLog`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/audit/JdbcAuditLog.java) makes the trail
 append-only in the shared database — an action recorded on any node is visible from every node and survives the
 fleet restarting. A database-generated sequence gives every event a stable total order across nodes even when
 two share a millisecond. An operator reads it back with `recentAudit(sid, limit)` (newest first, bounded);
@@ -51,10 +51,10 @@ AdminControlApi admin = new AdminControlApi(sessions, Set.of("alice-ops"), audit
 ```
 
 **ACL administration (§10, §13.2).** An operator grants, revokes, and reads the per-project role a user holds
-— the permission-administration surface over the same [`AclStore`](../src/main/java/com/humanfactor/emf/repository/security/AclStore.java)
+— the permission-administration surface over the same [`AclStore`](../repository-core/src/main/java/com/humanfactor/emf/repository/security/AclStore.java)
 the authorization strategy enforces. Wire it with `withAcl(aclStore)`, passing the store behind
 `new AclAuthorizationStrategy(store)`; a change is enforced on the **next commit**, and over a durable
-[`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java) it is authoritative
+[`JdbcAclStore`](../repository-server/src/main/java/com/humanfactor/emf/repository/security/server/JdbcAclStore.java) it is authoritative
 **fleet-wide** — a grant on any node is honored on every node. Roles are cumulative (`ADMIN ⊇ WRITER ⊇
 READER`); each grant/revoke is operator-gated and audited (`acl-grant` / `acl-revoke`). The operator role that
 guards this surface is distinct from the project ACL it edits — an operator administers grants without needing
@@ -77,7 +77,7 @@ nothing to reconcile), and the repository-wide windowed quota is excluded becaus
 The in-memory and JDBC quotas both implement `reconcile` (the in-memory default reclaims nothing, since it
 loses reservations on restart anyway — only a durable quota can leak one).
 
-**Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java)
+**Backup & restore (disaster recovery, PROD-05).** [`StoreBackup`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java)
 is wired into the control surface so an operator can **download a point-in-time archive**, **verify** an
 archive, and **restore** into a fresh node — over the API, the CLI (`backup`/`verify`/`restore <file>`), the
 HTTP endpoint, and the console. The archive respects the storage codec (ciphertext under an encrypting codec,
@@ -88,7 +88,7 @@ the confirmation `"restore"`, so it can only rebuild a fresh recovery node and n
 
 ## The CLI
 
-[`AdminCli`](../src/main/java/com/humanfactor/emf/repository/admin/AdminCli.java) drives the API from a
+[`AdminCli`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/AdminCli.java) drives the API from a
 terminal. `execute(String)` runs one command and returns its output, so it is fully unit-testable; a `main`
 wires it to stdin/stdout.
 
@@ -152,7 +152,7 @@ watch there and act through the API/CLI here.
 
 ## The admin HTTP endpoint
 
-[`AdminHttpServer`](../src/main/java/com/humanfactor/emf/repository/transport/http/AdminHttpServer.java) binds the
+[`AdminHttpServer`](../repository-server/src/main/java/com/humanfactor/emf/repository/transport/http/server/AdminHttpServer.java) binds the
 in-process `AdminControlApi` to a socket, so a web UI or scripts can drive it over HTTP — the prerequisite the
 design note isolates. It is shaped exactly like the repository transport (JSON via `Json`, a per-request
 correlation + trace scope, domain-exception → status mapping) and **reuses the operator session/role gate and
@@ -179,7 +179,7 @@ non-empty store, `400` bad confirmation, `501` a subsystem this deployment did n
 
 The routes are specified in [`deploy/api/admin-openapi.yaml`](../deploy/api/admin-openapi.yaml) (drift-guarded
 by `AdminOpenApiSpecTest`), and
-[`transport/http/AdminHttpClient`](../src/main/java/com/humanfactor/emf/repository/transport/http/AdminHttpClient.java)
+[`transport/http/AdminHttpClient`](../repository-client/src/main/java/com/humanfactor/emf/repository/transport/http/client/AdminHttpClient.java)
 is the typed remote client — `nodeReadiness()` / `listJobs()` / `tenantStatus()` and the command methods
 return the same domain objects as the in-process API, and map server statuses back to the original exception
 types, so a TUI/script drives the fleet identically whether local or remote.
@@ -187,7 +187,7 @@ types, so a TUI/script drives the fleet identically whether local or remote.
 ## The operator console (thin UI)
 
 The `AdminHttpServer` also **serves a self-contained operator console** at `GET /` (or `/ui`) —
-[`src/main/resources/admin-ui.html`](../src/main/resources/admin-ui.html), a single page with inline CSS and
+[`src/main/resources/admin-ui.html`](../repository-server/src/main/resources/admin-ui.html), a single page with inline CSS and
 vanilla JS, no external dependencies (served under a strict CSP). It is a **thin client over
 `AdminControlApi`**: it renders `nodeReadiness` / `listJobs` / `tenantStatus` and posts `drain` / `cancelJob`
 / `suspend|resume|delete|hold|release`, carrying the operator session on `X-Session-Id`. It adds **no
@@ -235,7 +235,7 @@ every privileged path is already tested at the API level.
 
 ## Running a node (both ports)
 
-[`ServerLauncher`](../src/main/java/com/humanfactor/emf/repository/launch/ServerLauncher.java) is the runnable
+[`ServerLauncher`](../repository-server/src/main/java/com/humanfactor/emf/repository/launch/ServerLauncher.java) is the runnable
 composition root — it assembles one node and boots **both** ports from a single `Config`: the client-facing
 repository transport and the internal operator admin surface. Wiring them together in one place is what makes
 the two cohere: the admin surface reconciles the very quota instances the commit path enforces
@@ -266,7 +266,7 @@ node is a single, non-durable in-memory instance (development / demo). Everythin
 Both ports serve HTTPS when a keystore is configured — set `VELLUM_ADMIN_TLS_KEYSTORE` for the admin port and
 `VELLUM_REPOSITORY_TLS_KEYSTORE` for the client-facing repository port (each a PKCS#12 holding that port's key +
 cert), and the launcher serves them over HTTPS via
-[`Tls.fromKeyStore`](../src/main/java/com/humanfactor/emf/repository/transport/Tls.java); omit a keystore only
+[`Tls.fromKeyStore`](../repository-core/src/main/java/com/humanfactor/emf/repository/transport/Tls.java); omit a keystore only
 for a loopback/dev node. The two ports take **independent** keystores on purpose — the repository port often
 faces clients with a public certificate while the admin port uses an internal CA. `ServerLauncherTest` proves,
 for each port, that an HTTPS client trusting the keystore CA drives it while a plaintext client to the same port
@@ -274,7 +274,7 @@ is refused.
 
 `ServerLauncher.launch(config)` returns a live `Node` (`repositoryPort()`, `adminPort()`, `stop()`,
 `awaitShutdown()`) for embedding and tests; `main` adds a shutdown hook and blocks. On the fleet path the
-launcher builds a bounded [`PooledDataSource`](../src/main/java/com/humanfactor/emf/repository/launch/PooledDataSource.java)
+launcher builds a bounded [`PooledDataSource`](../repository-server/src/main/java/com/humanfactor/emf/repository/launch/PooledDataSource.java)
 over the JDBC URL (`VELLUM_JDBC_POOL_SIZE` connections, default 10; `0` opts back to an unpooled
 `DriverManagerDataSource`) — a dependency-free pool that reuses connections, resets a returned connection to a
 clean state, validates on reuse, and bounds concurrency, keeping the "`java.sql` only, no vendor lock-in"
@@ -296,13 +296,13 @@ Cases key their rows by a unique per-run tag, so reruns against a persistent dat
 interfere.
 
 Authorization is shared fleet-wide too: with a datasource the launcher backs the ACL with a
-[`JdbcAclStore`](../src/main/java/com/humanfactor/emf/repository/security/JdbcAclStore.java), so a project
+[`JdbcAclStore`](../repository-server/src/main/java/com/humanfactor/emf/repository/security/server/JdbcAclStore.java), so a project
 shared or a role granted on one node is authoritative on every node — the same one-row-per-`(project, user)`
 model as the in-memory ACL, just durable and shared (proven by `JdbcAclStoreTest`, and end to end through the
 launcher by `ServerLauncherTest`). Over a datasource the launcher also wires the durable, fleet-coordinated
-[`JdbcJobStore`](../src/main/java/com/humanfactor/emf/repository/admin/job/JdbcJobStore.java) (a campaign survives a
+[`JdbcJobStore`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/job/JdbcJobStore.java) (a campaign survives a
 node restart and its atomic claim-lease means only one node runs it) and the durable, fleet-wide
-[`JdbcAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/JdbcAuditLog.java). So sessions, quotas,
+[`JdbcAuditLog`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/audit/JdbcAuditLog.java). So sessions, quotas,
 snapshot overrides, the event bus, the ACL, campaign jobs, and the audit trail are **all** consistent across the
 fleet — every piece of node state and every operator control. A deployment whose authorization lives elsewhere
 (an external policy service, LDAP groups) can still hand `launch(config, dataSource, authorization)` its own

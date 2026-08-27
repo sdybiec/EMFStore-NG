@@ -38,6 +38,19 @@ new RepositoryHttpServer(secured, sessions, port, tls)
 | **Latch health** | p99 `commit.criticalSection` < 300ms | `VellumCommitLatchWaitHigh` (ticket) |
 | **Cipher health** | p95 `cipher.*` < 100ms | `VellumCipherLatencyHigh` (ticket) |
 
+Three more rules fire in the same file without being SLO-derived, and two of them **page**. They are here
+because an operator's list of what can wake them at 3am has to be complete, not because they measure a
+service level:
+
+| Alert | Severity | For | Fires on |
+|---|---|---|---|
+| `VellumDeniedKeyOpenSpike` | **page** | 0m | a burst of refused key-opens — wrong key or tampered blob (see [Security-event shipping](#security-event-shipping-to-a-siem)) |
+| `VellumAuthFailureSpike` | **page** | 0m | an authentication-failure surge — the credential-stuffing signal |
+| `VellumRateLimitingSustained` | ticket | 15m | the edge rate-limiter shedding continuously: an abusive client, or a capacity problem ([capacity.md](capacity.md)) |
+
+Both security rules use `for: 0m` — they fire on the first evaluation that crosses the threshold, because a
+spike that has already stopped is still an incident. The other five wait 10–15m to ride out transients.
+
 > **Rejections are not errors.** A stale-base or locked commit rejection is a *correct* response to
 > optimistic-concurrency, not a fault — the commit availability SLO measures 5xx-class failures, not 409s.
 
@@ -49,9 +62,9 @@ Route `severity: page` vs `severity: ticket` in Alertmanager. Percentiles use `h
 ## Security-event shipping to a SIEM
 
 Administrative audit events already ship to an external sink via
-[`ShippingAuditLog`](../src/main/java/com/humanfactor/emf/repository/admin/audit/ShippingAuditLog.java) →
-[`AuditSink`](../src/main/java/com/humanfactor/emf/repository/admin/audit/AuditSink.java). PROD-08 adds
-[`SecurityEventShipper`](../src/main/java/com/humanfactor/emf/repository/admin/audit/SecurityEventShipper.java),
+[`ShippingAuditLog`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/audit/ShippingAuditLog.java) →
+[`AuditSink`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/audit/AuditSink.java). PROD-08 adds
+[`SecurityEventShipper`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/audit/SecurityEventShipper.java),
 which turns the two security signals a security team pages on into audit events on the same sink:
 
 - **denied key-opens** — a wrong-key or attack signal (`security.key-open-denied`), fed from each

@@ -5,8 +5,8 @@ hard throughput ceiling the architecture imposes.
 
 ## Load-shedding — protect the node from a flood
 
-The per-caller [`RateLimiter`](../src/main/java/com/humanfactor/emf/repository/protocol/RateLimiter.java)
-bounds a *caller's rate*; the [`LoadShedder`](../src/main/java/com/humanfactor/emf/repository/protocol/LoadShedder.java)
+The per-caller [`RateLimiter`](../repository-core/src/main/java/com/humanfactor/emf/repository/protocol/RateLimiter.java)
+bounds a *caller's rate*; the [`LoadShedder`](../repository-core/src/main/java/com/humanfactor/emf/repository/protocol/LoadShedder.java)
 bounds the *node's total in-flight work*, regardless of who sent it. Once `maxConcurrent` requests are in
 flight, further requests are **shed fast with `503` at admission** rather than queued — a connection flood or
 a slow-dependency backup then cannot exhaust the worker pool and take the node down. The client retries
