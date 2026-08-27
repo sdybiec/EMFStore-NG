@@ -1,9 +1,19 @@
 # Design notes
 
+**Status:** live index — every note in this directory is listed here or, for the Workbench drill-downs, in
+[vellum-rcp-index.md](vellum-rcp-index.md); checked both ways as of the audit sweep.
+
 Working notes that sit beside [`../EMFStore-NG-Specification.md`](../EMFStore-NG-Specification.md): each takes
-one decision, records the options considered, and says what was built. They are grounded in the source tree, so
-a note and the code it describes stay in step. The architectural *decisions* they turn on are recorded as
-[ADRs](../adr/); these notes are the companion detail.
+one decision, records the options considered, and says what was built. The architectural *decisions* they turn
+on are recorded as [ADRs](../adr/); these notes are the companion detail.
+
+> **"Grounded in the source tree, so a note and the code stay in step" was the intent, not a mechanism.** The
+> [audit ledger](design-note-audit-ledger.md) records what a note-by-note read against the code actually found:
+> counts that had drifted, types renamed out from under a citation, an entire product tier unmentioned, and one
+> case where a note's own audit invalidated a line number elsewhere in it. Nothing compiles a design note. The
+> one document here that has stayed exactly true — [vellum-sdk-cookbook.md](vellum-sdk-cookbook.md) — did so
+> because a test reads it, and that is the only reason. Treat a note as accurate as of its last audit, which the
+> ledger dates.
 
 This page indexes every note by theme. Two families have their own sub-indexes — the Vellum Workbench (RCP)
 drill-downs under [vellum-rcp-index.md](vellum-rcp-index.md), and the rendered one-page HTML versions under

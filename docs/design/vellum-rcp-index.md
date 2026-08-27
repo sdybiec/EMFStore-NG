@@ -1,5 +1,11 @@
 # Vellum Workbench — Specification Index
 
+**Status:** live index — a **scope map, not a build-state record**. The tables below say what each milestone
+*covers* and which server/wire extension it needed, never whether it shipped. For build state read the
+individual drill-down's Status line (all eleven were corrected in the audit sweep; see the
+[audit ledger](design-note-audit-ledger.md)). Every `vellum-rcp-*.md` note in this directory is listed here,
+checked both ways.
+
 Map of the Eclipse RCP sample-application spec: the master document plus one drill-down per milestone. Start with
 the master spec for the whole picture; open a drill-down for the design detail, pseudo-code, and diagrams of a
 single milestone.

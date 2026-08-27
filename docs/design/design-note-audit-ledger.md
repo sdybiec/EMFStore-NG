@@ -90,6 +90,8 @@ defect list. Two of its first flags were hypotheticals that the notes themselves
 | [vellum-rcp-startup-font-prewarm.md](vellum-rcp-startup-font-prewarm.md) | ✅ | **No findings.** `AwtFontPrewarm.start()` really is the first statement in `WorkbenchApplication.start`, before `PlatformUI.createDisplay()`, with the reasoning in a comment beside it; `UiFreezeWatchdog` exists as the note says. |
 | [offline-torture-test-harness.md](offline-torture-test-harness.md) | ✅ | Status said "Tier-A skeleton prototyped"; Tiers **B, C and D** are all built, and this note's own body says so in its realization sections. Summary lagging body again — the same shape as `emf-goldenpaths-sample.md`'s 19-vs-29. |
 | [spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md) | ✅ | Status said "Tier-WA spine prototyped"; **WB and WC are both built** (`e2e/run-wb.mjs`, `e2e/run-wc.mjs`), and each file's header cites *this note's build order* as the step it implements. Here the body was stale too — the build order still said "Then Tier WB / Then Tier WC", and a bullet still called scaling the live E2E future work. Corrected in all three places. |
+| [README.md](README.md) (the design index) | ✅ | **Complete both ways** — every note on disk is indexed here or in the RCP sub-index, and every link resolves. Given a Status line, plus a correction to its opening claim: "grounded in the source tree, so a note and the code stay in step" described an intent, not a mechanism, and this sweep is the evidence. It now points at this ledger and at the one note that *is* mechanically pinned. |
+| [vellum-rcp-index.md](vellum-rcp-index.md) | ✅ | **No findings.** Every `vellum-rcp-*.md` note is listed, both ways. Its milestone tables record *scope and required extensions*, never build state — which is why they never went stale while eleven drill-down Status lines did. Given a Status line saying exactly that, and pointing at the drill-downs for build state. |
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
 
@@ -161,10 +163,6 @@ position.
 
 The decision is a fork and belongs to a human: **commit the generator and run it in CI, or stop shipping a
 second copy and link the Markdown.** A second copy of a document is a second thing to keep true.
-
-**No Status line at all** — `README.md`, `vellum-rcp-index.md`. A note with no status claim cannot be checked
-against one; giving each a status is part of auditing it. (`production-readiness-checklist.md` and
-`workspace-admin-parity.md` have since been audited on their content instead.)
 
 **Draft / sketch / assessment** — `history-audit-projection.md`, `production-readiness.md`,
 `reserved-structure-metamodel.md`, `vellum-offline-client.md`,
