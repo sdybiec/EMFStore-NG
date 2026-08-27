@@ -512,6 +512,33 @@ The citation check scans **comments only**, which is not an optimisation but the
 prove it reports a vanished source instead of passing silently. Method step 8 says never resolve that collision
 with an exemption — so the check distinguishes the two by where they live, and the fixture stays meaningful.
 
+### A third gap, in the same guard, found by a reader's question
+
+Someone asked whether there is an index to the rendered HTML — a plain question, not an audit. There are two:
+`docs/published/README.md` for the eight hand-authored pages (*Where the Cache Goes* among them, under
+*Developer reference*, with abstract, audience, artifact URL and status), and `docs/design/rendered/README.md`
+for the sixteen generated twins. Every HTML file under `docs/` is named by one of them, and both were complete.
+
+**But only one of them was guarded both ways.** `RenderedTwinsTest` enumerates the rendered directory and
+compares it to the index as a set. The published index had no such check — and the two directions were not
+symmetric:
+
+| | Guarded before? | Evidence |
+|---|---|---|
+| Index row → deleted page | yes, incidentally | deleting `the-stranded-context.html` failed the Markdown link check |
+| New page → no index row | **no** | an unindexed `stray-unindexed.html` dropped into the folder passed all 28 documentation guards silently |
+
+The consequence is worse here than for the generated twins, because these pages have **no Markdown source**:
+the index is the only route to them, so an unindexed page is published and unreachable. Fixed by the set
+comparison `RenderedTwinsTest` already had, fault-injected in both directions — and the missing-page injection
+now fails two tests rather than one, which is the right amount of redundancy for the direction that used to
+fail none.
+
+**Worth noting how this arrived.** Three gaps have now been found in this one guard, by three different routes:
+two by asking what its scope excluded, and this one by a reader simply asking where something was indexed. A
+question about *how to find a document* is a coverage question wearing ordinary clothes, and it was cheaper than
+either sweep that preceded it.
+
 ### The negative result worth keeping
 
 A `SpecNamesTest`-style guard over javadoc was considered and rejected. There are **1,544 type-shaped

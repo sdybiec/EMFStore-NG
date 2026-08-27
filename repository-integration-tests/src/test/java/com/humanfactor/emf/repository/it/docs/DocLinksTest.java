@@ -11,10 +11,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -44,6 +46,9 @@ class DocLinksTest {
     private static final Pattern EXTERNAL = Pattern.compile("^(https?:|mailto:|#).*");
 
     private static final Pattern MD_LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
+
+    /** A link to a page in the same folder — no path, so a reference to another folder's page does not match. */
+    private static final Pattern LOCAL_PAGE = Pattern.compile("\\(([a-z0-9-]+\\.html)\\)");
 
     /** A block or line comment — where a citation lives. A path in a string literal is data, not a claim. */
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
@@ -83,6 +88,44 @@ class DocLinksTest {
                 broken.size() + " documentation link(s) point at something that does not exist. A link that "
                         + "404s is a claim the reader cannot check, and nothing else in the build notices:\n  "
                         + String.join("\n  ", broken));
+    }
+
+    /**
+     * {@code docs/published/} holds hand-authored HTML with no Markdown source, so its {@code README.md} is the
+     * only way in — a page missing from it is a page nobody finds.
+     *
+     * <p>The index was already guarded in one direction and not the other, which is the asymmetry this sweep
+     * keeps meeting. A row pointing at a deleted file fails {@link #everyRelativeLinkInTheDocsResolves} above;
+     * <b>a new page nobody indexed failed nothing</b> — dropping an unindexed HTML file into the folder passed
+     * every documentation guard silently. Checking that each present claim is true cannot find a missing one,
+     * so this enumerates the directory and subtracts, the way {@code RenderedTwinsTest} already does for the
+     * generated twins.
+     *
+     * <p>Only bare {@code (name.html)} links count. The README also references
+     * {@code ../design/vellum-plain-swt.html} from its superseded-URL table, which is a page in another folder
+     * and not this folder's to list.
+     */
+    @Test void thePublishedIndexListsExactlyThePagesInTheFolder() {
+        Path published = repoRoot().resolve("docs/published");
+        Set<String> onDisk = new TreeSet<>();
+        try (Stream<Path> files = Files.list(published)) {
+            files.map(p -> p.getFileName().toString())
+                    .filter(n -> n.endsWith(".html"))
+                    .forEach(onDisk::add);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list docs/published", e);
+        }
+        assertTrue(onDisk.size() >= 5, "expected the published documents, found " + onDisk.size());
+
+        Set<String> linked = new TreeSet<>();
+        Matcher m = LOCAL_PAGE.matcher(read(published.resolve("README.md")));
+        while (m.find()) {
+            linked.add(m.group(1));
+        }
+        assertEquals(onDisk, linked,
+                "docs/published/README.md must list every page in the folder and no others. These files are "
+                        + "authored as HTML with no Markdown behind them, so this index is the only route to "
+                        + "them — an unlisted one is published and unreachable.");
     }
 
     /**
