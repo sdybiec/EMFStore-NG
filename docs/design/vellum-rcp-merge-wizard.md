@@ -1,6 +1,10 @@
 # Vellum Workbench — Drill-down: Conflict Detection & Merge Wizard (M6)
 
-- **Status:** Draft
+- **Status:** **Spec draft, implemented since.** M6 shipped: `ui/dialogs/{MergeWizard,MergeWizardPage}` over the
+  kit's `MergeSession`, wired end to end through `SyncGateway.conflicts()`/`resolveWith()`, with
+  `ui/services/{WorkbenchConflictResolution,ConflictPolicyService}` added after this note for policy-driven
+  auto-resolution and `FeatureJoinDialog` for the join seam. This is the **pre-implementation spec**: where it and
+  the code differ, the code is authoritative, and the two have not been reconciled line by line.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.5, M6)
 - **Grounded in:** `client/SynchronizationController.java`, `client/workspace/{ConflictSurface,ConflictInbox,
   MergePreview}.java`, `merge/{Merger,InteractiveMergePolicy,Decision,MergeChoice,MergeResult}.java`,

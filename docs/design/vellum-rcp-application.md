@@ -1,7 +1,12 @@
 # Vellum Workbench — Eclipse RCP Sample Application Specification
 
-- **Status:** Draft
-- **Module:** `repository-rcp` (new Tycho/OSGi module in this reactor)
+- **Status:** **Spec draft, implemented since.** The application it specifies is built: `com.vellum.workbench.app`
+  carries `WorkbenchApplication`, `WorkbenchAdvisor`, `VellumActionBarAdvisor`, `VellumWorkbenchWindowAdvisor`, and
+  `ModelingPerspectiveFactory`, over the `com.vellum.workbench.{ui,emf,dev,minimal,tests}` bundles and the Tycho
+  `feature`/`product`/`target` projects. The per-milestone drill-downs linked from the index carry the current
+  state of each milestone. This note remains the **pre-implementation spec**: where it and the code differ, the
+  code is authoritative, and the two have not been reconciled line by line.
+- **Module:** `repository-rcp` (a Tycho/OSGi module in this reactor)
 - **Audience:** Vellum maintainers, RCP contributors
 - **Related:** [ADR 0001](../adr/0001-repository-module-split.md) (client/server/emf module split this app consumes),
   [authentication-and-access-control.md](../authentication-and-access-control.md) (auth providers, ACL)

@@ -1,6 +1,11 @@
 # Vellum Workbench — Drill-down: EMF Model Onboarding & Reflective Editing (M2)
 
-- **Status:** Draft
+- **Status:** **Spec draft, implemented since.** M2 shipped as the `com.vellum.workbench.emf` bundle:
+  `ReflectiveModelEditor` (+ its input and action-bar contributor), `WorkbenchEditorRegistry` and
+  `ModelEditorOpener` (content-type editor selection with a reflective fallback), `RegisterMetamodelHandler` /
+  `WorkbenchMetamodels` / `MetamodelStartup` (the onboarding registry), `ImportModelHandler` / `NewModelHandler` /
+  `OpenModelHandler`, and the `VellumLiveResource` family. This is the **pre-implementation spec**: where it and
+  the code differ, the code is authoritative, and the two have not been reconciled line by line.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§6, M2)
 - **Grounded in:** `repository-emf` — `EmfModelMapper`, `EmfProject`, `EmfModelElement`, `EmfElementIds`,
   `NotificationChangeRecorder`, `NotificationTranslator`, `CommandStackChangeRecorder`, `StructuredEmfRepository`,

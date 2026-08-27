@@ -206,6 +206,12 @@ same six-point structural contract (identity, type, features, containment, order
   a project (the reserved directory-like structure over the neutral graph).
   · [rendered one-page version](rendered/reserved-structure-metamodel.html) · [live ↗](https://claude.ai/code/artifact/67819873-a151-4531-9d52-d6c2b611ee83)
 
+## Keeping these notes honest
+
+- **[design-note-audit-ledger.md](design-note-audit-ledger.md)** — which notes have been read against the code,
+  what each audit found, and what is still unaudited. Nothing compiles a design note, so drift is silent; this
+  is the record that makes auditing a schedule rather than a suspicion.
+
 ## Package structure (decompositions)
 
 - **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed

@@ -1,6 +1,10 @@
 # Vellum Workbench — Drill-down: File / Blob Attachments (M9)
 
-- **Status:** Draft
+- **Status:** **Spec draft, implemented since.** M9 shipped: the kit's `BlobService` (attach/open/replace/remove
+  with a local cache and commit-time upload) under
+  `ui/handlers/{Attach,OpenAttachment,ReplaceAttachment,RemoveAttachment}Handler`, plus the choose-side
+  file-conflict rendering in the Merge Wizard. This is the **pre-implementation spec**: where it and the code
+  differ, the code is authoritative, and the two have not been reconciled line by line.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.8, M9)
 - **Grounded in:** `blob/{BlobStore,InMemoryBlobStore,FilesystemBlobStore}`, `api/BlobRef`,
   `client/…/RepositoryHttpClient.{putBlob,getBlob}`, the reserved structure (`Structure`, `NodeKind`,

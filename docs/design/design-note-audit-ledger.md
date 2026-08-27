@@ -1,0 +1,106 @@
+# Design-note audit ledger
+
+**Status:** live · **Purpose:** track which design notes have been read against the code, what was found, and
+what is still unaudited · **Method:** see [Method](#method) below.
+
+Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
+no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
+reader who was going to trust it anyway. Three audits in a row found the same thing: **the largest single defect
+in each note was documentation debt left by the previous change to the code it describes.**
+
+This ledger exists so that auditing is a schedule rather than a suspicion, and so a half-finished sweep is
+resumable.
+
+## Method
+
+Each audit reads the note against `src/main` and asks, in order:
+
+1. **Is the Status line true?** A note claiming "as-built" that names a type which does not exist is a defect; a
+   note marked "draft" is exempt from that test but must not describe shipped work as unbuilt.
+2. **Do the counts hold?** File counts per package, test counts, suite sizes. A number stated twice in one
+   document will eventually disagree with itself.
+3. **Do the named artefacts exist?** Classes, tests, config keys, endpoints — by declaration, not by filename
+   (nested types have no file of their own).
+4. **Do the claimed edges hold?** Imports, dependency direction, cycles. A conclusion often outlives the
+   evidence that supported it.
+5. **Are historical measurements marked as historical?** "The suite is green at N tests" is a fact about a
+   commit, not about today.
+6. **Then sweep.** Every correction gets a repo-wide grep, because a cross-cutting fact drifts through every
+   note that mentions it. A correction is only as wide as the search that follows it.
+
+A first-pass mechanical triage helps with steps 1 and 3: build an index of every declared type name in the repo,
+extract backticked CamelCase tokens from each note, and diff. It is noisy — enum constants, framework types, and
+deliberate references to *upstream* EMFStore classes all show up — so treat its output as a reading list, not a
+defect list. Two of its first flags were hypotheticals that the notes themselves already labelled as sketches.
+
+## Audited
+
+| Note | Audited | Headline findings |
+|------|:-------:|-------------------|
+| [transport-package-structure.md](transport-package-structure.md) | ✅ | 11 findings. `ServerExchange.detach()` undocumented; every file count wrong; note contradicted itself 5 vs 6 vs 9; map table structurally broken (rendered as truncated table + stray pipe-text); two dependency-edge claims exactly inverted; a `jetty → presence` edge invisible because it is written fully-qualified; `vellum.http.provider` default flipped to `auto`. |
+| [server-package-structure.md](server-package-structure.md) | ✅ | Table was a fossil of the pre-`api` tree sitting directly beneath the update block describing the moves that invalidated it. Six of eight counts wrong, in both directions. An entire eighth sub-package (`server.tag`) missing. Three new top-level types unremarked. |
+| [admin-package-structure.md](admin-package-structure.md) | ✅ | Four counts stale from one cause — the ADR 0001 admin/DTO slice — which this note never references. Rows still named five types that had relocated to `api.admin`; the `health` row's count was right, so nothing about it *looked* stale. |
+| [presence-websocket-channel.md](presence-websocket-channel.md) | ✅ | Audited, then re-corrected during the transport sweep: it called Jetty the "opt-in" host, which the `auto` default retired. The first audit missed it because the stale fact lived in `ServerLauncher`, outside the presence code it scoped to. |
+| [read-only-model-followers.md](read-only-model-followers.md) | ✅ | Gaps 1 and 2 closed in code after the audit (single-flight; stream detach + explicit follower budget). Its `DbTailNotificationTransport` reference is correctly labelled a sketch. |
+| [realtime-pubsub-notifications.md](realtime-pubsub-notifications.md) | ✅ | Drove three code fixes: bounded + coalescing SSE queues, async publish off the committing thread, READ-revocation drop. Status honestly records the fleet bridge as unbuilt. |
+| [projection-cache-reference-implementations.md](projection-cache-reference-implementations.md) | ✅ | Three audits (cards vs code, options vs each other, note vs code). All seven options now shipped. |
+
+## Status corrected, full audit still owed
+
+Six RCP milestone specs were marked **Draft** for milestones that have since shipped. Status lines now name the
+implementing artefacts, with the caveat that each note remains the *pre-implementation spec* and has **not** been
+reconciled with the code line by line. That reconciliation is the outstanding work.
+
+| Note | Milestone | Shipped as |
+|------|-----------|------------|
+| [vellum-rcp-application.md](vellum-rcp-application.md) | umbrella | `com.vellum.workbench.app` + the bundle set + Tycho feature/product/target |
+| [vellum-rcp-scaffolding-and-shell.md](vellum-rcp-scaffolding-and-shell.md) | M0, M1 | advisors, `ModelingPerspectiveFactory`, `ModelExplorerView`, `WorkbenchBootstrap` |
+| [vellum-rcp-emf-onboarding.md](vellum-rcp-emf-onboarding.md) | M2 | `com.vellum.workbench.emf` (`ReflectiveModelEditor`, `WorkbenchEditorRegistry`, metamodel registry) |
+| [vellum-rcp-commit-update-dialogs.md](vellum-rcp-commit-update-dialogs.md) | M5 | `CommitDialog`/`UpdateDialog` over the `changetree` package |
+| [vellum-rcp-merge-wizard.md](vellum-rcp-merge-wizard.md) | M6 | `MergeWizard`/`MergeWizardPage`, `WorkbenchConflictResolution`, `ConflictPolicyService` |
+| [vellum-rcp-file-attachments.md](vellum-rcp-file-attachments.md) | M9 | the `Attach`/`Open`/`Replace`/`Remove` attachment handlers + choose-side file conflicts |
+
+## Queue — not yet audited
+
+Ordered by expected yield: notes claiming **built** come first, because for them a wrong name or count is a
+defect rather than a plan.
+
+**Claims built / implemented** — `customizing-conflict-detection.md`, `emf-extlibrary-sample-app.md`,
+`emf-goldenpaths-sample.md`, `emfjson-binding-seam.md`, `emfstore-test-harvest.md`, `join-merge-policy-seam.md`,
+`jsonld-model-mapper-seam.md`, `jsonschema-binding-seam.md`, `persistence-and-fleet-coordination.md`,
+`reservation-conflict-detection.md`, `rubric-metamodel-grammar.md`, `tier-a-client.md`, `tier-b-buildout.md`,
+`tier-bc-client.md`, `version-format-migration.md`, `vellum-sdk.md`, `vellum-sdk-cookbook.md`,
+`vellum-sdk-golden-paths.md`, `vellum-rcp-developer-perspective.md`, `vellum-rcp-history-browser.md`,
+`vellum-rcp-history-browser-tree.md`, `vellum-rcp-local-server-and-acl.md`, `vellum-rcp-packaging-and-tests.md`,
+`vellum-rcp-share-checkout.md`, `vellum-rcp-startup-font-prewarm.md`, `admin-operator-ui.md`.
+
+**Partly built / prototyped** — `offline-torture-test-harness.md`, `spa-offline-torture-test-harness.md`.
+
+**No Status line at all** — `README.md`, `production-readiness-checklist.md`, `vellum-rcp-index.md`,
+`workspace-admin-parity.md`. A note with no status claim cannot be checked against one; giving each a status is
+part of auditing it.
+
+**Draft / sketch / assessment** — `history-audit-projection.md`, `production-readiness.md`,
+`reserved-structure-metamodel.md`, `vellum-offline-client.md`,
+`vellum-rcp-model-repositories-vs-emfstore.md`. Exempt from the "named type must exist" test, but still owed a
+check that nothing here has quietly shipped — which is exactly what the six RCP specs above turned out to be.
+
+## Open leads from triage
+
+Names that appear in backticks in a note claiming to be built, and are not declared anywhere in the repo. Each
+needs reading in context before it counts as a finding — some will be renames, some proposals the surrounding
+prose already marks as such.
+
+- `jsonschema-binding-seam.md` — `JsonModelMapping`, `MappingReport`, `HalBinding`, `JsonApiBinding`. The shipped
+  package has `JsonBinding`, `JsonApi`/`JsonApiLower`, `ExplicitBinding`, `PositionalBinding`,
+  `SchemaAnnotationBinding`. Line 6 already concedes the sketch "anticipated a standalone `JsonModelMapping`",
+  so the question is whether the rest of the note kept up with that concession.
+- `emfjson-binding-seam.md` — `MappingReport` (same type, same question).
+- `vellum-sdk.md` — `WorkspaceModel`, `ProjectNode`, `DeferWhileDirty`, `IdleOnly`. The first moved to
+  `repository-clientkit` under ADR 0004; the guards were built under the realtime admission work.
+- `reservation-conflict-detection.md` — `MapKeyReservation`, `OppositeReservationMap`, `ReservationSet`,
+  `KeyUniqueness`.
+- `workspace-admin-parity.md` — `EncryptedFile`, `Keychain`, `DEFAULT_MAX_BYTES`.
+- `admin-operator-ui.md` — `AccessDenied`.
+- `vellum-rcp-history-browser.md` — `HistoryRowVM`; `vellum-rcp-merge-wizard.md` — `ConflictRowVM`;
+  `vellum-rcp-share-checkout.md` — `ProjectHandle`; `vellum-rcp-index.md` — `RepositoryView`.

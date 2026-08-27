@@ -1,6 +1,10 @@
 # Vellum Workbench — Drill-down: Commit & Update Dialogs (M5)
 
-- **Status:** Draft
+- **Status:** **Spec draft, implemented since.** M5 shipped: `ui/dialogs/{CommitDialog,UpdateDialog}` over the
+  element-aware `ui/changetree` package (`ChangeTree`, `ChangeTreeContentProvider`, `ChangeTreeLabelProvider`,
+  `ChangeNodes`, `AffectedElement`, `ElementIcons`/`ElementTypeIcons`), with the lazy/virtual tree and filter box
+  added after this note was written. This is the **pre-implementation spec**: where it and the code differ, the
+  code is authoritative, and the two have not been reconciled line by line.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§7.4, §7.5, M5)
 - **Grounded in:** `client/SynchronizationController.{commit,update}`, `client/SyncResults.{CommitResult,
   UpdateResult}`, `client/ProjectSpace.{pendingOperations,baseVersion}`, `operation/{AbstractOperation,

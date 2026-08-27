@@ -1,6 +1,12 @@
 # Vellum Workbench — Drill-down: Scaffolding & Shell (M0, M1)
 
-- **Status:** Draft
+- **Status:** **Spec draft, implemented since.** M0 and M1 shipped: the Tycho/OSGi scaffolding
+  (`com.vellum.workbench.{target,feature,product}` + the bundle set) and the shell —
+  `WorkbenchApplication`/`WorkbenchAdvisor`, `VellumActionBarAdvisor`, `VellumWorkbenchWindowAdvisor`,
+  `ModelingPerspectiveFactory`, `ModelExplorerView` over `providers/WorkspaceContentProvider`, and
+  `WorkbenchBootstrap`. The workspace model named here later moved out of the RCP tier entirely, into
+  `repository-clientkit` (ADR 0004). This is the **pre-implementation spec**: where it and the code differ, the
+  code is authoritative, and the two have not been reconciled line by line.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (§3, §4.1, §5, M0, M1)
 - **Grounded in:** the client SDK workspace layer —
   `client/workspace/{Workspace,WorkspaceLocator,WorkspaceStore,ProjectSpaceHandle}`,
