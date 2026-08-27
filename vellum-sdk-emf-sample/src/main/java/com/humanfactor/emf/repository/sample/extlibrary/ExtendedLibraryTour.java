@@ -89,20 +89,21 @@ import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
  * ({@link ProjectSpace} + {@link SynchronizationController}) against an embedded in-process {@link RepositoryService},
  * so the whole sample runs with just a JDK.
  *
- * <p><b>What this scaffold demonstrates today</b> (a deterministic, asserted spine): provision + share of a seeded
- * Extended Library; two checkouts into write-through {@link EmfProject}s; concurrent offline edits that collide on one
- * {@code Book.title} (forcing a rebase/merge) plus disjoint edits (a page count, a new {@code Book} with its
- * {@code author}); optimistic commit-with-rebase; and convergence of both replicas to the one server head. This
- * exercises containment ({@code Library.stock}), a bidirectional reference with {@code eOpposite}
- * ({@code Book.author} ↔ {@code Writer.books}), scalar attributes, element creation, and operation-based merge.
+ * <p><b>The spine</b> (scenes 1–4, deterministic and asserted): provision + share of a seeded Extended Library; two
+ * checkouts into write-through {@link EmfProject}s; concurrent offline edits that collide on one {@code Book.title}
+ * (forcing a rebase/merge) plus disjoint edits (a page count, a new {@code Book} with its {@code author}); optimistic
+ * commit-with-rebase; and convergence of both replicas to the one server head. This exercises containment
+ * ({@code Library.stock}), a bidirectional reference with {@code eOpposite} ({@code Book.author} ↔
+ * {@code Writer.books}), scalar attributes, element creation, and operation-based merge.
  *
- * <p><b>What is scaffolded for later</b> (see the same-named methods, each pointing at the design note and the
- * {@code repository-integration-tests} {@code it/example/*} test that already demonstrates it): conflict resolution
- * under explicit merge policies / an interactive {@code MergeSession}; live SSE auto-update ({@code AutoUpdater}); EMF
- * command-stack do/undo ({@code CommandStackChangeRecorder}); blob attachments ({@code BlobService}); history + tags
- * ({@code HistoryGateway}) and historical checkout; and presence ({@code PresenceManager}). The richer EMF features the
- * metamodel carries but this spine does not yet edit — the {@code BookCategory} enum, the {@code Library.people}
- * feature map, {@code unsettable}/derived features — are pinned for fidelity by {@code ExtendedLibraryRoundTripTest}.
+ * <p><b>And the rest of the tour</b> — all ten scenes now run and assert, none are scaffolded: {@code emfBreadthScene}
+ * (4b) edits the richer EMF features the metamodel carries — the {@code BookCategory} enum on an {@code unsettable}
+ * feature, a Writer added through the {@code Library.people} feature map, a {@code derived}/{@code volatile} check —
+ * with {@code ExtendedLibraryRoundTripTest} pinning their codec fidelity besides; then conflict resolution under an
+ * explicit merge policy (5), live SSE auto-update via {@code AutoUpdater} (6), EMF command-stack do/undo via
+ * {@code CommandStackChangeRecorder} (7), blob attachments via {@code BlobService} (8), history + tags and historical
+ * checkout (9), and presence over a Jetty {@code PresenceHub} (10). Scenes 6, 8 and 9 share one embedded loopback HTTP
+ * server; scene 10 needs WebSocket, so it stands up its own Jetty host.
  */
 public final class ExtendedLibraryTour {
 
@@ -172,7 +173,8 @@ public final class ExtendedLibraryTour {
         emfBreadthScene(server);
 
         // Scene 5 (conflict) and scene 7 (do/undo) run in-process. Scenes 6, 8, 9 need the wire (SSE, blob upload,
-        // remote history), so they share one embedded loopback HTTP server; scene 10 (presence) stays scaffolded.
+        // remote history), so they share one embedded loopback HTTP server; scene 10 needs WebSocket and stands up
+        // its own Jetty host.
         conflictResolutionScene(server);
         try (EmbeddedServer http = EmbeddedServer.start()) {
             liveAutoUpdateScene(http);   // 6
@@ -320,7 +322,7 @@ public final class ExtendedLibraryTour {
         }
     }
 
-    // ---- Scenes 5–10: scaffolded, with pointers to the design note and the existing example each mirrors -----------
+    // ---- Scenes 5–10: each mirrors an it/example test, run and asserted here against the same seeded library -------
 
     /**
      * The trickier EMF metamodeling features, edited <em>live</em> and driven through the sync loop (not just
@@ -802,10 +804,6 @@ public final class ExtendedLibraryTour {
         public void close() {
             server.stop();
         }
-    }
-
-    private static void todo(String title, String how) {
-        say(title + " — [scaffold] " + how);
     }
 
     private static void say(String line) {
