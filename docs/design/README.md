@@ -209,16 +209,16 @@ same six-point structural contract (identity, type, features, containment, order
 ## Package structure (decompositions)
 
 - **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed
-  from a 72-file catch-all into a five-file service facade over seven cohesive sub-packages
-  (`quota`, `persistence`, `commit`, `codec`, `lock`, `snapshot`, `resolver`), the rule for what stays at the
-  top level, and how the two-way persistence coupling is kept as explicit back-imports.
+  from a 72-file catch-all into a six-file service facade over eight cohesive sub-packages
+  (`quota`, `persistence`, `commit`, `codec`, `lock`, `snapshot`, `resolver`, `tag`), the rule for what stays
+  at the top level, and how the two-way persistence coupling is kept as explicit back-imports.
 - **[transport-package-structure.md](transport-package-structure.md)** — the sibling decomposition: how
   `transport` was split by protocol binding into a nine-file shared wire core over `http`, `jetty`, and
   `hessian` (each sub-split by role where a module cut runs through it), the `top ← http ← jetty ← hessian`
   dependency DAG, the `ServerExchange` provider seam including its optional `detach()`, and why the Hessian
   white-box tests moved with the code rather than widening its internals to public.
 - **[admin-package-structure.md](admin-package-structure.md)** — the third decomposition: how `admin` was
-  split from a 39-file catch-all into a four-file control surface over six operator subsystems (`audit`,
+  split from a 39-file catch-all into a three-file control surface over six operator subsystems (`audit`,
   `retention`, `job`, `health`, `event`, `tenant`), why `audit` was extracted first as the dependency hub, and
   the three package-private test seams whose white-box tests moved with the code.
 

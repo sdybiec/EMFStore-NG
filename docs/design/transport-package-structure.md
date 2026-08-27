@@ -267,10 +267,15 @@ retired; fixed there too, and worth flagging that *this note's own audit two rou
 because that audit scoped to the presence code and the stale fact lived in `ServerLauncher`. A cross-cutting
 default drifts through every note that mentions it, and only a grep spanning the tree finds them all.
 
-Two siblings still carry the unqualified **"882 tests"** sentence — `server-package-structure.md:91` and
-`admin-package-structure.md:63` — the same historical-reads-as-live defect corrected above. Left alone here
-because they document different extractions and each needs its own check of what that number actually measured;
-noted so the next pass over those notes starts from it rather than rediscovering it.
+**The follow-up pass, and what chasing one number turned up.** Two siblings carried the same unqualified
+**"882 tests"** sentence — [server-package-structure.md](server-package-structure.md) and
+[admin-package-structure.md](admin-package-structure.md) — and both have since been audited the same way. The
+number checked out (the extraction commits `6fd240a` and `90e2e5b` record it verbatim) and is now marked
+historical in both. But going in after it found the *same* defect this note had, in both notes: six of eight
+counts wrong in `server`, four of seven in `admin`, tables still naming types that had relocated to `api.*`,
+and an entire eighth sub-package (`server.tag`) missing from a note that said "seven" in two places. **The
+trivial discrepancy was the thread that led to the substantive ones** — which is the argument for pulling on
+one even when it looks like a pedantic fix.
 
 **The operator docs were right the whole time.** `deployment.md` and `config-reference.md` both document
 `vellum.http.provider=auto` correctly, with the classpath-resolution rule spelled out. Only the design notes had

@@ -1,8 +1,9 @@
 # Design note — The admin package, decomposed into operator subsystems
 
-**Status:** as-built (the package tree matches this note) · **Scope:** how `admin` was split from a 39-file
-catch-all into a four-file control surface over six operator subsystems, the dependency order the split
-followed, and how package-private test seams were preserved · **Related:**
+**Status:** as-built, audited against the code (see [Audited against the code](#audited-against-the-code) for
+what had drifted) · **Scope:** how `admin` was split from a 39-file catch-all into a small control surface over
+six operator subsystems, the dependency order the split followed, and how package-private test seams were
+preserved · **Related:**
 [server-package-structure.md](server-package-structure.md),
 [transport-package-structure.md](transport-package-structure.md) (the sibling decompositions),
 [admin-operator-ui.md](admin-operator-ui.md), [`../admin-control.md`](../admin-control.md); spec §13.1 (admin
@@ -26,15 +27,20 @@ tell was that six unrelated concerns answered to the same package.
 
 ## The map
 
+Counts are current. Four of them are lower than at the split, all for one reason: the admin/DTO slice of
+ADR 0001 moved the value types the *operator client* reconstructs into the neutral `api.admin` package,
+leaving the engines here. That slice is written up in
+[server-package-structure.md](server-package-structure.md); its effect on this map is noted per row.
+
 | Package | Files | Concern |
 |---------|------:|---------|
-| `admin` (top) | 4 | the control surface — `AdminControlApi` (the operator API), `AdminService`, `AdminCli`, `AdminNotConfiguredException` |
-| `admin.audit` | 8 | the audit trail — `AuditLog` SPI (`InMemory`/`Jdbc`), `AuditEvent`, the `AuditSink` chain (`JsonLines`/`Shipping`), `SecurityEventShipper` |
-| `admin.retention` | 10 | history caps & pruning — the `RetentionPolicy` family (`KeepAll`/`MaxHistoryLength`), the `QuotaPolicy` family (`MaxVersions`/`Unlimited`/`QuotaExceededException`), `RetentionExecutor`, and the `ArchiveSink` (`InMemory`) pruned versions are archived to |
-| `admin.job` | 6 | campaign/maintenance jobs — `Job`/`JobStatus`, the `JobStore` SPI (`InMemory`/`Jdbc`, row-locked claim lease), `CampaignRunner` |
-| `admin.health` | 4 | health & drain — `HealthProbe`, `NodeHealth` (nested `State`/`Readiness`, the drain lifecycle), `MaintenanceMode`, `ServerMetrics` |
+| `admin` (top) | 3 | the control surface — `AdminControlApi` (the operator API), `AdminService`, `AdminCli`. `AdminNotConfiguredException` was here at the split and is now in `api.admin`, as are `AdminControlApi`'s promoted nested types (`AclGrant`, `SnapshotInterval`) |
+| `admin.audit` | 7 | the audit trail — `AuditLog` SPI (`InMemory`/`Jdbc`), the `AuditSink` chain (`JsonLines`/`Shipping`), `SecurityEventShipper`. The `AuditEvent` DTO moved to `api.admin` |
+| `admin.retention` | 10 | history caps & pruning — the `RetentionPolicy` family (`KeepAll`/`MaxHistoryLength`), the `QuotaPolicy` family (`MaxVersions`/`Unlimited`/`QuotaExceededException` — this one is retention's own, distinct from the `api.quota` commit-budget exceptions), `RetentionExecutor`, and the `ArchiveSink` (`InMemory`) pruned versions are archived to |
+| `admin.job` | 4 | campaign/maintenance jobs — the `JobStore` SPI (`InMemory`/`Jdbc`, row-locked claim lease), `CampaignRunner`. The `Job`/`JobStatus` DTOs moved to `api.admin` |
+| `admin.health` | 4 | health & drain — `HealthProbe`, `NodeHealth` (the drain lifecycle), `MaintenanceMode`, `ServerMetrics`. Their nested result types were promoted to `api.admin` — `NodeHealth.State`/`Readiness` → `NodeState`/`NodeReadiness`, `HealthProbe.Result` → `ProbeResult` — so the monitors stay server-side while what they report is contract |
 | `admin.event` | 4 | the admin event bus — `AdminEvent`, `AdminEventBus` (`InMemory` + the JDBC DB-tail fan-out the console streams) |
-| `admin.tenant` | 3 | tenant lifecycle — `TenantLifecycle` (nested `Provisioning` SPI), `TenantStatus`, `TenantNotWritableException` |
+| `admin.tenant` | 2 | tenant lifecycle — `TenantLifecycle` (nested `Provisioning` SPI), `TenantNotWritableException`. The `TenantStatus` DTO moved to `api.admin` |
 
 ## Extraction order — audit is the hub
 
@@ -59,12 +65,42 @@ admin tests use the public API and stayed where they were.
 ## Preserved behavior
 
 Six extractions, each its own reviewable commit in dependency order (`audit` first), each a set of
-git-detected **renames** — including the three relocated tests — with history intact for `blame`, and each
-proven by the full suite green at **882 tests**. No production logic changed: only package declarations,
-imports, and the deliberate choice to move three tests rather than widen visibility.
+git-detected **renames** — including the three relocated tests — with history intact for `blame`. No
+production logic changed: only package declarations, imports, and the deliberate choice to move three tests
+rather than widen visibility. Each was proven by the full suite green **at 882 tests, the count as of those
+commits** — `90e2e5b`, the first of them, records it in as many words. A historical record of what the
+extractions preserved, not a current figure; read the suite size off the build, never off this line.
 
 ## Bottom line
 
-`admin` went from a 39-file catch-all to a four-file control surface over six named subsystems. The invariant
+`admin` went from a 39-file catch-all to a three-file control surface over six named subsystems. The invariant
 matches its siblings' (`server`, `transport`): the top level is the surface an operator drives, and every
 subsystem it *coordinates* — audit, retention, jobs, health, events, tenancy — sits in a package that says so.
+
+## Audited against the code
+
+Re-read against `src/main` alongside the [transport](transport-package-structure.md#audited-against-the-code)
+and [server](server-package-structure.md#audited-against-the-code) notes, which turned up the same defect
+class in all three.
+
+**Four counts were stale, all from one cause, and the note never mentioned that cause.** `admin` (top) 4 → 3,
+`audit` 8 → 7, `job` 6 → 4, `tenant` 3 → 2 — every one of them a DTO leaving for `api.admin` in the ADR 0001
+admin/DTO slice, which this note does not reference at all. The relocation *is* written up, in
+`server-package-structure.md`'s update block; it just changed this note's numbers without changing this note.
+**A refactor documented in the note where it started is undocumented in every other note it touched**, and the
+only thing that connects them is a reader who happens to have read both. The map now states the cause per row
+and links the slice.
+
+**The rows kept naming types that had left.** `AuditEvent`, `Job`, `JobStatus`, `TenantStatus`, and
+`AdminNotConfiguredException` were still listed as members of packages they no longer live in — worse than a
+wrong count, because a wrong count is at least visibly a number, while a name in a list reads as a fact about
+where to look. Same for `NodeHealth`'s nested `State`/`Readiness` and `HealthProbe.Result`, promoted to
+`api.admin` as `NodeState`/`NodeReadiness`/`ProbeResult`; the `health` row's *count* was right, so nothing
+about it looked stale.
+
+**What was right:** the extraction-order story (`audit` as the hub, the `AdminEventBus` ↔ `AdminControlApi`
+would-be cycle being javadoc rather than code), the package-private test-seam narrative and all three
+relocated tests, and the `retention` and `event` rows exactly as written. `retention`'s own
+`QuotaExceededException` is genuinely distinct from the `api.quota` commit-budget family — now said out loud,
+since two same-named exceptions in one repo is exactly the thing a reader will assume is a documentation
+error.
