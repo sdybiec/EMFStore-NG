@@ -110,7 +110,9 @@ API. That asymmetry picks the transport:
 - **Authorize `subscribe` like a read.** The interface says so. A client subscribing to project P must pass
   the same per-project READ ACL as a checkout — bind the subscription to its `SessionId` and re-check on
   subscribe. Handle **revocation**: a user whose READ is revoked must have live subscriptions dropped, not
-  merely be blocked from future commits (reuse the ACL/revocation hooks).
+  merely be blocked from future commits (reuse the ACL/revocation hooks). *Both halves ship now: the stream
+  gates on `headOf` before it is held, and `RepositoryHttpServer` registers a revocation listener that severs
+  the streams a revoked user holds. See §"How the revocation drop works".*
 - **Push pointers, never payloads.** Keep events to `(project, branch, version)`. Streaming change packages
   or state over the bus re-introduces fan-out of large, per-tenant-**encrypted** payloads and forces key/ACL
   handling onto the push path. The client pulls content over the authorized, sealed command path — so
@@ -197,10 +199,11 @@ subscribers.
 3. Coalesce-to-head per connection; async, bounded, drop-oldest; verify commit latency is unaffected.
    — **not built**, and the shipped endpoint does the opposite on both counts (unbounded queue, synchronous
    dispatch on the committing thread). The highest-value item on this list for anyone running many followers.
-4. Drop live subscriptions on READ revocation. — **not built for version events**, and it is built next door:
-   presence severs its socket when READ is revoked (`PresenceEndpoint`, `RepositoryPresenceAuthorizer`), while
-   the SSE stream authorizes once at connect and never re-checks. What leaks is a pointer, not content, but
-   the asymmetry between the two channels is the thing to fix.
+4. ~~Drop live subscriptions on READ revocation.~~ — **built.** `RepositoryHttpServer` registers its own
+   revocation listener, finds the streams the revoked user holds on that project, and ends each with an
+   `event: revoked` frame. The client sees a definitive close rather than a transient drop, and reconnecting
+   re-runs the READ gate and is refused — the SSE analogue of presence's 1008 policy-violation close. See
+   §"How the revocation drop works".
 5. Optional: swap the tail for Postgres `LISTEN/NOTIFY`, or a Redis/NATS broker, if poll latency proves too
    high. ~~Defer WebSocket until a bidirectional (presence) feature needs it.~~ — that feature arrived and
    took the WebSocket; version events stayed on SSE, which is the outcome this note predicted.
@@ -216,9 +219,37 @@ bridge is not**, and the status line said "not built" for both.
 | `Last-Event-ID` resumability | **Not built**, and not needed — the client pulls from its own base. This note credited it twice for recovery that the reconcile poll actually performs. |
 | `DbTailNotificationTransport` (phase 1) | **Not built.** `InMemoryNotificationTransport` is still the only implementation, so events remain single-JVM. |
 | bounded, coalescing, async per-connection queues (phase 3) | **Not built**, and inverted: an unbounded `LinkedBlockingQueue` fed by a synchronous dispatch on the committing thread. |
-| drop subscriptions on READ revocation (phase 4) | **Not built for version events**; built for presence. |
+| drop subscriptions on READ revocation (phase 4) | **Built** — after this audit found it missing. `VersionEventRevocationTest` is the guard, watched failing first: with the listener disarmed, the revoked reader's stream simply stays open. |
 | "presence is a later WebSocket feature" | Presence shipped in full — WebSocket, cursors, per-element granularity, cross-node relay. |
 | DB-tail ranked first for fan-out | Vindicated: `JdbcAdminEventBus` and `JdbcPresenceRelay` both implement it. |
+
+### How the revocation drop works
+
+The infrastructure was already there and shaped correctly: `SecuredRepositoryService` fires a listener with
+`(projectId, username)` immediately after `authorization.revoke(...)`, which is how presence severs its sockets.
+Three things had to change.
+
+**The listener became additive.** It was a single field, and both production wirings had already spent it on
+`presenceHub::disconnect` — so registering the SSE drop as a setter would have silently disarmed presence. That is
+precisely the failure the drop exists to prevent, arriving through the mechanism meant to prevent it. Listeners now
+accumulate on a `CopyOnWriteArrayList`, each one is isolated from the others' exceptions, and the javadoc says why
+a setter would be wrong. A user can hold a presence socket *and* an event stream on one project; each channel is
+registered by the component that owns it.
+
+**A stream learned who it belongs to.** The registry held bare queues, so a revocation had nothing to match on.
+It now holds a small `EventSubscriber` carrying the queue and the username — taken from the authenticated session
+via `sessions.resolve(sid).username()`, never from the client, the same rule presence follows.
+
+**The drop wakes the stream rather than interrupting it.** The stream thread is parked in `queue.poll(20s)` and
+belongs to the shared worker pool, so `revoke()` sets a volatile flag and enqueues a sentinel; the loop checks the
+flag before it looks at what it polled. Interrupting a pooled thread would be reaching into machinery this class
+does not own, and waiting for the next heartbeat would make the drop up to twenty seconds late.
+
+**Why one hook covers the condition** rather than sampling it: roles are totally ordered
+(`ADMIN ⊇ WRITER ⊇ READER`), so every grant a user can hold implies READ and no `grantRole` can remove it. Only
+`revokeRole` can, and that is exactly where the listener fires. Session *expiry* is a different question, unhandled
+on this channel and on presence alike — both authorize at connect — and worth naming as shared rather than fixing
+on one side.
 
 **Every code citation in the header had rotted**, which is worth recording because the sibling
 [read-only-model-followers.md](read-only-model-followers.md) was audited the same way and all eight of its

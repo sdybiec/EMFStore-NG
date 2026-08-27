@@ -139,9 +139,44 @@ public final class RepositoryHttpServer {
 
     // Version-event SSE (GET /projects/{id}/events). null transport ⇒ the stream opens but only heartbeats.
     private com.humanfactor.emf.repository.event.NotificationTransport notifications;
-    private final java.util.Map<String, java.util.List<java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent>>>
-            eventClients = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, java.util.List<EventSubscriber>> eventClients =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> eventSubscribedProjects = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * One open SSE stream: the queue its events land in, and <b>the user it belongs to</b>, which is what makes a
+     * READ revocation able to find it. The username comes from the authenticated session, never from the client.
+     *
+     * <p>{@link #revoke()} is called from the revocation listener — a different thread from the one parked in
+     * {@code queue.poll} — so it sets a flag and then enqueues a wake-up rather than interrupting: the stream
+     * thread belongs to the shared worker pool, and interrupting it would be reaching into machinery this class
+     * does not own. The sentinel makes the drop prompt instead of arriving up to one heartbeat later.
+     */
+    private static final class EventSubscriber {
+        /**
+         * Enqueued to wake a parked stream; never written to the client, because the loop checks {@code revoked}
+         * before it looks at what it polled. The values are placeholders and only have to be <em>legal</em> —
+         * {@code VersionId} rejects an empty string, which is how the first draft of this discovered that its
+         * sentinel was being validated like a real one.
+         */
+        static final com.humanfactor.emf.repository.event.VersionEvent WAKE =
+                new com.humanfactor.emf.repository.event.VersionEvent(
+                        "\u0000wake", "\u0000wake", new com.humanfactor.emf.repository.version.VersionId("\u0000wake"));
+
+        final java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue =
+                new java.util.concurrent.LinkedBlockingQueue<>();
+        final String username;
+        volatile boolean revoked;
+
+        EventSubscriber(String username) {
+            this.username = username;
+        }
+
+        void revoke() {
+            revoked = true;
+            queue.offer(WAKE); // unblock the poll; the loop sees `revoked` and closes the stream
+        }
+    }
 
     /** Starts a plaintext server (loopback/testing only). */
     public RepositoryHttpServer(SecuredRepositoryService server, SessionManager sessions, int port) {
@@ -162,6 +197,9 @@ public final class RepositoryHttpServer {
                                 SSLContext tls, int backlog) {
         this.server = server;
         this.sessions = sessions;
+        // Arm the version-event stream's READ-revocation drop here rather than at each launcher, so a deployment
+        // cannot get the endpoint without it. Listeners accumulate, so this does not disturb presence's.
+        server.withRevocationListener(this::dropEventStreams);
         try {
             if (tls != null) {
                 HttpsServer https = HttpsServer.create(new InetSocketAddress(port), backlog);
@@ -890,17 +928,27 @@ public final class RepositoryHttpServer {
      */
     private void streamVersionEvents(ServerExchange ex, SessionId sid, String projectId) throws IOException {
         server.headOf(sid, projectId, Branch.DEFAULT); // authorize READ (throws cleanly before we hold the stream)
+        String username = sessions.resolve(sid).username(); // the session is valid — headOf above would have thrown
         ex.setResponseHeader("Content-Type", "text/event-stream; charset=utf-8");
         ex.setResponseHeader("Cache-Control", "no-cache");
         ex.setResponseHeader("Connection", "keep-alive");
 
-        java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue = connectEvents(projectId);
+        EventSubscriber subscriber = connectEvents(projectId, username);
         try (OutputStream os = ex.beginResponse(200, ServerExchange.CHUNKED)) {
             os.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
             while (!Thread.currentThread().isInterrupted()) {
                 com.humanfactor.emf.repository.event.VersionEvent event =
-                        queue.poll(20, java.util.concurrent.TimeUnit.SECONDS);
+                        subscriber.queue.poll(20, java.util.concurrent.TimeUnit.SECONDS);
+                if (subscriber.revoked) {
+                    // READ was revoked while this stream was open. Say so and end it: a definitive close, so the
+                    // client stops rather than treating it as a transient drop — the SSE analogue of presence's
+                    // 1008 policy-violation close. Reconnecting re-runs headOf above and is denied.
+                    os.write("event: revoked\ndata: {\"reason\":\"read access revoked\"}\n\n"
+                            .getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                    return;
+                }
                 if (event == null) {
                     os.write(": ping\n\n".getBytes(StandardCharsets.UTF_8)); // heartbeat
                 } else {
@@ -916,33 +964,57 @@ public final class RepositoryHttpServer {
         } catch (IOException disconnected) {
             // client closed the stream — normal
         } finally {
-            disconnectEvents(projectId, queue);
+            disconnectEvents(projectId, subscriber);
         }
     }
 
-    /** Registers a per-connection queue and (once per project) fans the bus into every connected queue. */
-    private java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> connectEvents(String projectId) {
-        java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue =
-                new java.util.concurrent.LinkedBlockingQueue<>();
-        eventClients.computeIfAbsent(projectId, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(queue);
+    /** Registers a per-connection subscriber and (once per project) fans the bus into every connected one. */
+    private EventSubscriber connectEvents(String projectId, String username) {
+        EventSubscriber subscriber = new EventSubscriber(username);
+        eventClients.computeIfAbsent(projectId, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(subscriber);
         if (notifications != null && eventSubscribedProjects.add(projectId)) {
             notifications.subscribe(projectId, event -> {
-                var queues = eventClients.get(event.projectId());
-                if (queues != null) {
-                    for (var q : queues) {
-                        q.offer(event); // non-blocking: a slow client never blocks the publisher
+                var subscribers = eventClients.get(event.projectId());
+                if (subscribers != null) {
+                    for (EventSubscriber sub : subscribers) {
+                        sub.queue.offer(event); // non-blocking: a slow client never blocks the publisher
                     }
                 }
             });
         }
-        return queue;
+        return subscriber;
     }
 
-    private void disconnectEvents(String projectId,
-                                  java.util.concurrent.BlockingQueue<com.humanfactor.emf.repository.event.VersionEvent> queue) {
-        var queues = eventClients.get(projectId);
-        if (queues != null) {
-            queues.remove(queue);
+    private void disconnectEvents(String projectId, EventSubscriber subscriber) {
+        var subscribers = eventClients.get(projectId);
+        if (subscribers != null) {
+            subscribers.remove(subscriber);
+        }
+    }
+
+    /**
+     * Drops every version-event stream {@code username} holds on {@code projectId} — the SSE counterpart of
+     * {@code PresenceHub.disconnect}, and registered on the same {@code withRevocationListener} hook so one
+     * revocation severs both channels.
+     *
+     * <p>Without this, a reader whose READ was revoked kept receiving "the project advanced to vM" pointers for as
+     * long as it held the connection open, because the stream authorized once at connect and never re-checked.
+     * What leaked was a pointer rather than content — the pull path stayed correctly gated — but a channel that
+     * outlives the grant that opened it is the wrong shape, and presence had already established the right one.
+     *
+     * <p>Only {@code revoke} can remove READ: roles are totally ordered ({@code ADMIN ⊇ WRITER ⊇ READER}), so every
+     * grant a user can hold implies READ and no {@code grant} can take it away. That is what makes this single hook
+     * sufficient rather than a best-effort sample of a wider condition.
+     */
+    void dropEventStreams(String projectId, String username) {
+        var subscribers = eventClients.get(projectId);
+        if (subscribers == null) {
+            return;
+        }
+        for (EventSubscriber sub : subscribers) {
+            if (sub.username.equals(username)) {
+                sub.revoke();
+            }
         }
     }
 

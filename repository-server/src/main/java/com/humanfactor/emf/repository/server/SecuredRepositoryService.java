@@ -64,7 +64,8 @@ public final class SecuredRepositoryService {
     private boolean metamodelTypeQuotaEnabled; // gates the extra base-version resolution it needs
     // Notified (projectId, username) after a role is revoked, so an ephemeral READ-scoped channel (presence) can drop
     // the affected connections. Off by default — a no-op — so nothing changes unless a deployment wires it.
-    private java.util.function.BiConsumer<String, String> revocationListener = (projectId, username) -> { };
+    private final java.util.List<java.util.function.BiConsumer<String, String>> revocationListeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /** Metamodel-type key used when an element's type is null or unresolvable. */
     private static final String UNKNOWN_TYPE = "unknown";
@@ -572,17 +573,34 @@ public final class SecuredRepositoryService {
             throw new LastAdminException("cannot revoke the last ADMIN of project '" + projectId + "'");
         }
         authorization.revoke(projectId, targetUser);
-        revocationListener.accept(projectId, targetUser); // e.g. drop the user's live presence sockets on this project
+        // Every live channel the revoked user holds on this project is severed here. Listeners are independent and
+        // a failing one must not stop the others: a half-applied revocation is the failure this exists to prevent.
+        for (java.util.function.BiConsumer<String, String> listener : revocationListeners) {
+            try {
+                listener.accept(projectId, targetUser);
+            } catch (RuntimeException failed) {
+                // best-effort per channel; the grant is already gone, so the next handshake denies regardless
+            }
+        }
     }
 
     /**
      * Registers a listener notified with {@code (projectId, username)} immediately after a role is revoked
-     * (design note {@code presence-websocket-channel.md}). The production wiring passes {@code presenceHub::disconnect}
-     * so a revoked READ severs the user's live presence sockets; the dropped client then reconnects, re-handshakes,
-     * and is denied — making the revocation stick. Defaults to a no-op.
+     * (design notes {@code presence-websocket-channel.md} and {@code realtime-pubsub-notifications.md}).
+     *
+     * <p><b>Listeners accumulate; they do not replace one another.</b> That is load-bearing rather than incidental:
+     * a user can hold more than one live channel on a project — a presence socket <em>and</em> a version-event SSE
+     * stream — and each is registered by the component that owns it. A setter would mean whichever subsystem was
+     * wired last silently disarmed the other, which is exactly the shape of bug that leaves a revoked reader still
+     * connected. The production wiring registers {@code presenceHub::disconnect}; {@code RepositoryHttpServer}
+     * registers its own SSE drop when it is constructed.
+     *
+     * <p>Each listener severs its channel so the client learns it was revoked; the client then reconnects,
+     * re-handshakes, and is denied — which is what makes the revocation stick rather than merely blocking future
+     * grants. A listener that throws is isolated, since a half-applied revocation is worse than a slow one.
      */
     public SecuredRepositoryService withRevocationListener(java.util.function.BiConsumer<String, String> listener) {
-        this.revocationListener = java.util.Objects.requireNonNull(listener, "listener");
+        this.revocationListeners.add(java.util.Objects.requireNonNull(listener, "listener"));
         return this;
     }
 
