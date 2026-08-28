@@ -128,7 +128,10 @@ extended one rung: *convention → annotation → full grammar*.
 - **The grammar is enforced twice, on purpose.** The meta-schema is the portable, tool-agnostic spec (validates in any
   Draft 2020-12 validator, in CI, in an editor); `RubricParser` is the runtime gate that additionally enforces the
   semantic rules a schema cannot express (cycle detection, cross-reference resolution). Drift between them is a defect
-  the round-trip and parser tests are designed to catch.
+  the round-trip and parser tests are designed to catch — and one that has since happened and been caught, in the field
+  rather than in CI (see [Field evidence](#field-evidence-a-525-feature-production-metamodel) below). Two enforcements
+  of one spec is a cost this ADR accepted deliberately; the correspondence between them has to be checked
+  *exhaustively*, not by sampling, or the second enforcement drifts into being a second opinion.
 - **Feature maps stay out of the `JsonLdDocument` path.** `JsonLdDocument` has no feature-map representation, so the
   `featureMap` feature kind — expressible in a Rubric and rendered in the grammar note — is scoped to the neutral
   `Project`/`FeatureMapEntry` path, not the JSON lift/lower tiers. This ADR does not build that pipeline; it records
@@ -158,6 +161,75 @@ Built and green in `repository-clientkit-jsonld`:
   `repository-clientkit`.
 - **Grammar spec** — the meta-schema `docs/design/rubric.schema.json` (Draft 2020-12) and the design note
   `docs/design/rubric-metamodel-grammar.md`.
+
+## Field evidence: a 525-feature production metamodel
+
+The decision above was made against fixtures. It has since been exercised against a metamodel nobody here wrote: a
+reader asked whether their EMF model would survive being expressed as a Rubric and supplied two production `.ecore`
+files plus the external package they inherit from. That is the first evidence for or against option D's central
+claim — that "exactly the six ADR 0008 facts, and nothing more" is enough grammar for a real metamodel.
+
+**The input.** 103 `EClass`, 56 `EEnum`, 5 custom `EDataType`, **525 structural features** (370 attributes,
+155 references), plus an external Texo `identifiable` package supplying a common supertype.
+
+**The result.** 522 of the 525 features emitted. Both documents validate against `rubric.schema.json` and load
+through `RubricParser`.
+
+| Ecore construct not carried | Count | Why |
+|---|---|---|
+| `EOperation` | 8 | Behaviour. Out of scope by construction — the ADR 0008 contract is structural. |
+| `EAnnotation`, tool-specific | 5 | `de.hub.emffrag` (×3) and CDO `DBStore` (×2) — storage directives for a particular runtime, not facts about the model. |
+| `derived` / `volatile` feature | 3 | Computed, not state: nothing to store, diff or merge. |
+| `unsettable` | 4 | **The one genuine expressiveness gap** — see below. |
+
+Three of those four buckets are the scope decision working as intended rather than failing: each names a kind of
+statement the grammar declined to carry on purpose, and the metamodel used them sparingly enough that declining cost
+it 16 declarations out of ~540.
+
+**`unsettable` is the exception, and it is decision-relevant.** Ecore's `unsettable` makes a single-valued feature
+tri-state — set to a value, set to `null`, or *not set at all*, with `eIsSet`/`eUnset` distinguishing the last two.
+Rubric has no word for it, so an unsettable feature round-trips as an ordinary nullable one and the third state is
+lost. This is a real fact about instances, not behaviour or a tool hint, so it is inside the family of things the
+grammar claims to carry. It is left open rather than fixed here because `$grammar` versioning makes it purely
+additive (`unsettable: true` on an attribute, absent = today's semantics), and because four occurrences in 525
+features is not yet evidence about how common the construct is.
+
+**Two things Rubric carried better than the source.**
+
+- **`eKeys` became a merge policy.** Six containment references declared `eKeys` in Ecore, where it is a list-lookup
+  hint the runtime may use. They emitted as `conflict: "keyed:<attr>"`, which `RubricConflictPolicy` reads into a
+  `FeatureConflictPolicy` the merge actually acts on. The same author intent, in a place where it does more.
+- **Cross-package inheritance came out declarative.** `imports` plus qualified type names carried **58** external
+  supertype uses (44 + 14) across the two documents, with no classpath, no registered `EPackage`, and no resolution
+  step — the property that made an EMF-free metamodel worth having.
+
+The 5 custom datatypes reduced without loss to `base` plus `pattern`/`format` (`decimal`, `date`, and three
+constrained strings, one with `format: "time"`).
+
+**One converter gap worth separating from a grammar gap.** The Texo package carries a sixth annotation —
+`id=true` on `IdentifiableInterface.dbId` — and that one Rubric *can* hold, as a class's `id` key. The generated
+document does not use it. That is a defect in the one-pass conversion, not in the grammar, and keeping the two
+apart is much of what this exercise was for: "the grammar cannot say it" and "this converter did not say it" have
+opposite remedies.
+
+**What it cost the grammar to be checked this way.** Generating and loading these documents found **two defects in
+the grammar's own enforcement** that no fixture had reached, both instances of the ADR's "enforced twice" cost
+coming due:
+
+| Defect | Meta-schema | `RubricParser` | Runtime |
+|---|---|---|---|
+| `unique` on an attribute | **rejected** (`additionalProperties: false`) | accepted | honoured |
+| `ordered` / `unique` / `conflict` on a **single-valued** feature | accepted | accepted | **silently discarded** |
+
+The first is straightforward drift: [ADR 0013](0013-enforcing-the-rubric-grammar.md) added the `unique` flag and its
+enforcement without adding it to the meta-schema, so a Rubric that parsed and behaved correctly failed its own
+grammar's published spec. The second is worse in kind — a declaration that validates, parses, and does nothing, with
+no route by which the author could discover it: `RubricConflictPolicy` opens `if (!many) return;`, and `RubricEditor`
+consults `unique()` only on the many-valued path. Both are fixed (`unique` added to the meta-schema; all three
+list-only modifiers now rejected by the loader on a single-valued feature), and the correspondence between the two
+enforcements is now checked by enumerating the parser's accepted key sets and the meta-schema's declared
+`properties` and comparing them as sets, in both directions, rather than by walking fixtures — which is why neither
+defect was caught earlier.
 
 ## References
 

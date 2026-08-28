@@ -188,3 +188,13 @@ precedent holds here.
   (Note: EMF's reflective `isUnique()` default is `true`, so an EMF multi-valued attribute set-unions at merge unless
   its `.ecore` declares `unique="false"` — the faithful EMF semantics, since a write-through unique `EList` would reject
   a merge-synthesized duplicate anyway.)
+- **Amended 2026-08-28 — `unique` reached the parser but not the meta-schema.** Adding the flag "end-to-end" above
+  covered the runtime end-to-end and missed the *published* one: `RubricParser` accepted `unique`, the seams enforced
+  it, and `docs/design/rubric.schema.json` — which is `additionalProperties: false` — rejected it. A Rubric declaring
+  a unique attribute therefore parsed and behaved correctly while failing its own grammar's portable spec. Found by
+  generating Rubrics from a production Ecore, not by any test here; fixed by adding `unique` to the meta-schema's
+  `attribute` definition, and guarded going forward by an exhaustive key-set correspondence between parser and
+  meta-schema. Recorded in this ADR rather than in
+  [ADR 0012](0012-emfjson-shape-and-rubric-json-metamodel.md#field-evidence-a-525-feature-production-metamodel)
+  (which holds the rest of that finding) because the omission was introduced *here*: a decision that adds a grammar
+  key owes the meta-schema the same edit it owes the parser.
