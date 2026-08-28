@@ -57,10 +57,12 @@ afterEach(() => cleanup());
 describe("EditPanel", () => {
   it("shows the base version and the derived string-attribute target", async () => {
     render(<EditPanel facade={asFacade(new FakeFacade())} />);
-    await waitFor(() => expect(screen.getByText(/base v0/)).toBeDefined());
+    // Wait on the value being asserted, not on a different signal that lands earlier: `base v0` and the input
+    // are filled by separate async reads, so waiting on the former and then reading the latter synchronously is
+    // a race (audit ledger, the fourth intermittent test).
+    await waitFor(() => expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("orig"));
+    expect(screen.getByText(/base v0/)).toBeDefined();
     expect(screen.getByRole("option", { name: /book · title/ })).toBeDefined();
-    // The input seeds with the current value.
-    expect((screen.getByLabelText(/New value/) as HTMLInputElement).value).toBe("orig");
   });
 
   it("records an edit into pending, then commits with commitWithRebase", async () => {

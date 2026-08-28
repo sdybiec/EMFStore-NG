@@ -756,23 +756,55 @@ runs 17/17 across three consecutive rounds.
 shape a few lines above, and is safe: it has a single session, so no peer exists to hint it. Enumerating the
 pattern and subtracting is cheaper than waiting for the second one to flake.
 
-## Owed: a fourth intermittent test, in the React example SPA
+## Resolved: a fourth intermittent test — and the wait was on the wrong signal, again
 
-**Owed** (2026-08-28). `vellum-example-spa`'s `EditPanel > shows the base version and the derived
-string-attribute target` fails roughly **one full-suite run in four**. It passes 8/8 when its own file is run
-alone, so it is an interaction inside the suite, not a broken assertion.
+**Fixed** (2026-08-28). `vellum-example-spa`'s `EditPanel > shows the base version and the derived
+string-attribute target` failed roughly **one full-suite run in four**, and passed 8/8 when its file ran alone.
 
-Found while adding the diagnostics panel, and worth recording for how the attribution was settled rather than
-assumed. The panel work touched `useEngineWorkspace`, `ProjectEditor`, `ProjectDetail`, `LoginForm` and `App` in
-that same package, so "did I just cause this?" was the first question. Stashing only that package's changes and
-re-running the **full** suite eight times gave three failures; with the changes, eight clean runs. So the flake
-predates the work.
+### Getting it to speak
 
-Note what that second number does *not* establish. At a one-in-four rate, eight clean runs happen about 10% of
-the time by chance, so "8/8 after" is not evidence the change fixed anything — and the entry does not claim it.
-Running the file alone was also the wrong first instinct: it passed 8/8 there, which would have read as "cannot
-reproduce" if the suite-level comparison had not been run. **A flake's reproduction conditions are part of the
-finding**, and the cheapest way to get them wrong is to shrink the scope before measuring the rate.
+The entry was opened as owed with no failure message, because the failure had never been captured — every
+observation was "the suite went red". Looping the full suite twelve times and keeping the log produced one on the
+eleventh:
+
+```
+expected '' to be 'orig'
+```
+
+One line, and it named the mechanism. The test waits for `base v0`, then **synchronously** reads the edit input.
+Those are filled by different async reads inside `useWorkspace`, and the input's value came from a *later*
+effect — `useState("")` plus `useEffect(() => setValue(target.current))`. The assertion one line above it passes
+(the `<option>` is rendered, so the targets had arrived), which is what pins it: the working state was there and
+only the seeding effect had not flushed.
+
+**This is the third time this session the answer was "the wait is on the wrong signal".** `EditSessionPushTest`
+was a missing barrier in the setup, not an over-exact assertion. The presence flake was a lost update, not a
+short timeout. Here the test waits on a value it does not assert. The shape recurs because waiting on *something
+observable* is easy and waiting on *the thing being asserted* takes a moment's thought.
+
+### Two fixes, and which one was load-bearing
+
+- **The test** now waits on the input's value rather than on `base v0`.
+- **The component** derives the displayed value instead of seeding it by effect: a keyed draft, so the box shows
+  `target.current` until the user types and a changed selection discards a stale draft with no effect at all.
+
+The component change is not cosmetic. The effect-seeded version has a real one-frame gap — the working state
+arrives, the input renders **empty**, and only the next commit fills it. A user sees a flash of empty; the test
+saw `''`. Same defect, two symptoms.
+
+Measured at full-suite scope, since that is the only place it reproduces: **0 failures in 25** with both fixes,
+against a baseline of ~1 in 4 (p ≈ 0.0008 if unchanged). Then each fix alone, **0/16 each** — either is
+sufficient, and both are kept because they answer different questions: one makes the test correct, the other
+removes the flash.
+
+### The near-miss worth recording
+
+The first A/B was run against the single test file and showed 0/15 for both variants — which proves nothing,
+because the flake never appears in isolation. That is [the reproduction-scope
+trap](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again) this very entry had
+warned about while it was still open, made an hour later by the person who wrote the warning. **Shrinking the
+scope to make a flake cheap to measure is the same move as shrinking it to make it disappear.** The A/B was redone
+at suite scope before any conclusion was drawn.
 
 ## Owed: the j2cl bundle build fails intermittently, and the first diagnosis was wrong
 

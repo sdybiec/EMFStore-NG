@@ -53,14 +53,23 @@ export function EditPanel({
   const targets = useMemo(() => stringTargets(ws.project), [ws.project]);
 
   const [pick, setPick] = useState(0);
-  const [value, setValue] = useState("");
   const [message, setMessage] = useState("edit from the browser");
   const target = targets[Math.min(pick, targets.length - 1)];
 
-  // Seed the input with the current value whenever the selected target changes.
-  useEffect(() => {
-    if (target) setValue(target.current);
-  }, [target?.element, target?.feature, target?.current]);
+  /**
+   * The edit box shows the target's current value until the user types, then their draft — **derived**, not
+   * seeded by an effect. The obvious `useState("")` + `useEffect(() => setValue(target.current))` has a real
+   * one-frame gap: the working state arrives, the input renders empty, and only the *next* commit fills it in.
+   * A user sees a flash of empty; a test that waits on some other signal and then reads the input sees `""`,
+   * which is exactly the flake this replaced (audit ledger, the fourth intermittent test).
+   *
+   * Keying the draft on the target means a changed selection (or a value pulled in by a remote commit) discards
+   * a stale draft automatically, with no effect and no reset to forget.
+   */
+  const [draft, setDraft] = useState<{ key: string; value: string } | null>(null);
+  const targetKey = target ? `${target.element}\u0000${target.feature}\u0000${target.current}` : "";
+  const value = draft && draft.key === targetKey ? draft.value : (target?.current ?? "");
+  const setValue = (next: string) => setDraft({ key: targetKey, value: next });
 
   // Auto-update: pull the engine forward when a remote commit lands, so the editor reflects head.
   useEffect(() => {
