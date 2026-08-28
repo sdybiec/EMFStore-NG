@@ -29,7 +29,7 @@
   // Seed the input from the target, and re-seed when the target changes — including when a commit or a remote
   // update moves its current value out from under an untouched draft.
   $: if (target) {
-    const key = `${target.element} ${target.feature} ${target.current}`;
+    const key = `${target.element}\u0000${target.feature}\u0000${target.current}`;
     if (key !== seeded) {
       seeded = key;
       value = target.current;
