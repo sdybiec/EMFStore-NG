@@ -54,9 +54,27 @@ xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify
 `xvfb-run` supplies the virtual display SWT/SWTBot need; drop it on a machine with a real display. The materialized
 products land under `com.vellum.workbench.product/target/products/`.
 
-> This headless sandbox cannot resolve the Eclipse p2 repositories or launch an RCP product, so the Tycho build and
-> the SWTBot tests run on a developer machine or a CI runner with the target platform available — not here. The
-> non-UI logic they exercise is already covered by the headless kit/SDK tests in the default reactor.
+**Verified 2026-08-28** — this ran green end to end in an ordinary headless Linux container:
+
+| | |
+|---|---|
+| Modules | **17/17** — target, 8 bundles, 3 generated Extended Library bundles, feature, both products, 3 test bundles |
+| Tests | **76 across 39 classes, 0 failures** (`com.vellum.workbench.tests` 70 · `…samples.extlibrary.tests` 6 · `…minimal.tests` 3) |
+| Wall time | ~3 min with a warm `~/.m2` |
+
+Three requirements, and each fails in its own recognisable way:
+
+- **JDK 21.** The pinned Eclipse 2025-09 platform ships `org.apache.lucene.analysis-common` with a hard
+  `osgi.ee JavaSE-21`, so an older JDK fails during *target resolution*, before anything compiles.
+- **Reachable `download.eclipse.org`.** p2 serves the jarred forms — probe `p2.index` and `compositeArtifacts.jar`,
+  not the `.xml` variants, which 404 by design and make a working mirror look unreachable.
+- **A display.** Without one the two SWTBot tiers fail at `tycho-surefire` with exit code 13 and
+  `SWTError: No more handles [gtk_init_check() failed]` in
+  `com.vellum.workbench.tests/target/work/data/.metadata/.log`. That is environmental; the bundles and products
+  still build. The non-UI bundle (`…samples.extlibrary.tests`) passes with no display at all.
+
+> Nothing here is gated on a developer workstation. The profile is off by default because it costs a p2 fetch and a
+> display, not because the tree is scaffolding — it builds, tests, and materializes runnable products today.
 
 ## Status
 

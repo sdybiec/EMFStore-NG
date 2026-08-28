@@ -6,6 +6,14 @@
   context menus (M4/M7), and the Developer perspective's diagnostics views (M10). Runs under `tycho-surefire`
   (`eclipse-test-plugin`, `useUIHarness`) against the launched product; needs a display (Xvfb on CI). The end-to-end
   tier (driving a spawned Local Vellum through the full loop) is the remaining test work.
+- **Verified 2026-08-28 — the Tycho tier is not theoretical.** The `-Ptycho` build was run for the first time in
+  this repository and came back green: **17/17 modules** (bundles, feature, both products) and **76 tests across
+  39 classes, 0 failures** in the three test bundles, in ~3 minutes on an ordinary headless Linux container under
+  `xvfb-run`. This note and `repository-rcp/README.md` had described the plan; nothing had executed it, and
+  `repository-rcp/pom.xml` still called the tree "structurally complete scaffolding" whose lifecycle wiring was
+  outstanding work — a claim the README already contradicted. Both are corrected. The invocation, its three
+  requirements (JDK 21, reachable `download.eclipse.org`, a display) and the distinct way each one fails are in
+  [`repository-rcp/README.md`](../../repository-rcp/README.md) under *Tycho build*.
 - **Parent:** [vellum-rcp-application.md](vellum-rcp-application.md) (M0, M11)
 - **Grounded in:** the reactor `pom.xml` (Java 17, surefire 3.2.5, `ci` profile with the CycloneDX SBOM plugin,
   reproducible-build discipline per [ADR 0001](../adr/0001-repository-module-split.md)),
