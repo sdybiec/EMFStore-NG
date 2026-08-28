@@ -661,10 +661,11 @@ once in a new one. Caught and deduped before commit. Worth the line because it i
 (*a quantity stated twice will eventually disagree with itself*) committed by the person writing the section about
 enforcing consistency, in the document that now documents the fix.
 
-## Resolved: the presence flake was a lost update, not a timing problem — one owed test remains
+## Resolved: three intermittent tests, two different causes — and neither was a short timeout
 
-**Two of the three are fixed** (2026-08-28); the reasoning is below, and it vindicates the decision not to
-lengthen the timeout. What is still owed is `EditSessionPushTest`, whose signature is different in kind.
+**All three are fixed** (2026-08-28), and the entry is kept because *how* they were owed is the useful part. The
+two presence rows shared one server defect; the third had a different cause entirely — and the entry called that
+in advance, from the signature alone.
 
 Not a documentation defect, and not fixed when first recorded — kept because this ledger's job is to track what is owed,
 and while auditing the API contracts the full-module suite failed three times in five runs:
@@ -712,10 +713,29 @@ The `EditSessionPush` case is the more interesting of the two: an *extra* event 
 where the contract may only be ordered, which is an assertion bug rather than a timing one.
 
 Left as owed rather than papered over with a longer timeout, because "the await was too short" is a guess and
-these are the tests standing between a notification regression and production. Whoever picks up the remaining row should
-decide whether the assertion or the wait is wrong — for `EditSessionPushTest` the symptom is an *extra* event
-(`[REMOTE_ADVANCED, UPDATED]` where `[UPDATED]` was expected), which points at an over-exact assertion rather than
-at the lost-update defect fixed above.
+these are the tests standing between a notification regression and production. ### The third row: a missing barrier, not an over-exact assertion
+
+The entry above predicted, from the *extra*-event signature, that this one was "an assertion bug rather than a
+timing one". Half right, and the half it got wrong is worth recording.
+
+`updateEmitsUpdatedNotEdited` commits on session `a`, then subscribes on session `b` under the comment
+*"subscribe after the commit → capture only the update"*. That premise is false: `a`'s commit hints its peers with
+`REMOTE_ADVANCED` **asynchronously**, so `commit` returning does not mean the hint has been delivered. The
+dispatcher reads the subscriber list when it *runs*, so a late fan-out lands on a subscriber that registered after
+the commit — capturing `[REMOTE_ADVANCED, UPDATED]`.
+
+So the assertion was not too strict; the **setup was missing a barrier**. `InMemoryNotificationTransport`'s own
+javadoc already says to use `awaitDelivered` "so the asynchronous path is the one under test", and the test file
+already had a `settle()` helper doing exactly that — used by the test immediately below it, and not by this one.
+Draining before subscribing makes the comment's premise true, and the exact-list assertion is then legitimate and
+worth keeping.
+
+Measured, under CPU load: **2 failures in 12 runs without the barrier, 0 in 12 with it**; the editsession suite
+runs 17/17 across three consecutive rounds.
+
+**The sibling was checked, not assumed.** `aSessionEmitsItsOwnLifecycleEventsInOrder` asserts the same exact-list
+shape a few lines above, and is safe: it has a single session, so no peer exists to hint it. Enumerating the
+pattern and subtracting is cheaper than waiting for the second one to flake.
 
 ## The module READMEs
 

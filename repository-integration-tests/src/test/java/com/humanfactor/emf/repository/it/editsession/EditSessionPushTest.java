@@ -101,10 +101,19 @@ class EditSessionPushTest {
         a.editor().setAttribute(BOOK, "title", "from-A");
         a.commit(LOG);
 
-        List<SessionEvent> events = collect(b); // subscribe after the commit → capture only the update
+        // a's commit hints its peers with REMOTE_ADVANCED, and that hint is dispatched *asynchronously*, so
+        // `commit` returning does not mean it has been delivered. Subscribing straight afterwards is therefore a
+        // race: the dispatcher reads the subscriber list when it runs, so a late fan-out lands on a subscriber that
+        // registered after the commit, and the capture is [REMOTE_ADVANCED, UPDATED] instead of [UPDATED]. That is
+        // what made this test intermittent under load (recorded as owed in the audit ledger) — the setup was
+        // missing a barrier, not the assertion being too strict. Draining first makes the comment below true.
+        settle();
+
+        List<SessionEvent> events = collect(b); // subscribe after the hint has drained → capture only the update
         assertEquals(UpdateOutcome.FAST_FORWARDED, b.update());
 
-        assertEquals(List.of(Kind.UPDATED), kinds(events));
+        assertEquals(List.of(Kind.UPDATED), kinds(events),
+                "an update emits UPDATED and never EDITED — a remote-driven pull is not a local edit");
         assertEquals("from-A", b.project().element(BOOK).getAttribute("title"));
     }
 
