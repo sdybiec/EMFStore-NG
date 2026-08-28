@@ -9,27 +9,52 @@ root's `mvn verify` stays green with no Eclipse target platform:
 | World | What | Built by |
 |---|---|---|
 | **Plain Maven** | the SWT-free view-models — promoted out of here into `repository-clientkit` / `repository-clientkit-emf` (ADR 0004/0005), fully unit-tested | the default reactor (`mvn verify` at the repo root) |
-| **Tycho / OSGi** | the bundles (`app`, `ui`, `emf`, `dev`), the `feature`, the `product` repository, the `tests` bundle, and the `target` | the `tycho` profile only — needs a resolvable target platform |
+| **Tycho / OSGi** | everything else here — 16 modules: the `target`, nine bundles, the `feature`, two product repositories and three test bundles (enumerated below) | the `tycho` profile only — needs a resolvable target platform |
 
 The default reactor builds **nothing** under `repository-rcp` — the SWT-free logic lives in `repository-clientkit`
 now, and everything here is Tycho/OSGi.
 
 ## Layout
 
+All sixteen are `tycho`-profile modules, listed in reactor order. The packaging in the right-hand column is what
+decides how each is built, so it is the honest grouping:
+
 ```
 repository-rcp/
-  com.vellum.workbench.target/   .target — pinned Eclipse + EMF + SWTBot + wrapped SDK   (tycho profile)
-  com.vellum.workbench.emf/      reflective editor (M2) + metamodel registry glue        (tycho profile)
-  com.vellum.workbench.ui/       Model Explorer, M4–M9 views/dialogs/wizard/actions       (tycho profile)
-  com.vellum.workbench.dev/      Developer perspective + diagnostic views (M10)           (tycho profile)
-  com.vellum.workbench.app/      application, advisors, perspective, branding             (tycho profile)
-  com.vellum.workbench.feature/  feature aggregating the bundles + wrapped SDK            (tycho profile)
-  com.vellum.workbench.product/  .product + category.xml → materialized runnable product  (tycho profile)
-  com.vellum.workbench.tests/    SWTBot UI smoke tests (eclipse-test-plugin)              (tycho profile)
+  com.vellum.workbench.target/                    pinned Eclipse + EMF + SWTBot + wrapped SDK   target-definition
+
+  com.vellum.workbench.emf/                       reflective editor (M2) + registry glue        plugin
+  com.vellum.workbench.ui/                        Model Explorer, M4–M9 views/dialogs/wizard    plugin
+  com.vellum.workbench.dev/                       Developer perspective + M10 (below)           plugin
+  com.vellum.workbench.app/                       application, advisors, branding, M3 launcher  plugin
+  com.vellum.workbench.minimal/                   the minimal model-editor shell — its own
+                                                  application, advisors and perspective         plugin
+  com.vellum.workbench.samples.extlibrary/        Extended Library sample: generator wizard +
+                                                  handler over the three bundles below          plugin
+  org.eclipse.emf.examples.library/               generated EMF sample — model                  plugin
+  org.eclipse.emf.examples.library.edit/          generated EMF sample — item providers         plugin
+  org.eclipse.emf.examples.library.editor/        generated EMF sample — editor                 plugin
+
+  com.vellum.workbench.feature/                   bundles + wrapped SDK + the server dist       feature
+  com.vellum.workbench.product/                   .product + category.xml → Vellum Workbench    repository
+  com.vellum.workbench.minimal.product/           .product → the minimal model-editor shell     repository
+
+  com.vellum.workbench.tests/                     SWTBot against the workbench product          test-plugin
+  com.vellum.workbench.minimal.tests/             SWTBot against the minimal product            test-plugin
+  com.vellum.workbench.samples.extlibrary.tests/  headless EMF mapper tests, no UI harness      test-plugin
+
+  emf-codegen/                                    NOT a reactor module — the standalone codegen harness that
+                                                  regenerates the three org.eclipse.emf.examples.library*
+                                                  bundles from extlibrary.genmodel:
+                                                  mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources
+  tools/                                          NOT a module — check-split-packages.py
 ```
 
-Every bundle is **manifest-first**: it carries a hand-authored `META-INF/MANIFEST.MF`, and imports the Vellum SDK
-from the target platform's bnd-wrapped bundles (`com.humanfactor.emf.repository-*`).
+Every bundle is **manifest-first**: it carries a checked-in `META-INF/MANIFEST.MF` rather than having one
+generated, and imports the Vellum SDK from the target platform's bnd-wrapped bundles
+(`com.humanfactor.emf.repository-*`). The six `com.vellum.*` manifests are hand-authored; the three
+`org.eclipse.emf.examples.library*` ones come from the upstream EMF example and are maintained with the generated
+sources.
 
 ## Default build (works here)
 
@@ -51,15 +76,17 @@ smoke tests in a real workbench. Build the product and run the UI tests with:
 xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify
 ```
 
-`xvfb-run` supplies the virtual display SWT/SWTBot need; drop it on a machine with a real display. The materialized
-products land under `com.vellum.workbench.product/target/products/`.
+`xvfb-run` supplies the virtual display SWT/SWTBot need; drop it on a machine with a real display. Each of the two
+`eclipse-repository` modules materializes its own product, under `com.vellum.workbench.product/target/products/`
+and `com.vellum.workbench.minimal.product/target/products/` — a per-platform archive for linux/gtk, macosx/cocoa
+and win32, plus the unpacked linux tree.
 
 **Verified 2026-08-28** — this ran green end to end in an ordinary headless Linux container:
 
 | | |
 |---|---|
-| Modules | **17/17** — target, 8 bundles, 3 generated Extended Library bundles, feature, both products, 3 test bundles |
-| Tests | **76 across 39 classes, 0 failures** (`com.vellum.workbench.tests` 70 · `…samples.extlibrary.tests` 6 · `…minimal.tests` 3) |
+| Modules | **17/17** — the aggregator, the target, 9 bundles (6 hand-authored + 3 generated Extended Library), the feature, both products, 3 test bundles |
+| Tests | **76 across 39 classes, 0 failures** (`com.vellum.workbench.tests` 67/34 · `…samples.extlibrary.tests` 6/4 · `…minimal.tests` 3/1) |
 | Wall time | ~3 min with a warm `~/.m2` |
 
 Three requirements, and each fails in its own recognisable way:
@@ -94,4 +121,16 @@ Three requirements, and each fails in its own recognisable way:
 - **M10** (Developer perspective) — Change-Package Inspector (semantic / raw-wire / canonize), Sync Trace (live ring
   buffer + NDJSON export), and read-only Server Status (`/metrics` + operator readiness/quotas/audit) over the kit's
   `ChangePackageInspector`/`DiagnosticsRecorder`; enabled by a unit-tested `RepositoryHttpClient.baseUri()` accessor.
+  The bundle also carries the operator-facing user management the perspective hosts — `UserManagementView` over an
+  `OperatorSession`, with `OperatorSignInDialog` and `UserCredentialsDialog`.
 - **M11** — product materialization (`tycho-p2-director`) + SWTBot UI tests: **authored**, run under `-Ptycho`.
+
+Two things in the tree sit outside the milestone numbering, and both build and test under `-Ptycho`:
+
+- **The minimal model-editor shell** (`com.vellum.workbench.minimal`) — a second, deliberately small RCP application
+  with its own advisors and editor perspective, materialized as its own product and covered by its own SWTBot tier.
+  It exists so the model-editor surface can be exercised without the full workbench around it.
+- **The Extended Library sample** (`com.vellum.workbench.samples.extlibrary` + the three generated
+  `org.eclipse.emf.examples.library*` bundles) — a wizard and handler that generate the classic EMF sample into the
+  workspace. Its test bundle is the one non-UI tier here: it drives `EmfModelMapper` over the generated model with
+  `useUIHarness=false`, so it passes with no display at all.

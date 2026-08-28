@@ -789,7 +789,38 @@ The lesson generalises past this repo: **a tool that silently skips input is wor
 an audit built on grep inherits every one of grep's silences. This one cost two false "missing type" verdicts
 before the cause was found.
 
-## Resolved: the container build
+### The "essentially clean" verdict did not survive re-reading one of the sixteen
+
+`repository-rcp/README.md` was in that corpus and came back clean. Audited again on 2026-08-28 against the Tycho
+tree, it yielded **six** findings — so the clean verdict above was a fact about the questions asked, not about the
+document.
+
+The largest is method step 9 in its usual form. The README's `Layout` block enumerates the module tree, and it
+listed **eight of sixteen** modules. The dates say the rest plainly: the block was last edited **2026-08-10**, and
+the bundles it omits landed **2026-08-21** (`samples.extlibrary` and the three generated
+`org.eclipse.emf.examples.library*`) and **2026-08-26** (`minimal`, `minimal.product`, `minimal.tests`). Every claim
+in the block was true; the block was half a tree out of date, and nothing about reading it says so. The first
+audit checked whether the listed directories existed — they all did.
+
+Two more were **self-contradiction inside a table I had written the same day** (step 2), which is the sharper
+lesson. The verified-run row broke 76 tests down as `70 · 6 · 3` — that sums to 79 — and the module row decomposed
+17 as "target, 8 bundles, 3 generated …, feature, both products, 3 test bundles", which sums to 18 and miscounts
+the nine `eclipse-plugin` modules as eleven while omitting the reactor's own aggregator. Both numbers came from
+reading the build log rather than counting the artefacts: the real split is `67 · 6 · 3` across `34 · 4 · 1`
+classes, from the surefire XML. **A freshly written measurement is not a verified one** — this ledger's step 5
+marks historical numbers as historical, and the case it missed is a number that was wrong the day it was written.
+
+The remaining three were ordinary drift, all in the same direction — a set that grew past its description: the
+two-worlds table named 4 of 9 bundles, 1 of 2 products and 1 of 3 test bundles; the materialized-products path
+named one of the two `eclipse-repository` output directories; and the M10 bullet listed the Developer perspective's
+three diagnostic views while the bundle had since grown a user-management surface (`UserManagementView`,
+`OperatorSession`, two dialogs).
+
+**What this says about the corpus verdict, not just this file.** The module-README section above explains its clean
+result with *distance from the code predicts drift* — and that explanation still holds, because `repository-rcp` is
+the one README in the set that does **not** sit beside the code it describes. It describes sixteen sibling modules
+from their parent directory, so no single bundle's author is its natural editor. The rule survives; this document
+was the exception inside it, and the sweep did not notice because a corpus-level verdict hides its own outliers.
 
 Chasing one `SOURCE_DATE_EPOCH` mention out of `vellum-rcp-packaging-and-tests.md` into
 `production-readiness-checklist.md`'s `[x] reproducible build` led to the most operationally consequential
