@@ -22,6 +22,45 @@ function rank(file) {
   return 2;
 }
 
+const ROLES = ["the goog bootstrap", "the JRE emulation", "the app closure"];
+
+/**
+ * Orders the three bundles this loader must evaluate, and refuses anything but exactly one per role.
+ *
+ * <p>The j2cl plugin names its output by content hash and does <b>not</b> remove the previous build's file, so a
+ * rebuild without `clean` leaves two app closures side by side. This loader evaluates every `*.bundle.js` in the
+ * directory, so the second one re-declares every namespace the first did and Closure throws
+ * `Namespace "…" already declared` — an error that names goog's bootstrap and says nothing about the two files
+ * that actually caused it. That is a bad failure for the gate the merge-parity and torture runs depend on, so the
+ * count is checked here rather than discovered downstream.
+ *
+ * Exported for its own test: it is pure, so the rule can be proven without the multi-minute transpile.
+ */
+export function selectBundles(files) {
+  const bundles = files.filter((f) => f.endsWith(".bundle.js"));
+  const byRole = [[], [], []];
+  for (const f of bundles) {
+    byRole[rank(f)].push(f);
+  }
+  byRole.forEach((found, role) => {
+    if (found.length === 1) {
+      return;
+    }
+    throw new Error(
+      found.length === 0
+        ? `no bundle for ${ROLES[role]} in ${bundleDir}\n` +
+            "the transpile output is incomplete — rebuild:  " +
+            "mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package"
+        : `${found.length} bundles for ${ROLES[role]}, expected 1:\n  ${found.sort().join("\n  ")}\n` +
+            "The j2cl plugin writes a content-hashed bundle per build and leaves the previous one in place, so a\n" +
+            "rebuild without `clean` accumulates them. Every bundle here is evaluated, so a second copy re-declares\n" +
+            "every namespace and Closure fails with a confusing \"Namespace already declared\".\n" +
+            "Fix:  mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package   (or delete the stale file)",
+    );
+  });
+  return byRole.map(([only]) => only);
+}
+
 /**
  * Loads the transpiled bundle and returns the raw `MergeCoreBundle` (with `mergeJson` / `maxSeverity`). Throws a
  * build-hint error if the bundle is not present — run the Maven package first (`target/` is git-ignored).
@@ -47,10 +86,7 @@ export function loadMergeCoreBundle() {
   sandbox.window = sandbox;
   vm.createContext(sandbox);
 
-  const bundles = readdirSync(bundleDir)
-    .filter((f) => f.endsWith(".bundle.js"))
-    .sort((a, b) => rank(a) - rank(b));
-  for (const file of bundles) {
+  for (const file of selectBundles(readdirSync(bundleDir))) {
     vm.runInContext(readFileSync(join(bundleDir, file), "utf8"), sandbox, { filename: file });
   }
 
