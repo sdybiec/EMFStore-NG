@@ -5,10 +5,11 @@ what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
-OpenAPI contracts**, and **the package javadoc, CLI help text and npm manifests** — see [The root documents](#the-root-documents), [The operator docs](#the-operator-docs),
+OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
+statements of itself** — see [The root documents](#the-root-documents), [The operator docs](#the-operator-docs),
 [The ADRs](#the-adrs), [The two specifications](#the-two-specifications),
-[The module READMEs](#the-module-readmes), [The specification's prose](#the-specifications-prose) and
-[The API contracts](#the-api-contracts) ·
+[The module READMEs](#the-module-readmes), [The specification's prose](#the-specifications-prose),
+[The API contracts](#the-api-contracts) and [The Rubric grammar](#the-rubric-grammar--found-by-using-the-system-not-by-auditing-it) ·
 **Method:** see [Method](#method) below.
 
 Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
@@ -38,9 +39,15 @@ guard's* scope, by the same two axes that misled this sweep before. So the rule 
 than it looked: *widening the scope has never yet been wasted, but it has now stopped yielding defects and
 started yielding only unguarded-but-correct corpora* — which is what running out of drift should look like.
 
+The sixth widening broke the pattern in a different way: [the Rubric grammar](#the-rubric-grammar--found-by-using-the-system-not-by-auditing-it)
+yielded two real defects, and neither was found by reading anything. They surfaced from **running the system on a
+stranger's metamodel** — which is a discovery route none of the five sweeps before it used, and which reached a
+class of defect no amount of document-reading would have.
+
 So: the corpora listed below have been read, and the guards in `repository-integration-tests/.../it/docs/` fail
 the build on the defect classes they found. Nothing is named as unread — which, on this record, should be read
-as an invitation rather than a conclusion.
+as an invitation rather than a conclusion, and the most productive invitation so far has been to stop auditing and
+start using.
 
 Design notes are read once at design time and then trusted. Nothing compiles them, no test asserts on them, and
 no reviewer diffs them against the code — so a note drifts silently, and the reader who would notice is the
@@ -549,6 +556,57 @@ to guard a handful of real names. This is the ledger's own lesson about triage p
 where the right answer is to *not build the check* — `{@link}` is compiler-verified and needs no help;
 `{@code}` is where the cross-module names live precisely because they cannot be linked, and no cheap tool
 separates the rotten ones from the rest.
+
+## The Rubric grammar — found by using the system, not by auditing it
+
+The sixth widening, and it arrived from outside: a reader asked whether their EMF metamodel would survive being
+expressed as a Rubric, and attached two real `.ecore` files (103 classes, 56 enums, 525 features) plus the
+external one they inherit from. Generating the Rubric documents, validating them against `rubric.schema.json`,
+and loading them through `RubricParser` turned up **two enforcement defects the whole audit sweep had walked past**
+— because neither is a claim in a document. Both are the grammar disagreeing with itself.
+
+| Defect | Schema | Parser | Runtime |
+|---|---|---|---|
+| `unique` on an attribute | **rejects** (`additionalProperties: false`) | accepts | honoured |
+| `ordered` / `unique` / `conflict` on a **single-valued** feature | accepts | accepted | **silently discarded** |
+
+The first meant a Rubric that parsed cleanly failed its own grammar's meta-schema. The second is worse in kind: a
+declaration that validates, parses and *does nothing*, with no way for the author to find out. `RubricConflictPolicy`
+begins `if (!many) return;`; `RubricEditor` consults `Attribute.unique()` only on the many-valued add path. Fixed by
+adding `unique` to the schema and by rejecting all three list modifiers in the loader — all three, because fixing
+only the one that was reported would have left the rule incoherent.
+
+### Why `RubricSchemaConformanceTest` missed it — the same shape as method step 9, in a test
+
+That test is good, and it exists precisely to catch this: it pins the grammar's two statements of itself, checks
+both directions, excludes semantic rules deliberately, and fault-injects its own hand-rolled validator so it cannot
+pass vacuously.
+
+**Its correspondence walks two fixtures.** So it compares only the keys those fixtures happen to use, and neither
+used `unique`. Adding a third fixture would have fixed that key and left the next one exposed. This is
+[method step 9](#method) — *asking whether each present claim is true cannot find a missing one* — reached for the
+first time in a **test** rather than a document, and the fix is the same: enumerate both sides and subtract. The
+parser's accepted keys are now named constants read by the test, which compares them to the meta-schema's declared
+`properties` as sets. Fault-injected in both directions.
+
+### What made this round different
+
+Every earlier widening was an act of *reading*: which documents exist, what do they claim, do the claims hold. This
+one found nothing by reading. It found two defects by **running the system against input from outside the
+repository** — a metamodel nobody here wrote, exercising combinations no fixture had.
+
+That is a discovery route this ledger has not recorded before, and on the evidence it reaches further than the
+sweeps: a document's claims can be checked by whoever wrote them, but only a stranger's input finds the case the
+author never thought to write down. Worth noting alongside the reader's question that found
+[the published-index gap](#a-third-gap-in-the-same-guard-found-by-a-readers-question) — two of the last three
+findings came from someone outside the sweep, doing something other than auditing.
+
+### One more, small and self-inflicted
+
+Recording the fix, the explanation got written **twice in the same document** — once in the conflict-policy section,
+once in a new one. Caught and deduped before commit. Worth the line because it is the ledger's own recurring finding
+(*a quantity stated twice will eventually disagree with itself*) committed by the person writing the section about
+enforcing consistency, in the document that now documents the fix.
 
 ## Owed: two intermittently-failing notification tests
 
