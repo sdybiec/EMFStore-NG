@@ -157,6 +157,75 @@ export class VellumTransport {
     }
     return parsed as T;
   }
+
+  /**
+   * Sends **binary** and reads a JSON reply — `POST /blobs`, whose body is the file's bytes rather than a document.
+   * The JSON {@link request} cannot express this (it JSON-encodes its body) and {@link requestRaw} is string-only, so
+   * bytes need their own door. Session, correlation and error mapping are identical.
+   */
+  async requestBytes<T>(
+    method: string,
+    path: string,
+    raw: { body: Uint8Array; contentType?: string; query?: RequestOptions["query"]; signal?: AbortSignal },
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      "X-Correlation-Id": this.correlationId(),
+      "Content-Type": raw.contentType ?? "application/octet-stream",
+    };
+    if (this.session) {
+      headers[SESSION_HEADER] = this.session;
+    }
+    const init: RequestInit = { method, headers, body: raw.body as BodyInit };
+    if (raw.signal) {
+      init.signal = raw.signal;
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.url(path, raw.query), init);
+    } catch (cause) {
+      throw new NetworkError(`request to ${path} failed (offline, TLS, or CORS)`, cause);
+    }
+
+    const text = await response.text();
+    const parsed = text ? safeJson(text) : undefined;
+    if (!response.ok) {
+      throw toError(response, parsed);
+    }
+    return parsed as T;
+  }
+
+  /**
+   * Reads a **binary** response — `GET /blobs/{hash}`, whose body is the file itself. A 404 resolves to `null`
+   * rather than throwing, because "the server does not have this blob" is an answer an offline-first client acts on
+   * (fall back to the local cache) rather than an error; every other non-2xx maps to the usual typed error.
+   */
+  async fetchBytes(path: string, options: { query?: RequestOptions["query"]; signal?: AbortSignal } = {}): Promise<Uint8Array | null> {
+    const headers: Record<string, string> = { "X-Correlation-Id": this.correlationId() };
+    if (this.session) {
+      headers[SESSION_HEADER] = this.session;
+    }
+    const init: RequestInit = { method: "GET", headers };
+    if (options.signal) {
+      init.signal = options.signal;
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.url(path, options.query), init);
+    } catch (cause) {
+      throw new NetworkError(`request to ${path} failed (offline, TLS, or CORS)`, cause);
+    }
+
+    if (response.status === 404) {
+      return null;
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      throw toError(response, text ? safeJson(text) : undefined);
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
 }
 
 function safeJson(text: string): unknown {

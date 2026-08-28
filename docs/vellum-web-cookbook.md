@@ -484,6 +484,10 @@ Reach for `mockFetch` instead when the HTTP shape is the subject, and `vellumSer
 online reads — login, the catalog, per-project head — out of the same in-memory server the workspace commits to, so
 the list a component renders and the project it edits cannot disagree.
 
+Attachments come with it: `ws.files` is a real `AttachmentService` over `ws.server.blobs` and a blob cache on the
+durable side, so an attachment survives `reopen()` as it would a reload, and `ws.server.blobs.has(hash)` answers the
+question recipe 13 turns on — was the content up there before the reference was published?
+
 The contract those semantics are pinned by is published too, at `@vellum/testkit/contract`: run
 `workspaceContract(name, open)` against your own workspace implementation if you build one. It is a contract that has
 been watched failing — the testkit's drift test breaks its own engine in four realistic ways and asserts which check
@@ -605,6 +609,52 @@ if (tight) {
 `hasUnsyncedWork` is what makes this safe to run automatically; without it the loop would silently destroy work the
 server has never seen. Note that `estimate` is injectable on `WorkspaceAdmin` — a policy that decides what to delete is
 not one to leave untested, and `navigator.storage.estimate()` exists only in a browser.
+
+## 13 · Attach a file offline
+
+An attachment's content does not travel in the version history. It lives in a content-addressed blob store, and the
+project holds a `File` node carrying only the hash. Everything about attachments follows from that split — including
+the one way an offline-first app can publish something broken.
+
+<!-- recipe: attachments -->
+```ts
+// The cache must be durable — in a browser, `await IndexedDbBlobCache.open()`. Between the attach and the upload
+// the user's file exists nowhere else, so a cache that a reload clears turns a pending attachment into a
+// reference to nothing.
+const files = new AttachmentService(ws, blobs, { cache });
+
+// Attaching is entirely local: hash the bytes, cache them, record a `File` node pointing at the hash. No network,
+// so this works on a plane, and identical content attached twice stores one blob.
+const attached = await files.attach(folderId, name, content, "application/pdf");
+
+// It reads back the whole time it is pending, from the cache — the user never sees a file they cannot open.
+const readBack = await files.open(attached);
+
+// One call, because the order is not a preference: content up first, then the commit that publishes the
+// reference. Commit first and the next client to check out gets a `File` node whose bytes nobody can serve —
+// and nothing about the project looks wrong until someone opens it.
+const { uploaded } = await files.commitWithAttachments(`add ${name}`);
+```
+
+`blobs` is `client.blobs` — the `BlobTransport` over `POST /blobs` and `GET /blobs/{hash}`. The pieces stay public
+because `commitWithAttachments` is only the common sequencing: an app with its own commit flow calls `uploadPending()`
+itself, and the rule it must keep is the same one.
+
+Three things are worth knowing before you build UI on this:
+
+- **`isPendingUpload(attachment)` is your badge**, and it is honest in both directions — a file that arrived in a
+  checkout is never marked pending, because `open` records what it fetched as already on the server. After a reload the
+  service has forgotten what it uploaded and may re-upload; the store is content-addressed, so that costs bandwidth,
+  never correctness.
+- **`open` throws `BlobUnavailableError`** when neither the cache nor the server has the bytes. Render it — the usual
+  cause is a file another client attached and has not pushed yet, which is a normal state, not a fault.
+- **`remove` drops the reference, not the content.** An older version may still point at it; the server's GC is what
+  eventually collects a blob nothing references. `evictUnreferenced()` is the local counterpart, and it is safe by the
+  same argument: anything still referenced is either re-fetchable or still pending upload.
+
+A file conflict needs no special handling. Two clients repointing the same `File` at different bytes is an ordinary
+attribute conflict on `blobHash`, so recipe 3 resolves it unchanged — that is the payoff of a file being an ordinary
+element.
 
 ## Shipping it
 

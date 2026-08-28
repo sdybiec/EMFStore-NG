@@ -1,4 +1,6 @@
 import {
+  AttachmentService,
+  MemoryBlobCache,
   MemoryPendingLogStore,
   MemoryWorkspaceStore,
   WORKSPACE_HOST_MUTATING_METHODS,
@@ -8,6 +10,7 @@ import {
   loopback,
   serveEngine,
   workspaceFacade,
+  type BlobCache,
   type MergeCoreBundle,
   type PendingLogStore,
   type WorkspaceFacade,
@@ -43,11 +46,22 @@ export interface TestWorkspaceOptions {
 export interface TestWorkspaceStorage {
   store: WorkspaceStore;
   pendingLog: PendingLogStore;
+  /**
+   * The attachment content cache. It belongs to the durable side because a `File` node in the pending log outlives a
+   * reload while its bytes exist nowhere else yet — losing the cache here would model a browser that silently
+   * corrupts unsynced attachments, and would let a broken app pass.
+   */
+  blobCache: BlobCache;
 }
 
 export interface TestWorkspace {
   /** The real {@link WorkspaceFacade} — the same class an app holds, over the same host and RPC protocol. */
   facade: WorkspaceFacade;
+  /**
+   * A real {@link AttachmentService} over this workspace and the server's blob store, sharing the durable
+   * {@link TestWorkspaceStorage.blobCache} — so an attachment survives {@link reopen} exactly as it would a reload.
+   */
+  files: AttachmentService;
   /** The in-memory server behind it: seed state, commit as another user, assert on what arrived. */
   server: MemoryVellumServer;
   /** The project this workspace is open on. */
@@ -95,6 +109,7 @@ export async function openTestWorkspace(options: TestWorkspaceOptions = {}): Pro
   const storage: TestWorkspaceStorage = options.storage ?? {
     store: new MemoryWorkspaceStore(),
     pendingLog: new MemoryPendingLogStore(),
+    blobCache: new MemoryBlobCache(),
   };
 
   const built = build(projectId, branch, server, storage, options);
@@ -125,8 +140,10 @@ export async function openTestWorkspace(options: TestWorkspaceOptions = {}): Pro
       workspaceId: id,
     });
     const client = new WorkspaceClient(main);
+    const facade = workspaceFacade(client);
     return {
-      facade: workspaceFacade(client),
+      facade,
+      files: new AttachmentService(facade, backend.blobs, { cache: durable.blobCache }),
       server: backend,
       projectId: id,
       storage: durable,

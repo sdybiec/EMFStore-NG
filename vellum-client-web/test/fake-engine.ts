@@ -97,3 +97,55 @@ export class FakeSession implements WorkspaceSession {
     this.abortedHead = null;
   }
 }
+
+/**
+ * A session that **materializes** the ops it records into a `{ elements: [...] }` project — the shape `WireCodec`
+ * encodes ({@link WorkspaceDirectory.of} reads the same one) and the shape `file-nodes.ts` reads.
+ *
+ * {@link FakeBundle}, which the other runtime tests share, deliberately models base-vs-pending orchestration and
+ * returns an opaque `{ base, pending }` for `project()`. That is the right fake for those tests and the wrong one
+ * here: every attachment read — `list`, `referencedHashes`, `evictUnreferenced` — goes through the *element list*, so
+ * a fake that never builds one would pass while the real engine failed. Only the three op families a `File` node uses
+ * are applied; anything else is recorded and ignored, because no caller depends on it. Used by
+ * `test/attachments.test.ts` and by the cookbook's attachment recipe.
+ */
+export class FileAwareSession extends FakeSession {
+  private elements: Array<Record<string, unknown>> = [];
+
+  override recordAll(opsJson: string): void {
+    super.recordAll(opsJson);
+    for (const op of JSON.parse(opsJson) as Array<Record<string, any>>) {
+      if (op.op === "createDelete" && op.isDelete === false) {
+        this.elements.push(...(op.elements as Array<Record<string, unknown>>));
+      } else if (op.op === "createDelete" && op.isDelete === true) {
+        const gone = new Set((op.elements as Array<{ id: string }>).map((e) => e.id));
+        this.elements = this.elements.filter((e) => !gone.has(e.id as string));
+      } else if (op.op === "singleRef") {
+        const target = this.find(op.element);
+        if (target) (target.references as Record<string, string[]>)[op.feature] = op.newValue === null ? [] : [op.newValue];
+      } else if (op.op === "attribute") {
+        const target = this.find(op.element);
+        if (target) (target.attributes as Record<string, unknown>)[op.feature] = op.newValue;
+      }
+    }
+  }
+
+  override project(): string {
+    return JSON.stringify({ elements: this.elements });
+  }
+
+  override revert(): void {
+    super.revert();
+    this.elements = []; // the pending ops built every element here, so discarding them empties the project
+  }
+
+  private find(id: string): Record<string, unknown> | undefined {
+    return this.elements.find((e) => e.id === id);
+  }
+}
+
+export class FileAwareBundle extends FakeBundle {
+  override openSession(baseJson: string, _projectId: string, baseVersion: string): WorkspaceSession {
+    return new FileAwareSession(JSON.parse(baseJson), baseVersion);
+  }
+}

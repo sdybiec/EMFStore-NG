@@ -20,7 +20,9 @@ Both items this ledger once left for a human — [the container build](#resolved
 intermittent tests it once carried ([three](#resolved-three-intermittent-tests-two-different-causes--and-neither-was-a-short-timeout),
 then [a fourth](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again)). **One item is
 outstanding:** [the j2cl bundle build fails intermittently](#owed-the-j2cl-bundle-build-fails-intermittently-and-the-first-diagnosis-was-wrong),
-with no root cause established. Nothing else is outstanding **within the scopes audited so far**, and that
+with no root cause established. One **feature** gap is named rather than owed: the browser has no branch
+create/merge surface — see [Attachments](#attachments-the-test-double-was-the-thing-that-would-have-lied), which
+closed the file-attachment gap beside it. Nothing else is outstanding **within the scopes audited so far**, and that
 qualifier is the point: this ledger claimed completeness twice before its scope was widened, and each widening
 found more than the sweep that preceded it.
 
@@ -1248,3 +1250,62 @@ missing scope was one the guard had explicitly decided not to cover. The pattern
 a rule: *a comment explaining why a check skips something is the highest-yield place in this repository to look for
 the next finding.* All three — the module READMEs, the Java-cited doc paths, and now the anchors — were named in
 prose as out of scope, in the very file that would have caught them.
+
+## Attachments: the test double was the thing that would have lied
+
+The browser had no file-attachment surface at all — the Java tour's scenes 8 (attach a file) and 17 (a file
+conflict) had no counterpart. Building one is ordinary work; what is worth recording is where it nearly went wrong,
+because it was not in the production code.
+
+**Every interop fact was read off the Java side before anything was written.** The element type is `"File"`; the
+attributes are `name` / `blobHash` / `size` / `contentType`, and `size` carries the `l` tag because it is a Java
+`long`; the container is a single-valued reference; the endpoints are `POST /blobs` (octet-stream, answering
+`{ ref }`) and `GET /blobs/{hash}`, with 404 meaning absent; the address is a lowercase-hex SHA-256, matching
+`HexFormat`. Getting any one of these wrong produces an element that decodes to something else on the desktop rather
+than an error in the browser — so none of them was inferred from the shape of the TypeScript.
+
+### Two fakes, and only one of them failed loudly
+
+The first run of the new client tests failed ten of nineteen. `FakeBundle` — the fake every other runtime test in
+`vellum-client-web` shares — models base-versus-pending orchestration and returns an opaque `{ base, pending }` for
+`project()`. Every attachment read goes through the **element list**, so nothing could be listed. That failure was
+the good outcome: the fake was wrong for this test and said so immediately. The fix was a `FileAwareSession` that
+materializes the three op families a `File` node uses, with the real project shape taken from `WireCodec.encodeProject`
+and `WorkspaceDirectory.of` rather than from what would have made the test pass.
+
+The testkit's fake would **not** have said so. `@vellum/testkit`'s `applyOperation` handled a single operation family
+— single-valued attributes — and ignored everything else, by an explicit and well-argued decision: *the testkit is
+not a second implementation of the merge algebra, and pretending otherwise would be the way it ends up lying.* That
+reasoning is right. Its scope was too broad. An app developer writing an attachment test against
+`openTestWorkspace()` would have attached a file, listed the folder, got an empty array back, and had no way to tell
+whether the bug was in their code or in the double. **A test double that silently returns nothing is worse than one
+that is absent**, because the absent one cannot be believed.
+
+The distinction the fix rests on: *applying* a create, a delete, or a single-valued reference is bookkeeping;
+*reconciling* two of them is algebra. The testkit now does the first and still refuses the second, and the doc
+comment says which is which — the restriction was correct in kind, and only ever wrong in reach.
+
+This is the fourth consecutive finding of the same shape, and the third in a row where the prose naming the
+exclusion was the map to it. The rule the previous section stated held again without modification.
+
+### The cache is durable state, and the contract had nowhere to put it
+
+`TestWorkspaceStorage` carried the snapshot store and the pending log — the two things that survive a reload. An
+attachment needs a third. Between `attach` and the upload the user's file exists in the blob cache and **nowhere
+else**: not on the server, not derivable from the pending log. A testkit that dropped the cache on `reopen()` would
+model a browser that silently corrupts unsynced attachments, and would let an app that mishandles them pass. So the
+cache joined the durable side, and the reload test asserts the bytes come back.
+
+Two smaller things, recorded because they are the kind that rot:
+
+- A `beforeAll` in the new test assigned `webcrypto` to `globalThis.crypto` "because Node has no ambient
+  `crypto.subtle`". On Node 22 under vitest it does — verified with a throwaway probe rather than assumed — so the
+  branch never fired and the comment described a world that no longer exists. Removed rather than left as a
+  portability gesture.
+- `AttachmentService` tracks what it has uploaded in memory, so after a reload it may re-upload content the server
+  already holds. The store is content-addressed, so that costs bandwidth and never correctness; the alternative — a
+  round trip per hash to ask — would defeat the offline case that justifies the whole design. Documented as
+  behaviour, not filed as a defect.
+
+**Still absent, and deliberately so:** the browser has no branch create/merge surface (the Java tour's scene 13).
+That is the next real gap, and naming it here is cheaper than rediscovering it.

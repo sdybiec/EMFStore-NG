@@ -1,5 +1,6 @@
 import { ConflictError, type CommitReceipt } from "@vellum/client";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "@vellum/client";
+import { MemoryBlobStore } from "./blobs.js";
 import { applyAll, copy, project as buildProject, type TestProject } from "./model.js";
 
 /** One committed version: the state it produced, and the operations that got there from its predecessor. */
@@ -37,6 +38,12 @@ export class MemoryVellumServer implements SyncEndpoint {
   private readonly versionFor: (sequence: number) => string;
   /** Every commit the server accepted, oldest first — the assertion surface for "did this actually reach the server?". */
   readonly commits: Array<{ projectId: string; version: string; operations: unknown[]; log: WireLog }> = [];
+  /**
+   * The blob store behind `POST /blobs` and `GET /blobs/{hash}` — the content side of a file attachment, which
+   * travels *outside* the version history. That separation is the whole reason attachments have their own failure
+   * mode, so the store is a peer of the history here rather than part of it.
+   */
+  readonly blobs = new MemoryBlobStore();
 
   constructor(options: MemoryServerOptions = {}) {
     this.versionFor = options.versionFor ?? ((sequence) => `v${sequence}`);

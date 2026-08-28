@@ -68,6 +68,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `forget(localName, purge)` | `ws.forget()` (drops the snapshot + pending log + session) | ✅ engine |
 | `export(Path)` / `importBundle(Path, …)` | browser download/upload of a bundle (future) | 🚫 n/a |
 | `close()` | `client.logout()` + close streams + worker teardown | ✅ now |
+| kit `BlobService` (attach/open/replace/remove) | `AttachmentService` over `client.blobs` + a `BlobCache` | ✅ now |
 | — (browser addition) | `client.readyz()` — server readiness | ✅ now |
 | — (browser addition) | version-event + presence consumption | ✅ now |
 
@@ -341,6 +342,45 @@ Safety is tiered in the surface: `clearCaches` drops only re-fetchable derived s
 `forgetAll` / `reset` are destructive and pair with `hasUnsyncedWork` / `hasAnyUnsyncedWork`. `signOut({ purge })` logs
 out and clears the session store, optionally resetting the local workspace for a shared device. See the
 [parity checklist](design/workspace-admin-parity.md) for how this maps to the Java kit.
+
+## `AttachmentService` — file attachments (✅ now)
+
+The browser counterpart of the desktop kit's `BlobService` (M9), and the browser side of the Java tour's scenes 8 and
+17. Content is content-addressed (lowercase-hex SHA-256) and lives in the blob store; the project holds a `File`
+element carrying only `blobHash`, `size`, `name` and `contentType`, plus a `container` reference. That split is the
+whole design — an attachment versions, checks out and merges like any element, and a file conflict is an ordinary
+attribute conflict on `blobHash` with no merge machinery of its own.
+
+```ts
+import { AttachmentService, IndexedDbBlobCache } from "@vellum/client";
+
+const files = new AttachmentService(ws, client.blobs, { cache: await IndexedDbBlobCache.open() });
+
+const a = await files.attach(folderId, "contract.pdf", bytes, "application/pdf"); // local: hash, cache, record
+await files.open(a);                       // cache first, then GET /blobs/{hash}, caching what it fetches
+await files.commitWithAttachments("add the contract"); // uploadPending() then commitWithRebase() — that order
+await files.list(folderId); await files.byId(id);      // Attachment[] read out of the working project
+await files.isPendingUpload(a); await files.pendingUploadCount(); // the "not on the server yet" badge
+await files.replace(a, newBytes); await files.remove(a);
+await files.cacheBytes(); await files.evictUnreferenced();        // local storage accounting
+```
+
+| Piece | What it is |
+| --- | --- |
+| `client.blobs` (`BlobTransport`) | `POST /blobs` (octet-stream → `{ ref }`) and `GET /blobs/{hash}` (404 ⇒ null), over the shared transport |
+| `BlobCache` | `MemoryBlobCache` for tests; **`IndexedDbBlobCache` for a real app** — between `attach` and the upload the bytes exist nowhere else |
+| `sha256Hex` / `isBlobHash` | the content address, matching Java's `HexFormat` output byte for byte |
+| `Attachment`, `attachmentsIn`, `referencedHashes` | read a `File` node without going through the service |
+| `BlobUnavailableError` | neither cached nor on the server — expected and renderable, usually a file another client has not pushed |
+
+Two rules the surface will not keep for you. **Upload before you commit** — `commitWithAttachments` does it, and a
+caller with its own commit flow must call `uploadPending()` first, or it publishes a reference whose bytes nobody can
+serve. **Removing drops the reference, not the content** — an older version may still point at it, and the server's GC
+is what collects an unreferenced blob. `uploadPending` also verifies the server filed the content under the hash the
+reference was recorded with, and fails rather than leave a dangling reference.
+
+`@vellum/testkit` covers this end to end: `openTestWorkspace()` hands back a real `AttachmentService` in `files`, over
+`server.blobs` and a blob cache on the durable side, so an attachment survives `reopen()` exactly as it would a reload.
 
 ## `DiagnosticsRecorder` — the Sync Trace (✅ now)
 

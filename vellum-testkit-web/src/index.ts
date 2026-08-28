@@ -13,9 +13,28 @@
 export { openTestWorkspace } from "./workspace.js";
 export type { TestWorkspace, TestWorkspaceOptions, TestWorkspaceStorage } from "./workspace.js";
 export { MemoryVellumServer } from "./memory-server.js";
+export { MemoryBlobStore } from "./blobs.js";
 export type { MemoryVersion, MemoryServerOptions } from "./memory-server.js";
 export { MemoryMergeCoreBundle, MemoryWorkspaceSession } from "./memory-engine.js";
 export { mockFetch, vellumServerFetch } from "./http.js";
 export type { CapturedRequest, MockReply, MockFetch } from "./http.js";
-export { project, edit, attribute, applyAll, applyOperation, copy, isAttributeOperation, opKey } from "./model.js";
-export type { TestProject, TestElement, AttributeOperation, WireValue } from "./model.js";
+export {
+  project,
+  edit,
+  attribute,
+  applyAll,
+  applyOperation,
+  copy,
+  isAttributeOperation,
+  isCreateDeleteOperation,
+  isSingleRefOperation,
+  opKey,
+} from "./model.js";
+export type {
+  TestProject,
+  TestElement,
+  AttributeOperation,
+  CreateDeleteOperation,
+  SingleRefOperation,
+  WireValue,
+} from "./model.js";

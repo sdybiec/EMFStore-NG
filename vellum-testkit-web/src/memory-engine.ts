@@ -12,8 +12,10 @@ import {
 /**
  * An in-memory stand-in for the transpiled J2CL engine, at the level a UI test needs: it models base state, pending
  * edits and versions faithfully, and reconciles single-valued attribute changes with real last-writer / abort
- * semantics. It is **not** the merge algebra — no operation normalization, no reference reconciliation, no delete
- * handling, no severity lattice — and it is not trying to be. The real algebra is proven against the Java goldens by
+ * semantics. It **applies** element creates, deletes and single-valued references — enough for a file attachment to
+ * show up in the project — but it does not **reconcile** them: it is not the merge algebra, and has no operation
+ * normalization, no delete-versus-reference reconciliation and no severity lattice. Only attribute operations
+ * contend. The real algebra is proven against the Java goldens by
  * `vellum-engine-mergecore/parity`, in the browser by the WA/WB/WC torture tiers; duplicating it here would produce a
  * second implementation to keep in step, which is exactly how a test double starts telling comfortable lies.
  *

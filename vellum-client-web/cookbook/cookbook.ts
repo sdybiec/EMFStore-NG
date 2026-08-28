@@ -23,6 +23,9 @@ import { WorkspaceBusyError } from "../src/errors.js";
 import { rememberSession, restoreSession, WebStorageSessionStore, type StorageLike } from "../src/auth/session.js";
 import { ConnectivityMonitor, readinessProbe, type Connectivity } from "../src/net/connectivity.js";
 import { WorkspaceAdmin } from "../src/admin/workspace-admin.js";
+import { AttachmentService } from "../src/files/attachments.js";
+import type { BlobCache } from "../src/files/blob-cache.js";
+import type { BlobTransport } from "../src/files/blob-transport.js";
 import { MemoryPendingLogStore } from "../src/pending/store.js";
 import { loopback } from "../src/runtime/protocol.js";
 import { serveEngine } from "../src/runtime/host.js";
@@ -31,7 +34,7 @@ import { workspaceFacade, type WorkspaceFacade } from "../src/runtime/facade.js"
 import { WorkspaceHost, createWorkspaceHostEngine, type SyncEndpoint } from "../src/runtime/workspace-host.js";
 import { WorkspaceRegistry } from "../src/workspace/registry.js";
 import { MemoryWorkspaceStore, type WorkspaceStore } from "../src/workspace/store.js";
-import { FakeBundle } from "../test/fake-engine.js";
+import { FakeBundle, FileAwareBundle } from "../test/fake-engine.js";
 
 // ---- recipe 1 · connect ----------------------------------------------------------------------------------------
 
@@ -254,6 +257,43 @@ export async function shedUnderPressure(admin: WorkspaceAdmin): Promise<{ tight:
   return { tight, forgotten };
 }
 
+// ---- recipe 13 · attach a file offline -------------------------------------------------------------------------
+
+/**
+ * An attachment's content does not travel in the version history — it lives in the content-addressed blob store, and
+ * the project holds only a hash. That split is what lets a user attach a file with no connection, and it is also the
+ * one way an offline-first app can publish something broken: a reference whose bytes nobody has.
+ */
+export async function attachAFile(
+  ws: WorkspaceFacade,
+  blobs: BlobTransport,
+  cache: BlobCache,
+  folderId: string,
+  name: string,
+  content: Uint8Array,
+): Promise<{ hash: string; uploaded: number; readBack: Uint8Array }> {
+  // #region attachments
+  // The cache must be durable — in a browser, `await IndexedDbBlobCache.open()`. Between the attach and the upload
+  // the user's file exists nowhere else, so a cache that a reload clears turns a pending attachment into a
+  // reference to nothing.
+  const files = new AttachmentService(ws, blobs, { cache });
+
+  // Attaching is entirely local: hash the bytes, cache them, record a `File` node pointing at the hash. No network,
+  // so this works on a plane, and identical content attached twice stores one blob.
+  const attached = await files.attach(folderId, name, content, "application/pdf");
+
+  // It reads back the whole time it is pending, from the cache — the user never sees a file they cannot open.
+  const readBack = await files.open(attached);
+
+  // One call, because the order is not a preference: content up first, then the commit that publishes the
+  // reference. Commit first and the next client to check out gets a `File` node whose bytes nobody can serve —
+  // and nothing about the project looks wrong until someone opens it.
+  const { uploaded } = await files.commitWithAttachments(`add ${name}`);
+  // #endregion attachments
+
+  return { hash: attached.blobHash, uploaded, readBack };
+}
+
 // ---- fixtures (deliberately outside every quoted region) --------------------------------------------------------
 
 /**
@@ -264,10 +304,13 @@ export async function shedUnderPressure(admin: WorkspaceAdmin): Promise<{ tight:
 export function openLocalWorkspace(
   endpoint: SyncEndpoint,
   projectId = "doc",
+  options: { materializeElements?: boolean } = {},
 ): { ws: WorkspaceFacade; store: WorkspaceStore; registry: WorkspaceRegistry } {
   const store = new MemoryWorkspaceStore();
   const host = new WorkspaceHost({
-    bundle: new FakeBundle(),
+    // `FakeBundle` models base-vs-pending and returns an opaque working project, which is all most recipes read.
+    // The attachment recipe reads the *element list*, so it asks for the variant that materializes one.
+    bundle: options.materializeElements ? new FileAwareBundle() : new FakeBundle(),
     store,
     pendingLog: new MemoryPendingLogStore(),
     endpoint,

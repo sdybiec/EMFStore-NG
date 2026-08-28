@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
+  attachAFile,
   connect,
   editOffline,
   resolveAConflict,
@@ -19,6 +20,9 @@ import type { Connectivity } from "../src/net/connectivity.js";
 import type { StorageLike } from "../src/auth/session.js";
 import type { WorkspaceFacade } from "../src/runtime/facade.js";
 import { WorkspaceAdmin } from "../src/admin/workspace-admin.js";
+import { MemoryBlobCache } from "../src/files/blob-cache.js";
+import type { BlobTransport } from "../src/files/blob-transport.js";
+import { sha256Hex } from "../src/files/hash.js";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "../src/runtime/workspace-host.js";
 import { mockFetch } from "./support.js";
 
@@ -252,7 +256,39 @@ describe("cookbook recipes", () => {
     expect(guarded.forgotten).toEqual([]); // and unsynced work is still never shed automatically
     expect(await dirty.ws.hasPending()).toBe(true);
   });
+
+  it("13 · attach a file offline — caches, then uploads before it commits", async () => {
+    const blobs = new RecordingBlobs();
+    const { ws } = openLocalWorkspace(new ScriptedServer(), "doc", { materializeElements: true });
+    await ws.checkout();
+    const content = new TextEncoder().encode("%PDF-1.7 a scan of the contract");
+
+    const out = await attachAFile(ws, blobs, new MemoryBlobCache(), "folder-1", "contract.pdf", content);
+
+    expect(new TextDecoder().decode(out.readBack)).toBe("%PDF-1.7 a scan of the contract");
+    expect(out.uploaded).toBe(1);
+    expect(blobs.order).toEqual(["put"]); // the read came from the cache, so it never reached the server
+    expect(blobs.stored.has(out.hash)).toBe(true); // …and the content is up there before the reference is published
+  });
 });
+
+/** A blob store that records the order it was called in — the recipe's ordering claim is the thing worth pinning. */
+class RecordingBlobs implements BlobTransport {
+  readonly stored = new Map<string, Uint8Array>();
+  readonly order: string[] = [];
+
+  async putBlob(bytes: Uint8Array): Promise<string> {
+    this.order.push("put");
+    const hash = await sha256Hex(bytes);
+    this.stored.set(hash, new Uint8Array(bytes));
+    return hash;
+  }
+
+  async getBlob(hash: string): Promise<Uint8Array | null> {
+    this.order.push("get");
+    return this.stored.get(hash) ?? null;
+  }
+}
 
 /** A `StorageLike` over a Map — `localStorage`/`sessionStorage` without a DOM. */
 function memoryStorage(): StorageLike {

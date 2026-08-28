@@ -35,6 +35,30 @@ export {
   restoreSession,
 } from "./auth/session.js";
 export type { SessionStore, StoredSession, StorageLike } from "./auth/session.js";
+export { AttachmentService, BlobUnavailableError } from "./files/attachments.js";
+export { MemoryBlobCache, IndexedDbBlobCache } from "./files/blob-cache.js";
+export type { BlobCache } from "./files/blob-cache.js";
+export { transportBlobs } from "./files/blob-transport.js";
+export type { BlobTransport } from "./files/blob-transport.js";
+export { sha256Hex, hex, isBlobHash } from "./files/hash.js";
+export type { SubtleLike } from "./files/hash.js";
+export {
+  FILE_TYPE,
+  BLOB_HASH,
+  SIZE,
+  CONTENT_TYPE,
+  NAME,
+  CONTAINER,
+  isFileElement,
+  toAttachment,
+  attachmentsIn,
+  attachmentById,
+  referencedHashes,
+  createFileOps,
+  replaceFileOps,
+  removeFileOps,
+} from "./files/file-nodes.js";
+export type { Attachment } from "./files/file-nodes.js";
 export { DiagnosticsRecorder, recordingFetch, recordingRpc } from "./diag/recorder.js";
 export type { TraceEntry, TraceSource, DiagnosticsRecorderOptions } from "./diag/recorder.js";
 export { WorkspaceAdmin, workspaceAdmin } from "./admin/workspace-admin.js";

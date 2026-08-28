@@ -1,6 +1,7 @@
 import { AclGateway, HistoryGateway, RepositoryGateway } from "./gateways.js";
 import { Realtime, type RealtimeOptions } from "./realtime.js";
 import { RepositoryEndpoint } from "./endpoint.js";
+import { transportBlobs, type BlobTransport } from "./files/blob-transport.js";
 import { UnavailableError } from "./errors.js";
 import { VellumTransport, type TransportOptions } from "./transport.js";
 
@@ -28,6 +29,8 @@ export class VellumClient {
   readonly realtime: Realtime;
   /** The sync-protocol endpoint (commit / head / changes / locking) the offline engine drives. */
   readonly endpoint: RepositoryEndpoint;
+  /** Blob bytes for file attachments (spec §14.6) — the seam an {@link AttachmentService} is built on. */
+  readonly blobs: BlobTransport;
 
   private constructor(transport: VellumTransport, realtime: RealtimeOptions) {
     this.transport = transport;
@@ -36,6 +39,7 @@ export class VellumClient {
     this.history = new HistoryGateway(transport);
     this.realtime = new Realtime(transport, realtime);
     this.endpoint = new RepositoryEndpoint(transport);
+    this.blobs = transportBlobs(transport);
   }
 
   /** Opens a client against a server `baseUrl` (e.g. `https://vellum.example`). Does not connect until you `login`. */

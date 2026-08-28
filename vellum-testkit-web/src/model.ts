@@ -18,6 +18,8 @@ export interface TestElement {
   id: string;
   type: string;
   attributes: Record<string, WireValue>;
+  /** Reference edges by feature name. Present on elements that have them — a file's `container`, say. */
+  references?: Record<string, string[]>;
 }
 
 /** A whole project state. */
@@ -38,10 +40,42 @@ export interface AttributeOperation {
   newValue: WireValue;
 }
 
-/** True for the one operation shape the testkit's engine applies; anything else is carried but not interpreted. */
+/**
+ * An element created or deleted — the family a file attachment arrives as. The testkit applies it because without it
+ * an attached `File` node would never appear in the project at all, and an attachment test would assert on an empty
+ * list. Applying a create is bookkeeping, not merge algebra; the reconciliation of two conflicting creates still is
+ * not modelled here.
+ */
+export interface CreateDeleteOperation {
+  op: "createDelete";
+  isDelete: boolean;
+  elements: TestElement[];
+}
+
+/** A single-valued reference set or cleared — a file's `container` edge. */
+export interface SingleRefOperation {
+  op: "singleRef";
+  element: string;
+  feature: string;
+  newValue: string | null;
+}
+
+/** True for a single-valued attribute change; anything else is carried but not interpreted. */
 export function isAttributeOperation(op: unknown): op is AttributeOperation {
   const o = op as Partial<AttributeOperation> | null;
   return !!o && o.op === "attribute" && typeof o.element === "string" && typeof o.feature === "string";
+}
+
+/** True for an element create or delete. */
+export function isCreateDeleteOperation(op: unknown): op is CreateDeleteOperation {
+  const o = op as Partial<CreateDeleteOperation> | null;
+  return !!o && o.op === "createDelete" && Array.isArray(o.elements);
+}
+
+/** True for a single-valued reference change. */
+export function isSingleRefOperation(op: unknown): op is SingleRefOperation {
+  const o = op as Partial<SingleRefOperation> | null;
+  return !!o && o.op === "singleRef" && typeof o.element === "string" && typeof o.feature === "string";
 }
 
 /** A deep structural copy — the engine never hands out a reference into its own state. */
@@ -54,12 +88,34 @@ export function opKey(op: AttributeOperation): string {
   return `${op.element}\u0000${op.feature}`;
 }
 
-/** Applies one operation to a project **in place**. Unknown operation shapes are ignored, not thrown on. */
+/**
+ * Applies one operation to a project **in place**: attribute changes, element creates and deletes, and single-valued
+ * reference changes. Unknown operation shapes are ignored, not thrown on — a change package carrying a family the
+ * testkit does not model still round-trips through commit and update, it simply does not move the state.
+ */
 export function applyOperation(project: TestProject, op: unknown): void {
-  if (!isAttributeOperation(op)) return;
-  const element = project.elements.find((e) => e.id === op.element);
-  if (!element) return;
-  element.attributes[op.feature] = copy(op.newValue);
+  if (isAttributeOperation(op)) {
+    const element = project.elements.find((e) => e.id === op.element);
+    if (element) element.attributes[op.feature] = copy(op.newValue);
+    return;
+  }
+  if (isCreateDeleteOperation(op)) {
+    if (op.isDelete) {
+      const gone = new Set(op.elements.map((e) => e.id));
+      project.elements = project.elements.filter((e) => !gone.has(e.id));
+    } else {
+      for (const element of op.elements) {
+        if (!project.elements.some((e) => e.id === element.id)) project.elements.push(copy(element));
+      }
+    }
+    return;
+  }
+  if (isSingleRefOperation(op)) {
+    const element = project.elements.find((e) => e.id === op.element);
+    if (!element) return;
+    element.references ??= {};
+    element.references[op.feature] = op.newValue === null ? [] : [op.newValue];
+  }
 }
 
 /** Applies a sequence of operations to a **copy** of `project`, leaving the original untouched. */
