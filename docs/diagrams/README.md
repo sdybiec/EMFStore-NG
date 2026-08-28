@@ -79,3 +79,14 @@ Full set of the diagrams in [`../design/vellum-offline-client.md`](../design/vel
 | [vellum-offline-client-offline-auth.svg](vellum-offline-client-offline-auth.svg) | §13.4 — auth across the offline gap | 1017 × 912 |
 | [vellum-offline-client-implementation-plan.svg](vellum-offline-client-implementation-plan.svg) | §16 — phased implementation plan | 1755 × 142 |
 | [vellum-offline-client-code-structure.svg](vellum-offline-client-code-structure.svg) | Appendix A — package & dependency boundaries | 1604 × 529 |
+
+## Web cookbook diagrams
+
+Integration-facing diagrams from [`../vellum-web-cookbook.md`](../vellum-web-cookbook.md) — what an SPA developer
+wires together, rather than how the engine is built internally (that is the offline-client set above).
+
+| Diagram | Section | Size (px) |
+|---------|---------|-----------|
+| [vellum-web-integration-components.svg](vellum-web-integration-components.svg) | What you wire together — ownership across app / adapter / client / worker | 1440 × 1093 |
+| [vellum-web-state-residency.svg](vellum-web-state-residency.svg) | §4 — where each piece of local state lives, and which call reads it | 1883 × 599 |
+| [vellum-web-workspace-lifecycle.svg](vellum-web-workspace-lifecycle.svg) | §3 — the workspace lifecycle, with the verb driving each transition | 892 × 1152 |

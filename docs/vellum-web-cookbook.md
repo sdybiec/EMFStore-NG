@@ -34,6 +34,70 @@ server is already covered, in real Chromium, by the
 [WA/WB/WC torture tiers](design/spa-offline-torture-test-harness.md); these recipes exist to keep the *documented shape
 of the API* honest, which is the thing that rots.
 
+## What you wire together
+
+Before the recipes, the shape of the thing. Vellum gives you three objects on the main thread and runs the merge
+engine in a Web Worker; you write the components, the provider, and the `Worker` itself. **Amber is yours, blue is
+Vellum's.**
+
+```mermaid
+flowchart TB
+  subgraph L1["Your app — you write and own this"]
+    UI["Components<br/>editor · project list · status"]
+    PROV["Provider / context<br/>VellumProvider · setVellumClient · provideVellumClient"]
+    WK["The Worker<br/>new Worker('vellum-worker.js')"]
+  end
+
+  subgraph L2["The framework adapter"]
+    BIND["@vellum/react · @vellum/svelte · @vellum/vue<br/>four bindings — workspace · projects · presence · versionEvents"]
+  end
+
+  subgraph L3["@vellum/client — main thread"]
+    WF["WorkspaceFacade<br/>checkout · edit · update<br/>commitWithRebase · resolve"]
+    ADM["WorkspaceAdmin<br/>list · usage · revert<br/>forget · reset"]
+    VC["VellumClient<br/>login · projects · acl<br/>history · realtime"]
+  end
+
+  subgraph L4["Web Worker — one per open workspace"]
+    HOST["WorkspaceHost<br/>stores + write lock"]
+    ENG["Transpiled merge engine<br/>the same code the desktop runs"]
+  end
+
+  SRV[("Vellum server")]
+
+  UI --> BIND
+  PROV --> BIND
+  BIND --> WF
+  BIND --> VC
+  ADM --> WF
+  WK -. "you own its lifecycle" .-> HOST
+  WF -. "Promise RPC" .-> HOST
+  HOST --> ENG
+  HOST -- "checkout · getChanges · commit" --> SRV
+  VC -- "HTTP · SSE · WebSocket" --> SRV
+
+  classDef mine fill:#fde9b8,stroke:#a8730a,stroke-width:2px,color:#3b2b00
+  classDef given fill:#dce8fd,stroke:#2b56b8,color:#0d2450
+  classDef remote fill:#e4e4e4,stroke:#555,color:#222
+  class UI,PROV,WK mine
+  class BIND,WF,VC,ADM,HOST,ENG given
+  class SRV remote
+  style L1 fill:#fffdf5,stroke:#d9c48a
+  style L2 fill:#fafcff,stroke:#c3d3f0
+  style L3 fill:#fafcff,stroke:#c3d3f0
+  style L4 fill:#fafcff,stroke:#c3d3f0
+```
+
+*Figure: [vellum-web-integration-components.svg](diagrams/vellum-web-integration-components.svg) — the same picture, pre-rendered.*
+
+Two boundaries in that picture are worth internalising early, because they explain most of the API's shape:
+
+- **The worker boundary.** Every workspace verb is a Promise across a worker RPC, so `edit` / `commit` / `update` are
+  all `async` — there is no synchronous read of the model. That is what keeps a large merge off the UI thread.
+- **Two paths to the server.** `VellumClient` talks to it over HTTP/SSE/WebSocket for catalog, ACL, history and
+  realtime; the worker talks to it *separately* for checkout, changes and commits. An app can be offline for the
+  second while still online for the first, which is why connectivity is a signal rather than a mode.
+
 Each recipe receives its workspace as an argument. The fixture that assembles one — stores, host, loopback RPC — sits
 just outside the quoted regions in the source, the way a browser app would instead pass a `Worker` and a
 `RepositoryEndpoint`. The app-facing half, `workspaceFacade(client)`, is identical either way.
@@ -118,6 +182,49 @@ return { parked: inbox.length, status: resolved.status };
 the parked pairs under `PreferLocal` or `PreferIncoming` and rebases on a clean merge. To show a user what an update
 *would* do before committing to it, `previewUpdate` runs the same reconcile as a dry run.
 
+Recipes 2 and 3 are two paths through one state machine. The whole local lifecycle is small enough to hold in your
+head, and every transition is a verb you have now seen:
+
+```mermaid
+stateDiagram-v2
+  direction TB
+
+  [*] --> NotLocal
+  NotLocal --> Clean: checkout()
+  Clean --> Dirty: edit(ops)
+  Dirty --> Clean: commitWithRebase(msg) → phase "commit"
+  Dirty --> Conflicted: update("AbortOnHardConflict") → status "ABORTED"
+  Conflicted --> Clean: resolve(policy)
+  Dirty --> Clean: revert() — discard edits, keep the checkout
+  Clean --> NotLocal: forget() — drops workspace + registry entry
+
+  note right of NotLocal
+    Nothing on this device yet.
+    share() creates the project
+    server-side and opens it here.
+  end note
+
+  note right of Dirty
+    Edits are durable in the pending
+    log the moment edit() resolves.
+    hasPending() drives your
+    "N unsynced edits" indicator.
+  end note
+
+  note right of Conflicted
+    Nothing was applied — the
+    workspace is untouched, so it is
+    safe to show conflicts() and wait
+    for the user to pick a side.
+  end note
+```
+
+*Figure: [vellum-web-workspace-lifecycle.svg](diagrams/vellum-web-workspace-lifecycle.svg) — the workspace lifecycle, with the verb that drives each transition.*
+
+The two states to design your UI around are **Dirty** (work exists only here — show it) and **Conflicted** (nothing
+was applied — ask, do not guess).
+
+
 ## 4 · Manage local client state
 
 `WorkspaceAdmin` is the single object for everything on the device: what is checked out, what it costs, and the tiered
@@ -140,6 +247,62 @@ if (!(await admin.hasUnsyncedWork(projectId))) {
 
 return { open: open.length, snapshotBytes: report.snapshotBytes, discarded };
 ```
+
+Which is worth a picture of its own, because "local state" is four different stores with different
+durability, and the destructive verbs hit different ones:
+
+```mermaid
+flowchart TB
+  subgraph browser["The browser origin — none of this is shared with anyone else"]
+    direction TB
+
+    subgraph opfs["OPFS — durable, worker-only"]
+      PL["Pending log<br/>your uncommitted edits<br/>survives a crash or a closed tab"]
+    end
+
+    subgraph idb["IndexedDB — durable, main thread"]
+      SNAP["Snapshots<br/>one per checked-out project"]
+      REG["Registry blob<br/>which projects are local"]
+      SET["Settings + conflict policy"]
+    end
+
+    subgraph vol["Volatile — gone on reload"]
+      SESS["Session id<br/>unless you persist it"]
+      CACHE["Service-worker read cache"]
+    end
+  end
+
+  SRV[("Vellum server<br/>the only shared truth")]
+
+  PEND["hasPending() · pending() · usage()"] --> PL
+  PROJ["project() · baseVersion()"] --> SNAP
+  LIST["admin.list() · WorkspaceRegistry"] --> REG
+  CONF["admin.settings · admin.conflictPolicy"] --> SET
+  AUTH["client.session() · useSession()"] --> SESS
+  CLR["admin.clearCaches()"] --> CACHE
+
+  PL -- "commitWithRebase()" --> SRV
+  SRV -- "checkout() · update()" --> SNAP
+
+  classDef durable fill:#dff0e3,stroke:#137333,color:#0b3d1a
+  classDef volatile fill:#fbe0dd,stroke:#b3261e,color:#4a0f0b
+  classDef api fill:#dce8fd,stroke:#2b56b8,color:#0d2450
+  classDef remote fill:#e4e4e4,stroke:#555,color:#222
+  class PL,SNAP,REG,SET durable
+  class SESS,CACHE volatile
+  class PEND,PROJ,LIST,CONF,AUTH,CLR api
+  class SRV remote
+  style browser fill:#fcfcfc,stroke:#bbb
+  style opfs fill:#f5fbf6,stroke:#9ccaa8
+  style idb fill:#f5fbf6,stroke:#9ccaa8
+  style vol fill:#fdf6f5,stroke:#e0b3ae
+```
+
+*Figure: [vellum-web-state-residency.svg](diagrams/vellum-web-state-residency.svg) — where each piece of local state lives, and which call reads it.*
+
+The green boxes survive a reload and a crash; the red ones do not. The pending log is the one that matters most: an
+edit is durable the moment `edit()` resolves, before any network call, which is the whole basis of the offline
+guarantee.
 
 Safety is tiered on purpose, and the tiers are worth learning before you wire a settings screen:
 
