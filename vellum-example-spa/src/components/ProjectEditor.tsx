@@ -1,4 +1,4 @@
-import type { VellumClient, VersionEvent } from "@vellum/client";
+import type { DiagnosticsRecorder, VellumClient, VersionEvent } from "@vellum/client";
 import { useEngineWorkspace } from "../useEngineWorkspace";
 import { EditPanel } from "./EditPanel";
 
@@ -14,14 +14,16 @@ export function ProjectEditor({
   branch,
   remoteEvent,
   onCommitted,
+  recorder = null,
 }: {
   client: VellumClient;
   projectId: string;
   branch: string;
   remoteEvent?: VersionEvent | null;
   onCommitted?: () => void;
+  recorder?: DiagnosticsRecorder | null;
 }) {
-  const engine = useEngineWorkspace(client, projectId, branch);
+  const engine = useEngineWorkspace(client, projectId, branch, recorder);
 
   if (engine.status === "opening") {
     return <p className="muted">Opening the offline engine…</p>;

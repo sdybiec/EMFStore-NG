@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { VellumClient, VersionEvent } from "@vellum/client";
+import type { DiagnosticsRecorder, VellumClient, VersionEvent } from "@vellum/client";
 import { useEngineWorkspace } from "../engineWorkspace";
 import EditPanel from "./EditPanel.vue";
 
@@ -13,6 +13,7 @@ const props = defineProps<{
   projectId: string;
   branch: string;
   remoteEvent?: VersionEvent | null;
+  recorder?: DiagnosticsRecorder | null;
 }>();
 const emit = defineEmits<{ committed: [] }>();
 
@@ -20,6 +21,7 @@ const { facade, status, error } = useEngineWorkspace(
   props.client,
   () => props.projectId,
   () => props.branch,
+  props.recorder ?? null,
 );
 </script>
 

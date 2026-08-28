@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { VellumClient, WorkspaceFacade } from "@vellum/client";
-import { connectMergeCoreWorker, workspaceFacade, WorkspaceBusyError } from "@vellum/client";
+import { connectMergeCoreWorker, workspaceFacade, recordingRpc, WorkspaceBusyError, type DiagnosticsRecorder } from "@vellum/client";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
 
 /** The lifecycle of the offline engine for one project. */
@@ -22,7 +22,12 @@ export interface EngineWorkspace {
  * changes or the component unmounts. A second tab holding the single-writer lock surfaces as `status: "busy"`
  * ({@link WorkspaceBusyError}); a missing engine bundle / failed checkout surfaces as `status: "unavailable"`.
  */
-export function useEngineWorkspace(client: VellumClient, projectId: string, branch: string): EngineWorkspace {
+export function useEngineWorkspace(
+  client: VellumClient,
+  projectId: string,
+  branch: string,
+  recorder: DiagnosticsRecorder | null = null,
+): EngineWorkspace {
   const [state, setState] = useState<EngineWorkspace>({ facade: null, status: "opening", error: null });
 
   useEffect(() => {
@@ -40,7 +45,7 @@ export function useEngineWorkspace(client: VellumClient, projectId: string, bran
           sessionId: client.session(),
           branch,
         });
-        const facade = workspaceFacade(rpc);
+        const facade = workspaceFacade(recorder ? recordingRpc(rpc, recorder, projectId) : rpc);
         await facade.checkout(); // materialize the project locally (or recover it), so the working state is ready
         if (disposed) {
           worker.terminate();
@@ -60,7 +65,7 @@ export function useEngineWorkspace(client: VellumClient, projectId: string, bran
       disposed = true;
       worker?.terminate();
     };
-  }, [client, projectId, branch]);
+  }, [client, projectId, branch, recorder]);
 
   return state;
 }

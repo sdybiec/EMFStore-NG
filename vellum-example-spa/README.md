@@ -27,6 +27,9 @@ npm test               # component tests (jsdom)
   (so the operation's `oldValue` is faithful), records it into the durable pending log, and pushes with the
   commit-first **`commitWithRebase`** loop — exactly-once-safe on a lost-ack retry (spec §7.1 / §14.3). It auto-refreshes
   when a remote commit arrives.
+- **Dev-mode diagnostics** (`DiagnosticsRecorder`): a Sync Trace panel — every HTTP call and every worker verb the
+  session made, with the `X-Correlation-Id` that joins a row to the server's log, plus an errors-only filter and
+  NDJSON export. Opt-in: it appears under `?dev` or on a `vite dev` server, so a production bundle never records.
 
 ## The engine bundle bridge
 

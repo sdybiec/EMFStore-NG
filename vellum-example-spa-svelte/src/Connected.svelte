@@ -6,6 +6,7 @@
     WorkspaceEntry,
     WorkspaceFacade,
     StorageReport,
+    DiagnosticsRecorder,
   } from "@vellum/client";
   import {
     WorkspaceRegistry,
@@ -16,6 +17,7 @@
     clearReadCache,
     connectMergeCoreWorker,
     workspaceFacade,
+    recordingRpc,
   } from "@vellum/client";
   import { setVellumClient } from "@vellum/svelte";
   import { createEventDispatcher, onMount } from "svelte";
@@ -24,10 +26,13 @@
   import LocalCatalog from "./components/LocalCatalog.svelte";
   import ProjectDetail from "./components/ProjectDetail.svelte";
   import ManageLocalData from "./components/ManageLocalData.svelte";
+  import DiagnosticsPanel from "./components/DiagnosticsPanel.svelte";
 
   /** The signed-in tree. Provides the client into context, then owns selection, the local catalog and admin. */
   export let client: VellumClient;
   export let username: string | null = null;
+  /** The Sync Trace recorder, or null outside dev mode. */
+  export let recorder: DiagnosticsRecorder | null = null;
 
   // Must run during init — this is why the connected tree is a separate component from App.
   setVellumClient(client);
@@ -95,7 +100,7 @@
         branch: "main",
       });
       // Registry-aware so `forget` atomically drops the worker state *and* the catalog entry.
-      return workspaceFacade(rpc, { registry: openRegistry, projectId });
+      return workspaceFacade(recorder ? recordingRpc(rpc, recorder, projectId) : rpc, { registry: openRegistry, projectId });
     };
     adminBusy = true;
     try {
@@ -136,9 +141,10 @@
       on:reset={() => void runAdmin((admin) => admin.reset()).then(() => (selected = null))}
       on:clearCaches={() => void runAdmin((admin) => admin.clearCaches())}
     />
+    {#if recorder}<DiagnosticsPanel {recorder} />{/if}
   </div>
   {#if selected}
-    <ProjectDetail projectId={selected} {registry} me={username} on:registered={reloadRecent} />
+    <ProjectDetail projectId={selected} {registry} me={username} {recorder} on:registered={reloadRecent} />
   {:else}
     <section class="panel empty">
       Select a project to see its Rubric schema, structure, history, and collaborators.

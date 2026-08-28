@@ -756,6 +756,24 @@ runs 17/17 across three consecutive rounds.
 shape a few lines above, and is safe: it has a single session, so no peer exists to hint it. Enumerating the
 pattern and subtracting is cheaper than waiting for the second one to flake.
 
+## Owed: a fourth intermittent test, in the React example SPA
+
+**Owed** (2026-08-28). `vellum-example-spa`'s `EditPanel > shows the base version and the derived
+string-attribute target` fails roughly **one full-suite run in four**. It passes 8/8 when its own file is run
+alone, so it is an interaction inside the suite, not a broken assertion.
+
+Found while adding the diagnostics panel, and worth recording for how the attribution was settled rather than
+assumed. The panel work touched `useEngineWorkspace`, `ProjectEditor`, `ProjectDetail`, `LoginForm` and `App` in
+that same package, so "did I just cause this?" was the first question. Stashing only that package's changes and
+re-running the **full** suite eight times gave three failures; with the changes, eight clean runs. So the flake
+predates the work.
+
+Note what that second number does *not* establish. At a one-in-four rate, eight clean runs happen about 10% of
+the time by chance, so "8/8 after" is not evidence the change fixed anything — and the entry does not claim it.
+Running the file alone was also the wrong first instinct: it passed 8/8 there, which would have read as "cannot
+reproduce" if the suite-level comparison had not been run. **A flake's reproduction conditions are part of the
+finding**, and the cheapest way to get them wrong is to shrink the scope before measuring the rate.
+
 ## Owed: the j2cl bundle build fails intermittently, and the first diagnosis was wrong
 
 **Still owed** (2026-08-28). `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` sometimes fails with a

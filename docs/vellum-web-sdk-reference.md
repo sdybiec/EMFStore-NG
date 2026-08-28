@@ -342,6 +342,40 @@ Safety is tiered in the surface: `clearCaches` drops only re-fetchable derived s
 out and clears the session store, optionally resetting the local workspace for a shared device. See the
 [parity checklist](design/workspace-admin-parity.md) for how this maps to the Java kit.
 
+## `DiagnosticsRecorder` — the Sync Trace (✅ now)
+
+The browser counterpart of the workbench's Developer perspective (M10). A bounded ring buffer of timed
+operations, fed by thin decorators over seams the client already has — **nothing records unless an app opts in**,
+so the normal path pays nothing.
+
+```ts
+import { DiagnosticsRecorder, recordingFetch, recordingRpc } from "@vellum/client";
+
+const recorder = new DiagnosticsRecorder();                                   // default capacity 200
+const client = VellumClient.open(baseUrl, { fetch: recordingFetch(fetch, recorder) });
+const ws = workspaceFacade(recordingRpc(rpc, recorder, projectId));
+```
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `new DiagnosticsRecorder` | `(options?: { capacity?: number; now?: () => number })` | `capacity` defaults to 200 (the desktop recorder's); `now` is injectable for deterministic tests. |
+| `around` | `(op, projectId, action, summarize?, detail?) => Promise<T>` | Times `action`, records the outcome, **rethrows** on failure — recording never changes what the app sees. |
+| `record` | `(entry: Omit<TraceEntry, "seq">) => TraceEntry` | For events that are not a call — going offline, a realtime reconnect. |
+| `entries` / `size` | `() => TraceEntry[]` / `() => number` | Oldest first; `entries` is a copy. |
+| `subscribe` | `(listener: () => void) => () => void` | Fires on record and on clear; returns an unsubscribe. |
+| `clear` | `() => void` | Drops every row; sequence ids keep going, so they stay unique across a clear. |
+| `summary` | `() => { count, errors, totalMillis, slowest }` | Derived here so every framework's panel shows the same numbers. |
+| `toNdjson` | `() => string` | One JSON object per line, for a bug report. |
+| `recordingFetch` | `(fetch, recorder, projectId?) => FetchLike` | Records every HTTP call with the **`X-Correlation-Id` that actually went on the wire**, so a row joins to the server's log for the same request. A non-2xx is marked as an error and still returned. |
+| `recordingRpc` | `(rpc, recorder, projectId?) => WorkspaceRpc` | Records every worker verb (`ws.commit`, `ws.update`, …) with the status it resolved to. These make no HTTP of their own, so without this a trace shows the network and hides the engine — backwards when diagnosing an offline session. |
+
+A `TraceEntry` carries `seq`, `startMillis`, `durationMillis`, `op`, `projectId`, `correlationId`, `status`,
+`error` and `detail` — the same field set as the desktop kit's `TraceEntry`, so a trace exported from a browser
+and one exported from the workbench read the same way.
+
+All three example apps render it as a **dev-mode** panel (`?dev`, or any `vite dev` server), so a production
+bundle never constructs a recorder at all.
+
 ## `@vellum/react` — hooks (✅ now)
 
 Runnable example: [`vellum-example-spa`](../vellum-example-spa/README.md) — the same SPA in each framework.

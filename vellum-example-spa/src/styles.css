@@ -352,3 +352,55 @@ button.ghost:hover {
   font-size: 0.75rem;
   margin: 0.6rem 0 0;
 }
+
+/* ---- dev-mode diagnostics panel ------------------------------------------------------------------------- */
+
+.panel.diagnostics .trace {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  font-size: 0.8rem;
+}
+.trace-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.15rem 0;
+  border-bottom: 1px solid var(--rule, #eee);
+}
+.trace-row.error {
+  color: #b3261e;
+}
+.trace-row .op {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace-row .status {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+.trace-row .corr {
+  flex: 0 0 auto;
+  opacity: 0.6;
+}
+.trace-row .detail {
+  flex: 0 0 100%;
+}
+.diag-filter {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.85rem;
+}
+.diag-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}

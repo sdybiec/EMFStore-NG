@@ -1,9 +1,16 @@
 <script lang="ts">
-  import { VellumClient } from "@vellum/client";
+  import { VellumClient, recordingFetch, type DiagnosticsRecorder } from "@vellum/client";
   import { createEventDispatcher } from "svelte";
 
+  /** The Sync Trace recorder in dev mode, so the login call itself is recorded — often the one that matters. */
+  export let recorder: DiagnosticsRecorder | null = null;
   /** How to open a client from a base URL — injectable so tests can supply one with a scripted transport. */
-  export let connect: (baseUrl: string) => VellumClient = (url) => VellumClient.open(url);
+  export let connect: ((baseUrl: string) => VellumClient) | null = null;
+
+  const open = (url: string): VellumClient =>
+    connect
+      ? connect(url)
+      : VellumClient.open(url, recorder ? { fetch: recordingFetch(globalThis.fetch.bind(globalThis), recorder) } : {});
 
   const dispatch = createEventDispatcher<{ connected: { client: VellumClient; username: string } }>();
 
@@ -28,7 +35,7 @@
   async function submit() {
     busy = true;
     error = null;
-    const client = connect(baseUrl);
+    const client = open(baseUrl);
     try {
       await client.login(username, password);
       dispatch("connected", { client, username });

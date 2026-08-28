@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { VellumClient } from "@vellum/client";
+import { VellumClient, recordingFetch, type DiagnosticsRecorder } from "@vellum/client";
 
 /** The connect screen: a server URL + credentials; on success it emits the logged-in {@link VellumClient}. */
 const props = withDefaults(
   defineProps<{
     /** How to open a client from a base URL — injectable so tests can supply one with a scripted transport. */
-    connect?: (baseUrl: string) => VellumClient;
+    connect?: ((baseUrl: string) => VellumClient) | null;
+    /** The Sync Trace recorder in dev mode, so the login call itself is recorded — often the one that matters. */
+    recorder?: DiagnosticsRecorder | null;
   }>(),
-  { connect: (url: string) => VellumClient.open(url) },
+  { connect: null, recorder: null },
 );
+
+const open = (url: string): VellumClient =>
+  props.connect
+    ? props.connect(url)
+    : VellumClient.open(url, props.recorder ? { fetch: recordingFetch(globalThis.fetch.bind(globalThis), props.recorder) } : {});
 
 const emit = defineEmits<{ connected: [client: VellumClient, username: string] }>();
 
@@ -34,7 +41,7 @@ const busy = ref(false);
 async function submit(): Promise<void> {
   busy.value = true;
   error.value = null;
-  const client = props.connect(baseUrl.value);
+  const client = open(baseUrl.value);
   try {
     await client.login(username.value, password.value);
     emit("connected", client, username.value);

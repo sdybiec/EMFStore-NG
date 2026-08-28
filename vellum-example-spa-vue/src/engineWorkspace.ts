@@ -1,6 +1,6 @@
 import { onScopeDispose, ref, watch, type Ref, type MaybeRefOrGetter, toValue } from "vue";
 import type { VellumClient, WorkspaceFacade } from "@vellum/client";
-import { connectMergeCoreWorker, workspaceFacade, WorkspaceBusyError } from "@vellum/client";
+import { connectMergeCoreWorker, workspaceFacade, recordingRpc, WorkspaceBusyError, type DiagnosticsRecorder } from "@vellum/client";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
 
 /** The lifecycle of the offline engine for one project. */
@@ -27,6 +27,7 @@ export function useEngineWorkspace(
   client: VellumClient,
   projectId: MaybeRefOrGetter<string>,
   branch: MaybeRefOrGetter<string>,
+  recorder: DiagnosticsRecorder | null = null,
 ): UseEngineWorkspace {
   const facade = ref<WorkspaceFacade | null>(null) as Ref<WorkspaceFacade | null>;
   const status = ref<EngineStatus>("opening");
@@ -56,7 +57,7 @@ export function useEngineWorkspace(
         sessionId: client.session(),
         branch: onBranch,
       });
-      const opened = workspaceFacade(rpc);
+      const opened = workspaceFacade(recorder ? recordingRpc(rpc, recorder, project) : rpc);
       await opened.checkout(); // materialize the project locally (or recover it), so the working state is ready
       if (mine !== generation) {
         spawned.terminate(); // a newer open superseded this one while we awaited

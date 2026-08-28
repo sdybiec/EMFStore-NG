@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { VellumClient, VersionEvent } from "@vellum/client";
+  import type { DiagnosticsRecorder, VellumClient, VersionEvent } from "@vellum/client";
   import { engineWorkspace } from "../engineWorkspace";
   import EditPanel from "./EditPanel.svelte";
   import { createEventDispatcher } from "svelte";
@@ -17,10 +17,11 @@
   export let projectId: string;
   export let branch: string;
   export let remoteEvent: VersionEvent | null = null;
+  export let recorder: DiagnosticsRecorder | null = null;
 
   const dispatch = createEventDispatcher<{ committed: void }>();
 
-  $: engine = engineWorkspace(client, projectId, branch);
+  $: engine = engineWorkspace(client, projectId, branch, recorder);
 </script>
 
 {#if $engine.status === "opening"}

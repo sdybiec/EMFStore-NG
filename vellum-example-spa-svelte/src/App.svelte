@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { VellumClient } from "@vellum/client";
-  import { clearReadCache } from "@vellum/client";
+  import { clearReadCache, DiagnosticsRecorder } from "@vellum/client";
+  import { devMode } from "./devMode";
   import LoginForm from "./components/LoginForm.svelte";
   import Connected from "./Connected.svelte";
 
@@ -17,6 +18,8 @@
    */
   let client: VellumClient | null = null;
   let username: string | null = null;
+  // One recorder per app. Created only in dev mode — nothing records otherwise.
+  const recorder = devMode() ? new DiagnosticsRecorder() : null;
 
   async function disconnect() {
     const closing = client;
@@ -29,9 +32,9 @@
 </script>
 
 {#if !client}
-  <LoginForm on:connected={(e) => { client = e.detail.client; username = e.detail.username; }} />
+  <LoginForm {recorder} on:connected={(e) => { client = e.detail.client; username = e.detail.username; }} />
 {:else}
   {#key client}
-    <Connected {client} {username} on:disconnect={disconnect} />
+    <Connected {client} {username} {recorder} on:disconnect={disconnect} />
   {/key}
 {/if}

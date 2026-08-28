@@ -1,6 +1,6 @@
 import { readable, type Readable } from "svelte/store";
 import type { VellumClient, WorkspaceFacade } from "@vellum/client";
-import { connectMergeCoreWorker, workspaceFacade, WorkspaceBusyError } from "@vellum/client";
+import { connectMergeCoreWorker, workspaceFacade, recordingRpc, WorkspaceBusyError, type DiagnosticsRecorder } from "@vellum/client";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
 
 /** The lifecycle of the offline engine for one project. */
@@ -24,7 +24,12 @@ export interface EngineWorkspace {
  * A second tab holding the single-writer lock surfaces as `status: "busy"` ({@link WorkspaceBusyError}); a missing
  * engine bundle or a failed checkout surfaces as `status: "unavailable"`.
  */
-export function engineWorkspace(client: VellumClient, projectId: string, branch: string): Readable<EngineWorkspace> {
+export function engineWorkspace(
+  client: VellumClient,
+  projectId: string,
+  branch: string,
+  recorder: DiagnosticsRecorder | null = null,
+): Readable<EngineWorkspace> {
   return readable<EngineWorkspace>({ facade: null, status: "opening", error: null }, (set) => {
     let disposed = false;
     let worker: Worker | null = null;
@@ -39,7 +44,7 @@ export function engineWorkspace(client: VellumClient, projectId: string, branch:
           sessionId: client.session(),
           branch,
         });
-        const facade = workspaceFacade(rpc);
+        const facade = workspaceFacade(recorder ? recordingRpc(rpc, recorder, projectId) : rpc);
         await facade.checkout(); // materialize the project locally (or recover it), so the working state is ready
         if (disposed) {
           worker.terminate();

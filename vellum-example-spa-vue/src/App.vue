@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, type Ref } from "vue";
 import type { VellumClient } from "@vellum/client";
-import { clearReadCache } from "@vellum/client";
+import { clearReadCache, DiagnosticsRecorder } from "@vellum/client";
+import { devMode } from "./devMode";
 import LoginForm from "./components/LoginForm.vue";
 import Connected from "./Connected.vue";
 
@@ -19,6 +20,8 @@ import Connected from "./Connected.vue";
 // `ref` strips VellumClient's private members from the inferred type; keep the nominal type.
 const client = ref<VellumClient | null>(null) as Ref<VellumClient | null>;
 const username = ref<string | null>(null);
+// One recorder per app. Created only in dev mode — nothing records otherwise.
+const recorder = devMode() ? new DiagnosticsRecorder() : null;
 
 function onConnected(connected: VellumClient, user: string): void {
   client.value = connected;
@@ -36,6 +39,6 @@ async function disconnect(): Promise<void> {
 </script>
 
 <template>
-  <LoginForm v-if="!client" @connected="onConnected" />
-  <Connected v-else :key="String(client.session())" :client="client" :username="username" @disconnect="disconnect" />
+  <LoginForm v-if="!client" :recorder="recorder" @connected="onConnected" />
+  <Connected v-else :key="String(client.session())" :client="client" :username="username" :recorder="recorder" @disconnect="disconnect" />
 </template>

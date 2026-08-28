@@ -1,10 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { VellumClient } from "@vellum/client";
+import { VellumClient, recordingFetch, type DiagnosticsRecorder } from "@vellum/client";
 
 /** How to open a client from a base URL — injectable so tests can supply one with a scripted transport. */
 export type Connect = (baseUrl: string) => VellumClient;
 
-const defaultConnect: Connect = (baseUrl) => VellumClient.open(baseUrl);
+/**
+ * The default: a plain client, or — in dev mode — one whose `fetch` is wrapped so every HTTP call lands in the
+ * Sync Trace. This is the right place for it because it is where the client's `fetch` is chosen; wrapping later
+ * would miss the login itself, which is exactly the call a developer wants when auth is the problem.
+ */
+function defaultConnect(recorder: DiagnosticsRecorder | null): Connect {
+  return (baseUrl) =>
+    VellumClient.open(baseUrl, recorder ? { fetch: recordingFetch(globalThis.fetch.bind(globalThis), recorder) } : {});
+}
 
 /**
  * The server URL to pre-fill: a `?vellumBase=` handoff wins (a shell that points the SPA at its server), else — when the
@@ -20,7 +28,16 @@ function defaultServer(): string {
 }
 
 /** The connect screen: a server URL + credentials; on success it hands the logged-in {@link VellumClient} up. */
-export function LoginForm({ onConnected, connect = defaultConnect }: { onConnected: (client: VellumClient, username: string) => void; connect?: Connect }) {
+export function LoginForm({
+  onConnected,
+  connect,
+  recorder = null,
+}: {
+  onConnected: (client: VellumClient, username: string) => void;
+  connect?: Connect;
+  recorder?: DiagnosticsRecorder | null;
+}) {
+  const open = connect ?? defaultConnect(recorder);
   const [baseUrl, setBaseUrl] = useState(defaultServer);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -31,7 +48,7 @@ export function LoginForm({ onConnected, connect = defaultConnect }: { onConnect
     event.preventDefault();
     setBusy(true);
     setError(null);
-    const client = connect(baseUrl);
+    const client = open(baseUrl);
     try {
       await client.login(username, password);
       onConnected(client, username);

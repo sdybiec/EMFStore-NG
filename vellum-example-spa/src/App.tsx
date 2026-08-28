@@ -18,18 +18,29 @@ import {
   workspaceFacade,
 } from "@vellum/client";
 import { VellumProvider } from "@vellum/react";
+import { DiagnosticsRecorder, recordingRpc } from "@vellum/client";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
 import { LoginForm } from "./components/LoginForm";
 import { ProjectList } from "./components/ProjectList";
 import { LocalCatalog } from "./components/LocalCatalog";
 import { ProjectDetail } from "./components/ProjectDetail";
 import { ManageLocalData } from "./components/ManageLocalData";
+import { DiagnosticsPanel } from "./components/DiagnosticsPanel";
 
 /**
  * A `facadeFor` for the storage-report admin, which is pure main-thread (`WorkspaceAdmin.usage` reads only the registry
  * and store). It must never be invoked — if some report-time call reached for a worker it would be a bug, so this throws
  * rather than silently spinning one up.
  */
+/**
+ * Dev mode: the diagnostics panel is opt-in, so a production bundle never renders it and never records. `?dev`
+ * turns it on against any build; a `vite dev` server has it on by default.
+ */
+export function devMode(): boolean {
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("dev")) return true;
+  return Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
+}
+
 function readOnlyFacade(): never {
   throw new Error("read-only WorkspaceAdmin (usage) must not open a project worker");
 }
@@ -50,6 +61,8 @@ export function App() {
   const [recent, setRecent] = useState<WorkspaceEntry[]>([]);
   const [report, setReport] = useState<StorageReport | null>(null);
   const [adminBusy, setAdminBusy] = useState(false);
+  // One recorder per session. Created lazily and only in dev mode — nothing records otherwise.
+  const [recorder] = useState(() => (devMode() ? new DiagnosticsRecorder() : null));
 
   // The local workspace catalog persists across reloads (IndexedDB), falling back to memory where it is unavailable.
   useEffect(() => {
@@ -101,7 +114,7 @@ export function App() {
           branch: "main",
         });
         // Registry-aware so `forget` atomically drops the worker state *and* the catalog entry.
-        return workspaceFacade(rpc, { registry, projectId });
+        return workspaceFacade(recorder ? recordingRpc(rpc, recorder, projectId) : rpc, { registry, projectId });
       };
       setAdminBusy(true);
       try {
@@ -113,7 +126,7 @@ export function App() {
         reloadReport();
       }
     },
-    [client, registry, store, reloadRecent, reloadReport],
+    [client, registry, store, recorder, reloadRecent, reloadReport],
   );
 
   const forget = useCallback(
@@ -125,7 +138,7 @@ export function App() {
   );
 
   if (!client) {
-    return <LoginForm onConnected={(c, user) => { setClient(c); setUsername(user); }} />;
+    return <LoginForm onConnected={(c, user) => { setClient(c); setUsername(user); }} recorder={recorder} />;
   }
 
   async function disconnect() {
@@ -158,9 +171,10 @@ export function App() {
             onReset={() => void runAdmin((admin) => admin.reset()).then(() => setSelected(null))}
             onClearCaches={() => void runAdmin((admin) => admin.clearCaches())}
           />
+          {recorder ? <DiagnosticsPanel recorder={recorder} /> : null}
         </div>
         {selected ? (
-          <ProjectDetail projectId={selected} registry={registry} onRegistered={reloadRecent} me={username} />
+          <ProjectDetail projectId={selected} registry={registry} onRegistered={reloadRecent} me={username} recorder={recorder} />
         ) : (
           <section className="panel empty">
             Select a project to see its Rubric schema, structure, history, and collaborators.

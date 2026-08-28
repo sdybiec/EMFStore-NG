@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory, DirTree } from "@vellum/client";
+import type { DiagnosticsRecorder, ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory, DirTree } from "@vellum/client";
 import { WorkspaceDirectory as Directory } from "@vellum/client";
 import { useVellumClient, usePresence, useVersionEvents } from "@vellum/react";
 import { ProjectEditor } from "./ProjectEditor";
@@ -16,10 +16,13 @@ export function ProjectDetail({
   registry,
   onRegistered,
   me,
+  recorder = null,
 }: {
   projectId: string;
   registry: WorkspaceRegistry | null;
   onRegistered: () => void;
+  /** The Sync Trace recorder in dev mode, threaded to the engine worker so commits are recorded too. */
+  recorder?: DiagnosticsRecorder | null;
   /** The logged-in username, so "Also here" can exclude this session (the server snapshot is self-inclusive). */
   me: string | null;
 }) {
@@ -150,6 +153,7 @@ export function ProjectDetail({
             branch={details.branches[0] ?? "main"}
             remoteEvent={event}
             onCommitted={load}
+            recorder={recorder}
           />
         </div>
       ) : null}

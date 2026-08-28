@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory } from "@vellum/client";
+import type { DiagnosticsRecorder, ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory } from "@vellum/client";
 import { WorkspaceDirectory as Directory } from "@vellum/client";
 import { useVellumClient, usePresence, useVersionEvents } from "@vellum/vue";
 import DirTreeView from "./DirTreeView.vue";
@@ -16,6 +16,8 @@ const props = defineProps<{
   registry: WorkspaceRegistry | null;
   /** The logged-in username, so "Also here" can exclude this session (the server snapshot is self-inclusive). */
   me: string | null;
+  /** The Sync Trace recorder in dev mode, threaded to the engine worker so commits are recorded too. */
+  recorder?: DiagnosticsRecorder | null;
 }>();
 const emit = defineEmits<{ registered: [] }>();
 
@@ -138,6 +140,7 @@ const roots = computed(() => dir.value?.roots() ?? []);
         :project-id="projectId"
         :branch="details.branches[0] ?? 'main'"
         :remote-event="latest"
+        :recorder="recorder"
         @committed="load"
       />
     </div>

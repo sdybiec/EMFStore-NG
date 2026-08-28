@@ -35,6 +35,9 @@ npm test               # component tests (jsdom)
   **`commitWithRebase`** loop — exactly-once-safe on a lost-ack retry (spec §7.1 / §14.3).
 - **Local-state management** (`WorkspaceAdmin`, ADR 0016): the storage footprint, and the tiered levers — clear
   caches, forget one, forget all, factory reset — with a two-click confirm on the sweeps that drop every project.
+- **Dev-mode diagnostics** (`DiagnosticsRecorder`): a Sync Trace panel — every HTTP call and every worker verb the
+  session made, with the `X-Correlation-Id` that joins a row to the server's log, plus an errors-only filter and
+  NDJSON export. Opt-in: it appears under `?dev` or on a `vite dev` server, so a production bundle never records.
 
 ## What differs from the React example, and why
 

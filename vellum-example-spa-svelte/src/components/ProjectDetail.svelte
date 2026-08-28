@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory } from "@vellum/client";
+  import type { DiagnosticsRecorder, ProjectDetails, VersionSummary, WorkspaceRegistry, WorkspaceDirectory } from "@vellum/client";
   import { WorkspaceDirectory as Directory } from "@vellum/client";
   import { getVellumClient, presenceStore, versionEventsStore } from "@vellum/svelte";
   import { createEventDispatcher } from "svelte";
@@ -15,6 +15,8 @@
   export let registry: WorkspaceRegistry | null = null;
   /** The logged-in username, so "Also here" can exclude this session (the server snapshot is self-inclusive). */
   export let me: string | null = null;
+  /** The Sync Trace recorder in dev mode, threaded to the engine worker so commits are recorded too. */
+  export let recorder: DiagnosticsRecorder | null = null;
 
   const client = getVellumClient();
   const dispatch = createEventDispatcher<{ registered: void }>();
@@ -146,6 +148,7 @@
         {projectId}
         branch={details.branches[0] ?? "main"}
         remoteEvent={$events.event}
+        {recorder}
         on:committed={load}
       />
     </div>

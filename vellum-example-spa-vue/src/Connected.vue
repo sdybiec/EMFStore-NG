@@ -7,6 +7,7 @@ import type {
   WorkspaceEntry,
   WorkspaceFacade,
   StorageReport,
+  DiagnosticsRecorder,
 } from "@vellum/client";
 import {
   WorkspaceRegistry,
@@ -17,6 +18,7 @@ import {
   clearReadCache,
   connectMergeCoreWorker,
   workspaceFacade,
+  recordingRpc,
 } from "@vellum/client";
 import { provideVellumClient } from "@vellum/vue";
 import { ENGINE_BUNDLE_URLS } from "./engine-bundles";
@@ -24,9 +26,10 @@ import ProjectList from "./components/ProjectList.vue";
 import LocalCatalog from "./components/LocalCatalog.vue";
 import ProjectDetail from "./components/ProjectDetail.vue";
 import ManageLocalData from "./components/ManageLocalData.vue";
+import DiagnosticsPanel from "./components/DiagnosticsPanel.vue";
 
 /** The signed-in tree. Provides the client into Vue's injection context, then owns selection, catalog and admin. */
-const props = defineProps<{ client: VellumClient; username: string | null }>();
+const props = defineProps<{ client: VellumClient; username: string | null; recorder: DiagnosticsRecorder | null }>();
 const emit = defineEmits<{ disconnect: [] }>();
 
 // Must run during setup, with the real client — `provide` does not unwrap refs.
@@ -99,7 +102,7 @@ async function runAdmin(action: (admin: WorkspaceAdmin) => Promise<unknown>): Pr
       branch: "main",
     });
     // Registry-aware so `forget` atomically drops the worker state *and* the catalog entry.
-    return workspaceFacade(rpc, { registry: reg, projectId });
+    return workspaceFacade(props.recorder ? recordingRpc(rpc, props.recorder, projectId) : rpc, { registry: reg, projectId });
   };
   adminBusy.value = true;
   try {
@@ -143,12 +146,14 @@ async function forget(projectId: string): Promise<void> {
           @reset="() => runAdmin((admin) => admin.reset()).then(() => (selected = null))"
           @clear-caches="() => runAdmin((admin) => admin.clearCaches())"
         />
+        <DiagnosticsPanel v-if="props.recorder" :recorder="props.recorder" />
       </div>
       <ProjectDetail
         v-if="selected"
         :project-id="selected"
         :registry="registry"
         :me="props.username"
+        :recorder="props.recorder"
         @registered="reloadRecent"
       />
       <section v-else class="panel empty">
