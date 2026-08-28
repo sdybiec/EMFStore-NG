@@ -546,7 +546,28 @@ two by asking what its scope excluded, and this one by a reader simply asking wh
 question about *how to find a document* is a coverage question wearing ordinary clothes, and it was cheaper than
 either sweep that preceded it.
 
-### The negative result worth keeping
+### A fourth gap, in the same place, found by adding a document
+
+Writing the [Rubric/EMF fidelity note](rubric-emf-fidelity.md) meant adding a row to `docs/design/README.md`,
+which opens by calling itself a **live index** — "every note in this directory is listed here or, for the
+Workbench drill-downs, in `vellum-rcp-index.md`; **checked both ways as of the audit sweep**."
+
+That sentence was true and enforced by nothing. *As of the audit sweep* is a date, not a mechanism. It is the
+same asymmetry as the published index one directory over, in the larger of the two folders — 51 notes against
+eight pages — and it had survived the round that fixed the smaller one, because that round was looking at
+`docs/published/` rather than at the class of claim.
+
+The index could therefore only ever drift toward being incomplete, which is the direction a reader cannot
+detect: a list gives no sign of what it omits. Fixed with the set comparison, spanning both indexes since the
+README delegates the Workbench family to a sub-index rather than duplicating it. Fault-injected both ways — an
+unlisted note appearing in the folder, and a listed note vanishing from it.
+
+**Four gaps, four routes, one guard.** Two came from asking what the check's scope excluded, one from a reader
+asking where something was indexed, and this one from *writing a document* and noticing the sentence the index
+uses to describe itself. The pattern across all four is worth stating plainly, and it is
+[method step 9](#method) in its most compact form: **a document that claims to be exhaustive is making an
+assertion about a set, and only a set comparison can check it.** Every other kind of guard checks the rows that
+are present. The next place to look is any other document whose opening line says *every*.
 
 A `SpecNamesTest`-style guard over javadoc was considered and rejected. There are **1,544 type-shaped
 `{@code Name}` references** across the Java sources; 273 distinct names have no declaration here, and almost

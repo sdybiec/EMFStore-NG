@@ -39,6 +39,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * at the design note behind a package — were checked by nothing at all. Both sets happened to be clean when the
  * scope was widened. That is the argument for widening it, not against: they were clean unobserved, and would
  * have stayed unobserved when they stopped being.
+ *
+ * <p><b>Two of the four tests here check a set, not a claim</b>, and that difference is the whole lesson of the
+ * sweep. Asking whether each link resolves can only ever find a row that points at nothing; it cannot find the
+ * page or note that no row points at, because nothing in the document says it should exist. Both index guards
+ * therefore enumerate the directory and subtract, which is the only direction that finds an omission.
  */
 class DocLinksTest {
 
@@ -49,6 +54,9 @@ class DocLinksTest {
 
     /** A link to a page in the same folder — no path, so a reference to another folder's page does not match. */
     private static final Pattern LOCAL_PAGE = Pattern.compile("\\(([a-z0-9-]+\\.html)\\)");
+
+    /** A link to a note in the same folder. Same rule as {@link #LOCAL_PAGE}: no path means no other folder. */
+    private static final Pattern LOCAL_NOTE = Pattern.compile("\\(([a-z0-9][a-z0-9.-]*\\.md)\\)");
 
     /** A block or line comment — where a citation lives. A path in a string literal is data, not a claim. */
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
@@ -126,6 +134,48 @@ class DocLinksTest {
                 "docs/published/README.md must list every page in the folder and no others. These files are "
                         + "authored as HTML with no Markdown behind them, so this index is the only route to "
                         + "them — an unlisted one is published and unreachable.");
+    }
+
+    /**
+     * {@code docs/design/README.md} opens by claiming to be a <em>live index</em> — "every note in this directory is
+     * listed here or, for the Workbench drill-downs, in {@code vellum-rcp-index.md}; checked both ways as of the audit
+     * sweep." That claim was true and enforced by nothing: "as of the audit sweep" is a date, not a mechanism.
+     *
+     * <p>This is the same asymmetry as {@link #thePublishedIndexListsExactlyThePagesInTheFolder} above, one directory
+     * over. A row pointing at a deleted note fails {@link #everyRelativeLinkInTheDocsResolves}; <b>a new note nobody
+     * indexed failed nothing</b>, so the index could only ever drift in the direction of being incomplete — the
+     * direction a reader cannot detect, because an index gives no sign of what it omits.
+     *
+     * <p>Two indexes count as listing a note, because the README delegates one family to a sub-index rather than
+     * duplicating it. Only bare {@code (name.md)} links are collected: a reference out of the folder carries a path
+     * ({@code ../adr/…}) and is not this index's to list.
+     */
+    @Test void theDesignIndexListsExactlyTheNotesInTheFolder() {
+        Path design = repoRoot().resolve("docs/design");
+        Set<String> onDisk = new TreeSet<>();
+        try (Stream<Path> files = Files.list(design)) {
+            files.map(p -> p.getFileName().toString())
+                    .filter(n -> n.endsWith(".md"))
+                    .filter(n -> !n.equals("README.md"))  // the index does not list itself
+                    .forEach(onDisk::add);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot list docs/design", e);
+        }
+        assertTrue(onDisk.size() >= 40, "expected the design notes, found " + onDisk.size()
+                + ". If the layout changed, widen this walk — a shrinking set makes this test pass on less.");
+
+        Set<String> listed = new TreeSet<>();
+        for (String index : List.of("README.md", "vellum-rcp-index.md")) {
+            Matcher m = LOCAL_NOTE.matcher(read(design.resolve(index)));
+            while (m.find()) {
+                listed.add(m.group(1));
+            }
+        }
+        listed.remove("README.md");
+        assertEquals(onDisk, listed,
+                "docs/design/README.md (with vellum-rcp-index.md for the Workbench drill-downs) must list every note "
+                        + "in the folder and no others. The README calls itself a live index and a reader trusts it "
+                        + "as one, so an unlisted note is written and unreachable.");
     }
 
     /**
