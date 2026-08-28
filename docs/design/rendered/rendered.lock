@@ -20,7 +20,7 @@ design-notes-index.html	docs/design/README.md	eea619cd75891f8c5ec37a6385975eb9c9
 emf-extlibrary-sample-app.html	docs/design/emf-extlibrary-sample-app.md	22f4f0449afe7cf1ebad968543c723d89c9f852c6184fa7ec05a5198a9745f46
 emf-goldenpaths-sample.html	docs/design/emf-goldenpaths-sample.md	e9f2f1573c9aaf602ec1fd02c55ab9a6e4323b55d63e64b3482f484f7514e50a
 emfjson-binding-seam.html	docs/design/emfjson-binding-seam.md	2773d20f8f06ce278bd269c92f7a78964f29a6f50540b6d2396bcd9dee44198b
-offline-torture-test-harness.html	docs/design/offline-torture-test-harness.md	0e999dd609512bba18bcc05d6a0f346686f9610ab8398b55eede2fa9103253f1
+offline-torture-test-harness.html	docs/design/offline-torture-test-harness.md	cf5bc7ec92756bed17e6d67460770f0cd89ad505650c47135c9f7d7642bbdc18
 persistence-and-fleet-coordination.html	docs/design/persistence-and-fleet-coordination.md	b807b874d62b22ab5282791a00ef9e2dc6ec96ad3b584cb4084f497b11b1456b
 rendered-map.html	docs/design/rendered/README.md	670554dc426bdf4d8aa6e1e05b6115665e6554cae8af19add4c8fb4790b5cfc7
 reservation-conflict-detection.html	docs/design/reservation-conflict-detection.md	ba524cfdad59084e70188eff6f598b8e9a90f9d21cc5913c95f283f8192b7c84
