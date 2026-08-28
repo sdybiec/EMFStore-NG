@@ -661,7 +661,7 @@ once in a new one. Caught and deduped before commit. Worth the line because it i
 (*a quantity stated twice will eventually disagree with itself*) committed by the person writing the section about
 enforcing consistency, in the document that now documents the fix.
 
-## Owed: two intermittently-failing notification tests
+## Owed: three intermittently-failing notification tests
 
 Not a documentation defect, and not fixed here — recorded because this ledger's job is to track what is owed,
 and while auditing the API contracts the full-module suite failed three times in five runs:
@@ -670,8 +670,15 @@ and while auditing the API contracts the full-module suite failed three times in
 |---|---|
 | `PresenceOverJettyTest.twoClientsSeeEachOtherThroughTheRealTransportAndEndpoint` | `expected [ana, bob] but saw [ana]` — the second client's presence had not arrived when the await gave up. Twice. |
 | `EditSessionPushTest.updateEmitsUpdatedNotEdited` | `expected [UPDATED] but was [REMOTE_ADVANCED, UPDATED]` — an extra event, not a missing one. Once. |
+| `PresenceFleetOverJettyTest.aUserOnOneNodeIsVisibleToAUserOnAnotherThroughTheRelay` | `expected [ana, bob] but saw [ana]` — **the same signature as the first row**, on the cross-node relay path. Found 2026-08-28; passes 6/6 in isolation. |
 
-Both pass in isolation — 5/5 and 3/3 — and fail only under the whole module. Surefire here is sequential with
+All three pass in isolation — 5/5, 3/3 and 6/6 — and fail only under the whole module.
+
+**The third one narrows the diagnosis.** It carries the *identical* assertion message to the first,
+`expected [ana, bob] but saw [ana]`, on a different path (cross-node relay rather than a single endpoint). Two
+tests failing the same way on two paths is not two timing accidents: it points at one thing — the await for a
+*second* peer's arrival — rather than at three separate under-tuned waits. Whoever picks this up should start
+there, and should expect fixing it to settle two of the three rows at once. Surefire here is sequential with
 no JUnit parallelism, so this is not test-on-test interference in the usual sense; both tests await real
 asynchronous delivery (a Jetty WebSocket, an event bus) and the timing that satisfies them is load-dependent.
 The `EditSessionPush` case is the more interesting of the two: an *extra* event means the assertion is exact
