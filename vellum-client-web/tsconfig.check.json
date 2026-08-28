@@ -1,0 +1,17 @@
+{
+  "//": "Typecheck-only config: the same compiler settings as the build, widened to the code the build deliberately does not emit.",
+  "//2": "The cookbook is quoted into docs/vellum-web-cookbook.md as 'compiled, executed source'. Vitest only transpiles it (esbuild strips types without checking), so before this config existed that claim was half true \u2014 and a real type error had been sitting in recipe 2 since the cookbook landed, in a snippet a reader would copy.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src",
+    "cookbook"
+  ],
+  "//3": "Scoped to src + cookbook, not test/. The test suites use deliberately partial fakes (a WorkspaceSession with the three methods a case needs) and padding them out to satisfy the interface would be churn for no reader's benefit. The cookbook is different: it is quoted into a document that calls it compiled."
+}

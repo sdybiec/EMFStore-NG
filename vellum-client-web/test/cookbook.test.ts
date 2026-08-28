@@ -2,7 +2,22 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { connect, editOffline, resolveAConflict, manageLocalState, openLocalWorkspace } from "../cookbook/cookbook.js";
+import {
+  connect,
+  editOffline,
+  resolveAConflict,
+  manageLocalState,
+  openLocalWorkspace,
+  openOrDeferToTheOtherTab,
+  shedUnderPressure,
+  staySignedIn,
+  trackConnectivity,
+} from "../cookbook/cookbook.js";
+import { VellumClient } from "../src/client.js";
+import { NetworkError, WorkspaceBusyError } from "../src/errors.js";
+import type { Connectivity } from "../src/net/connectivity.js";
+import type { StorageLike } from "../src/auth/session.js";
+import type { WorkspaceFacade } from "../src/runtime/facade.js";
 import { WorkspaceAdmin } from "../src/admin/workspace-admin.js";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "../src/runtime/workspace-host.js";
 import { mockFetch } from "./support.js";
@@ -126,7 +141,128 @@ describe("cookbook recipes", () => {
     expect(dirty.discarded).toBe(false); // the guard held the work back
     expect(await ws.hasPending()).toBe(true);
   });
+
+  it("9 · stay signed in — persists the session, then adopts it on the next load", async () => {
+    const storage = memoryStorage();
+    const http = mockFetch((call) =>
+      call.url.endsWith("/login") ? { json: { sessionId: "s-1" } } : { json: { projects: ["doc"] } },
+    );
+
+    const first = await staySignedIn("https://vellum.example", http.fetch, storage);
+    expect(first.resumed).toBe(false); // nothing stored yet, so it logged in
+    expect(JSON.parse(storage.getItem("vellum.session")!)).toMatchObject({ sessionId: "s-1", username: "ada" });
+
+    const second = await staySignedIn("https://vellum.example", http.fetch, storage);
+    expect(second.resumed).toBe(true); // adopted the stored id
+    expect(second.username).toBe("ada");
+    expect(http.calls.filter((c) => c.url.endsWith("/login"))).toHaveLength(1); // no second login
+  });
+
+  it("9 · a stored session is never adopted against a different server", async () => {
+    const storage = memoryStorage();
+    const http = mockFetch((call) =>
+      call.url.endsWith("/login") ? { json: { sessionId: "s-1" } } : { json: { projects: [] } },
+    );
+    await staySignedIn("https://one.example", http.fetch, storage);
+
+    const other = await staySignedIn("https://two.example", http.fetch, storage);
+
+    expect(other.resumed).toBe(false); // a token for one server is not a token for another
+  });
+
+  it("10 · connectivity — learns from a real call, then confirms with a probe", async () => {
+    const seen: Connectivity[] = [];
+    const offline = mockFetch(() => {
+      throw new NetworkError("connection refused", 0);
+    });
+    const client = VellumClient.open("https://vellum.example", { fetch: offline.fetch });
+
+    const state = await trackConnectivity(client, (s) => seen.push(s));
+
+    expect(seen).toContain("offline");     // the failed catalog read classified as unreachable
+    expect(seen).toContain("checking");    // checkNow announced the probe before it resolved
+    expect(state).toBe("offline");         // the probe agreed
+  });
+
+  it("10 · a server that answers with an error is still reachable", async () => {
+    const seen: Connectivity[] = [];
+    const refusing = mockFetch((call) => (call.url.endsWith("/readyz") ? { json: { ready: true } } : { status: 403, json: {} }));
+    const client = VellumClient.open("https://vellum.example", { fetch: refusing.fetch });
+
+    const state = await trackConnectivity(client, (s) => seen.push(s));
+
+    expect(state).toBe("online"); // a 403 means the server answered — that is not an outage
+    expect(seen).not.toContain("offline");
+  });
+
+  it("11 · single writer — defers to the tab holding the lock, and rethrows anything else", async () => {
+    const busy = await openOrDeferToTheOtherTab(() => {
+      throw new WorkspaceBusyError("workspace already open in another tab");
+    });
+    expect(busy).toEqual({ mode: "read-only", message: expect.stringContaining("another tab") });
+
+    const { ws } = openLocalWorkspace(new ScriptedServer());
+    expect(await openOrDeferToTheOtherTab(async () => ws)).toEqual({ mode: "editing" });
+
+    await expect(
+      openOrDeferToTheOtherTab(() => {
+        throw new Error("the disk caught fire");
+      }),
+    ).rejects.toThrow("the disk caught fire"); // a real failure must not be swallowed as "busy"
+  });
+
+  it("12 · storage pressure — sheds caches and synced workspaces, never unsynced work", async () => {
+    const { ws, store, registry } = openLocalWorkspace(new ScriptedServer());
+    await ws.checkout();
+    await registry.register({ projectId: "doc", branch: "main", baseVersion: "v0" });
+    const cleared: string[] = [];
+    const admin = (usage: number, quota: number) =>
+      new WorkspaceAdmin({
+        registry,
+        store,
+        facadeFor: () => Promise.resolve(ws as WorkspaceFacade),
+        clearCaches: async () => void cleared.push("caches"),
+        estimate: async () => ({ usage, quota }),
+      });
+
+    const roomy = await shedUnderPressure(admin(10, 1000));
+    expect(roomy).toEqual({ tight: false, forgotten: [] }); // nothing is shed while there is room
+
+    const tight = await shedUnderPressure(admin(950, 1000));
+    expect(tight.tight).toBe(true);
+    expect(cleared).toEqual(["caches"]);       // derived state went first
+    expect(tight.forgotten).toEqual(["doc"]);  // and the synced workspace after it
+
+    // A fresh workspace, because `forget` above dropped that one — then dirty it and try again.
+    const dirty = openLocalWorkspace(new ScriptedServer());
+    await dirty.ws.checkout();
+    await dirty.ws.edit([{ op: "setAttribute", element: "doc", feature: "title", value: "unsynced" }]);
+    await dirty.registry.register({ projectId: "doc", branch: "main", baseVersion: "v0" });
+    const guarded = await shedUnderPressure(
+      new WorkspaceAdmin({
+        registry: dirty.registry,
+        store: dirty.store,
+        facadeFor: () => Promise.resolve(dirty.ws as WorkspaceFacade),
+        clearCaches: async () => undefined,
+        estimate: async () => ({ usage: 950, quota: 1000 }),
+      }),
+    );
+
+    expect(guarded.tight).toBe(true);      // still under pressure
+    expect(guarded.forgotten).toEqual([]); // and unsynced work is still never shed automatically
+    expect(await dirty.ws.hasPending()).toBe(true);
+  });
 });
+
+/** A `StorageLike` over a Map — `localStorage`/`sessionStorage` without a DOM. */
+function memoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+}
 
 // ---- the anti-drift guard ----------------------------------------------------------------------------------------
 

@@ -19,6 +19,9 @@
  */
 import { VellumClient } from "../src/client.js";
 import type { FetchLike } from "../src/transport.js";
+import { WorkspaceBusyError } from "../src/errors.js";
+import { rememberSession, restoreSession, WebStorageSessionStore, type StorageLike } from "../src/auth/session.js";
+import { ConnectivityMonitor, readinessProbe, type Connectivity } from "../src/net/connectivity.js";
 import { WorkspaceAdmin } from "../src/admin/workspace-admin.js";
 import { MemoryPendingLogStore } from "../src/pending/store.js";
 import { loopback } from "../src/runtime/protocol.js";
@@ -72,7 +75,7 @@ export async function editOffline(ws: WorkspaceFacade): Promise<{ pendingWhileOf
   const pushed = await ws.commitWithRebase("offline edits");
   if (pushed.phase !== "commit") throw new Error("a hard conflict needs resolving — see recipe 3");
 
-  return { pendingWhileOffline: dirty ? pendingWhileOffline : 0, version: pushed.version };
+  return { pendingWhileOffline: dirty ? pendingWhileOffline : 0, version: pushed.commit.version };
   // #endregion offline-edit
 }
 
@@ -128,6 +131,127 @@ export async function manageLocalState(admin: WorkspaceAdmin, projectId: string)
 
   return { open: open.length, snapshotBytes: report.snapshotBytes, discarded };
   // #endregion local-state
+}
+
+// ---- recipe 9 · stay signed in across a reload ------------------------------------------------------------------
+
+/**
+ * The first thing that breaks in an SPA after login is the reload. `VellumClient` holds the session in memory only, on
+ * purpose — persistence is opt-in because a session id is a bearer token. This is what opting in looks like.
+ */
+export async function staySignedIn(
+  baseUrl: string,
+  fetchImpl: FetchLike,
+  storage: StorageLike,
+): Promise<{ resumed: boolean; username?: string }> {
+  // #region restore-session
+  // `sessionStorage` is the shared-device choice (cleared when the tab closes); `localStorage` survives a restart.
+  const sessions = new WebStorageSessionStore(storage);
+  const client = VellumClient.open(baseUrl, { fetch: fetchImpl });
+
+  // On boot, before showing a login form: adopt what the last visit stored. Returns null when there is nothing,
+  // or when the stored id belongs to a different server — a token is never cross-adopted.
+  const restored = await restoreSession(sessions, client);
+
+  if (!restored) {
+    await client.login("ada", "secret");
+    // Persist the session **id**, never the password: a token the server can revoke, not a reusable credential.
+    await rememberSession(sessions, client, { username: "ada" });
+  }
+
+  // A restored id is a hint, not a proof. The first real call is what re-validates it — handle a 401 here by
+  // clearing the store and falling back to the login form.
+  await client.projects.listProjects();
+  // #endregion restore-session
+
+  return { resumed: restored !== null, ...(restored?.username ? { username: restored.username } : {}) };
+}
+
+// ---- recipe 10 · render connectivity, do not guess it -----------------------------------------------------------
+
+/**
+ * Connectivity is a signal, not a mode. The monitor learns from the calls the app already makes and never busy-polls
+ * while healthy; going offline for the *server* does not stop the workspace, which is the whole point of the tier.
+ */
+export async function trackConnectivity(
+  client: VellumClient,
+  render: (state: Connectivity) => void,
+): Promise<Connectivity> {
+  // #region connectivity
+  const monitor = new ConnectivityMonitor();
+  const stop = monitor.subscribe(render); // "online" | "offline" | "checking" — fired only on a real transition
+
+  // Learn passively from a call the app was making anyway. `observe` classifies the outcome and rethrows
+  // unchanged, so it is transparent: a NetworkError means unreachable, any other error means the server answered.
+  try {
+    await monitor.observe(client.projects.listProjects());
+  } catch {
+    // Handle the failure as the feature requires — the monitor has already recorded what it meant.
+  }
+
+  // Only when in doubt, confirm once. In a browser, `bindNavigatorConnectivity(monitor, readinessProbe(client))`
+  // wires the window's online/offline events to this same probe, so a reconnect confirms instead of assuming.
+  const state = await monitor.checkNow(readinessProbe(client));
+
+  stop();
+  return state;
+  // #endregion connectivity
+}
+
+// ---- recipe 11 · expect another tab to hold the workspace -------------------------------------------------------
+
+/**
+ * One workspace, one writer, per browser — enforced by an OPFS lock the second tab cannot take. This is a normal
+ * state of a multi-tab app, not a failure, and the SDK gives it a type so it need not be matched on a message.
+ */
+export async function openOrDeferToTheOtherTab(
+  open: () => Promise<WorkspaceFacade>,
+): Promise<{ mode: "editing" | "read-only"; message?: string }> {
+  // #region single-writer
+  try {
+    const ws = await open(); // your `new Worker(…)` + `connectMergeCoreWorker(…)`
+    await ws.checkout();
+    return { mode: "editing" };
+  } catch (error) {
+    if (error instanceof WorkspaceBusyError) {
+      // Another tab of this browser holds the single-writer lock. Do not retry in a loop — defer to it, and offer
+      // a read-only view. The lock is released when that tab closes the workspace.
+      return { mode: "read-only", message: "This project is open for editing in another tab." };
+    }
+    throw error; // anything else is a real failure
+  }
+  // #endregion single-writer
+}
+
+// ---- recipe 12 · shed local state under storage pressure --------------------------------------------------------
+
+/**
+ * The browser can evict an origin's storage, and an offline-first app is exactly the kind that fills it. Shedding in
+ * the right order is what keeps eviction from costing a user their unsynced work.
+ */
+export async function shedUnderPressure(admin: WorkspaceAdmin): Promise<{ tight: boolean; forgotten: string[] }> {
+  // #region storage-pressure
+  const report = await admin.usage();
+  const estimate = report.estimate; // navigator.storage.estimate(), where the browser offers it
+  const tight = estimate?.quota ? (estimate.usage ?? 0) / estimate.quota > 0.9 : false;
+
+  const forgotten: string[] = [];
+  if (tight) {
+    // 1. Derived state first — always safe, always re-fetchable.
+    await admin.clearCaches();
+
+    // 2. Then whole workspaces, but only ones the server has already seen. `hasUnsyncedWork` is the guard that
+    //    makes this policy safe to run automatically; without it this loop would silently destroy a user's work.
+    for (const entry of await admin.list()) {
+      if (!(await admin.hasUnsyncedWork(entry.projectId))) {
+        await admin.forget(entry.projectId);
+        forgotten.push(entry.projectId);
+      }
+    }
+  }
+  // #endregion storage-pressure
+
+  return { tight, forgotten };
 }
 
 // ---- fixtures (deliberately outside every quoted region) --------------------------------------------------------

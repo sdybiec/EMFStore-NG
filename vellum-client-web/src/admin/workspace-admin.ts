@@ -41,6 +41,13 @@ export interface WorkspaceAdminDeps {
   sessionStore?: SessionStore;
   /** Drops derived caches (the read cache, …). Defaults to {@link clearReadCache} (guarded, safe outside a browser). */
   clearCaches?: () => Promise<void>;
+  /**
+   * The origin's quota probe, forwarded to {@link workspaceUsage}. Defaults to `navigator.storage.estimate()` where
+   * the browser offers it, and is omitted otherwise — which is why it is injectable: without this, the
+   * storage-pressure path (read the estimate, shed under it) cannot be exercised anywhere but a real browser, and a
+   * policy that decides what to delete is not one to leave untested.
+   */
+  estimate?: () => Promise<{ usage?: number; quota?: number }>;
 }
 
 /** Options for {@link WorkspaceAdmin.reset}. */
@@ -85,7 +92,11 @@ export class WorkspaceAdmin {
 
   /** A whole-workspace storage report: per-project snapshot bytes, registry bytes, and the origin's quota estimate. */
   usage(): Promise<StorageReport> {
-    return workspaceUsage(this.deps.registry, this.deps.store);
+    return workspaceUsage(
+      this.deps.registry,
+      this.deps.store,
+      this.deps.estimate ? { estimate: this.deps.estimate } : {},
+    );
   }
 
   /** The per-workspace accounting for one project (pending ops/bytes + snapshot size). */

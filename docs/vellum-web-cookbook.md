@@ -20,6 +20,11 @@ surface. Start here; go there for the full signature of anything you meet.
 | 6 | [Svelte](#6--svelte) | …in Svelte? |
 | 7 | [Vue](#7--vue) | …in Vue? |
 | 8 | [Test it, without a server](#8--test-it-without-a-server) | how do I test an offline feature in CI? |
+| 9 | [Stay signed in across a reload](#9--stay-signed-in-across-a-reload) | the user refreshed — now what? |
+| 10 | [Render connectivity, don't guess it](#10--render-connectivity-dont-guess-it) | how do I show online/offline honestly? |
+| 11 | [Expect another tab](#11--expect-another-tab) | why did opening the workspace fail in my second tab? |
+| 12 | [Shed local state under pressure](#12--shed-local-state-under-pressure) | the browser is about to evict me — what do I delete? |
+| — | [Shipping it](#shipping-it) | how do I actually serve this? |
 
 ## Starting from scratch
 
@@ -159,7 +164,7 @@ const dirty = await ws.hasPending();        // drive a "N unsynced edits" indica
 const pushed = await ws.commitWithRebase("offline edits");
 if (pushed.phase !== "commit") throw new Error("a hard conflict needs resolving — see recipe 3");
 
-return { pendingWhileOffline: dirty ? pendingWhileOffline : 0, version: pushed.version };
+return { pendingWhileOffline: dirty ? pendingWhileOffline : 0, version: pushed.commit.version };
 ```
 
 **Reach for `commitWithRebase`, not `sync`.** Both push, but `commitWithRebase` commits *first* and reconciles only if
@@ -483,6 +488,140 @@ The contract those semantics are pinned by is published too, at `@vellum/testkit
 `workspaceContract(name, open)` against your own workspace implementation if you build one. It is a contract that has
 been watched failing — the testkit's drift test breaks its own engine in four realistic ways and asserts which check
 catches each.
+
+## 9 · Stay signed in across a reload
+
+The first thing that breaks in an SPA after login is the refresh. `VellumClient` holds the session in memory only — on
+purpose, because a session id is a **bearer token** and persisting one widens the blast radius of an XSS. Persistence is
+therefore opt-in, and this is what opting in looks like.
+
+<!-- recipe: restore-session -->
+```ts
+// `sessionStorage` is the shared-device choice (cleared when the tab closes); `localStorage` survives a restart.
+const sessions = new WebStorageSessionStore(storage);
+const client = VellumClient.open(baseUrl, { fetch: fetchImpl });
+
+// On boot, before showing a login form: adopt what the last visit stored. Returns null when there is nothing,
+// or when the stored id belongs to a different server — a token is never cross-adopted.
+const restored = await restoreSession(sessions, client);
+
+if (!restored) {
+  await client.login("ada", "secret");
+  // Persist the session **id**, never the password: a token the server can revoke, not a reusable credential.
+  await rememberSession(sessions, client, { username: "ada" });
+}
+
+// A restored id is a hint, not a proof. The first real call is what re-validates it — handle a 401 here by
+// clearing the store and falling back to the login form.
+await client.projects.listProjects();
+```
+
+Pick the storage deliberately: `sessionStorage` clears when the tab closes (the shared-device choice), `localStorage`
+survives a restart. Clear it on logout — `WorkspaceAdmin.signOut()` does that as one atomic step along with dropping the
+read cache.
+
+## 10 · Render connectivity, don't guess it
+
+`navigator.onLine` tells you the radio is on, not that your server is reachable. The monitor is one explicit state the
+UI renders and the sync loop reads, learned from the calls the app already makes — it never busy-polls while healthy.
+
+<!-- recipe: connectivity -->
+```ts
+const monitor = new ConnectivityMonitor();
+const stop = monitor.subscribe(render); // "online" | "offline" | "checking" — fired only on a real transition
+
+// Learn passively from a call the app was making anyway. `observe` classifies the outcome and rethrows
+// unchanged, so it is transparent: a NetworkError means unreachable, any other error means the server answered.
+try {
+  await monitor.observe(client.projects.listProjects());
+} catch {
+  // Handle the failure as the feature requires — the monitor has already recorded what it meant.
+}
+
+// Only when in doubt, confirm once. In a browser, `bindNavigatorConnectivity(monitor, readinessProbe(client))`
+// wires the window's online/offline events to this same probe, so a reconnect confirms instead of assuming.
+const state = await monitor.checkNow(readinessProbe(client));
+
+stop();
+return state;
+```
+
+The distinction that matters: **the server being unreachable does not stop the workspace.** Edits keep recording into
+the durable pending log, and `commitWithRebase` pushes them when the server comes back. Offline is a banner, not a
+disabled editor — which is the whole reason for the offline tier.
+
+## 11 · Expect another tab
+
+One workspace, one writer, per browser. A second tab that opens the same project gets a typed error rather than a
+corrupted log, and this is a normal state of a multi-tab app rather than a failure to report.
+
+<!-- recipe: single-writer -->
+```ts
+try {
+  const ws = await open(); // your `new Worker(…)` + `connectMergeCoreWorker(…)`
+  await ws.checkout();
+  return { mode: "editing" };
+} catch (error) {
+  if (error instanceof WorkspaceBusyError) {
+    // Another tab of this browser holds the single-writer lock. Do not retry in a loop — defer to it, and offer
+    // a read-only view. The lock is released when that tab closes the workspace.
+    return { mode: "read-only", message: "This project is open for editing in another tab." };
+  }
+  throw error; // anything else is a real failure
+}
+```
+
+Do not retry in a loop: the lock is released when the holding tab closes the workspace, and until then a retry is just
+noise. The [WB torture tier](design/spa-offline-torture-test-harness.md) proves both halves — the refusal, and the
+admission once the holder releases.
+
+## 12 · Shed local state under pressure
+
+A browser can evict an origin's storage, and an offline-first app is exactly the kind that fills it. What keeps
+eviction from costing a user their work is shedding in the right order, before the browser picks for you.
+
+<!-- recipe: storage-pressure -->
+```ts
+const report = await admin.usage();
+const estimate = report.estimate; // navigator.storage.estimate(), where the browser offers it
+const tight = estimate?.quota ? (estimate.usage ?? 0) / estimate.quota > 0.9 : false;
+
+const forgotten: string[] = [];
+if (tight) {
+  // 1. Derived state first — always safe, always re-fetchable.
+  await admin.clearCaches();
+
+  // 2. Then whole workspaces, but only ones the server has already seen. `hasUnsyncedWork` is the guard that
+  //    makes this policy safe to run automatically; without it this loop would silently destroy a user's work.
+  for (const entry of await admin.list()) {
+    if (!(await admin.hasUnsyncedWork(entry.projectId))) {
+      await admin.forget(entry.projectId);
+      forgotten.push(entry.projectId);
+    }
+  }
+}
+```
+
+`hasUnsyncedWork` is what makes this safe to run automatically; without it the loop would silently destroy work the
+server has never seen. Note that `estimate` is injectable on `WorkspaceAdmin` — a policy that decides what to delete is
+not one to leave untested, and `navigator.storage.estimate()` exists only in a browser.
+
+## Shipping it
+
+Not a recipe, because there is no runnable snippet — this is build configuration, and the parts that *can* be executed
+are already covered by [`create-vellum-app`'s](../vellum-create-app/README.md) verify step. Four things decide whether
+a Vellum SPA works once it leaves your machine:
+
+1. **The engine is three scripts, not a module.** The J2CL bundle is `goog` output — a bootstrap, the JRE, and the app,
+   loaded in that order. They are a Maven build artifact (`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore
+   package`), not an npm dependency, so your bundler has to be told where they are.
+2. **The worker must stay classic.** `worker.format: "iife"` in the Vite config. A module worker cannot
+   `importScripts`, and the failure is a runtime error in the worker rather than a build error.
+3. **A missing engine builds fine.** The plugin logs a hint and emits nothing, so a production build succeeds with no
+   engine at all and the app degrades to read-only. Assert the bundles are in your build output; the exit code will not
+   tell you.
+4. **Same-origin is the simple path.** The SPA and the JSON API on one origin means no CORS and no preflight on the
+   commit path. The [desktop host](../vellum-desktop) and the `run-spa-server-ui` e2e exercise both use that shape.
 
 ## Adding a recipe
 
