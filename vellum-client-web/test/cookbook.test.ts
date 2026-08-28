@@ -23,8 +23,16 @@ import { mockFetch } from "./support.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..");
 
-/** Recipe sources the doc may quote. Add a package here when its recipes land. */
-const RECIPE_SOURCES = ["vellum-client-web/cookbook/cookbook.ts"];
+/**
+ * Recipe sources the doc may quote. Add a package here when its recipes land — the guard is repo-wide on purpose, so
+ * one document can cover four packages while each package still *runs* its own recipes in its own suite.
+ */
+const RECIPE_SOURCES = [
+  "vellum-client-web/cookbook/cookbook.ts",
+  "vellum-react-web/cookbook/cookbook.tsx",
+  "vellum-svelte-web/cookbook/cookbook.ts",
+  "vellum-vue-web/cookbook/cookbook.ts",
+];
 const COOKBOOK_DOC = "docs/vellum-web-cookbook.md";
 
 // ---- the scriptable server the recipes run against ---------------------------------------------------------------
@@ -122,7 +130,7 @@ describe("cookbook recipes", () => {
 // ---- the anti-drift guard ----------------------------------------------------------------------------------------
 
 const REGION = /\/\/ #region (\S+)\n([\s\S]*?)\n[ \t]*\/\/ #endregion \1/g;
-const DOC_BLOCK = /<!-- recipe: (\S+) -->\s*\n```ts\n([\s\S]*?)\n```/g;
+const DOC_BLOCK = /<!-- recipe: (\S+) -->\s*\n```tsx?\n([\s\S]*?)\n```/g;
 
 /** Every `#region id` body across the recipe sources, dedented — id → code. */
 function regionsOf(sources: string[]): Map<string, string> {

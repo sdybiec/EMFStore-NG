@@ -16,6 +16,9 @@ surface. Start here; go there for the full signature of anything you meet.
 | 2 | [Edit offline, push when you reconnect](#2--edit-offline-push-when-you-reconnect) | what does offline-first actually look like in code? |
 | 3 | [Resolve a conflict](#3--resolve-a-conflict) | two people edited the same thing — now what? |
 | 4 | [Manage local client state](#4--manage-local-client-state) | what is on this device, what does it cost, how do I clear it safely? |
+| 5 | [React](#5--react) | how do I bind all that to components? |
+| 6 | [Svelte](#6--svelte) | …in Svelte? |
+| 7 | [Vue](#7--vue) | …in Vue? |
 
 ## What these recipes run against
 
@@ -150,15 +153,129 @@ Safety is tiered on purpose, and the tiers are worth learning before you wire a 
 `usage()` reports snapshot and registry bytes plus the origin's `navigator.storage.estimate()`; per-project pending
 bytes come from `usageOf(id)`, since each workspace's pending log lives in its own worker.
 
+## The framework adapters
+
+Recipes 5–7 are deliberately **the same task in three spellings**: render the working state, record an edit, show an
+unsynced indicator, and push. The adapters are symmetric by design — one context provider plus four bindings
+(`workspace`, `projects`, `presence`, `versionEvents`) — so reading one recipe teaches you all three.
+
+What differs is only how each framework spells reactivity:
+
+| | Provide the client | Bind a workspace | Read a value |
+|---|---|---|---|
+| React | `<VellumProvider client>` | `useWorkspace(facade)` | destructured plain values |
+| Svelte | `setVellumClient(client)` | `workspaceStore(facade)` | `$workspace.hasPending` |
+| Vue | `provideVellumClient(client)` | `useWorkspace(facade)` | `hasPending.value` (unwrapped in templates) |
+
+Each binding owns the same contract: reactive reads (`project` / `pending` / `hasPending` / `baseVersion` / `busy` /
+`error`) and the SDK verbs (`edit` / `update` / `commit` / `commitWithRebase` / `sync` / `refresh`), each of which
+refreshes the reads when it settles. You never call `refresh` by hand except from a version-event handler after a
+*remote* commit.
+
+## 5 · React
+
+`useWorkspace` returns plain values, so a component reads them directly. `busy` gates the controls while a verb is in
+flight; `hasPending` drives the offline-first affordance.
+
+<!-- recipe: react-editor -->
+```tsx
+export function DocumentEditor({ workspace }: { workspace: WorkspaceFacade }) {
+  const { project, hasPending, pending, busy, error, edit, commitWithRebase } = useWorkspace(workspace);
+
+  if (error) return <p role="alert">Could not reach the workspace.</p>;
+  if (!project) return <p>Opening…</p>;
+
+  return (
+    <>
+      <button disabled={busy} onClick={() => edit([{ op: "setAttribute", element: "doc", feature: "title", value: "renamed" }])}>
+        Rename
+      </button>
+
+      {/* `hasPending` is the offline-first affordance: work is safe locally, it just has not been pushed yet. */}
+      {hasPending && <span>{pending.length} unsynced edits</span>}
+
+      <button disabled={busy || !hasPending} onClick={() => commitWithRebase("from the editor")}>
+        Push
+      </button>
+    </>
+  );
+}
+```
+
+Provide the client once at the root with `<VellumProvider client={client}>`; `useProjects`, `usePresence` and
+`useVersionEvents` all read it from context and throw a named error if used outside the provider.
+
+## 6 · Svelte
+
+Svelte's adapter is a **store**, so the recipe is store usage — which is exactly what a component's `$workspace`
+auto-subscription compiles to. In a `.svelte` file you write `$workspace.hasPending` and the compiler writes the
+subscription and teardown for you.
+
+<!-- recipe: svelte-editor -->
+```ts
+const workspace = workspaceStore(facade);
+
+// In a .svelte component this is `$workspace` — the compiler writes this subscription for you.
+const stop = workspace.subscribe((state: WorkspaceState) => {
+  if (state.error) return render("Could not reach the workspace.");
+  if (!state.project) return render("Opening…");
+
+  // `hasPending` is the offline-first affordance: work is safe locally, it just has not been pushed yet.
+  render(state.hasPending ? `${state.pending.length} unsynced edits` : "All changes pushed");
+});
+
+const rename = () => workspace.edit([{ op: "setAttribute", element: "doc", feature: "title", value: "renamed" }]);
+const push = () => workspace.commitWithRebase("from the editor");
+```
+
+The store is lazy: it reads the working state when the first subscriber arrives and stops when the last one leaves, so
+an unmounted component costs nothing.
+
+## 7 · Vue
+
+Vue's adapter is a **composable** returning refs. This is the `<script setup>` half; refs unwrap in the template, so
+`<span v-if="hasPending">{{ status }}</span>` needs no `.value`.
+
+<!-- recipe: vue-editor -->
+```ts
+const { project, pending, hasPending, busy, error, edit, commitWithRebase } = useWorkspace(facade);
+
+// Refs unwrap in the template, so `<span v-if="hasPending">{{ status }}</span>` just works.
+const status = computed(() => {
+  if (error.value) return "Could not reach the workspace.";
+  if (!project.value) return "Opening…";
+  // `hasPending` is the offline-first affordance: work is safe locally, it just has not been pushed yet.
+  return hasPending.value ? `${pending.value.length} unsynced edits` : "All changes pushed";
+});
+
+const rename = () => edit([{ op: "setAttribute", element: "doc", feature: "title", value: "renamed" }]);
+const push = () => commitWithRebase("from the editor");
+```
+
+`useWorkspace` accepts a `MaybeRefOrGetter`, so passing a ref that swaps to a different workspace re-binds the
+composable rather than requiring you to tear it down.
+
 ## Adding a recipe
 
-1. Write it in [`cookbook/cookbook.ts`](../vellum-client-web/cookbook/cookbook.ts), wrapped in
-   `// #region <id>` … `// #endregion <id>`. Keep fixtures outside the region — the region is what a reader copies.
-2. Add a test in [`test/cookbook.test.ts`](../vellum-client-web/test/cookbook.test.ts) that actually runs it.
-3. Quote it here under `<!-- recipe: <id> -->` in a ```` ```ts ```` block.
+Recipes live in the package they exercise, each in a `cookbook/` directory beside `src/`:
 
-The guard checks both directions, so an un-quoted recipe and an orphaned block both fail. Run
-`npx vitest run test/cookbook.test.ts` in `vellum-client-web`.
+| Package | Source | Runs it |
+|---|---|---|
+| `vellum-client-web` | [`cookbook/cookbook.ts`](../vellum-client-web/cookbook/cookbook.ts) | [`test/cookbook.test.ts`](../vellum-client-web/test/cookbook.test.ts) |
+| `vellum-react-web` | [`cookbook/cookbook.tsx`](../vellum-react-web/cookbook/cookbook.tsx) | [`test/cookbook.test.tsx`](../vellum-react-web/test/cookbook.test.tsx) |
+| `vellum-svelte-web` | [`cookbook/cookbook.ts`](../vellum-svelte-web/cookbook/cookbook.ts) | [`test/cookbook.test.ts`](../vellum-svelte-web/test/cookbook.test.ts) |
+| `vellum-vue-web` | [`cookbook/cookbook.ts`](../vellum-vue-web/cookbook/cookbook.ts) | [`test/cookbook.test.ts`](../vellum-vue-web/test/cookbook.test.ts) |
+
+1. Write it in the right package's `cookbook/`, wrapped in `// #region <id>` … `// #endregion <id>`. Keep fixtures
+   outside the region — the region is what a reader copies.
+2. Add a test in that package that actually runs it.
+3. Quote it here under `<!-- recipe: <id> -->` in a fenced `ts` or `tsx` block.
+4. If the package is new, add its source path to `RECIPE_SOURCES` in `vellum-client-web/test/cookbook.test.ts`.
+
+The **drift guard is repo-wide** and lives in `vellum-client-web`: it reads every source above and this document, and
+checks them in both directions, so an un-quoted recipe and an orphaned block both fail. Each package still *runs* its
+own recipes in its own suite — the two halves answer different questions, and only executing the code can tell you it
+still works.
 
 ## See also
 
