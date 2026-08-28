@@ -109,6 +109,7 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 | [tenant-lifecycle.md](tenant-lifecycle.md) | Provision, suspend/resume, and deprovision tenants |
 | [governance.md](governance.md) | Audit WORM/retention, data residency, legal hold |
 | [supply-chain.md](supply-chain.md) | Release bill-of-materials, signatures, provenance |
+| [authentication-and-access-control.md](authentication-and-access-control.md) | Who a caller is and what they may touch — the auth providers, sessions, the permission model, and model-level ACLs |
 
 ### Design & reference
 
@@ -119,3 +120,5 @@ New here? Don't read the docs top to bottom — pick the reading path for what y
 | [adr/README.md](adr/README.md) | Architecture Decision Records — crossroads decisions and why one road was taken |
 | [diagrams/README.md](diagrams/README.md) | Every rendered diagram with its source `.mmd` and the spec section it appears in |
 | [adr/0015](adr/0015-vellum-in-the-browser-offline-first-spas.md) · [`vellum-client-web`](../vellum-client-web) | The offline-first **browser tier**: the J2CL-transpiled merge engine in a Web Worker, the framework adapters, the desktop host, and the example SPA |
+| [vellum-web-sdk-reference.md](vellum-web-sdk-reference.md) | API reference for the browser tier — the `@vellum/client` façade, its verbs, and the React/Vue/Svelte adapters |
+| [multi-user-demo.md](multi-user-demo.md) | Walkthrough: two clients against one server, seeing each other's edits, conflicts, and presence |

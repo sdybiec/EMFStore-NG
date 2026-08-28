@@ -569,6 +569,38 @@ uses to describe itself. The pattern across all four is worth stating plainly, a
 assertion about a set, and only a set comparison can check it.** Every other kind of guard checks the rows that
 are present. The next place to look is any other document whose opening line says *every*.
 
+### Following that lead: five index claims, and one of them was false
+
+The line above was a prediction, so it was worth cashing. Every Markdown document in the repository was scanned
+for an exhaustiveness claim in its opening lines — 137 documents, 29 with a claim — and the 29 sorted into two
+kinds. Most are **prose universals** ("every span's duration feeds a per-operation latency histogram"), which
+assert something about behaviour and are checked, where they are checked at all, by a test of that behaviour.
+Five are **enumeration claims**: a document asserting it lists a set that exists on disk.
+
+| Claim | Guarded before | State |
+|---|---|---|
+| `docs/published/README.md` — every page in the folder | yes | clean |
+| `docs/design/rendered/README.md` — every twin, no others | yes | clean |
+| `docs/design/README.md` — every note, or the sub-index | yes, as of the round above | clean |
+| `docs/design/vellum-rcp-index.md` — "every `vellum-rcp-*.md` … checked both ways" | **no** | clean, 14/14 |
+| `docs/README.md` — "the **full index** grouped by topic" | **no** | **wrong — 3 of 25 missing** |
+
+The documentation's own front page, the first thing a reader lands on, called itself the full index and omitted
+**`authentication-and-access-control.md`**, `vellum-web-sdk-reference.md` and `multi-user-demo.md`. Two of the
+three had exactly **one** inbound link anywhere in the repository — one edit from unreachable. The auth page is
+the one that stings: it is not an obscure note, and the docs map was the one place a reader would look for it.
+
+Two near-misses are worth recording as negatives. `docs/design/vellum-rcp-index.md` makes a claim *narrower*
+than the guard added above it — that index has to list every `vellum-rcp-*.md` itself, which a union across two
+indexes does not imply — so it was clean but unenforced, and the fault injection had to be built specifically to
+show the narrow row failing while the broad one passed. And `docs/config-reference.md`, which makes the
+strongest claim of all ("generated from `VellumConfigKeys.SCHEMA`"), turned out to be **properly guarded** by
+`ConfigTest.theCommittedReferenceMatchesTheGeneratedTable`, running rather than skipped.
+
+The five checks are now one table-driven rule rather than five methods, because five copies of a rule is the
+defect this ledger keeps recording in prose. **The claim a corpus makes about itself is a testable artefact, and
+the first place to look when a corpus has been audited by hand.**
+
 A `SpecNamesTest`-style guard over javadoc was considered and rejected. There are **1,544 type-shaped
 `{@code Name}` references** across the Java sources; 273 distinct names have no declaration here, and almost
 all are legitimate — enum constants (`CONFLICT`, `MERGED`, `ADMIN`), JDK and EMF types, `.ecore` EClasses like

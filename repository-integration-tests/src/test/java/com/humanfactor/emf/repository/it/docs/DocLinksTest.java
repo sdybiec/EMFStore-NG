@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -52,11 +53,12 @@ class DocLinksTest {
 
     private static final Pattern MD_LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
 
-    /** A link to a page in the same folder — no path, so a reference to another folder's page does not match. */
-    private static final Pattern LOCAL_PAGE = Pattern.compile("\\(([a-z0-9-]+\\.html)\\)");
-
-    /** A link to a note in the same folder. Same rule as {@link #LOCAL_PAGE}: no path means no other folder. */
-    private static final Pattern LOCAL_NOTE = Pattern.compile("\\(([a-z0-9][a-z0-9.-]*\\.md)\\)");
+    /**
+     * A link to a file in the same folder — no path, so a reference to another folder's file does not match, and
+     * a trailing {@code #anchor} is allowed because a row may point into a section.
+     */
+    private static final Pattern LOCAL_TARGET =
+            Pattern.compile("\\(([A-Za-z0-9][A-Za-z0-9._-]*\\.[a-z]{2,4})(?:#[^)\\s]*)?\\)");
 
     /** A block or line comment — where a citation lives. A path in a string literal is data, not a claim. */
     private static final Pattern COMMENT = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
@@ -99,83 +101,91 @@ class DocLinksTest {
     }
 
     /**
-     * {@code docs/published/} holds hand-authored HTML with no Markdown source, so its {@code README.md} is the
-     * only way in — a page missing from it is a page nobody finds.
+     * One document's claim to enumerate a directory: which files are members, and where they must be listed.
      *
-     * <p>The index was already guarded in one direction and not the other, which is the asymmetry this sweep
-     * keeps meeting. A row pointing at a deleted file fails {@link #everyRelativeLinkInTheDocsResolves} above;
-     * <b>a new page nobody indexed failed nothing</b> — dropping an unindexed HTML file into the folder passed
-     * every documentation guard silently. Checking that each present claim is true cannot find a missing one,
-     * so this enumerates the directory and subtracts, the way {@code RenderedTwinsTest} already does for the
-     * generated twins.
-     *
-     * <p>Only bare {@code (name.html)} links count. The README also references
-     * {@code ../design/vellum-plain-swt.html} from its superseded-URL table, which is a page in another folder
-     * and not this folder's to list.
+     * @param directory folder, relative to the repo root, whose contents the claim is about
+     * @param member    what counts as a member of the enumerated set
+     * @param indexes   the document(s) that between them must list every member — more than one where an index
+     *                  delegates a family to a sub-index instead of duplicating it
+     * @param floor     the smallest plausible member count, so a walk that silently shrinks fails loudly
+     * @param claim     the sentence in the document that this row holds to account
      */
-    @Test void thePublishedIndexListsExactlyThePagesInTheFolder() {
-        Path published = repoRoot().resolve("docs/published");
-        Set<String> onDisk = new TreeSet<>();
-        try (Stream<Path> files = Files.list(published)) {
-            files.map(p -> p.getFileName().toString())
-                    .filter(n -> n.endsWith(".html"))
-                    .forEach(onDisk::add);
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot list docs/published", e);
-        }
-        assertTrue(onDisk.size() >= 5, "expected the published documents, found " + onDisk.size());
+    private record IndexClaim(String directory, Predicate<String> member, List<String> indexes, int floor,
+                              String claim) { }
 
-        Set<String> linked = new TreeSet<>();
-        Matcher m = LOCAL_PAGE.matcher(read(published.resolve("README.md")));
-        while (m.find()) {
-            linked.add(m.group(1));
-        }
-        assertEquals(onDisk, linked,
-                "docs/published/README.md must list every page in the folder and no others. These files are "
-                        + "authored as HTML with no Markdown behind them, so this index is the only route to "
-                        + "them — an unlisted one is published and unreachable.");
-    }
+    private static final List<IndexClaim> INDEX_CLAIMS = List.of(
+            new IndexClaim("docs", md().and(not("README.md")), List.of("README.md"), 20,
+                    "docs/README.md: \"the map of the documentation … then the full index grouped by topic\""),
+            new IndexClaim("docs/design", md().and(not("README.md")),
+                    List.of("README.md", "vellum-rcp-index.md"), 40,
+                    "docs/design/README.md: \"every note in this directory is listed here or, for the Workbench "
+                            + "drill-downs, in vellum-rcp-index.md; checked both ways\""),
+            new IndexClaim("docs/design", md().and(n -> n.startsWith("vellum-rcp-")).and(not("vellum-rcp-index.md")),
+                    List.of("vellum-rcp-index.md"), 10,
+                    "docs/design/vellum-rcp-index.md: \"Every vellum-rcp-*.md note in this directory is listed "
+                            + "here, checked both ways\" — narrower than the claim above, and not implied by it"),
+            new IndexClaim("docs/published", n -> n.endsWith(".html"), List.of("README.md"), 5,
+                    "docs/published/README.md, the only route to pages that have no Markdown source"),
+            new IndexClaim("docs/diagrams", n -> n.endsWith(".svg"), List.of("README.md"), 30,
+                    "docs/README.md: \"[diagrams/README.md] Every rendered diagram with its source .mmd\""));
 
     /**
-     * {@code docs/design/README.md} opens by claiming to be a <em>live index</em> — "every note in this directory is
-     * listed here or, for the Workbench drill-downs, in {@code vellum-rcp-index.md}; checked both ways as of the audit
-     * sweep." That claim was true and enforced by nothing: "as of the audit sweep" is a date, not a mechanism.
+     * Every document that claims to enumerate a directory must actually enumerate it.
      *
-     * <p>This is the same asymmetry as {@link #thePublishedIndexListsExactlyThePagesInTheFolder} above, one directory
-     * over. A row pointing at a deleted note fails {@link #everyRelativeLinkInTheDocsResolves}; <b>a new note nobody
-     * indexed failed nothing</b>, so the index could only ever drift in the direction of being incomplete — the
-     * direction a reader cannot detect, because an index gives no sign of what it omits.
+     * <p>This is the one lesson the audit sweep reached from four directions, and it is worth stating as a rule
+     * rather than as five tests. <b>A document that claims to be exhaustive is making an assertion about a set,
+     * and only a set comparison can check it.</b> Every other guard here checks the rows that are <em>present</em>:
+     * a row pointing at a deleted file fails {@link #everyRelativeLinkInTheDocsResolves}, so an index can only ever
+     * drift in the one direction a reader cannot detect — toward being incomplete, because a list gives no sign of
+     * what it omits.
      *
-     * <p>Two indexes count as listing a note, because the README delegates one family to a sub-index rather than
-     * duplicating it. Only bare {@code (name.md)} links are collected: a reference out of the folder carries a path
-     * ({@code ../adr/…}) and is not this index's to list.
+     * <p>Two of these five were guarded when this test was written, one was clean but unguarded, one made a claim
+     * narrower than the guard above it, and <b>one was wrong</b>: {@code docs/README.md} called itself the full
+     * index while omitting three of its twenty-five documents, {@code authentication-and-access-control.md} among
+     * them. Two of the three had exactly one inbound link anywhere in the repository.
+     *
+     * <p>Only bare {@code (name.ext)} links count and only members are collected, so a reference out of the folder
+     * ({@code ../adr/…}) or to a non-member ({@code rubric.schema.json}) is not this index's to list.
      */
-    @Test void theDesignIndexListsExactlyTheNotesInTheFolder() {
-        Path design = repoRoot().resolve("docs/design");
-        Set<String> onDisk = new TreeSet<>();
-        try (Stream<Path> files = Files.list(design)) {
-            files.map(p -> p.getFileName().toString())
-                    .filter(n -> n.endsWith(".md"))
-                    .filter(n -> !n.equals("README.md"))  // the index does not list itself
-                    .forEach(onDisk::add);
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot list docs/design", e);
-        }
-        assertTrue(onDisk.size() >= 40, "expected the design notes, found " + onDisk.size()
-                + ". If the layout changed, widen this walk — a shrinking set makes this test pass on less.");
-
-        Set<String> listed = new TreeSet<>();
-        for (String index : List.of("README.md", "vellum-rcp-index.md")) {
-            Matcher m = LOCAL_NOTE.matcher(read(design.resolve(index)));
-            while (m.find()) {
-                listed.add(m.group(1));
+    @Test void everyIndexListsExactlyWhatItClaimsTo() {
+        for (IndexClaim c : INDEX_CLAIMS) {
+            Path dir = repoRoot().resolve(c.directory());
+            Set<String> onDisk = new TreeSet<>();
+            try (Stream<Path> files = Files.list(dir)) {
+                files.map(p -> p.getFileName().toString()).filter(c.member()).forEach(onDisk::add);
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot list " + c.directory(), e);
             }
+            assertTrue(onDisk.size() >= c.floor(),
+                    c.directory() + ": expected at least " + c.floor() + " members, found " + onDisk.size()
+                            + ". If the layout changed, widen this row — a shrinking set makes it pass on less.");
+
+            Set<String> listed = new TreeSet<>();
+            for (String index : c.indexes()) {
+                Matcher m = LOCAL_TARGET.matcher(read(dir.resolve(index)));
+                while (m.find()) {
+                    listed.add(m.group(1));
+                }
+            }
+            // Filter by membership, not by what is on disk: a row naming a member that no longer exists must
+            // survive to fail the comparison below. Filtering against onDisk would quietly discard exactly that.
+            listed.removeIf(n -> !c.member().test(n));
+            assertEquals(onDisk, listed,
+                    // Two rows can share a directory (the design folder is claimed whole, and its Workbench
+                    // family again by a sub-index), so the indexes must be named or the failure is ambiguous.
+                    c.indexes() + " in " + c.directory() + "/ must list every member and no others."
+                            + "\n  The claim being held to account — " + c.claim()
+                            + "\n  An unlisted file is written and unreachable, and nothing else notices: a reader "
+                            + "cannot detect an omission from a list.");
         }
-        listed.remove("README.md");
-        assertEquals(onDisk, listed,
-                "docs/design/README.md (with vellum-rcp-index.md for the Workbench drill-downs) must list every note "
-                        + "in the folder and no others. The README calls itself a live index and a reader trusts it "
-                        + "as one, so an unlisted note is written and unreachable.");
+    }
+
+    private static Predicate<String> md() {
+        return n -> n.endsWith(".md");
+    }
+
+    private static Predicate<String> not(String name) {
+        return n -> !n.equals(name);
     }
 
     /**
