@@ -1161,3 +1161,43 @@ There is no fix to make here beyond the three already made — the guard works, 
 file and offset. What is worth recording is the shape: this is a defect class that is *invisible to every check that
 reads source as text*, which is all of them except one. The lesson the ledger keeps re-learning in a new costume is
 that a guard's value is not how often it fires but whether anything else could have fired instead.
+
+## The verification tiers, and what each one is the only thing that catches
+
+This ledger has recorded findings for a long time without recording what was *run* to look for them. The numbers
+below are the state at the end of the session that added the starter template and the testing kit — a baseline a
+later run can be diffed against, which is the only thing a tally is good for.
+
+| Tier | Command | Result |
+| --- | --- | --- |
+| Maven reactor | `mvn -o -B test` | 2,482 tests · 0 failures · 0 errors · 30 skipped, over 558 test classes in 25 modules (18 produce surefire reports) |
+| Web packages | `npx vitest run` in each | 465 tests across 9 packages: client 301 · react 14 · svelte 16 · vue 16 · example-spa 24 · -svelte 19 · -vue 19 · create-app 24 · testkit 32 |
+| Starter template | `npm run verify` in `vellum-create-app` | 12/12 — three templates scaffold, build with the engine bundles emitted, typecheck, and pass their own starter tests |
+| Merge parity | five `parity/run-parity*.mjs` | 19/19 · 19/19 (+19/19 write-locked) · 19/19 (+38/38) · 19/19 · 18/18 |
+| Real browser | `e2e` WA · WB · WC | 19/19 · 16/16 · 4/4, in Chromium against a live `vellum-server` |
+| Soaks | WA `--soak` · WB · WC | 59/59 · 19/19 · 4/4 |
+| Tycho / RCP | `xvfb-run mvn -Ptycho … clean verify` | 76 tests · 0 failures over 39 classes in 17 modules; both products materialize |
+
+**The table is a baseline, not a quality claim.** Every number in it was green before the session's work existed
+too. What matters is the second column of a coverage map — what a tier is the *only* thing that can catch:
+
+- **`SourceIsTextTest`** — a raw control byte in source. Invisible to `tsc`, to vitest, and to both drift guards,
+  because all of them read source as text and a NUL is a legal character in a JS string.
+- **The parity gates** — the transpiled engine disagreeing with the Java goldens. Nothing on the TypeScript side
+  can see this; the goldens are the only authority for the merge algebra.
+- **WA/WB/WC** — the engine, the real browser storage and a live server disagreeing *together*. A unit test
+  substitutes at least one of the three by construction, so it cannot.
+- **The soaks** — a convergence failure that only appears at scale or under a seed nobody would write by hand.
+- **`create-vellum-app`'s `verify`** — a generated app that typechecks and builds and yet has no engine, because
+  `vite build` succeeds when the bundles are absent by design.
+- **Tycho** — an RCP bundle that resolves in the IDE and not in a product, or a SWTBot assertion that only fails in
+  a real workbench.
+
+**The empirical result from this session is lopsided, and worth stating rather than averaging away.** Two full-suite
+runs were made; **both failed on first execution, both on `SourceIsTextTest`, both on a raw NUL in source written
+minutes earlier** (see the entry above). Every browser-tier, soak and Tycho run confirmed no change. That is not
+evidence those tiers are low-value — the session's work was a scaffolder, a set of file templates and a test
+double, none of which the engine or the RCP tier loads, so they were regression checks and they held, which is
+what a regression check is for. It is evidence of something narrower and more useful: **the tier that finds
+something is the one whose subject you just touched**, and the discipline that pays is running the tiers that
+cover what changed *before* claiming the change is done — not running everything and reading the total.
