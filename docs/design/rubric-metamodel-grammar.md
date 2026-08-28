@@ -154,20 +154,44 @@ is present.
 "books":  { "ref": "Book", "containment": true, "many": true }
 ```
 
-Shared modifiers, with defaults chosen to match Vellum's operation model:
+Shared modifiers, with defaults chosen to match Vellum's operation model. **The *Applies to* column is enforced,
+not advisory** — see [the list-only modifiers](#the-list-only-modifiers-are-rejected-on-a-single-valued-feature)
+below:
 
 | Modifier | Applies to | Default | Meaning |
 |---|---|---|---|
 | `many` | both | `false` | single- vs multi-valued. Multi-valued **attributes** are legal (Vellum has `MultiAttributeOperation`) |
-| `ordered` | many | `true` | ordered ⇒ operations carry an index and a `move`; `false` ⇒ set semantics. Vellum's default is ordered, and JSON arrays are ordered — so the default needs no inversion |
-| `unique` | attribute | `false` | mirrors EMF's `EAttribute.isUnique()`: a **set** (no duplicate values) when `true`, a **bag** (the default) otherwise. Opts a many-valued attribute into the set-union semantics references always have — enforced at ingress (dedup), edit-time (skip the duplicate), validation (`duplicate-attribute`), and the merge (a redundant same-value add is dropped, mirroring reference uniqueness / finding #4). A reference is always unique, so this is an attribute-only knob |
+| `ordered` | **many only** | `true` | ordered ⇒ operations carry an index and a `move`; `false` ⇒ set semantics. Vellum's default is ordered, and JSON arrays are ordered — so the default needs no inversion |
+| `unique` | **many attribute only** | `false` | mirrors EMF's `EAttribute.isUnique()`: a **set** (no duplicate values) when `true`, a **bag** (the default) otherwise. Opts a many-valued attribute into the set-union semantics references always have — enforced at ingress (dedup), edit-time (skip the duplicate), validation (`duplicate-attribute`), and the merge (a redundant same-value add is dropped, mirroring reference uniqueness / finding #4). A reference is always unique, so this is an attribute-only knob |
 | `required` | both | `false` | lower bound ≥ 1 |
 | `bounds` | both | derived | `[lower, upper]`, `upper` an integer or `"*"`; overrides `many`/`required` when both are given |
 | `default` | attribute | none | value applied when the instance omits the feature |
 | `containment` | reference | `false` | a distinguished reference kind: one container per object. Nested/inlined in the instance |
 | `opposite` | reference | none | the feature name on the target class that is this reference's inverse (bidirectional) |
 | `id` | — | — | *class-level, see below* |
-| `conflict` | many | `"ordered"` | the per-feature conflict policy — see below |
+| `conflict` | **many only** | `"ordered"` | the per-feature conflict policy — see below |
+
+### The list-only modifiers are rejected on a single-valued feature
+
+`ordered`, `unique` and `conflict` each describe a **collection**. On a single-valued feature none of them has a
+meaning, and until the loader enforced it, all three were accepted and then silently discarded:
+
+| Modifier | Where it used to vanish |
+|---|---|
+| `conflict` | `RubricConflictPolicy` begins `if (!many) return;` |
+| `unique` | `RubricEditor` consults `Attribute.unique()` only on the many-valued add path; a single-valued set never reaches it |
+| `ordered` | ordering is a property of a sequence; the policy builder returns before reading it |
+
+A declaration that validates, parses and *does nothing* is the worst of the three possible outcomes, because the
+schema author has no way to discover their intent was dropped. `RubricParser` now rejects all three, naming the
+offending key. Rejecting is the fix rather than honouring any of them: "raise a conflict when two writers set this
+scalar differently" is already the default, and a last-writer-wins register belongs to the
+[`JoinMergePolicy`](join-merge-policy-seam.md) seam, not to a per-feature keyword the policy builder ignores.
+
+These are **loader** rules, not meta-schema ones. Expressing "only when `many`" in JSON Schema needs conditional
+keywords `rubric.schema.json` deliberately stays clear of, so they join the semantic rules it disclaims — and are
+pinned in `RubricSchemaConformanceTest`'s parser-only list, which also asserts the schema still *accepts* them, so
+the structural/semantic boundary cannot move silently in either direction.
 
 ## Identity
 
@@ -200,16 +224,10 @@ feature maps onto the existing seams; it is an open, extensible vocabulary, not 
 Declaring `keyed`/`join` *raises or resolves* and is always safe; declaring `unordered` *lowers* and is the schema
 author's responsibility to assert truthfully — the grammar surfaces that asymmetry as loudly as the seams do.
 
-**The three list modifiers — `ordered`, `unique`, `conflict` — are rejected on a single-valued feature.** Each
-describes a *collection*, and the table above already says so; each was nonetheless accepted and then silently
-discarded. `RubricConflictPolicy` begins `if (!many) return;`; `RubricEditor` consults `Attribute.unique()` only on
-the many-valued add path. A declaration that validates, parses and does nothing is the worst of the three possible
-outcomes, because the author has no way to find out their intent was dropped.
-
-A last-writer-wins register on a scalar belongs to the [`JoinMergePolicy`](join-merge-policy-seam.md) seam, not to
-a keyword the policy builder ignores. All three are enforced by the loader rather than the meta-schema: "only when
-`many`" needs conditional JSON Schema keywords the meta-schema deliberately stays clear of, so they join the
-semantic rules the schema disclaims.
+`conflict` is one of the three **list-only** modifiers, and like `ordered` and `unique` it is rejected outright on
+a single-valued feature rather than accepted and ignored — see
+[The list-only modifiers](#the-list-only-modifiers-are-rejected-on-a-single-valued-feature) for why, and for what
+to reach for instead.
 
 ### Where the grammar's two statements of itself had drifted
 
