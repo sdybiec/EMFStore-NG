@@ -1,23 +1,21 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { BUNDLE_DIR } from "./engine-bundle-dir.mjs";
 import { ENGINE_BUNDLE_URLS } from "./src/engine-bundles.js";
 
 /**
  * Bridges the Maven-built J2CL merge-core engine into the SPA (ADR 0015 phase 2/4). The transpiled engine is three
  * `goog` bundle scripts under `vellum-engine-mergecore/target/…` (a bootstrap, the JRE, and the app), produced by
- * `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` and git-ignored. This plugin locates them, orders
- * them (bootstrap → jre → app — the `importScripts` load order the worker needs), and exposes them at stable URLs:
- * served from memory in `vite dev`, and copied into `dist/engine/` on `vite build`. The app loads them from the shared
+ * `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` and git-ignored. This plugin locates them under the
+ * `BUNDLE_DIR` its sibling module names — the one thing that differs between an app in this checkout and one
+ * `create-vellum-app` generates, which is why it lives in its own module and this file does not — orders them
+ * (bootstrap → jre → app, the `importScripts` load order the worker needs), and exposes them at stable URLs: served
+ * from memory in `vite dev`, and copied into `dist/engine/` on `vite build`. The app loads them from the shared
  * `ENGINE_BUNDLE_URLS` (in `src/engine-bundles.ts`, browser-safe so the app can import it without this Node code).
  *
  * If the target directory is absent the plugin logs a hint and serves nothing — the SPA still builds and runs
  * read-only; the offline editor reports the engine as unavailable rather than the build failing.
  */
-
-const BUNDLE_DIR = fileURLToPath(
-  new URL("../vellum-engine-mergecore/target/vellum-engine-mergecore-0.1.0-SNAPSHOT/", import.meta.url),
-);
 
 /** Load-order rank for a transpiled bundle filename: bootstrap first, then the JRE, then the app. */
 function rank(f) {

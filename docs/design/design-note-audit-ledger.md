@@ -1069,3 +1069,38 @@ tokenization, self-labelled sketches, diagram classes, upstream references, and 
 name-index triage is a reading list whose precision falls to zero exactly as the real findings run out** — the
 last flags cost the most to check and yield nothing, which is the point at which to stop running it rather than
 to keep chasing.
+
+## The starter template: a copy that cannot be checked by reading
+
+`create-vellum-app` generates an app whose hard part is copied — the classic Web Worker, the Vite plugin that
+locates and orders the transpiled J2CL bundles, the hook that owns the worker's lifecycle. A copy is a documentation
+problem wearing different clothes: it is correct on the day it is made, and there is no reason it stays correct.
+So it gets the cookbook's treatment — the copies are byte-identical to the example apps' and a test compares them —
+with two things learned in the making that the cookbook's guard did not have to face.
+
+**A shared-file guard is only as strong as its exclusion list, and the exclusion list is invisible.** The guard
+compares six files. It cannot compare the seventh, `engine-bundle-dir.mjs`, because that one genuinely differs per
+checkout — and nothing about a passing run tells you whether the exclusion is honest or whether someone quietly
+moved a file out of the compared set to make a failure go away. The remedy is the ledger's own step 8, applied to
+the negative space: a second test asserts that the excluded file *does* differ, and that it is absent from the
+shared table. An exclusion that has stopped being necessary now fails, instead of silently shrinking what is
+guarded.
+
+Making that exclusion small enough to state was itself a change to the code being documented. The bundle directory
+was originally three lines inside the 60-line plugin, so "identical apart from the path" could only have been
+checked by diffing modulo a regex — the kind of comparison that is one bad edit away from proving nothing. Moving
+the constant into its own five-line module made the plugin byte-identical everywhere and reduced the exception to a
+file. **When a guard is hard to state, that is usually a fact about the code's factoring, not about the guard.**
+
+**And the guard the text cannot give you: `vite build` succeeds with the engine missing.** The plugin's designed
+behaviour when the bundles are absent is to log a hint and emit nothing, so the app still builds and runs
+read-only — which means a scaffolded app can build green while the thing the template exists to wire up is not
+there at all. Its exit code is not evidence. So `npm run verify` asserts the three bundle files appear in the build
+output, and that check was confirmed by pointing the template's bundle directory at a nonexistent path: `vite
+build` passed, the bundle assertion failed. Fault injection in both directions, on a check whose whole value is
+that it disagrees with the exit code beside it.
+
+That is also why the build lives in `npm run verify` and not in `npm test`. It needs the example apps' installed
+`node_modules` and the Maven-built bundle, and the tempting shape — `it.skipIf(...)` — would report a green suite
+for a starter nobody had built. It fails loudly when its prerequisites are missing instead, on the same principle
+as the parity gates: a check that can quietly not run is worse than one that is not there, because it is counted.

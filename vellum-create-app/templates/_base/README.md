@@ -1,0 +1,59 @@
+# __APP_TITLE__
+
+An offline-first [Vellum](https://github.com/sdybiec/emfstore-ng) SPA, scaffolded by `create-vellum-app` for
+**__FRAMEWORK__**. It signs in to a Vellum server, lists the projects you can read, opens one into a local workspace
+backed by the browser's own storage, lets you edit it with the network off, and pushes your work back with the
+commit-first `commitWithRebase` loop.
+
+## Run it
+
+```sh
+npm install
+npm run dev     # http://localhost:5173
+npm test        # the starter tests
+npm run build   # a production bundle in dist/
+```
+
+`npm run dev` prints a warning if the offline engine is missing (see below). Everything except editing still works
+without it — connect, browse, read.
+
+## The offline engine
+
+Editing runs Vellum's real merge engine in your browser: the Java merge core, transpiled to JavaScript with J2CL and
+run inside a Web Worker. That bundle is a build artifact of the Vellum checkout, not an npm package, so it has to be
+built once:
+
+```sh
+cd <your vellum checkout>
+mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package -DskipTests
+```
+
+`engine-bundle-dir.mjs` points at the output directory of the checkout this app was generated from. If you move
+either one, that file is the single line to fix.
+
+Three files carry the wiring, and they are copied verbatim from Vellum's own example apps — a drift test in the
+Vellum repository fails if they diverge, so they are safe to leave alone:
+
+| File | What it does |
+| --- | --- |
+| `vite-plugin-vellum-engine.mjs` | Finds the three transpiled bundles, orders them, and serves them at stable URLs (in dev; copies them into `dist/engine/` on build). |
+| `src/engine.worker.ts` | The classic Web Worker that `importScripts` those bundles and runs the engine. |
+| `src/engine-bundles.ts` | The bundle URLs, shared by the plugin and the app. |
+
+`worker.format: "iife"` in `vite.config.ts` is what keeps the worker *classic* — a module worker cannot
+`importScripts`, and the failure is a runtime error rather than a build error, so leave that setting alone too.
+
+## Dependencies
+
+`@vellum/client` and the framework adapter resolve through `file:` paths into the Vellum checkout this app was
+generated from — they are not published to a registry. When they are, replace the two `file:` specs in
+`package.json` with version ranges and nothing else changes.
+
+## Where to go next
+
+- **`docs/vellum-web-cookbook.md`** in the Vellum checkout — task-shaped recipes (connect, edit offline, resolve a
+  conflict, manage local state), each one a compiled, executed snippet rather than prose.
+- **`vellum-example-spa*/`** — the full example apps this starter is a reduction of: server catalog, project
+  structure, version history, live presence, auto-update, storage administration, and a dev-mode Sync Trace panel.
+- **`DiagnosticsRecorder`** in `@vellum/client` — wrap your `fetch` with `recordingFetch` and your worker RPC with
+  `recordingRpc` to get a timed trace whose correlation ids join to the server's log.

@@ -72,7 +72,9 @@ npm --prefix vellum-client-web test           # vitest
 
 Each adapter / app is its own package — `npm install && npm test` in its directory: `@vellum/react` ·
 `@vellum/svelte` · `@vellum/vue` (framework bindings) · `@vellum/desktop` (the loopback-sidecar desktop host) ·
-`vellum-example-spa` (the reference SPA). The **`web-ci`** workflow runs every package's typecheck + vitest on a PR;
+`vellum-example-spa` (the reference SPA, with Svelte and Vue ports beside it) · `create-vellum-app` (the starter
+template — `npm test` for its drift guards, `npm run verify` to scaffold, build and test all three templates for
+real). The **`web-ci`** workflow runs every package's typecheck + vitest on a PR;
 the opt-in real-browser + live-server exercises (a JDK + the transpiled engine + real Chromium) live in
 [`vellum-client-web/e2e`](vellum-client-web/e2e). The transpiled merge-core bundle is a Maven build
 (`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package`).
@@ -156,7 +158,8 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `vellum-client-web` (`@vellum/client`) — the TypeScript SDK: the `repository-core` merge engine **transpiled to JS (J2CL)** and driven in a **Web Worker** over IndexedDB / OPFS stores (durable pending log + snapshot), a `fetch` `RepositoryEndpoint` (buffered **and** NDJSON streaming commit, idempotent commit tokens), realtime consumption (**version-event SSE auto-update** + presence), a service-worker read cache, and the typed `WorkspaceFacade` — the whole `WorkspaceSdk` verb surface (share / checkout / edit / commit / **commit-first `commitWithRebase`** / update / merge / history / dir) offline
 - `vellum-react-web` · `vellum-svelte-web` · `vellum-vue-web` (`@vellum/react` · `@vellum/svelte` · `@vellum/vue`) — framework bindings: reactive projects / presence / version-events + the offline-editing binding (`useWorkspace` / `workspaceStore`)
 - `vellum-desktop` (`@vellum/desktop`) — the **web-tech desktop host** (Option D): runs the real Java server as a loopback sidecar serving the SPA same-origin (`VELLUM_UI_DIR`), with a jlink-JRE `electron-builder` packaging recipe
-- `vellum-example-spa` (`@vellum/example-rubric-spa`) — a Rubric-driven reference SPA over the adapters + the offline engine
+- `vellum-example-spa` · `vellum-example-spa-svelte` · `vellum-example-spa-vue` — the same Rubric-driven reference SPA in each framework, over the adapters + the offline engine
+- `vellum-create-app` (`create-vellum-app`) — the **starter template**: scaffolds a working offline-first SPA in React / Svelte / Vue, with the classic engine worker and its Vite bundle plugin copied verbatim from the example apps and drift-guarded against them
 
 ## The worked tutorial
 

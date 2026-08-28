@@ -20,6 +20,20 @@ surface. Start here; go there for the full signature of anything you meet.
 | 6 | [Svelte](#6--svelte) | …in Svelte? |
 | 7 | [Vue](#7--vue) | …in Vue? |
 
+## Starting from scratch
+
+If you have no app yet, generate one rather than assembling it from the recipes below:
+
+```sh
+node vellum-create-app/bin/create-vellum-app.mjs my-notes --framework react   # or svelte, vue
+cd my-notes && npm install && npm run dev
+```
+
+[`create-vellum-app`](../vellum-create-app/README.md) writes a small working app — connect, pick a project, edit
+offline, commit — with the part that is genuinely awkward already wired: the classic Web Worker that runs the
+J2CL-transpiled engine, and the Vite plugin that serves its bundles. Those files are byte-identical to the example
+apps' and drift-guarded against them. The recipes below are then how you extend it.
+
 ## What these recipes run against
 
 The code in each block is what your app writes: the real `VellumClient`, `WorkspaceFacade` and `WorkspaceAdmin`, over
@@ -447,6 +461,8 @@ still works.
 
 ## See also
 
+- [`create-vellum-app`](../vellum-create-app/README.md) — the starter template: a working React / Svelte / Vue app
+  with the engine worker already wired.
 - [Vellum Web SDK — reference](vellum-web-sdk-reference.md) — every surface, by API.
 - [The Vellum cookbook](design/vellum-sdk-cookbook.md) — the same discipline for the Java/desktop SDK.
 - [The offline client design note](design/vellum-offline-client.md) — how the engine, stores and seams fit together.

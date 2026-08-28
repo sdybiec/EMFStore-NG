@@ -1,0 +1,22 @@
+{
+  "name": "create-vellum-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scaffolds an offline-first Vellum SPA (React, Svelte or Vue) with the engine worker already wired.",
+  "type": "module",
+  "bin": {
+    "create-vellum-app": "bin/create-vellum-app.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "vitest": "^2.0.5"
+  }
+}

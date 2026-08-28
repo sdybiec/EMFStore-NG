@@ -2,7 +2,7 @@
 #
 # The Java reactor is built and tested in CI by the `supply-chain` workflow (`mvn verify`), but the whole
 # web/TypeScript tier — the offline-first `@vellum/client`, the React/Svelte/Vue framework adapters, the
-# `@vellum/desktop` sidecar host, and the example SPA — had no CI at all. This workflow is that gate: it
+# `@vellum/desktop` sidecar host, the example SPAs, and the `create-vellum-app` starter template — had no CI at all. This workflow is that gate: it
 # typechecks and runs the vitest suites for every web package on a PR (and on a push to the default branch),
 # so a regression in the browser tier fails a check instead of only a developer's local run.
 #
@@ -50,6 +50,9 @@ jobs:
             vellum-vue-web/package-lock.json
             vellum-desktop/package-lock.json
             vellum-example-spa/package-lock.json
+            vellum-example-spa-svelte/package-lock.json
+            vellum-example-spa-vue/package-lock.json
+            vellum-create-app/package-lock.json
 
       # @vellum/client is the base package every other one links to via a `file:` dependency, and its exports
       # resolve to dist/ — so it must be installed AND built before any consumer installs or tests.
@@ -91,3 +94,24 @@ jobs:
           npm --prefix vellum-example-spa ci
           npm --prefix vellum-example-spa run typecheck
           npm --prefix vellum-example-spa test
+
+      - name: '@vellum/example-rubric-spa-svelte — install, typecheck, test'
+        run: |
+          npm --prefix vellum-example-spa-svelte ci
+          npm --prefix vellum-example-spa-svelte run typecheck
+          npm --prefix vellum-example-spa-svelte test
+
+      - name: '@vellum/example-rubric-spa-vue — install, typecheck, test'
+        run: |
+          npm --prefix vellum-example-spa-vue ci
+          npm --prefix vellum-example-spa-vue run typecheck
+          npm --prefix vellum-example-spa-vue test
+
+      # The starter template. `npm test` is the drift guards and the scaffolder's contract, which need nothing but
+      # this checkout. Its `npm run verify` — which scaffolds all three templates and really builds them — is NOT run
+      # here: it needs the example apps' installed node_modules and the Maven-built J2CL bundle, both of which put it
+      # in the same class as the e2e exercises this workflow deliberately leaves out.
+      - name: 'create-vellum-app — install, test (drift guards)'
+        run: |
+          npm --prefix vellum-create-app ci
+          npm --prefix vellum-create-app test
