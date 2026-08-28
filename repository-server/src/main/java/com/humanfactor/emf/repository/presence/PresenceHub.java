@@ -78,6 +78,25 @@ public final class PresenceHub {
     // project → (origin + NUL + username) → remote peer relayed from a peer node
     private final Map<String, Map<String, RemotePeer>> remoteByProject = new ConcurrentHashMap<>();
 
+    /**
+     * One lock per project, guarding <b>compute-and-deliver</b> of a snapshot as a single step.
+     *
+     * <p>A snapshot is <em>absolute</em> — the client applies it with {@code PresenceRegistry.replace}, so a snapshot
+     * delivered out of order does not merely arrive late, it <b>undoes</b> a newer one and nothing re-sends. Without
+     * this lock two threads race: a local announce (a Jetty socket thread) and the relayed announce of a peer on
+     * another node (the relay thread) each compute a view and then deliver it, and the interleaving
+     * compute&nbsp;A → compute&nbsp;B → deliver&nbsp;B → deliver&nbsp;A leaves every connection holding A's older
+     * view permanently. Observed as {@code [] → [ana, bob] → [ana]} in the client's snapshot history, in both
+     * directions, and load-dependent because load widens the window.
+     *
+     * <p>Held across {@code sink.present}, which the {@link Sink} contract already requires to be non-blocking.
+     */
+    private final Map<String, Object> broadcastLocks = new ConcurrentHashMap<>();
+
+    private Object broadcastLock(String projectId) {
+        return broadcastLocks.computeIfAbsent(projectId, k -> new Object());
+    }
+
     /** A single-node hub expiring a silent connection after 30&nbsp;s, on the wall clock. */
     public PresenceHub() {
         this(Duration.ofSeconds(30), System::currentTimeMillis);
@@ -111,7 +130,9 @@ public final class PresenceHub {
         Objects.requireNonNull(sink, "sink");
         Connection connection = new Connection(username, sink, clock.getAsLong());
         byProject.computeIfAbsent(projectId, k -> new ConcurrentHashMap<>()).put(connectionId, connection);
-        sink.present(snapshot(projectId)); // hand the newcomer the current view
+        synchronized (broadcastLock(projectId)) {
+            sink.present(snapshot(projectId)); // hand the newcomer the current view, ordered against any broadcast
+        }
         return new Registration(projectId, connectionId, connection);
     }
 
@@ -174,13 +195,15 @@ public final class PresenceHub {
     }
 
     private void broadcast(String projectId) {
-        List<PresencePeer> snapshot = snapshot(projectId);
-        Map<String, Connection> conns = byProject.get(projectId);
-        if (conns == null) {
-            return;
-        }
-        for (Connection c : conns.values()) {
-            c.sink.present(snapshot); // non-blocking by contract; the endpoint bounds/drops on its side
+        synchronized (broadcastLock(projectId)) {
+            List<PresencePeer> snapshot = snapshot(projectId);
+            Map<String, Connection> conns = byProject.get(projectId);
+            if (conns == null) {
+                return;
+            }
+            for (Connection c : conns.values()) {
+                c.sink.present(snapshot); // non-blocking by contract; the endpoint bounds/drops on its side
+            }
         }
     }
 

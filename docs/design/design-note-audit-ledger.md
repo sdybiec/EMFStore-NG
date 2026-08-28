@@ -661,9 +661,12 @@ once in a new one. Caught and deduped before commit. Worth the line because it i
 (*a quantity stated twice will eventually disagree with itself*) committed by the person writing the section about
 enforcing consistency, in the document that now documents the fix.
 
-## Owed: three intermittently-failing notification tests
+## Resolved: the presence flake was a lost update, not a timing problem — one owed test remains
 
-Not a documentation defect, and not fixed here — recorded because this ledger's job is to track what is owed,
+**Two of the three are fixed** (2026-08-28); the reasoning is below, and it vindicates the decision not to
+lengthen the timeout. What is still owed is `EditSessionPushTest`, whose signature is different in kind.
+
+Not a documentation defect, and not fixed when first recorded — kept because this ledger's job is to track what is owed,
 and while auditing the API contracts the full-module suite failed three times in five runs:
 
 | Test | Symptom |
@@ -674,7 +677,31 @@ and while auditing the API contracts the full-module suite failed three times in
 
 All three pass in isolation — 5/5, 3/3 and 6/6 — and fail only under the whole module.
 
-**The third one narrows the diagnosis.** It carries the *identical* assertion message to the first,
+### What it actually was
+
+The third row's identical signature was the lead, and following it found a **server defect, not a slow await**.
+Instrumenting the client to record every snapshot it received produced this, reproducibly, under CPU load:
+
+```
+[] → [ana, bob] → [ana]
+```
+
+The correct view arrived, and a **stale one landed 1–21 ms later**. A presence snapshot is *absolute* — the client
+applies it with `PresenceRegistry.replace` — so an out-of-order delivery does not arrive late, it **undoes** the
+newer view, and nothing re-sends. The await then spun out its remaining ten seconds for nothing.
+
+`PresenceHub.broadcast` computed a snapshot and then fanned it out **with no lock**. A local announce (a Jetty
+socket thread) and a peer's relayed announce (the relay thread) interleaved as *compute A → compute B → deliver B
+→ deliver A*. Fixed by making compute-and-deliver one critical section per project, which is sound here because
+the `Sink` contract already forbids blocking. Under the identical CPU load that produced **6 failures in 14 runs**,
+the fixed hub ran **14/14**; `PresenceHubSnapshotOrderingTest` now pins the invariant in-process, and removing the
+lock makes it fail with the very same history.
+
+**The lesson is the one this ledger keeps relearning.** "The await was too short" was a guess, and it was wrong:
+no timeout would have helped, because the state had already gone backwards. The entry below was right to record
+the symptom and refuse the plausible fix. It also called the shape correctly in advance —
+
+**The third one narrowed the diagnosis.** It carries the *identical* assertion message to the first,
 `expected [ana, bob] but saw [ana]`, on a different path (cross-node relay rather than a single endpoint). Two
 tests failing the same way on two paths is not two timing accidents: it points at one thing — the await for a
 *second* peer's arrival — rather than at three separate under-tuned waits. Whoever picks this up should start
@@ -685,8 +712,10 @@ The `EditSessionPush` case is the more interesting of the two: an *extra* event 
 where the contract may only be ordered, which is an assertion bug rather than a timing one.
 
 Left as owed rather than papered over with a longer timeout, because "the await was too short" is a guess and
-these are the tests standing between a notification regression and production. Whoever picks this up should
-decide, per test, whether the assertion or the wait is wrong — they look like different answers.
+these are the tests standing between a notification regression and production. Whoever picks up the remaining row should
+decide whether the assertion or the wait is wrong — for `EditSessionPushTest` the symptom is an *extra* event
+(`[REMOTE_ADVANCED, UPDATED]` where `[UPDATED]` was expected), which points at an over-exact assertion rather than
+at the lost-update defect fixed above.
 
 ## The module READMEs
 
