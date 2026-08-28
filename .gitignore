@@ -24,3 +24,8 @@ target/
 
 # SWTBot captures failure screenshots here
 repository-rcp/com.vellum.workbench.tests/screenshots/
+
+# Tycho writes a flattened "consumer" POM beside each bundle's own pom.xml (outside target/, so `target/`
+# above does not cover it). Generated on every `-Ptycho` build from the pom it sits next to — build output,
+# not source.
+.tycho-consumer-pom.xml
