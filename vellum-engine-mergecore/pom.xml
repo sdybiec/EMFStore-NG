@@ -175,14 +175,29 @@
         3. Transpile the self-contained set to a JS bundle.
 
         NOTE — do not add a maven-clean-plugin execution here to clear `target/${project.build.finalName}` first.
-        That was tried (and reverted): the j2cl plugin's incremental cache records the bundle step as done, so
-        deleting its output behind its back makes the *next* `package` fail with a bare
-        `Build failed, check log for failures` and no way back except a full `clean`. Demonstrated by A/B — with the
-        execution suppressed a warm re-`package` succeeds and re-emits three bundles; with it firing the same
-        command fails. The stale-bundle accumulation it was meant to prevent (a content-hashed name changes when
-        sources change, leaving the old file beside the new) is caught instead by `selectBundles` in
-        `parity/load-bundle.mjs`, which refuses anything but exactly one bundle per role and names the remedy:
-        `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package`.
+        That was tried and reverted. What is established: with the execution firing, a warm re-`package` failed
+        every time; with it suppressed, the same command succeeded and re-emitted three bundles. That A/B is why
+        the execution is gone, and it is the whole of what was proven.
+
+        What is NOT established is a root cause, and an earlier version of this comment overstated one. The bare
+        `Build failed, check log for failures` — no file, no line, no diagnostic — has since been seen **with the
+        execution already removed**, immediately after a full reactor build. From a manually emptied `target`,
+        `package` three times running succeeds, and `package` → module `test` → `package` succeeds, so the plugin
+        is idempotent under every sequence that could be constructed on demand; the failure has not been
+        reproduced deliberately. Resource pressure during the forked transpile is the standing suspicion (the
+        plugin runs with an 8 GB `NODE_OPTIONS` max-old-space-size) but it is a hypothesis, not a finding. Tracked
+        as owed in `docs/design/design-note-audit-ledger.md`.
+
+        (That flag is spelled without its leading dashes on purpose: an XML comment may not contain a double
+        hyphen, and writing it verbatim here made the POM unparseable.)
+
+        The failure is transient and a nuisance rather than a blocker: it leaves the previously built bundles in
+        place, and **re-running the same command clears it** (three failures so far, each followed by three
+        consecutive successes with nothing else changed). A full `clean package` also works but is not needed.
+        The stale-bundle accumulation the execution was meant to prevent (a
+        content-hashed name changes when sources change, leaving the old file beside the new) is caught instead by
+        `selectBundles` in `parity/load-bundle.mjs`, which refuses anything but exactly one bundle per role and
+        names that same remedy: `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package`.
       -->
       <plugin>
         <groupId>${j2cl.maven.plugin.group}</groupId>

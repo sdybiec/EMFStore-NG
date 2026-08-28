@@ -756,6 +756,65 @@ runs 17/17 across three consecutive rounds.
 shape a few lines above, and is safe: it has a single session, so no peer exists to hint it. Enumerating the
 pattern and subtracting is cheaper than waiting for the second one to flake.
 
+## Owed: the j2cl bundle build fails intermittently, and the first diagnosis was wrong
+
+**Still owed** (2026-08-28). `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` sometimes fails with a
+bare `Build failed, check log for failures` — no file, no line, no diagnostic, even under `-X`. It is **transient**:
+the previously built bundles are left in place, and simply **running the same command again clears it** — three
+sightings so far, each followed by three consecutive successes with nothing else changed. So it is a nuisance rather
+than a blocker; it matters because the whole browser tier (five parity runners, WA/WB/WC) loads those bundles, and
+because a build that fails one time in N with no diagnostic is exactly the kind of thing that gets mis-attributed.
+
+### What was concluded, and why that was too strong
+
+The first failure came while running the browser tier, and the cause looked settled. A `maven-clean-plugin`
+execution had been added days earlier to clear the transpile output before each build (`1762526`), and removing it
+made the failure go away. The A/B was clean and is still good: **with the execution firing a warm re-`package`
+failed every time; with it suppressed the same command succeeded and re-emitted three bundles.** The execution was
+reverted on that evidence, and the reasoning written into the pom — that clearing output the plugin's incremental
+cache believes it has already produced leaves the next build with nothing to emit — was recorded as the cause.
+
+Then the same failure appeared again **with the execution already gone**, immediately after a full reactor build.
+So the A/B established what to revert, and nothing more. There is a second path into the bad state, and it is not
+this one.
+
+Two intermediate diagnoses were also wrong, in the same direction each time:
+
+1. *"`process-classes` is in the `test` lifecycle, so `mvn test` deletes the output."* Half true — it does — but
+   moving the execution to `prepare-package` did not help, because the phase was never the mechanism.
+2. *"The plugin is non-idempotent on re-`package`."* Not reproducible: from a manually emptied `target`, `package`
+   three times running succeeds, and `package` → module `test` → `package` succeeds.
+
+### What is actually known
+
+- The failure has **never been reproduced deliberately**. Every constructed sequence passes.
+- It is transient, not sticky: an immediate retry of the identical command succeeds, every time so far.
+- The first two sightings followed a long, memory-heavy build, which made resource pressure the obvious
+  suspicion (the forked transpile runs with an 8&nbsp;GB Node heap cap). **The third did not** — it followed only
+  a short doc-guard run and a `validate` — so that hypothesis is weaker than it looked, and nothing has replaced
+  it. Two data points that fit a story and a third that does not is not a finding.
+- The plugin's silence is what makes this expensive. `-X` adds a full dependency dump and not one word about the
+  actual failure, so there is nothing to read; this is [the *tool that silently skips input*
+  problem](#the-finding-underneath-three-source-files-were-invisible-to-grep) in a different costume — a tool that
+  fails without saying why is as bad as one that skips without saying what.
+
+### The method note
+
+This is [step 10](#method)'s corollary earning its keep against me. A failure signature that **repeats** points at
+one mechanism — that inference held for the presence flake and fixed two rows at once. But the second appearance
+here had the *same* signature and a *different* cause, because the first fix removed one path into a state that
+has another. **A repeated signature bounds the number of mechanisms only while every instance is still
+unexplained**; once one is fixed, a recurrence is evidence *against* the explanation, not for it. The honest
+posture after a fix that "worked" is to keep watching the signature, not to close it.
+
+Whoever picks this up should start by making it happen on demand, because every diagnosis so far has come from
+reasoning about a failure that could not be re-run. It is transient and retry-clearable, so the cheap approach is
+a loop — `package` in a loop until it fails, capturing the plugin's own working directory and the machine's
+resource state at that moment — rather than another constructed sequence. A rate is the first thing worth
+knowing: one in fifty and one in five point at different mechanisms. Failing that, the plugin's silence is itself
+the tractable defect: making it say *anything* about which task failed would turn this from archaeology into a
+bug report.
+
 ## The module READMEs
 
 Sixteen READMEs sitting beside the code they describe. **Zero broken links, and every name flag was a browser,
