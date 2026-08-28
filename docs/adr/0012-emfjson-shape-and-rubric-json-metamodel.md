@@ -206,6 +206,25 @@ features is not yet evidence about how common the construct is.
 The 5 custom datatypes reduced without loss to `base` plus `pattern`/`format` (`decimal`, `date`, and three
 constrained strings, one with `format: "time"`).
 
+**One fact the grammar can state and the conversion got backwards.** `unique` has **inverted defaults** between the
+two systems: `EAttribute.isUnique()` defaults to `true` in EMF, while `MultiAttributeOperation.unique` defaults to
+`false` here — a bag unless declared otherwise, decided deliberately in
+[ADR 0013](0013-enforcing-the-rubric-grammar.md). The metamodel has 11 many-valued attributes and **not one declares
+`unique`**, so all 11 are sets in EMF and all 11 became bags in Rubric. The 59 places the file does write
+`unique="false"` are every one of them on a *single*-valued attribute, where the flag is inert — the only place EMF
+states uniqueness explicitly is the place it cannot matter, and every place it does matter rides the inverted default.
+
+This is observable, not theoretical: two users each adding `"mixed"` to `Regatta.genderCategories` converge on one
+occurrence through the EMF binding (which stamps the flag from `EAttribute.isUnique()`) and two through the Rubric
+binding. Same metamodel, same edit, different converged state. The grammar can already say the right thing; a faithful
+conversion must emit `unique: true` on every many-valued attribute the Ecore does not mark `unique="false"` — the flag
+cannot be passed through, it has to be inverted through EMF's default. Recorded here rather than fixed, because the
+converter is not a repository artifact; the requirement on any converter is.
+
+That makes three defects from this one key — the meta-schema rejecting what the parser accepted, the enforcement
+scoped to many-valued features while the loader accepted it on single-valued ones, and now the inverted default. A
+flag whose default differs between two systems that must agree is a standing hazard, not three coincidences.
+
 **One converter gap worth separating from a grammar gap.** The Texo package carries a sixth annotation —
 `id=true` on `IdentifiableInterface.dbId` — and that one Rubric *can* hold, as a class's `id` key. The generated
 document does not use it. That is a defect in the one-pass conversion, not in the grammar, and keeping the two
@@ -238,4 +257,5 @@ defect was caught earlier.
 - [ADR 0011](0011-headless-vellum-sdk.md) — the headless SDK and `ServiceLoader` metamodel-binding discovery.
 - Design note [emfjson-binding-seam.md](../design/emfjson-binding-seam.md) — the emfjson shape as a binding seam.
 - Design note [rubric-metamodel-grammar.md](../design/rubric-metamodel-grammar.md) — the Rubric grammar, meta-schema, and format tag.
+- Design note [rubric-emf-fidelity.md](../design/rubric-emf-fidelity.md) — the field evidence above in full, and the options for what (if anything) the grammar should do about it.
 - [emfjson-jackson](https://github.com/eclipse-emfcloud/emfjson-jackson) — the library whose emitted shape this family decouples.

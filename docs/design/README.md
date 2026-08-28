@@ -101,6 +101,17 @@ same six-point structural contract (identity, type, features, containment, order
   five seams with a repair-vs-reject posture per seam (lift/ingress repair, fail-fast edit guards, the pre-commit gate,
   and the opt-in incremental server trust boundary); see [vellum-sdk.md §5.4](vellum-sdk.md) and
   [ADR 0013](../adr/0013-enforcing-the-rubric-grammar.md).
+- **[rubric-emf-fidelity.md](rubric-emf-fidelity.md)** — *What a production Ecore loses in Rubric, and what to do
+  about it* (**analysis, not built**). The grammar above, measured against a metamodel nobody here wrote: two
+  production `.ecore` files (103 classes, 56 enums, **525 features**) plus the external package they inherit from.
+  Enumerates every Ecore construct the metamodel uses and where each landed — multiplicity, ordering, containment,
+  `eOpposite`, defaults, `eKeys` and identity all converted with no loss — then scores four options (grow the core
+  grammar / an extension bag / a layered EMF profile / converter-only) against two rules already in force: a
+  declaration must reach a seam, and *optional* is not the same as *backward-compatible*. Argues that `transient` is
+  misfiled under the grammar's *Behavioural Ecore* exclusion (the EMF binding already acts on it, so one metamodel
+  expressed two ways projects into two different graphs) and agrees with that exclusion on `EOperation`,
+  `changeable` and `derived`/`volatile`. Also records the `unique` **inverted-default** defect — EMF defaults a
+  many-valued attribute to a set, Rubric to a bag, so a converted metamodel silently changes merge behaviour.
 - **[emf-extlibrary-sample-app.md](emf-extlibrary-sample-app.md)** — *A sample EMF application over the Workspace SDK
   (Extended Library)* (**built** — `vellum-sdk-emf-sample`, all ten scenes running and asserted). Options and
   considerations, and the realized module, for a runnable sample that walks an EMF developer through
