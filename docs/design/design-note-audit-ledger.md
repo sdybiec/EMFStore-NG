@@ -1143,3 +1143,21 @@ One smaller thing, found by running it. The first version put the shared fixture
 imported them from `drift.test.ts` — which re-ran that file's top-level `workspaceContract(...)`, quietly doubling
 the contract suite to 22 tests where 6 were expected. The count was the only symptom, and only because it was read.
 **A test file imported by another test file runs twice**, and nothing fails when it does.
+
+### The same raw NUL, three times in two commits
+
+`SourceIsTextTest` has now caught a raw `0x00` in newly written source on three separate occasions this session:
+twice in `create-vellum-app`'s React template, once in the testkit's `opKey`. Every one was the same intent — a NUL
+separator in a template literal — and every one should have been the six-character escape `\u0000`, which compiles
+to the same character and leaves the file legible to grep, code search and every review tool.
+
+The testkit's occurrence is the instructive one, because the line above it read *"Written as the escape, never as a
+raw byte"*. **A comment asserting the property is not the property**, and nothing between the author and the commit
+disagreed: `tsc` accepts it, vitest runs it, the drift guards compare it against a source that has the same byte.
+Only a check that reads the file as bytes can see it, and this is the third time it has been the only thing that
+did.
+
+There is no fix to make here beyond the three already made — the guard works, catches it every time, and names the
+file and offset. What is worth recording is the shape: this is a defect class that is *invisible to every check that
+reads source as text*, which is all of them except one. The lesson the ledger keeps re-learning in a new costume is
+that a guard's value is not how often it fires but whether anything else could have fired instead.
