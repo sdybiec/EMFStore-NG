@@ -35,7 +35,18 @@ public final class RubricParser {
     private static final Pattern CONFLICT =
             Pattern.compile("^(ordered|unordered|keyed:[A-Za-z_][A-Za-z0-9_]*|join:[A-Za-z][A-Za-z0-9_-]*)$");
     private static final Set<String> WILDCARDS = Set.of("##any", "##other", "##local");
-    private static final Set<String> TOP_KEYS = Set.of("$grammar", "id", "name", "imports", "datatypes", "enums", "classes");
+    // The accepted key sets, named rather than inlined at each call site, so RubricSchemaConformanceTest can
+    // compare them to the meta-schema's declared properties as SETS. Enumerating both sides is the only way to
+    // catch a key one definition has and the other does not: a fixture-driven correspondence can only check the
+    // keys its fixtures happen to use, which is how `unique` sat in the parser and not in the schema.
+    static final Set<String> TOP_KEYS = Set.of("$grammar", "id", "name", "imports", "datatypes", "enums", "classes");
+    static final Set<String> DATATYPE_KEYS = Set.of("base", "pattern", "format");
+    static final Set<String> CLASS_KEYS = Set.of("abstract", "superTypes", "id", "features");
+    static final Set<String> ATTRIBUTE_KEYS =
+            Set.of("attr", "many", "ordered", "required", "unique", "bounds", "default", "conflict");
+    static final Set<String> REFERENCE_KEYS =
+            Set.of("ref", "containment", "many", "ordered", "required", "bounds", "opposite", "conflict");
+    static final Set<String> FEATURE_MAP_KEYS = Set.of("featureMap");
 
     private RubricParser() {
     }
@@ -90,7 +101,7 @@ public final class RubricParser {
         object(raw, "datatypes").forEach((n, def) -> {
             identifier(n, "datatype name");
             Map<String, Object> d = object(def, "datatypes." + n);
-            only(d, "datatypes." + n, "base", "pattern", "format");
+            only(d, "datatypes." + n, DATATYPE_KEYS);
             String base = requireNonEmptyString(d.get("base"), "datatypes." + n + ".base");
             if (!Rubric.BUILT_INS.contains(base)) {
                 throw new RubricException("datatypes." + n + ".base must be a built-in, was " + base);
@@ -148,7 +159,7 @@ public final class RubricParser {
         classes.forEach((n, def) -> {
             identifier(n, "class name");
             Map<String, Object> c = object(def, "classes." + n);
-            only(c, "classes." + n, "abstract", "superTypes", "id", "features");
+            only(c, "classes." + n, CLASS_KEYS);
             boolean isAbstract = bool(c.get("abstract"), "classes." + n + ".abstract");
             List<String> superTypes = typeRefList(c.get("superTypes"), "classes." + n + ".superTypes");
             String idFeature = c.get("id") == null ? null : identifier(String.valueOf(c.get("id")), "classes." + n + ".id");
@@ -178,21 +189,25 @@ public final class RubricParser {
             throw new RubricException(path + " must carry exactly one of attr / ref / featureMap");
         }
         if (hasAttr) {
-            only(f, path, "attr", "many", "ordered", "required", "unique", "bounds", "default", "conflict");
+            only(f, path, ATTRIBUTE_KEYS);
             int[] b = bounds(f, path);
+            boolean many = many(f, b);
+            requireManyForConflict(f, path, many);
             return new Attribute(name, typeRef(f.get("attr"), path + ".attr"),
-                    many(f, b), ordered(f), required(f, b), b[0], b[1],
+                    many, ordered(f), required(f, b), b[0], b[1],
                     bool(f.get("unique"), path + ".unique"), f.get("default"), conflict(f, path));
         }
         if (hasRef) {
-            only(f, path, "ref", "containment", "many", "ordered", "required", "bounds", "opposite", "conflict");
+            only(f, path, REFERENCE_KEYS);
             int[] b = bounds(f, path);
+            boolean many = many(f, b);
+            requireManyForConflict(f, path, many);
             String opposite = f.get("opposite") == null ? null
                     : identifier(String.valueOf(f.get("opposite")), path + ".opposite");
             return new Reference(name, typeRef(f.get("ref"), path + ".ref"), bool(f.get("containment"), path + ".containment"),
-                    many(f, b), ordered(f), required(f, b), b[0], b[1], opposite, conflict(f, path));
+                    many, ordered(f), required(f, b), b[0], b[1], opposite, conflict(f, path));
         }
-        only(f, path, "featureMap");
+        only(f, path, FEATURE_MAP_KEYS);
         Map<String, Object> members = object(f.get("featureMap"), path + ".featureMap");
         if (members.isEmpty()) {
             throw new RubricException(path + ".featureMap must have at least one member");
@@ -213,14 +228,14 @@ public final class RubricParser {
             throw new RubricException(path + " must carry exactly one of attr / ref / any");
         }
         if (a) {
-            only(m, path, "attr");
+            only(m, path, Set.of("attr"));
             return new Member.Attr(typeRef(m.get("attr"), path + ".attr"));
         }
         if (r) {
-            only(m, path, "ref", "containment");
+            only(m, path, Set.of("ref", "containment"));
             return new Member.Ref(typeRef(m.get("ref"), path + ".ref"), bool(m.get("containment"), path + ".containment"));
         }
-        only(m, path, "any");
+        only(m, path, Set.of("any"));
         String constraint = String.valueOf(m.get("any"));
         if (!WILDCARDS.contains(constraint)) {
             throw new RubricException(path + ".any must be ##local / ##other / ##any, was " + constraint);
@@ -335,10 +350,30 @@ public final class RubricParser {
         return s;
     }
 
-    private static void only(Map<String, Object> obj, String path, String... allowed) {
-        Set<String> ok = Set.of(allowed);
+    /**
+     * A {@code conflict} policy on a <b>single-valued</b> feature is meaningless, and used to be accepted and then
+     * silently discarded: {@code RubricConflictPolicy} starts {@code if (!many) return;}, because ordering, keying
+     * and set-union are all properties of a list. The declaration validated, parsed, and did nothing — the worst
+     * of the three outcomes, because the schema author has no way to discover that their intent was dropped.
+     *
+     * <p>Rejecting is the fix rather than honouring it: "raise a conflict when two writers set this scalar
+     * differently" is already the default, and a last-writer-wins register belongs to the {@code JoinMergePolicy}
+     * seam, not to a per-feature keyword the policy builder ignores.
+     *
+     * <p>This is a loader check, not a schema one. Expressing "only when many" in JSON Schema needs conditional
+     * keywords the meta-schema deliberately stays clear of, so it joins the semantic rules the schema disclaims —
+     * and is pinned as such in {@code RubricSchemaConformanceTest}.
+     */
+    private static void requireManyForConflict(Map<String, Object> f, String path, boolean many) {
+        if (!many && f.get("conflict") != null) {
+            throw new RubricException(path + ".conflict applies only to a many-valued feature; '"
+                    + f.get("conflict") + "' on a single-valued one would be silently ignored");
+        }
+    }
+
+    private static void only(Map<String, Object> obj, String path, Set<String> allowed) {
         for (String key : obj.keySet()) {
-            if (!ok.contains(key)) {
+            if (!allowed.contains(key)) {
                 throw new RubricException(path + " has unexpected key '" + key + "'");
             }
         }

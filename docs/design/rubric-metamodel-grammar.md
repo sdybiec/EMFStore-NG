@@ -200,6 +200,32 @@ feature maps onto the existing seams; it is an open, extensible vocabulary, not 
 Declaring `keyed`/`join` *raises or resolves* and is always safe; declaring `unordered` *lowers* and is the schema
 author's responsibility to assert truthfully — the grammar surfaces that asymmetry as loudly as the seams do.
 
+**`conflict` is rejected on a single-valued feature**, because ordering, keying and set-union are all properties of
+a list: `RubricConflictPolicy` begins `if (!many) return;`. Until this was a loader check the declaration
+validated, parsed, and was silently discarded — the worst of the three outcomes, since the author has no way to
+find out their intent was dropped. A last-writer-wins register on a scalar belongs to the
+[`JoinMergePolicy`](join-merge-policy-seam.md) seam, not to a keyword the policy builder ignores. It is enforced by
+the loader rather than the meta-schema: "only when `many`" needs conditional JSON Schema keywords the meta-schema
+deliberately stays clear of, so it joins the semantic rules the schema disclaims.
+
+### Where the grammar's two statements of itself had drifted
+
+The grammar exists twice — as `rubric.schema.json` and as `RubricParser` — and `RubricSchemaConformanceTest` pins
+them to each other. It still missed a key. **`unique` was accepted by the parser and absent from the schema's
+`attribute` definition**, which sets `additionalProperties: false`, so a Rubric declaring it parsed cleanly and
+failed its own grammar's meta-schema.
+
+The test missed it for a reason worth generalising: its correspondence walked **two fixtures**, so it could only
+compare the keys those fixtures happened to use, and neither used `unique`. Adding a third fixture would have
+fixed that one key and left the next one exposed. Asking whether each *present* key agrees cannot find an *absent*
+one — the same shape as the audit ledger's method step 9.
+
+The fix enumerates both definitions and compares them as **sets**: the parser's accepted keys are now named
+constants (`ATTRIBUTE_KEYS`, `REFERENCE_KEYS`, …) rather than string literals at each call site, and the test reads
+the meta-schema's declared `properties` for the matching definition. It is fixture-independent by construction, and
+was fault-injected in both directions — removing `unique` from the schema again, and adding a key the schema
+declares that the parser would reject.
+
 ## A worked example — ExtendedLibrary
 
 The Eclipse ExtendedLibrary sample, in full, as Rubric JSON — abstract supertype, containment tree, a cross-reference

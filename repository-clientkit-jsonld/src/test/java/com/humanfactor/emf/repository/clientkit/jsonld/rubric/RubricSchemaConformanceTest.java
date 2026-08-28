@@ -10,6 +10,8 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -48,7 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RubricSchemaConformanceTest {
 
-    private static final MiniJsonSchema SCHEMA = new MiniJsonSchema(load("/rubric.schema.json"));
+    private static final Map<String, Object> SCHEMA_DOC = load("/rubric.schema.json");
+    private static final MiniJsonSchema SCHEMA = new MiniJsonSchema(SCHEMA_DOC);
 
     /** The parser's own headline fixture — the ExtendedLibrary Rubric, exercising most of the grammar. */
     private static final String EXTLIBRARY = """
@@ -111,6 +114,50 @@ class RubricSchemaConformanceTest {
         }
     }
 
+    /**
+     * <b>The correspondence above is only as wide as its fixtures, and that is how a key went missing.</b>
+     *
+     * <p>{@link #documentsTheParserAcceptsAlsoValidateAgainstTheMetaSchema} walks two documents. It can only
+     * compare the keys those documents happen to use — so {@code unique}, which
+     * {@link RubricParser} accepted and the meta-schema's {@code attribute} definition omitted under
+     * {@code additionalProperties: false}, was invisible: neither fixture declared it. A document using it
+     * parsed cleanly and failed its own grammar's schema, and nothing here noticed.
+     *
+     * <p>Adding a third fixture would have fixed that one key and left the next one exposed. Asking whether each
+     * <em>present</em> key agrees cannot find an <em>absent</em> one, so this enumerates both definitions and
+     * compares them as sets. It is fixture-independent by construction: a key added to either side without the
+     * other fails here on the next run, whatever it is called.
+     */
+    @Test
+    void everyKeyTheParserAcceptsIsDeclaredByTheMetaSchemaAndViceVersa() {
+        assertKeysAgree("the document root", RubricParser.TOP_KEYS, properties(SCHEMA_DOC));
+        assertKeysAgree("datatype", RubricParser.DATATYPE_KEYS, definition("datatype"));
+        assertKeysAgree("class", RubricParser.CLASS_KEYS, definition("class"));
+        assertKeysAgree("attribute", RubricParser.ATTRIBUTE_KEYS, definition("attribute"));
+        assertKeysAgree("reference", RubricParser.REFERENCE_KEYS, definition("reference"));
+        assertKeysAgree("featureMap", RubricParser.FEATURE_MAP_KEYS, definition("featureMap"));
+    }
+
+    private static void assertKeysAgree(String what, Set<String> parserKeys, Set<String> schemaKeys) {
+        assertEquals(new TreeSet<>(parserKeys), new TreeSet<>(schemaKeys),
+                "the parser and the meta-schema disagree about which keys a " + what + " may carry. A key the "
+                + "parser accepts and the schema omits makes a valid Rubric fail its own grammar; a key the "
+                + "schema declares and the parser rejects does the reverse.");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> definition(String name) {
+        Map<String, Object> defs = (Map<String, Object>) SCHEMA_DOC.get("$defs");
+        return properties((Map<String, Object>) defs.get(name));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> properties(Map<String, Object> schemaObject) {
+        Object props = schemaObject.get("properties");
+        assertTrue(props instanceof Map, "expected a `properties` map, found " + props);
+        return ((Map<String, Object>) props).keySet();
+    }
+
     @Test
     void documentsTheParserRejectsStructurallyAlsoFailTheMetaSchema() {
         assertBothReject("wrong $grammar constant", """
@@ -154,6 +201,12 @@ class RubricSchemaConformanceTest {
         assertParserOnlyRejects("an inheritance cycle", """
                 { "$grammar": "vellum/rubric/1", "id": "x",
                   "classes": { "A": { "superTypes": ["B"] }, "B": { "superTypes": ["A"] } } }""");
+        // A conflict policy on a single-valued feature: RubricConflictPolicy starts `if (!many) return;`, so this
+        // once validated, parsed, and was silently discarded. Expressing "only when many" in JSON Schema needs
+        // conditional keywords the meta-schema stays clear of, so it is the loader's rule — pinned here as one.
+        assertParserOnlyRejects("a conflict policy on a single-valued feature", """
+                { "$grammar": "vellum/rubric/1", "id": "x",
+                  "classes": { "A": { "features": { "f": { "attr": "int", "conflict": "unordered" } } } } }""");
     }
 
     // ---- the validator's own fault injection ------------------------------------------------------------------

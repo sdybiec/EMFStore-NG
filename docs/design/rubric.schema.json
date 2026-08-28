@@ -180,6 +180,10 @@
         "attr": { "$ref": "#/$defs/typeRef" },
         "many": { "type": "boolean" },
         "ordered": { "type": "boolean" },
+        "unique": {
+          "description": "Attribute-only, mirroring EMF's EAttribute.isUnique(): a many-valued attribute is a SET when true, a BAG (the default) otherwise. A reference is always unique, so references carry no such key.",
+          "type": "boolean"
+        },
         "required": { "type": "boolean" },
         "bounds": { "$ref": "#/$defs/bounds" },
         "default": true,
