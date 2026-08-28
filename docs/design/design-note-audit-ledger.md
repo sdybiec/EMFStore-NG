@@ -15,12 +15,14 @@ statements of itself** — see [The root documents](#the-root-documents), [The o
 Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
 or to a row in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`.
 
-Both items this ledger once left for a human — the container build and the rendered HTML twins — are resolved
-and guarded. One item is outstanding, found while auditing the API contracts and outside their scope:
-[two intermittently-failing notification tests](#owed-two-intermittently-failing-notification-tests). Nothing
-else is outstanding **within the scopes audited so far**, and that qualifier is the point: this
-ledger claimed completeness twice before its scope was widened, and each widening found more than the sweep
-that preceded it.
+Both items this ledger once left for a human — [the container build](#resolved-the-container-build) and
+[the rendered HTML twins](#resolved-the-rendered-html-twins) — are resolved and guarded, as are all four
+intermittent tests it once carried ([three](#resolved-three-intermittent-tests-two-different-causes--and-neither-was-a-short-timeout),
+then [a fourth](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again)). **One item is
+outstanding:** [the j2cl bundle build fails intermittently](#owed-the-j2cl-bundle-build-fails-intermittently-and-the-first-diagnosis-was-wrong),
+with no root cause established. Nothing else is outstanding **within the scopes audited so far**, and that
+qualifier is the point: this ledger claimed completeness twice before its scope was widened, and each widening
+found more than the sweep that preceded it.
 
 The specification's prose was read — see [The specification's prose](#the-specifications-prose) — and found one
 section describing a design that was never built, in prose indistinguishable from the sixteen sections that
@@ -935,6 +937,8 @@ Chasing one `SOURCE_DATE_EPOCH` mention out of `vellum-rcp-packaging-and-tests.m
 `production-readiness-checklist.md`'s `[x] reproducible build` led to the most operationally consequential
 finding of the sweep, and it was not a documentation defect.
 
+### Resolved: the container build
+
 **`deploy/Dockerfile` could not build this repository.** It predated the reactor carve-up and still assumed a
 single-module layout: `COPY src ./src` against a root that has no `src/`, then
 `COPY --from=build /src/target/repository-*.jar` for a jar now produced into each module's own `target/`,
@@ -1201,3 +1205,46 @@ double, none of which the engine or the RCP tier loads, so they were regression 
 what a regression check is for. It is evidence of something narrower and more useful: **the tier that finds
 something is the one whose subject you just touched**, and the discipline that pays is running the tiers that
 cover what changed *before* claiming the change is done — not running everything and reading the total.
+
+## The anchors nobody resolved — a scope gap hidden behind one `continue`
+
+Asked to continue with nothing outstanding but the j2cl build, the next question was the one this ledger keeps
+rewarding: *what is a document claiming that nothing checks?* The answer was sitting inside the link guard itself.
+`DocLinksTest.everyRelativeLinkInTheDocsResolves` split each target at the `#`, checked the path, and dropped the
+fragment with the comment *"a pure fragment, checked by the anchor rules of whoever renders it."* Nobody renders
+these to a failing build.
+
+Behind that one line, **five anchors had rotted across 224**, in a corpus this ledger's own status block describes
+as audited and guarded — and **two of the five were in that status block**, one of them naming an item that had
+since been resolved and renamed. The header also still claimed one outstanding item and named the wrong one: the
+four intermittent tests were all resolved, and the j2cl bundle build it did not mention was the only thing left.
+**The ledger had drifted from itself, in the paragraph whose job is to say what is owed.**
+
+The five have three causes, and not one is a typo:
+
+| Cause | Instance |
+| --- | --- |
+| A heading gained a qualifier | `### 13.5 Operation-history migration (full-fidelity)` was annotated `— *designed, not built*` **by the very fix that recorded it as unbuilt**, and the link to it broke |
+| A heading was renamed | an `Owed:` section became `Resolved:` — which is what resolving it looks like — and two links naming the old title kept pointing at nothing |
+| The target never existed | a note says "see The modifiers below"; there is no such heading, and the table it means lives under a differently-named section |
+
+The first two are this ledger's recurring finding wearing new clothes: **a link is a claim about a document's own
+structure, and editing a heading is precisely the edit that invalidates it.** Both were introduced by fixes — the
+annotation and the rename were correct changes that silently broke the references to them. That is why review never
+catches this class and a resolver always does: nothing is misspelled.
+
+**Two of the seven first flagged were false positives**, and reading them is what removed them:
+`reservation-conflict-detection.md` plants explicit `<a id="opposite-reservations">` anchors above two dash-qualified
+headings, so its links resolve. Whoever wrote them had hit the em-dash truncation and worked around it by hand
+rather than by fixing the link — a workaround that is invisible to a reader and would have been invisible to a
+guard that did not know about `<a id>`. Checking the check before believing it moved the count from seven to five.
+
+`DocLinksTest.everyAnchorResolves` now resolves every fragment — same-document and cross-document — against the
+target's headings plus its explicit anchors, with GitHub's duplicate-heading suffixes. Fault-injected in the usual
+way: changing one anchor's doubled hyphen to a single one fails the build naming the file and the fragment.
+
+**This is the third time a defect here was in the guard's scope rather than its logic**, and the third time the
+missing scope was one the guard had explicitly decided not to cover. The pattern is now specific enough to state as
+a rule: *a comment explaining why a check skips something is the highest-yield place in this repository to look for
+the next finding.* All three — the module READMEs, the Java-cited doc paths, and now the anchors — were named in
+prose as out of scope, in the very file that would have caught them.

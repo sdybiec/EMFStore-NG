@@ -599,7 +599,7 @@ claims `"ecore"` today.
   > persisted state, not a programming model. `EmfModelMapper.toModelElement` already skips transient features, so
   > while Rubric could not say it, one metamodel expressed two ways projected into two different `Project`s.
   > `transient` and `readOnly` (Ecore's `changeable=false`) are now part of the grammar, each wired to a seam —
-  > see [The modifiers](#the-modifiers) below. The rest of the bullet stands.
+  > see [the shared modifiers](#features--attribute-or-reference) above. The rest of the bullet stands.
 
 ## What this drafts (and doesn't)
 

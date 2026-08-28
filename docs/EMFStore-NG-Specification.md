@@ -95,7 +95,7 @@ implements, not a record of progress.
   - [13.3 Operational features (running the server)](#133-operational-features-running-the-server)
     - [13.3.1 Performance-tuning metrics](#1331-performance-tuning-metrics)
   - [13.4 Metamodel evolution & model migration (Cambium)](#134-metamodel-evolution--model-migration-cambium)
-  - [13.5 Operation-history migration (full-fidelity)](#135-operation-history-migration-full-fidelity)
+  - [13.5 Operation-history migration (full-fidelity)](#135-operation-history-migration-full-fidelity--designed-not-built)
   - [13.6 Cross-cutting considerations](#136-cross-cutting-considerations)
 - [14. Robustness, Scale & Compatibility](#14-robustness-scale--compatibility)
   - [14.1 Server-side operation validation (trust boundary)](#141-server-side-operation-validation-trust-boundary)

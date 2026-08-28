@@ -8,8 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -87,7 +89,7 @@ class DocLinksTest {
                 }
                 String path = target.split("#")[0];
                 if (path.isEmpty()) {
-                    continue;  // a pure fragment, checked by the anchor rules of whoever renders it
+                    continue;  // a pure fragment — the anchor half is checked by everyAnchorResolves()
                 }
                 if (!Files.exists(base.resolve(path).normalize())) {
                     broken.add(repoRoot().relativize(doc) + " -> " + target);
@@ -98,6 +100,103 @@ class DocLinksTest {
                 broken.size() + " documentation link(s) point at something that does not exist. A link that "
                         + "404s is a claim the reader cannot check, and nothing else in the build notices:\n  "
                         + String.join("\n  ", broken));
+    }
+
+    /**
+     * Every {@code #anchor} in the documentation must resolve to a heading in the document it points into.
+     *
+     * <p>This gap was in the guard's <b>scope</b> for the third time, and in the most literal way: the link check
+     * above split each target at the {@code #} and threw the fragment away, with a comment saying the anchor was
+     * "checked by the anchor rules of whoever renders it". Nobody renders these to a failing build. Behind that one
+     * line, five anchors had rotted across a corpus this repository's audit ledger describes as fully audited and
+     * guarded — including two in the ledger's own status block, one of which named an item that had since been
+     * resolved and renamed.
+     *
+     * <p>All five had a cause worth naming, because none is a typo:
+     * <ul>
+     *   <li><b>A heading gained a qualifier.</b> {@code ### 13.5 Operation-history migration (full-fidelity)} was
+     *       annotated {@code — *designed, not built*} — by the very fix that recorded it as unbuilt — and every
+     *       link to it broke.</li>
+     *   <li><b>A heading was renamed.</b> An {@code Owed:} section became {@code Resolved:}, which is what
+     *       resolving it looks like, and the two links naming the old title kept pointing at nothing.</li>
+     *   <li><b>The target never existed.</b> A note says "see The modifiers below" and there is no such
+     *       heading — the table it means lives under a differently-named section.</li>
+     * </ul>
+     *
+     * <p>The first two are the ledger's recurring finding in a new place: <b>a link is a claim about a document's
+     * own structure, and editing a heading is exactly the edit that invalidates it</b>. A rename is not a
+     * typographic accident, which is why spelling-based review never catches this and a resolver always does.
+     *
+     * <p>Explicit {@code <a id="…">} anchors count as targets, because two of them exist and were planted
+     * deliberately to give a dash-qualified heading a stable short name. Finding them is also why this check
+     * reports five defects rather than seven: the first pass flagged those two, and reading the file rather than
+     * trusting the scan is what removed them.
+     */
+    @Test void everyAnchorResolves() {
+        Map<Path, Set<String>> anchors = new LinkedHashMap<>();
+        for (Path doc : documents()) {
+            anchors.put(doc.normalize(), anchorsIn(read(doc)));
+        }
+        List<String> broken = new ArrayList<>();
+        for (Path doc : documents()) {
+            Matcher m = ANCHOR_LINK.matcher(read(doc));
+            while (m.find()) {
+                String path = m.group(1);
+                Path target = (path.isEmpty() ? doc : doc.getParent().resolve(path)).normalize();
+                Set<String> known = anchors.get(target);
+                if (known == null) {
+                    continue;  // not a document we index; the path half is covered by the link check above
+                }
+                if (!known.contains(m.group(2))) {
+                    broken.add(repoRoot().relativize(doc) + " -> " + path + "#" + m.group(2));
+                }
+            }
+        }
+        assertTrue(broken.isEmpty(),
+                broken.size() + " documentation anchor(s) resolve to no heading. An anchor breaks when a heading "
+                        + "is renamed or gains a qualifier, which is a normal edit — so nothing but a resolver "
+                        + "ever notices:\n  " + String.join("\n  ", broken));
+    }
+
+    /** A markdown link carrying a fragment: an optional relative path, then {@code #anchor}. */
+    private static final Pattern ANCHOR_LINK = Pattern.compile("\\]\\(([^)\\s#]*)#([^)\\s]+)\\)");
+
+    private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(.*)$", Pattern.MULTILINE);
+
+    private static final Pattern HTML_ANCHOR = Pattern.compile("<a\\s+(?:id|name)=\"([^\"]+)\"");
+
+    /**
+     * Every anchor a renderer would generate for one document: one per heading, plus any explicit
+     * {@code <a id>}/{@code <a name>}. A repeated heading text gets GitHub's {@code -1}, {@code -2} suffixes.
+     */
+    private static Set<String> anchorsIn(String markdown) {
+        Set<String> out = new LinkedHashSet<>();
+        Map<String, Integer> seen = new LinkedHashMap<>();
+        Matcher h = HEADING.matcher(markdown);
+        while (h.find()) {
+            String base = slug(h.group(1));
+            int n = seen.merge(base, 1, Integer::sum) - 1;
+            out.add(n == 0 ? base : base + "-" + n);
+        }
+        Matcher a = HTML_ANCHOR.matcher(markdown);
+        while (a.find()) {
+            out.add(a.group(1));
+        }
+        return out;
+    }
+
+    /**
+     * GitHub's heading-to-anchor rule, as far as this corpus exercises it: lower-case, drop the emphasis and code
+     * markers, reduce a link to its text, drop the remaining punctuation, and hyphenate the spaces. An em-dash is
+     * punctuation surrounded by spaces, which is why it yields the doubled hyphen these anchors are full of.
+     */
+    private static String slug(String heading) {
+        String s = heading.trim().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[`*_]", "")
+                .replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1")
+                .replaceAll("[^\\p{L}\\p{N}\\s-]", "")
+                .trim();
+        return s.replaceAll("\\s", "-");
     }
 
     /**

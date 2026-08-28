@@ -579,7 +579,7 @@ on. The oracle reads node 0 (every node sees the same shared store), so converge
 fleet-wide head.
 
 It offers both schedulers the harness already has:
-`runScheduled` drives the deterministic single-threaded [`LogicalScheduler`](#option-3--the-scheduler-real-thread-vs-logical)
+`runScheduled` drives the deterministic single-threaded [`LogicalScheduler`](#option-3--the-concurrency--interleaving-model)
 plan across the fleet — commits are serial but still cross node boundaries and the JDBC coordinator, so a fleet must
 still converge to one head (fast and stable, kept always-on); `runContended` drives the real-thread
 [`BarrierRunner`](#the-real-thread-contention-realization-3b) across the fleet, so concurrent commits from *different
