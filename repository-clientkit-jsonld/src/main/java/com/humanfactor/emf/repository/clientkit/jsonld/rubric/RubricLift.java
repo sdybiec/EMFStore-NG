@@ -95,10 +95,23 @@ public final class RubricLift {
         return new Node(id, type, properties);
     }
 
+    /** Whether a declared feature is {@code transient} — computed, not persisted, so not versionable structure. */
+    static boolean isTransient(Feature feature) {
+        return feature instanceof Attribute a ? a.isTransient()
+                : feature instanceof Reference r && r.isTransient();
+    }
+
     /** @return the property, or {@code null} for a declared feature map (which the {@code JsonLdDocument} cannot carry). */
     private Property property(String className, String name, Object value) {
         Optional<Feature> feature = className == null ? Optional.empty() : rubric.feature(className, name);
         if (feature.isPresent()) {
+            if (isTransient(feature.get())) {
+                // A transient feature is not part of the persisted state, so it never enters the versioned graph.
+                // This mirrors what the EMF binding already does (EmfModelMapper.toModelElement skips transient
+                // attributes and references): without it, one metamodel expressed two ways would project into two
+                // different Projects, and the Rubric path would version data the EMF path drops.
+                return null;
+            }
             if (feature.get() instanceof Attribute attribute) {
                 return attribute(name, value, attribute);
             }

@@ -181,6 +181,7 @@ through `RubricParser`.
 | `EAnnotation`, tool-specific | 5 | `de.hub.emffrag` (×3) and CDO `DBStore` (×2) — storage directives for a particular runtime, not facts about the model. |
 | `derived` / `volatile` feature | 3 | Computed, not state: nothing to store, diff or merge. |
 | `unsettable` | 4 | **The one genuine expressiveness gap** — see below. |
+| `changeable = false` | 3 | Now carried as `readOnly` — but these are the same three derived/volatile features above, so the metamodel exercises it zero times. |
 
 Three of those four buckets are the scope decision working as intended rather than failing: each names a kind of
 statement the grammar declined to carry on purpose, and the metamodel used them sparingly enough that declining cost
@@ -205,6 +206,13 @@ features is not yet evidence about how common the construct is.
 
 The 5 custom datatypes reduced without loss to `base` plus `pattern`/`format` (`decimal`, `date`, and three
 constrained strings, one with `format: "time"`).
+
+**Since resolved, in code.** The grammar now carries `transient`, `readOnly` and an enum wire spelling — each
+wired to a seam before admission, per the grammar's own rule — and `EcoreToRubric` (in `repository-clientkit-emf`)
+is the converter this evidence called for, with a fidelity report naming every construct it cannot carry. Building
+it corrected two counts below: the three `changeable=false` features are **the same three** that are
+`derived`/`volatile`, so this metamodel yields **no** `readOnly` declarations at all and `transient` carries 17
+rather than 20. See [rubric-emf-fidelity.md](../design/rubric-emf-fidelity.md) for the full amendment.
 
 **One fact the grammar can state and the conversion got backwards.** `unique` has **inverted defaults** between the
 two systems: `EAttribute.isUnique()` defaults to `true` in EMF, while `MultiAttributeOperation.unique` defaults to

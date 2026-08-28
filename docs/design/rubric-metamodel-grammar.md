@@ -163,6 +163,8 @@ below:
 | `many` | both | `false` | single- vs multi-valued. Multi-valued **attributes** are legal (Vellum has `MultiAttributeOperation`) |
 | `ordered` | **many only** | `true` | ordered ⇒ operations carry an index and a `move`; `false` ⇒ set semantics. Vellum's default is ordered, and JSON arrays are ordered — so the default needs no inversion |
 | `unique` | **many attribute only** | `false` | mirrors EMF's `EAttribute.isUnique()`: a **set** (no duplicate values) when `true`, a **bag** (the default) otherwise. Opts a many-valued attribute into the set-union semantics references always have — enforced at ingress (dedup), edit-time (skip the duplicate), validation (`duplicate-attribute`), and the merge (a redundant same-value add is dropped, mirroring reference uniqueness / finding #4). A reference is always unique, so this is an attribute-only knob |
+| `transient` | any feature | `false` | not part of the persisted state (Ecore's `transient`). A transient feature is **excluded from the projection** by `RubricLift`, exactly as `EmfModelMapper.toModelElement` excludes it — so it is never versioned, diffed or merged. Admitted because without it one metamodel expressed two ways projected into two different `Project`s |
+| `readOnly` | any feature | `false` | may not be edited through the editing seam (Ecore's `changeable=false`). `RubricEditor` rejects a `set`/`add` on it pre-share, the posture ADR 0013 assigns to that seam |
 | `required` | both | `false` | lower bound ≥ 1 |
 | `bounds` | both | derived | `[lower, upper]`, `upper` an integer or `"*"`; overrides `many`/`required` when both are given |
 | `default` | attribute | none | value applied when the instance omits the feature |
@@ -588,8 +590,16 @@ claims `"ecore"` today.
   those are covered above by `imports`) is a separate, larger feature (referential integrity across repositories) and is
   out of scope. So is a *bidirectional* cross-metamodel reference, which would need the imported metamodel to declare the
   matching end.
-- **Behavioural Ecore.** `EOperation`s, derived/volatile/transient features, `changeable`, OCL invariants, and generics
-  are deliberately excluded — they describe a programming model, not versionable structure.
+- **Behavioural Ecore.** `EOperation`s, derived/volatile features, OCL invariants, and generics are deliberately
+  excluded — they describe a programming model, not versionable structure.
+
+  > **Amended 2026-08-28 — `transient` and `changeable` were misfiled here.** Field evidence from a production
+  > metamodel (see [rubric-emf-fidelity.md](rubric-emf-fidelity.md)) showed this exclusion's own criterion argues
+  > *for* carrying `transient`: a transient feature **is not versionable structure**, which is a fact about
+  > persisted state, not a programming model. `EmfModelMapper.toModelElement` already skips transient features, so
+  > while Rubric could not say it, one metamodel expressed two ways projected into two different `Project`s.
+  > `transient` and `readOnly` (Ecore's `changeable=false`) are now part of the grammar, each wired to a seam —
+  > see [The modifiers](#the-modifiers) below. The rest of the bullet stands.
 
 ## What this drafts (and doesn't)
 

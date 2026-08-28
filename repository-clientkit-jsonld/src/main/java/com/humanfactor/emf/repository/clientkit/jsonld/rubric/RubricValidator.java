@@ -212,9 +212,11 @@ public final class RubricValidator implements ModelValidator {
         Datatype datatype = rubric.datatypes().get(a.type());
         if (enumType != null) {
             for (Object v : values) {
-                if (v != null && !enumType.literals().contains(String.valueOf(v))) {
+                if (v != null && !enumType.accepts(v)) {
                     out.add(Violation.feature("enum-membership", elementId, a.name(),
-                            "value '" + v + "' is not a literal of enum '" + a.type() + "' " + enumType.literals()));
+                            "value '" + v + "' is not a literal of enum '" + a.type() + "' " + enumType.literals()
+                                    + (enumType.lexical().isEmpty() ? ""
+                                            : " (wire spellings " + enumType.lexical() + ")")));
                 }
             }
         } else if (datatype != null && datatype.pattern() != null) {

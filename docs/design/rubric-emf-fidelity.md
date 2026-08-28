@@ -1,8 +1,10 @@
 # Rubric and EMF fidelity — what a production Ecore loses, and what to do about it
 
-- **Status:** **Analysis, not built.** No grammar change is proposed as decided here; this note enumerates the
-  evidence and scores the options so each is an incremental decision. One finding is a live defect in the
-  Ecore→Rubric conversion (`unique`, below) rather than a grammar question, and is recorded as such in
+- **Status:** **Built.** This note was written as analysis — it enumerates the evidence and scores the options so
+  each is an incremental decision. Its recommendation was then implemented on 2026-08-28: `transient`, `readOnly`
+  and the enum wire spelling are in the grammar, and `EcoreToRubric` is the converter. **Read the amendment at the
+  end before trusting the counts in the middle** — building it corrected three of them. One finding is a live
+  defect in the Ecore→Rubric conversion (`unique`, below) rather than a grammar question, also recorded in
   [ADR 0012](../adr/0012-emfjson-shape-and-rubric-json-metamodel.md#field-evidence-a-525-feature-production-metamodel).
   Companion to [rubric-metamodel-grammar.md](rubric-metamodel-grammar.md), whose
   *Reserved / out of scope for v1* section this note argues with in one place and agrees with in three.
@@ -81,6 +83,9 @@ hazard, not three unlucky coincidences.
 
 > **Behavioural Ecore.** `EOperation`s, derived/volatile/transient features, `changeable`, OCL invariants, and
 > generics are deliberately excluded — they describe a programming model, not versionable structure.
+
+*(Quoted as it stood. That bullet has since been amended: `transient` and `changeable` were carved out of it, on
+the argument this section makes.)*
 
 Three quarters of that holds up against the evidence. `EOperation` (8 uses) and OCL are behaviour; `derived` /
 `volatile` (3 uses) are computed views with nothing to version; `changeable` (3 uses) is a statement about the
@@ -162,8 +167,9 @@ format needs.
 
 ## Where this leaves the grammar
 
-Option A restricted to `transient` and the enum lexical form, each wired to a seam before it is admitted; option D
-for `unique` and everything in the *do not add* list. That is two keys, one of which corrects a divergence the
+Option A restricted to `transient`, `readOnly` and the enum lexical form, each wired to a seam before it is
+admitted; option D for `unique` and everything in the *do not add* list. **All of this is now built** — see the
+amendment at the end of this note for what changed once it met the compiler. That is two keys, one of which corrects a divergence the
 codebase already has and the other of which is a lossless rendering detail. The rule the grammar was built on —
 *exactly the six facts, and refuse to grow past them* — survives both, because neither is a seventh fact: `transient`
 says which features the six facts apply to, and the lexical form says how one of them is spelled.
@@ -172,3 +178,32 @@ The larger finding is methodological and belongs to the [audit ledger](design-no
 Nothing in this note was found by reading a document. It was found by running the system against a metamodel from
 outside the repository and then enumerating the input rather than inspecting the output — the ledger's own
 [method step 9](design-note-audit-ledger.md#method), reached this time in a converter rather than a document.
+
+
+## Built — and three things the evidence turned out not to say
+
+The recommendation above was implemented: `transient`, `readOnly` and the enum wire spelling are in the grammar
+(`RubricParser`, `rubric.schema.json`), each reaching a seam, and `EcoreToRubric` is the converter Option D asked
+for. Building it corrected three claims this note made from a hand conversion.
+
+**`readOnly` has no evidence in this metamodel at all.** The note counted "`changeable=false` × 3" and
+"`derived`/`volatile` × 3" as separate buckets. They are **the same three features** — `averageAge`, `ageCategory`
+and `imageCoordinate` are each derived *and* volatile *and* transient *and* unchangeable. The converter drops a
+derived feature entirely, before `readOnly` is ever considered, so the production metamodel yields **zero**
+`readOnly` declarations. The key was admitted on the strength of reaching a seam, which it does
+(`RubricTransientReadOnlyEnumTest` proves it); it was not admitted on the strength of field evidence, because
+there is none. Recorded plainly because this note's whole argument is that evidence should drive the grammar.
+
+**`transient` carries 17, not 20**, for the same reason: three of the twenty transient features are also derived,
+and the feature drops out before the flag matters.
+
+**Two platform datatype libraries, not one.** The note treated custom datatypes as the only type-mapping concern.
+In fact 38 attributes use the XSD library at `http://www.eclipse.org/emf/2003/XMLType` (`String`, `Int`,
+`Base64Binary`, …), whose names carry no `E` prefix. A converter that maps only Ecore's own `E`-prefixed names
+emits a Rubric referencing datatypes it never declares — an invalid document. `EcoreToRubric` recognises these by
+**namespace** rather than by an enumerated name list, and reports anything it cannot map rather than inventing a
+local type.
+
+The `unique` finding stands exactly as written, and is now guarded by
+`EcoreToRubricTest.everyManyValuedAttributeCarriesItsUniquenessExplicitly` against the real metamodel, with a
+hand-built fixture proving the converter does not simply write `true` unconditionally.

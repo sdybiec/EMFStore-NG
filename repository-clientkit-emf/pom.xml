@@ -62,6 +62,15 @@
       <version>${project.version}</version>
       <scope>test</scope>
     </dependency>
+    <!-- Test-only: EcoreToRubricTest parses what the converter emits through the real
+         RubricParser, so "it produces a valid Rubric" is checked rather than asserted. Main code emits
+         JSON text and keeps no dependency on the JSON-LD module. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-jsonld</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

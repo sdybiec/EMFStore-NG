@@ -43,9 +43,11 @@ public final class RubricParser {
     static final Set<String> DATATYPE_KEYS = Set.of("base", "pattern", "format");
     static final Set<String> CLASS_KEYS = Set.of("abstract", "superTypes", "id", "features");
     static final Set<String> ATTRIBUTE_KEYS =
-            Set.of("attr", "many", "ordered", "required", "unique", "bounds", "default", "conflict");
+            Set.of("attr", "many", "ordered", "required", "unique", "bounds", "default", "conflict",
+                    "transient", "readOnly");
     static final Set<String> REFERENCE_KEYS =
-            Set.of("ref", "containment", "many", "ordered", "required", "bounds", "opposite", "conflict");
+            Set.of("ref", "containment", "many", "ordered", "required", "bounds", "opposite", "conflict",
+                    "transient", "readOnly");
     static final Set<String> FEATURE_MAP_KEYS = Set.of("featureMap");
 
     private RubricParser() {
@@ -111,6 +113,29 @@ public final class RubricParser {
         return Map.copyOf(out);
     }
 
+    static final Set<String> ENUM_LITERAL_KEYS = Set.of("value", "lexical");
+
+    /**
+     * A wire spelling must not collide with another literal's name, nor with another spelling. Either would make a
+     * document ambiguous: {@code EnumType.nameOf} resolves names first, so a colliding spelling would be silently
+     * unreachable — the same silent-no-op defect the list-only modifiers were rejected for.
+     */
+    private static void rejectAmbiguousSpellings(String enumName, List<String> literals, Map<String, String> lexical) {
+        Map<String, String> bySpelling = new LinkedHashMap<>();
+        lexical.forEach((literal, spelling) -> {
+            if (literals.contains(spelling)) {
+                throw new RubricException("enums." + enumName + "." + literal + ".lexical is '" + spelling
+                        + "', which is already the name of another literal in this enum — a document using it would "
+                        + "resolve to that literal instead, so the spelling could never be read back");
+            }
+            String other = bySpelling.put(spelling, literal);
+            if (other != null) {
+                throw new RubricException("enums." + enumName + ": literals '" + other + "' and '" + literal
+                        + "' both declare the wire spelling '" + spelling + "', so a document using it is ambiguous");
+            }
+        });
+    }
+
     private static Map<String, EnumType> enums(Object raw) {
         if (raw == null) {
             return Map.of();
@@ -131,7 +156,7 @@ public final class RubricParser {
                     }
                     literals.add(s);
                 }
-                out.put(n, new EnumType(List.copyOf(literals), Map.of()));
+                out.put(n, new EnumType(List.copyOf(literals), Map.of(), Map.of()));
             } else {
                 Map<String, Object> obj = object(def, "enums." + n);
                 if (obj.isEmpty()) {
@@ -139,15 +164,48 @@ public final class RubricParser {
                 }
                 List<String> literals = new ArrayList<>();
                 Map<String, Integer> values = new LinkedHashMap<>();
+                Map<String, String> lexical = new LinkedHashMap<>();
                 obj.forEach((lit, val) -> {
                     identifier(lit, "enums." + n + " literal");
-                    if (!(val instanceof Number num) || num.doubleValue() != num.intValue()) {
-                        throw new RubricException("enums." + n + "." + lit + " must be an integer");
-                    }
                     literals.add(lit);
-                    values.put(lit, num.intValue());
+                    if (val instanceof Number num && num.doubleValue() == num.intValue()) {
+                        values.put(lit, num.intValue());
+                        return;
+                    }
+                    // The long form: an explicit value, a wire spelling, or both. Rejecting anything else keeps the
+                    // short form's meaning unambiguous — a bare value is an integer, never a spelling.
+                    if (!(val instanceof Map<?, ?>)) {
+                        throw new RubricException("enums." + n + "." + lit + " must be an integer, or an object "
+                                + "with 'value' and/or 'lexical'");
+                    }
+                    Map<String, Object> spec = object(val, "enums." + n + "." + lit);
+                    only(spec, "enums." + n + "." + lit, ENUM_LITERAL_KEYS);
+                    if (spec.isEmpty()) {
+                        throw new RubricException("enums." + n + "." + lit
+                                + " declares neither 'value' nor 'lexical', so it says nothing the short form does "
+                                + "not; write the literal in the array form instead");
+                    }
+                    Object v = spec.get("value");
+                    if (v != null) {
+                        if (!(v instanceof Number num2) || num2.doubleValue() != num2.intValue()) {
+                            throw new RubricException("enums." + n + "." + lit + ".value must be an integer");
+                        }
+                        values.put(lit, num2.intValue());
+                    }
+                    Object lex = spec.get("lexical");
+                    if (lex != null) {
+                        if (!(lex instanceof String s) || s.isEmpty()) {
+                            throw new RubricException("enums." + n + "." + lit + ".lexical must be a non-empty string");
+                        }
+                        if (s.equals(lit)) {
+                            throw new RubricException("enums." + n + "." + lit + ".lexical repeats the literal name, "
+                                    + "so it declares no alternative spelling and would be silently ignored");
+                        }
+                        lexical.put(lit, s);
+                    }
                 });
-                out.put(n, new EnumType(List.copyOf(literals), Map.copyOf(values)));
+                rejectAmbiguousSpellings(n, literals, lexical);
+                out.put(n, new EnumType(List.copyOf(literals), Map.copyOf(values), Map.copyOf(lexical)));
             }
         });
         return Map.copyOf(out);
@@ -195,7 +253,8 @@ public final class RubricParser {
             requireManyForListModifiers(f, path, many);
             return new Attribute(name, typeRef(f.get("attr"), path + ".attr"),
                     many, ordered(f), required(f, b), b[0], b[1],
-                    bool(f.get("unique"), path + ".unique"), f.get("default"), conflict(f, path));
+                    bool(f.get("unique"), path + ".unique"), f.get("default"), conflict(f, path),
+                    bool(f.get("transient"), path + ".transient"), bool(f.get("readOnly"), path + ".readOnly"));
         }
         if (hasRef) {
             only(f, path, REFERENCE_KEYS);
@@ -205,7 +264,8 @@ public final class RubricParser {
             String opposite = f.get("opposite") == null ? null
                     : identifier(String.valueOf(f.get("opposite")), path + ".opposite");
             return new Reference(name, typeRef(f.get("ref"), path + ".ref"), bool(f.get("containment"), path + ".containment"),
-                    many, ordered(f), required(f, b), b[0], b[1], opposite, conflict(f, path));
+                    many, ordered(f), required(f, b), b[0], b[1], opposite, conflict(f, path),
+                    bool(f.get("transient"), path + ".transient"), bool(f.get("readOnly"), path + ".readOnly"));
         }
         only(f, path, FEATURE_MAP_KEYS);
         Map<String, Object> members = object(f.get("featureMap"), path + ".featureMap");

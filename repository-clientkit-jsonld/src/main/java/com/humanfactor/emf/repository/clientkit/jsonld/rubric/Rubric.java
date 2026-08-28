@@ -36,7 +36,46 @@ public record Rubric(String id, String name, Map<String, String> imports,
     public record Datatype(String base, String pattern, String format) {}
 
     /** A closed enum: its ordered {@code literals}, and (object form) each literal's explicit integer value. */
-    public record EnumType(List<String> literals, Map<String, Integer> values) {}
+    /**
+     * A closed literal set. {@code literals} are the canonical names Vellum stores (matching what {@code EmfEnums}
+     * persists, {@code EEnumLiteral.getName()}); {@code values} pins explicit integers where a consumer needs them;
+     * {@code lexical} maps a literal to the <em>spelling used on the wire</em> when it differs from the name — Ecore's
+     * third component, {@code EEnumLiteral.getLiteral()} (e.g. {@code TimeTrial} serialized as {@code time-trial}).
+     *
+     * <p>Without {@code lexical}, a document written in the serialized spelling is rejected by
+     * {@code RubricValidator} and {@code RubricEditor} as "not a literal of enum" — which is the seam this form
+     * exists to serve, and the reason it is a grammar fact rather than documentation.
+     */
+    public record EnumType(List<String> literals, Map<String, Integer> values, Map<String, String> lexical) {
+
+        /** Whether {@code value} names a literal, by canonical name or by declared wire spelling. */
+        public boolean accepts(Object value) {
+            return nameOf(value) != null;
+        }
+
+        /**
+         * The canonical literal name for {@code value} — itself if it is already a name, the literal it spells if it
+         * is a declared wire spelling, else {@code null}. Names win over spellings, so a spelling that collides with
+         * another literal's name never shadows it.
+         */
+        public String nameOf(Object value) {
+            String s = String.valueOf(value);
+            if (literals.contains(s)) {
+                return s;
+            }
+            for (Map.Entry<String, String> e : lexical.entrySet()) {
+                if (e.getValue().equals(s)) {
+                    return e.getKey();
+                }
+            }
+            return null;
+        }
+
+        /** The wire spelling for a literal — its declared {@code lexical} form, or the name itself. */
+        public String spelling(String literal) {
+            return lexical.getOrDefault(literal, literal);
+        }
+    }
 
     /**
      * A class: {@code abstract} flag, {@code superTypes} (multiple inheritance), an optional {@code idFeature} naming an
@@ -62,12 +101,14 @@ public record Rubric(String id, String name, Map<String, String> imports,
      * always have (finding&nbsp;#4). It is meaningful only for a many-valued attribute.
      */
     public record Attribute(String name, String type, boolean many, boolean ordered, boolean required,
-                            int lower, int upper, boolean unique, Object defaultValue, String conflict)
+                            int lower, int upper, boolean unique, Object defaultValue, String conflict,
+                            boolean isTransient, boolean readOnly)
             implements Feature {}
 
     /** A class-valued reference; {@code containment} distinguishes ownership, {@code opposite} the inverse feature. */
     public record Reference(String name, String type, boolean containment, boolean many, boolean ordered,
-                            boolean required, int lower, int upper, String opposite, String conflict) implements Feature {}
+                            boolean required, int lower, int upper, String opposite, String conflict,
+                            boolean isTransient, boolean readOnly) implements Feature {}
 
     /** A feature map: an ordered heterogeneous sequence over named/wildcard {@link Member} channels. */
     public record FeatureMap(String name, Map<String, Member> members) implements Feature {

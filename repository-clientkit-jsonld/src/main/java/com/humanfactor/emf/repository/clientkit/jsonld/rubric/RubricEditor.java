@@ -72,7 +72,10 @@ public final class RubricEditor {
 
     /** Sets a single-valued datatype attribute, rejecting a value outside a declared enum or datatype pattern. */
     public void setAttribute(String nodeId, String feature, Object value) {
-        attributeFeature(nodeId, feature).ifPresent(a -> checkAttributeValue(nodeId, a, value));
+        attributeFeature(nodeId, feature).ifPresent(a -> {
+            rejectIfReadOnly(nodeId, a.name(), a.readOnly());
+            checkAttributeValue(nodeId, a, value);
+        });
         editor.setLiteral(nodeId, feature, value);
     }
 
@@ -86,6 +89,7 @@ public final class RubricEditor {
         Optional<Attribute> declared = attributeFeature(nodeId, feature);
         if (declared.isPresent()) {
             Attribute a = declared.get();
+            rejectIfReadOnly(nodeId, a.name(), a.readOnly());
             checkAttributeValue(nodeId, a, value);
             ModelElement owner = editor.node(nodeId);
             List<Object> current = owner == null ? List.of() : owner.attributeValues(feature);
@@ -99,7 +103,10 @@ public final class RubricEditor {
 
     /** Sets a single-valued reference, rejecting a dangling or wrongly-typed target. */
     public void setReference(String nodeId, String feature, String targetId) {
-        referenceFeature(nodeId, feature).ifPresent(r -> checkReferenceTarget(nodeId, r, targetId));
+        referenceFeature(nodeId, feature).ifPresent(r -> {
+            rejectIfReadOnly(nodeId, r.name(), r.readOnly());
+            checkReferenceTarget(nodeId, r, targetId);
+        });
         editor.setReference(nodeId, feature, targetId);
     }
 
@@ -110,6 +117,7 @@ public final class RubricEditor {
      */
     public void addReference(String nodeId, String feature, String targetId) {
         referenceFeature(nodeId, feature).ifPresent(r -> {
+            rejectIfReadOnly(nodeId, r.name(), r.readOnly());
             checkReferenceTarget(nodeId, r, targetId); // existence + type (throws before we look at multiplicity)
             ModelElement owner = editor.node(nodeId);
             ModelElement target = editor.node(targetId);
@@ -124,14 +132,26 @@ public final class RubricEditor {
 
     // ---- guards ----------------------------------------------------------------------------------------------------
 
+    /**
+     * A {@code readOnly} feature is computed or owned elsewhere, so an edit to it is a caller mistake rather than
+     * something to repair. Rejected pre-share, the posture ADR 0013 assigns to the edit seam.
+     */
+    private void rejectIfReadOnly(String nodeId, String feature, boolean readOnly) {
+        if (readOnly) {
+            throw reject("read-only", nodeId, feature,
+                    "feature '" + feature + "' is declared readOnly, so it cannot be edited through this seam");
+        }
+    }
+
     private void checkAttributeValue(String nodeId, Attribute a, Object value) {
         if (value == null) {
             return;
         }
         EnumType enumType = rubric.enums().get(a.type());
-        if (enumType != null && !enumType.literals().contains(String.valueOf(value))) {
+        if (enumType != null && !enumType.accepts(value)) {
             throw reject("enum-membership", nodeId, a.name(),
-                    "value '" + value + "' is not a literal of enum '" + a.type() + "' " + enumType.literals());
+                    "value '" + value + "' is not a literal of enum '" + a.type() + "' " + enumType.literals()
+                            + (enumType.lexical().isEmpty() ? "" : " (wire spellings " + enumType.lexical() + ")"));
         }
         Datatype datatype = rubric.datatypes().get(a.type());
         if (datatype != null && datatype.pattern() != null

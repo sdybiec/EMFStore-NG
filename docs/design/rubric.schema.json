@@ -4,7 +4,11 @@
   "title": "Vellum Rubric metamodel (v1)",
   "description": "Meta-schema validating an 'Rubric' metamodel document. Companion to docs/design/rubric-metamodel-grammar.md. This validates STRUCTURE only; referential and semantic rules (a typeRef names a declared type or built-in, `id`/`opposite` name real features, no inheritance cycle, bounds lower<=upper, an instance's type is concrete) are checked by the loader, not by this schema.",
   "type": "object",
-  "required": ["$grammar", "id", "classes"],
+  "required": [
+    "$grammar",
+    "id",
+    "classes"
+  ],
   "additionalProperties": false,
   "properties": {
     "$grammar": {
@@ -16,92 +20,155 @@
       "type": "string",
       "minLength": 1
     },
-    "name": { "type": "string", "minLength": 1 },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
     "imports": {
       "description": "Alias -> imported metamodel id. A qualified type reference `alias:Type` resolves against these. That the alias is declared, the metamodel resolvable, and the type present, are loader checks.",
       "type": "object",
-      "propertyNames": { "$ref": "#/$defs/identifier" },
-      "additionalProperties": { "$ref": "#/$defs/importRef" }
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/importRef"
+      }
     },
     "datatypes": {
       "type": "object",
-      "propertyNames": { "$ref": "#/$defs/identifier" },
-      "additionalProperties": { "$ref": "#/$defs/datatype" }
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/datatype"
+      }
     },
     "enums": {
       "type": "object",
-      "propertyNames": { "$ref": "#/$defs/identifier" },
-      "additionalProperties": { "$ref": "#/$defs/enum" }
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/enum"
+      }
     },
     "classes": {
       "type": "object",
-      "propertyNames": { "$ref": "#/$defs/identifier" },
-      "additionalProperties": { "$ref": "#/$defs/class" }
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/class"
+      }
     }
   },
-
   "$defs": {
     "identifier": {
-      "description": "A type or feature name — the key under which it is declared.",
+      "description": "A type or feature name \u2014 the key under which it is declared.",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
     },
-
     "typeRef": {
       "description": "A local name (a built-in datatype or a key in datatypes/enums/classes) or a qualified name `alias:Type` naming a type from an imported metamodel. This validates the lexical SHAPE; whether the name resolves is a loader check.",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z_][A-Za-z0-9_]*)?$"
     },
-
     "importRef": {
       "description": "The canonical id of an imported metamodel (the same string it persists as metamodelId).",
       "type": "string",
       "minLength": 1
     },
-
     "builtin": {
       "description": "The closed built-in datatype vocabulary.",
-      "enum": ["string", "boolean", "int", "long", "float", "double", "decimal", "date", "bytes"]
+      "enum": [
+        "string",
+        "boolean",
+        "int",
+        "long",
+        "float",
+        "double",
+        "decimal",
+        "date",
+        "bytes"
+      ]
     },
-
     "datatype": {
       "description": "A custom datatype: a built-in base plus an optional lexical constraint.",
       "type": "object",
-      "required": ["base"],
+      "required": [
+        "base"
+      ],
       "additionalProperties": false,
       "properties": {
-        "base": { "$ref": "#/$defs/builtin" },
-        "pattern": { "type": "string", "format": "regex" },
-        "format": { "type": "string" }
+        "base": {
+          "$ref": "#/$defs/builtin"
+        },
+        "pattern": {
+          "type": "string",
+          "format": "regex"
+        },
+        "format": {
+          "type": "string"
+        }
       }
     },
-
     "enum": {
-      "description": "A closed literal set — the array form, or the object form pinning explicit integer values.",
+      "description": "A closed literal set \u2014 the array form, or the object form pinning an explicit integer value and/or the wire spelling per literal.",
       "oneOf": [
         {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "minItems": 1,
           "uniqueItems": true
         },
         {
           "type": "object",
           "minProperties": 1,
-          "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "type": "integer" }
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The short form: an explicit integer value."
+              },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": false,
+                "description": "The long form: an explicit value, a wire spelling, or both.",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "description": "Explicit integer value."
+                  },
+                  "lexical": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The spelling used on the wire when it differs from the literal name (Ecore's EEnumLiteral.getLiteral(), e.g. TimeTrial serialized as time-trial). Must not collide with another literal's name or spelling."
+                  }
+                }
+              }
+            ]
+          }
         }
       ]
     },
-
     "class": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "abstract": { "type": "boolean" },
+        "abstract": {
+          "type": "boolean"
+        },
         "superTypes": {
           "type": "array",
-          "items": { "$ref": "#/$defs/typeRef" },
+          "items": {
+            "$ref": "#/$defs/typeRef"
+          },
           "uniqueItems": true
         },
         "id": {
@@ -110,115 +177,206 @@
         },
         "features": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "$ref": "#/$defs/feature" }
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/feature"
+          }
         }
       }
     },
-
     "feature": {
       "description": "Exactly one of attribute (has `attr`), reference (has `ref`), or feature map (has `featureMap`); the closed shapes make a feature carrying more than one, or none, invalid.",
       "oneOf": [
-        { "$ref": "#/$defs/attribute" },
-        { "$ref": "#/$defs/reference" },
-        { "$ref": "#/$defs/featureMap" }
+        {
+          "$ref": "#/$defs/attribute"
+        },
+        {
+          "$ref": "#/$defs/reference"
+        },
+        {
+          "$ref": "#/$defs/featureMap"
+        }
       ]
     },
-
     "featureMap": {
-      "description": "A feature holding an ORDERED, heterogeneous sequence of (member feature, value) entries — EMF mixed content / group features. The member map names each channel and types its value; the map itself is the storage. Cardinality is the map's ordering, so members carry no many/bounds; ordering is always significant, so no per-member conflict policy.",
+      "description": "A feature holding an ORDERED, heterogeneous sequence of (member feature, value) entries \u2014 EMF mixed content / group features. The member map names each channel and types its value; the map itself is the storage. Cardinality is the map's ordering, so members carry no many/bounds; ordering is always significant, so no per-member conflict policy.",
       "type": "object",
-      "required": ["featureMap"],
+      "required": [
+        "featureMap"
+      ],
       "additionalProperties": false,
       "properties": {
         "featureMap": {
           "type": "object",
           "minProperties": 1,
-          "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "$ref": "#/$defs/member" }
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/member"
+          }
         }
       }
     },
-
     "member": {
-      "description": "One channel of a feature map: a datatype attribute (`attr`), an object reference (`ref`, optionally `containment`), or a wildcard (`any`) that contains elements of any allowed type. No multiplicity or policy modifiers — those belong to the map, not the member.",
+      "description": "One channel of a feature map: a datatype attribute (`attr`), an object reference (`ref`, optionally `containment`), or a wildcard (`any`) that contains elements of any allowed type. No multiplicity or policy modifiers \u2014 those belong to the map, not the member.",
       "oneOf": [
         {
           "type": "object",
-          "required": ["attr"],
-          "additionalProperties": false,
-          "properties": { "attr": { "$ref": "#/$defs/typeRef" } }
-        },
-        {
-          "type": "object",
-          "required": ["ref"],
+          "required": [
+            "attr"
+          ],
           "additionalProperties": false,
           "properties": {
-            "ref": { "$ref": "#/$defs/typeRef" },
-            "containment": { "type": "boolean" }
+            "attr": {
+              "$ref": "#/$defs/typeRef"
+            }
           }
         },
         {
           "type": "object",
-          "required": ["any"],
+          "required": [
+            "ref"
+          ],
           "additionalProperties": false,
-          "properties": { "any": { "$ref": "#/$defs/wildcard" } }
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/typeRef"
+            },
+            "containment": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "any": {
+              "$ref": "#/$defs/wildcard"
+            }
+          }
         }
       ]
     },
-
     "wildcard": {
       "description": "An open-content namespace constraint (a metamodel is the namespace): ##any (any resolvable type), ##other (only imported metamodels' types), ##local (only this metamodel's types). The entry element carries its own `type`; that it satisfies the constraint and resolves is a loader check.",
-      "enum": ["##any", "##other", "##local"]
+      "enum": [
+        "##any",
+        "##other",
+        "##local"
+      ]
     },
-
     "attribute": {
       "type": "object",
-      "required": ["attr"],
+      "required": [
+        "attr"
+      ],
       "additionalProperties": false,
       "properties": {
-        "attr": { "$ref": "#/$defs/typeRef" },
-        "many": { "type": "boolean" },
-        "ordered": { "type": "boolean" },
+        "attr": {
+          "$ref": "#/$defs/typeRef"
+        },
+        "many": {
+          "type": "boolean"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
         "unique": {
           "description": "Attribute-only, mirroring EMF's EAttribute.isUnique(): a many-valued attribute is a SET when true, a BAG (the default) otherwise. A reference is always unique, so references carry no such key.",
           "type": "boolean"
         },
-        "required": { "type": "boolean" },
-        "bounds": { "$ref": "#/$defs/bounds" },
+        "required": {
+          "type": "boolean"
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        },
         "default": true,
-        "conflict": { "$ref": "#/$defs/conflict" }
+        "conflict": {
+          "$ref": "#/$defs/conflict"
+        },
+        "transient": {
+          "type": "boolean",
+          "description": "Not part of the persisted state (Ecore's transient). A transient feature is excluded from the projection, exactly as the EMF binding excludes it \u2014 so it is never versioned, diffed or merged."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "May not be edited through the editing seam (Ecore's changeable=false). RubricEditor rejects a set/add on it pre-share."
+        }
       }
     },
-
     "reference": {
       "type": "object",
-      "required": ["ref"],
+      "required": [
+        "ref"
+      ],
       "additionalProperties": false,
       "properties": {
-        "ref": { "$ref": "#/$defs/typeRef" },
-        "containment": { "type": "boolean" },
-        "many": { "type": "boolean" },
-        "ordered": { "type": "boolean" },
-        "required": { "type": "boolean" },
-        "bounds": { "$ref": "#/$defs/bounds" },
-        "opposite": { "$ref": "#/$defs/identifier" },
-        "conflict": { "$ref": "#/$defs/conflict" }
+        "ref": {
+          "$ref": "#/$defs/typeRef"
+        },
+        "containment": {
+          "type": "boolean"
+        },
+        "many": {
+          "type": "boolean"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        },
+        "opposite": {
+          "$ref": "#/$defs/identifier"
+        },
+        "conflict": {
+          "$ref": "#/$defs/conflict"
+        },
+        "transient": {
+          "type": "boolean",
+          "description": "Not part of the persisted state (Ecore's transient). A transient feature is excluded from the projection, exactly as the EMF binding excludes it \u2014 so it is never versioned, diffed or merged."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "May not be edited through the editing seam (Ecore's changeable=false). RubricEditor rejects a set/add on it pre-share."
+        }
       }
     },
-
     "bounds": {
       "description": "[lower, upper]; upper is a positive integer or \"*\" (unbounded). lower<=upper is a loader check.",
       "type": "array",
       "minItems": 2,
       "maxItems": 2,
       "prefixItems": [
-        { "type": "integer", "minimum": 0 },
-        { "oneOf": [ { "type": "integer", "minimum": 1 }, { "const": "*" } ] }
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "const": "*"
+            }
+          ]
+        }
       ],
       "items": false
     },
-
     "conflict": {
       "description": "The per-feature conflict policy, mapping onto FeatureConflictPolicy / JoinMergePolicy. An open vocabulary; v1 pins the known forms.",
       "type": "string",
