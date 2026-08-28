@@ -113,6 +113,23 @@ Each audit reads the note against `src/main` and asks, in order:
    route tables, extension-point tables, config-key lists, vocabulary tables. Four of this sweep's findings were
    "a table describing a set that later grew", which is the same defect caught late.
 
+10. **When a claim is about *what happened over time*, record the sequence instead of reasoning about it.** The
+    three intermittent tests in [the flake entry](#resolved-three-intermittent-tests-two-different-causes--and-neither-was-a-short-timeout)
+    resisted every argument about which await was too short, and gave the defect up in one line as soon as the
+    client was instrumented to keep **every** snapshot it received rather than the latest:
+    `[] → [ana, bob] → [ana]`. A final-value assertion answers "is it right *now*", which cannot distinguish
+    *never arrived* from *arrived and was undone* — and those two have opposite fixes. The same move applies to
+    a document audit: where a claim is about a progression (a phasing, a migration, a status that has moved),
+    read the history rather than the current state, because a wrong intermediate leaves no trace in the
+    endpoint. Cheap to apply: it is a list instead of a field, and the recorded history then goes straight into
+    the failure message, where it is worth more than the mismatch.
+
+    **Two corollaries, both earned the hard way here.** A failure *signature* repeated across two different
+    paths is one mechanism, not two under-tuned waits — that inference held, and following it fixed both rows
+    at once. But a signature that differs tells you only that the mechanism differs, **not what it is**: this
+    entry read *an extra event, not a missing one* as "an assertion bug rather than a timing one", and it was
+    neither — the setup was missing a barrier. Signatures partition the failures; they do not diagnose them.
+
 **The technique that actually works, where it applies.** `vellum-sdk-cookbook.md` quotes its code blocks
 verbatim from `Cookbook.java`, and `CookbookTest` both runs every recipe and asserts each block still matches
 its source region. Verified here by fault injection: one extra space in one block fails the test by name. It is
@@ -713,7 +730,9 @@ The `EditSessionPush` case is the more interesting of the two: an *extra* event 
 where the contract may only be ordered, which is an assertion bug rather than a timing one.
 
 Left as owed rather than papered over with a longer timeout, because "the await was too short" is a guess and
-these are the tests standing between a notification regression and production. ### The third row: a missing barrier, not an over-exact assertion
+these are the tests standing between a notification regression and production.
+
+### The third row: a missing barrier, not an over-exact assertion
 
 The entry above predicted, from the *extra*-event signature, that this one was "an assertion bug rather than a
 timing one". Half right, and the half it got wrong is worth recording.
