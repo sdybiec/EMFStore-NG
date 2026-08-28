@@ -172,45 +172,18 @@
       </plugin>
 
       <!--
-        3. Clear the previous transpile output, so `package` writes a directory holding exactly one build.
+        3. Transpile the self-contained set to a JS bundle.
 
-        The j2cl plugin names each bundle by content hash and does NOT remove the previous build's file, so a
-        rebuild without `clean` leaves two app closures side by side. Everything that consumes the output — the
-        five parity runners and the WA torture harness, via `parity/load-bundle.mjs` — evaluates *every*
-        `*.bundle.js` in the directory, so the second copy re-declares every namespace and Closure fails with
-        `Namespace "…" already declared`: an error naming goog's bootstrap and not the two files behind it.
-        `selectBundles` now rejects that state with a readable message; this stops producing it.
-
-        Scope matters here. `excludeDefaultDirectories` keeps this off `target/` itself — a plain clean would take
-        `gwt3BuildCache` (≈140 MB) with it, which is what makes an incremental transpile viable, along with
-        `target/classes`. Only `target/${project.build.finalName}` is removed, and that directory holds nothing but
-        j2cl output (the three bundles, `mergecore.js`, `sources/`); this module packages a jar, so the jar plugin
-        does not use it. Bound to process-classes because the j2cl `build` goal binds to prepare-package — an
-        earlier phase orders this deterministically rather than relying on declaration order within one phase.
+        NOTE — do not add a maven-clean-plugin execution here to clear `target/${project.build.finalName}` first.
+        That was tried (and reverted): the j2cl plugin's incremental cache records the bundle step as done, so
+        deleting its output behind its back makes the *next* `package` fail with a bare
+        `Build failed, check log for failures` and no way back except a full `clean`. Demonstrated by A/B — with the
+        execution suppressed a warm re-`package` succeeds and re-emits three bundles; with it firing the same
+        command fails. The stale-bundle accumulation it was meant to prevent (a content-hashed name changes when
+        sources change, leaving the old file beside the new) is caught instead by `selectBundles` in
+        `parity/load-bundle.mjs`, which refuses anything but exactly one bundle per role and names the remedy:
+        `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package`.
       -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-clean-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>clear-previous-transpile-output</id>
-            <phase>process-classes</phase>
-            <goals>
-              <goal>clean</goal>
-            </goals>
-            <configuration>
-              <excludeDefaultDirectories>true</excludeDefaultDirectories>
-              <filesets>
-                <fileset>
-                  <directory>${project.build.directory}/${project.build.finalName}</directory>
-                </fileset>
-              </filesets>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-
-      <!-- 4. Transpile the self-contained set to a JS bundle. -->
       <plugin>
         <groupId>${j2cl.maven.plugin.group}</groupId>
         <artifactId>j2cl-maven-plugin</artifactId>
