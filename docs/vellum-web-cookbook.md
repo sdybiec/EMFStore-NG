@@ -19,6 +19,7 @@ surface. Start here; go there for the full signature of anything you meet.
 | 5 | [React](#5--react) | how do I bind all that to components? |
 | 6 | [Svelte](#6--svelte) | …in Svelte? |
 | 7 | [Vue](#7--vue) | …in Vue? |
+| 8 | [Test it, without a server](#8--test-it-without-a-server) | how do I test an offline feature in CI? |
 
 ## Starting from scratch
 
@@ -437,6 +438,52 @@ const push = () => commitWithRebase("from the editor");
 `useWorkspace` accepts a `MaybeRefOrGetter`, so passing a ref that swaps to a different workspace re-binds the
 composable rather than requiring you to tear it down.
 
+## 8 · Test it, without a server
+
+Every recipe above is a thing your app does; this is how you keep it working. `@vellum/testkit`'s
+`openTestWorkspace` hands you a **real** `WorkspaceFacade`, over the real host, the real stores and the real worker
+RPC protocol — substituting only the two things a unit test cannot have, the J2CL engine bundle and the network. So
+there is no second implementation of the verbs to drift out of step with the first, and the scenarios that matter
+most offline are reachable: a stale-base 409, an idempotency key de-duplicating a lost acknowledgement, and
+uncommitted work surviving a reload.
+
+<!-- recipe: test-workspace -->
+```ts
+// A real WorkspaceFacade over the real host and stores — only the engine and the network are in-memory.
+const ws = await openTestWorkspace({ initial: project({ book: { title: "orig", pages: "100" } }) });
+
+// Edit offline. `edit()` reads the current value so the change package carries a faithful `oldValue`.
+await ws.facade.edit([edit(await ws.facade.project(), "book", "title", "my title")]);
+
+// Someone else commits while we were offline — this is how a test creates an incoming change at all.
+ws.server.commitAs(ws.projectId, [edit(ws.server.state(ws.projectId), "book", "pages", "200")]);
+
+// Push. Our base is stale, so this rides a real 409 → reconcile → retry inside `commitWithRebase`.
+const outcome = await ws.facade.commitWithRebase("my edit");
+
+const committed = ws.server.state(ws.projectId);
+const landed = {
+  phase: outcome.phase, // "commit"
+  title: attribute(committed, "book", "title"), // "my title" — ours survived the rebase
+  pages: attribute(committed, "book", "pages"), // "200" — so did theirs
+  stillPending: await ws.facade.hasPending(), // false
+};
+
+// Uncommitted work survives a reload, because the pending log and snapshot are the real ones.
+await ws.facade.edit([edit(await ws.facade.project(), "book", "title", "not yet pushed")]);
+const reloaded = await ws.reopen();
+const recovered = attribute(await reloaded.facade.project(), "book", "title"); // "not yet pushed"
+```
+
+Reach for `mockFetch` instead when the HTTP shape is the subject, and `vellumServerFetch(server)` to serve the
+online reads — login, the catalog, per-project head — out of the same in-memory server the workspace commits to, so
+the list a component renders and the project it edits cannot disagree.
+
+The contract those semantics are pinned by is published too, at `@vellum/testkit/contract`: run
+`workspaceContract(name, open)` against your own workspace implementation if you build one. It is a contract that has
+been watched failing — the testkit's drift test breaks its own engine in four realistic ways and asserts which check
+catches each.
+
 ## Adding a recipe
 
 Recipes live in the package they exercise, each in a `cookbook/` directory beside `src/`:
@@ -447,6 +494,7 @@ Recipes live in the package they exercise, each in a `cookbook/` directory besid
 | `vellum-react-web` | [`cookbook/cookbook.tsx`](../vellum-react-web/cookbook/cookbook.tsx) | [`test/cookbook.test.tsx`](../vellum-react-web/test/cookbook.test.tsx) |
 | `vellum-svelte-web` | [`cookbook/cookbook.ts`](../vellum-svelte-web/cookbook/cookbook.ts) | [`test/cookbook.test.ts`](../vellum-svelte-web/test/cookbook.test.ts) |
 | `vellum-vue-web` | [`cookbook/cookbook.ts`](../vellum-vue-web/cookbook/cookbook.ts) | [`test/cookbook.test.ts`](../vellum-vue-web/test/cookbook.test.ts) |
+| `vellum-testkit-web` | [`cookbook/cookbook.ts`](../vellum-testkit-web/cookbook/cookbook.ts) | [`test/cookbook.test.ts`](../vellum-testkit-web/test/cookbook.test.ts) |
 
 1. Write it in the right package's `cookbook/`, wrapped in `// #region <id>` … `// #endregion <id>`. Keep fixtures
    outside the region — the region is what a reader copies.
@@ -461,6 +509,8 @@ still works.
 
 ## See also
 
+- [`@vellum/testkit`](../vellum-testkit-web/README.md) — the testing kit: an offline workspace with no worker,
+  no engine bundle and no server, plus the conformance contract.
 - [`create-vellum-app`](../vellum-create-app/README.md) — the starter template: a working React / Svelte / Vue app
   with the engine worker already wired.
 - [Vellum Web SDK — reference](vellum-web-sdk-reference.md) — every surface, by API.

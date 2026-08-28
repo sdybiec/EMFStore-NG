@@ -1104,3 +1104,42 @@ That is also why the build lives in `npm run verify` and not in `npm test`. It n
 `node_modules` and the Maven-built bundle, and the tempting shape — `it.skipIf(...)` — would report a green suite
 for a starter nobody had built. It fails loudly when its prerequisites are missing instead, on the same principle
 as the parity gates: a check that can quietly not run is worse than one that is not there, because it is counted.
+
+## The testing kit: the fake you do not write
+
+A testkit's obvious shape is a hand-written `FakeFacade` — an object with the right method names returning plausible
+values. Every example app in this repository has one, and so did the starter template's tests: six near-identical
+copies, each written by reading the real facade and guessing. That is a second implementation of the workspace
+verbs, and a second implementation is a thing to keep in step, not a proof.
+
+`openTestWorkspace` is built the other way round. It runs the **real** `WorkspaceFacade`, over the real
+`WorkspaceHost`, the real stores and the real worker RPC protocol, and substitutes only the two things a unit test
+cannot have: the J2CL bundle and the network. The substitution points were not chosen for convenience — they are
+the two seams that need a build artifact and a socket. Everything between them is production code, so there is
+nothing to drift: the pending log, the snapshot, the write lock, the commit token and `checkout`-recover behave in a
+test exactly as they will in a browser, because they *are* those.
+
+**What that buys is not tidiness, it is reach.** Three scenarios are effectively unreachable with a hand-rolled
+fake, and all three are the ones an offline client gets wrong: a stale-base 409 driving `commitWithRebase`, an
+idempotency key de-duplicating a lost acknowledgement, and uncommitted work surviving a reload. A fake keeps its
+state in the fake, so "reload" has no meaning in it. `reopen()` builds a fresh host over the same durable storage,
+which is the actual thing.
+
+**Where the substitution does cost something, say so and point at what covers it.** The in-memory engine is not the
+merge algebra — no normalization, no reference reconciliation, no delete handling — and the contract deliberately
+never asserts what a three-way merge of two contending reference edits should produce. That is settled against the
+Java goldens by the parity gates and in real Chromium by WA/WB/WC. Re-guessing it here would produce a second
+answer, and the second answer is always the one that is wrong.
+
+The contract itself got the treatment this ledger keeps arriving at: it has been watched failing. Four faults were
+injected into the testkit's own engine — records nothing; previews by reconciling for real; aborts with an empty
+inbox; commits an empty change package — each correct about everything else, and each asserted to be caught by a
+**named** check with a named message. The fourth is the one worth keeping in mind: an engine that clears pending
+without sending anything leaves a client whose UI goes clean while nothing left the device, and *every* client-side
+assertion passes. Only `serverState()` catches it. That is why the contract's subject carries the server's view at
+all, rather than trusting the workspace to report on itself.
+
+One smaller thing, found by running it. The first version put the shared fixtures in `conformance.test.ts` and
+imported them from `drift.test.ts` — which re-ran that file's top-level `workspaceContract(...)`, quietly doubling
+the contract suite to 22 tests where 6 were expected. The count was the only symptom, and only because it was read.
+**A test file imported by another test file runs twice**, and nothing fails when it does.

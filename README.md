@@ -72,7 +72,8 @@ npm --prefix vellum-client-web test           # vitest
 
 Each adapter / app is its own package — `npm install && npm test` in its directory: `@vellum/react` ·
 `@vellum/svelte` · `@vellum/vue` (framework bindings) · `@vellum/desktop` (the loopback-sidecar desktop host) ·
-`vellum-example-spa` (the reference SPA, with Svelte and Vue ports beside it) · `create-vellum-app` (the starter
+`vellum-example-spa` (the reference SPA, with Svelte and Vue ports beside it) · `@vellum/testkit` (the testing
+kit) · `create-vellum-app` (the starter
 template — `npm test` for its drift guards, `npm run verify` to scaffold, build and test all three templates for
 real). The **`web-ci`** workflow runs every package's typecheck + vitest on a PR;
 the opt-in real-browser + live-server exercises (a JDK + the transpiled engine + real Chromium) live in
@@ -159,6 +160,7 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `vellum-react-web` · `vellum-svelte-web` · `vellum-vue-web` (`@vellum/react` · `@vellum/svelte` · `@vellum/vue`) — framework bindings: reactive projects / presence / version-events + the offline-editing binding (`useWorkspace` / `workspaceStore`)
 - `vellum-desktop` (`@vellum/desktop`) — the **web-tech desktop host** (Option D): runs the real Java server as a loopback sidecar serving the SPA same-origin (`VELLUM_UI_DIR`), with a jlink-JRE `electron-builder` packaging recipe
 - `vellum-example-spa` · `vellum-example-spa-svelte` · `vellum-example-spa-vue` — the same Rubric-driven reference SPA in each framework, over the adapters + the offline engine
+- `vellum-testkit-web` (`@vellum/testkit`) — the **testing kit**: `openTestWorkspace` gives a real `WorkspaceFacade` over the real host, stores and RPC with only the J2CL bundle and the network in memory, plus an in-memory server that raises a real stale-base 409 and de-duplicates on the idempotency key — and a published conformance contract (`@vellum/testkit/contract`) with a drift self-test that shows it failing
 - `vellum-create-app` (`create-vellum-app`) — the **starter template**: scaffolds a working offline-first SPA in React / Svelte / Vue, with the classic engine worker and its Vite bundle plugin copied verbatim from the example apps and drift-guarded against them
 
 ## The worked tutorial

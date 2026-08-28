@@ -32,6 +32,7 @@ const RECIPE_SOURCES = [
   "vellum-react-web/cookbook/cookbook.tsx",
   "vellum-svelte-web/cookbook/cookbook.ts",
   "vellum-vue-web/cookbook/cookbook.ts",
+  "vellum-testkit-web/cookbook/cookbook.ts",
 ];
 const COOKBOOK_DOC = "docs/vellum-web-cookbook.md";
 

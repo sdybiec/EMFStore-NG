@@ -1,0 +1,21 @@
+/**
+ * `@vellum/testkit` — test doubles and a conformance contract for apps built on `@vellum/client`.
+ *
+ * The centrepiece is {@link openTestWorkspace}: a **real** `WorkspaceFacade`, over the real `WorkspaceHost`, the real
+ * stores and the real worker RPC protocol, with only the two things a unit test cannot have substituted — the
+ * J2CL engine bundle and the network. So there is no second implementation of the workspace verbs to drift out of
+ * step with the first, and the behaviours that are hard to fake convincingly by hand (durable pending edits across a
+ * reload, a stale-base 409, an idempotency key de-duplicating a lost acknowledgement) are the real ones.
+ *
+ * The conformance contract lives at `@vellum/testkit/contract`, which is a separate entry point because it imports
+ * vitest.
+ */
+export { openTestWorkspace } from "./workspace.js";
+export type { TestWorkspace, TestWorkspaceOptions, TestWorkspaceStorage } from "./workspace.js";
+export { MemoryVellumServer } from "./memory-server.js";
+export type { MemoryVersion, MemoryServerOptions } from "./memory-server.js";
+export { MemoryMergeCoreBundle, MemoryWorkspaceSession } from "./memory-engine.js";
+export { mockFetch, vellumServerFetch } from "./http.js";
+export type { CapturedRequest, MockReply, MockFetch } from "./http.js";
+export { project, edit, attribute, applyAll, applyOperation, copy, isAttributeOperation, opKey } from "./model.js";
+export type { TestProject, TestElement, AttributeOperation, WireValue } from "./model.js";

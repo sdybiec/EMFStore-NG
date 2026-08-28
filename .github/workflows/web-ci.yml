@@ -53,6 +53,7 @@ jobs:
             vellum-example-spa-svelte/package-lock.json
             vellum-example-spa-vue/package-lock.json
             vellum-create-app/package-lock.json
+            vellum-testkit-web/package-lock.json
 
       # @vellum/client is the base package every other one links to via a `file:` dependency, and its exports
       # resolve to dist/ — so it must be installed AND built before any consumer installs or tests.
@@ -62,6 +63,15 @@ jobs:
           npm --prefix vellum-client-web run build
           npm --prefix vellum-client-web run typecheck
           npm --prefix vellum-client-web test
+
+      # The testkit links @vellum/client's dist, so it installs after it. Its own suite is the conformance contract
+      # plus the drift self-test that shows the contract can fail.
+      - name: '@vellum/testkit — install, build, typecheck, test'
+        run: |
+          npm --prefix vellum-testkit-web ci
+          npm --prefix vellum-testkit-web run build
+          npm --prefix vellum-testkit-web run typecheck
+          npm --prefix vellum-testkit-web test
 
       # @vellum/react's dist is linked by the example SPA, so build it before that package below.
       - name: '@vellum/react — install, build, typecheck, test'
