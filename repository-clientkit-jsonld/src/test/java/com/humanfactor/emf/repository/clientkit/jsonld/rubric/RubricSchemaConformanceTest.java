@@ -201,12 +201,19 @@ class RubricSchemaConformanceTest {
         assertParserOnlyRejects("an inheritance cycle", """
                 { "$grammar": "vellum/rubric/1", "id": "x",
                   "classes": { "A": { "superTypes": ["B"] }, "B": { "superTypes": ["A"] } } }""");
-        // A conflict policy on a single-valued feature: RubricConflictPolicy starts `if (!many) return;`, so this
-        // once validated, parsed, and was silently discarded. Expressing "only when many" in JSON Schema needs
-        // conditional keywords the meta-schema stays clear of, so it is the loader's rule — pinned here as one.
+        // The three list modifiers on a single-valued feature. Each once validated, parsed, and was silently
+        // discarded — RubricConflictPolicy starts `if (!many) return;`, and RubricEditor reads `unique` only on
+        // the many-valued add path. Expressing "only when many" in JSON Schema needs conditional keywords the
+        // meta-schema stays clear of, so these are the loader's rules — pinned here as such.
         assertParserOnlyRejects("a conflict policy on a single-valued feature", """
                 { "$grammar": "vellum/rubric/1", "id": "x",
                   "classes": { "A": { "features": { "f": { "attr": "int", "conflict": "unordered" } } } } }""");
+        assertParserOnlyRejects("unique on a single-valued attribute", """
+                { "$grammar": "vellum/rubric/1", "id": "x",
+                  "classes": { "A": { "features": { "f": { "attr": "int", "unique": true } } } } }""");
+        assertParserOnlyRejects("ordered on a single-valued feature", """
+                { "$grammar": "vellum/rubric/1", "id": "x",
+                  "classes": { "A": { "features": { "f": { "attr": "int", "ordered": false } } } } }""");
     }
 
     // ---- the validator's own fault injection ------------------------------------------------------------------

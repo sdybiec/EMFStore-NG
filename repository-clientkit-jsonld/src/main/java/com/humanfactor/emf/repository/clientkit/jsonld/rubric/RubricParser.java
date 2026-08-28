@@ -192,7 +192,7 @@ public final class RubricParser {
             only(f, path, ATTRIBUTE_KEYS);
             int[] b = bounds(f, path);
             boolean many = many(f, b);
-            requireManyForConflict(f, path, many);
+            requireManyForListModifiers(f, path, many);
             return new Attribute(name, typeRef(f.get("attr"), path + ".attr"),
                     many, ordered(f), required(f, b), b[0], b[1],
                     bool(f.get("unique"), path + ".unique"), f.get("default"), conflict(f, path));
@@ -201,7 +201,7 @@ public final class RubricParser {
             only(f, path, REFERENCE_KEYS);
             int[] b = bounds(f, path);
             boolean many = many(f, b);
-            requireManyForConflict(f, path, many);
+            requireManyForListModifiers(f, path, many);
             String opposite = f.get("opposite") == null ? null
                     : identifier(String.valueOf(f.get("opposite")), path + ".opposite");
             return new Reference(name, typeRef(f.get("ref"), path + ".ref"), bool(f.get("containment"), path + ".containment"),
@@ -351,23 +351,42 @@ public final class RubricParser {
     }
 
     /**
-     * A {@code conflict} policy on a <b>single-valued</b> feature is meaningless, and used to be accepted and then
-     * silently discarded: {@code RubricConflictPolicy} starts {@code if (!many) return;}, because ordering, keying
-     * and set-union are all properties of a list. The declaration validated, parsed, and did nothing — the worst
-     * of the three outcomes, because the schema author has no way to discover that their intent was dropped.
-     *
-     * <p>Rejecting is the fix rather than honouring it: "raise a conflict when two writers set this scalar
-     * differently" is already the default, and a last-writer-wins register belongs to the {@code JoinMergePolicy}
-     * seam, not to a per-feature keyword the policy builder ignores.
-     *
-     * <p>This is a loader check, not a schema one. Expressing "only when many" in JSON Schema needs conditional
-     * keywords the meta-schema deliberately stays clear of, so it joins the semantic rules the schema disclaims —
-     * and is pinned as such in {@code RubricSchemaConformanceTest}.
+     * The three modifiers that describe a <b>list</b>, and are therefore meaningless on a single-valued feature.
+     * The grammar's own modifier table already says so — {@code ordered} and {@code conflict} are listed as
+     * applying to {@code many}, and {@code unique} is defined as "a set when true, a bag otherwise", which is a
+     * statement about a collection.
      */
-    private static void requireManyForConflict(Map<String, Object> f, String path, boolean many) {
-        if (!many && f.get("conflict") != null) {
-            throw new RubricException(path + ".conflict applies only to a many-valued feature; '"
-                    + f.get("conflict") + "' on a single-valued one would be silently ignored");
+    private static final Set<String> LIST_ONLY_KEYS = Set.of("ordered", "unique", "conflict");
+
+    /**
+     * Rejects a list modifier on a single-valued feature, because every one of them used to be accepted and then
+     * silently discarded — the worst of the three possible outcomes, since the schema author has no way to
+     * discover that their intent was dropped:
+     *
+     * <ul>
+     *   <li>{@code conflict} — {@code RubricConflictPolicy} begins {@code if (!many) return;}</li>
+     *   <li>{@code unique} — {@code RubricEditor} consults {@code Attribute.unique()} only on the many-valued
+     *       add path; a single-valued set never reaches it</li>
+     *   <li>{@code ordered} — ordering is a property of a sequence; the policy builder returns before reading it</li>
+     * </ul>
+     *
+     * <p>Rejecting is the fix rather than honouring any of them. "Raise a conflict when two writers set this
+     * scalar differently" is already the default, and a last-writer-wins register belongs to the
+     * {@code JoinMergePolicy} seam, not to a per-feature keyword the policy builder ignores.
+     *
+     * <p>These are loader checks, not schema ones. Expressing "only when many" in JSON Schema needs conditional
+     * keywords the meta-schema deliberately stays clear of, so they join the semantic rules the schema disclaims —
+     * and are pinned as such in {@code RubricSchemaConformanceTest}.
+     */
+    private static void requireManyForListModifiers(Map<String, Object> f, String path, boolean many) {
+        if (many) {
+            return;
+        }
+        for (String key : LIST_ONLY_KEYS) {
+            if (f.get(key) != null) {
+                throw new RubricException(path + "." + key + " describes a list, so it applies only to a "
+                        + "many-valued feature; on a single-valued one it would be silently ignored");
+            }
         }
     }
 

@@ -200,13 +200,16 @@ feature maps onto the existing seams; it is an open, extensible vocabulary, not 
 Declaring `keyed`/`join` *raises or resolves* and is always safe; declaring `unordered` *lowers* and is the schema
 author's responsibility to assert truthfully — the grammar surfaces that asymmetry as loudly as the seams do.
 
-**`conflict` is rejected on a single-valued feature**, because ordering, keying and set-union are all properties of
-a list: `RubricConflictPolicy` begins `if (!many) return;`. Until this was a loader check the declaration
-validated, parsed, and was silently discarded — the worst of the three outcomes, since the author has no way to
-find out their intent was dropped. A last-writer-wins register on a scalar belongs to the
-[`JoinMergePolicy`](join-merge-policy-seam.md) seam, not to a keyword the policy builder ignores. It is enforced by
-the loader rather than the meta-schema: "only when `many`" needs conditional JSON Schema keywords the meta-schema
-deliberately stays clear of, so it joins the semantic rules the schema disclaims.
+**The three list modifiers — `ordered`, `unique`, `conflict` — are rejected on a single-valued feature.** Each
+describes a *collection*, and the table above already says so; each was nonetheless accepted and then silently
+discarded. `RubricConflictPolicy` begins `if (!many) return;`; `RubricEditor` consults `Attribute.unique()` only on
+the many-valued add path. A declaration that validates, parses and does nothing is the worst of the three possible
+outcomes, because the author has no way to find out their intent was dropped.
+
+A last-writer-wins register on a scalar belongs to the [`JoinMergePolicy`](join-merge-policy-seam.md) seam, not to
+a keyword the policy builder ignores. All three are enforced by the loader rather than the meta-schema: "only when
+`many`" needs conditional JSON Schema keywords the meta-schema deliberately stays clear of, so they join the
+semantic rules the schema disclaims.
 
 ### Where the grammar's two statements of itself had drifted
 
