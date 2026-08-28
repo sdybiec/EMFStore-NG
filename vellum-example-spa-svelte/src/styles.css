@@ -1,0 +1,354 @@
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #1a2230;
+  --muted: #6b7688;
+  --line: #e3e7ee;
+  --accent: #3b5bdb;
+  --error: #c0392b;
+  --ok: #2f9e44;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+}
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+}
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--error);
+}
+.note {
+  font-size: 0.85rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1.25rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.topbar h1 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 16rem 1fr;
+  gap: 1rem;
+  padding: 1rem;
+  align-items: start;
+}
+@media (max-width: 640px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1rem;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+.panel-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.empty {
+  color: var(--muted);
+}
+
+.login {
+  max-width: 22rem;
+  margin: 4rem auto;
+  display: grid;
+  gap: 0.75rem;
+}
+.login label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+input {
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 0.4rem 0.7rem;
+  font: inherit;
+}
+button[type="submit"] {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  padding: 0.55rem;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.projects ul,
+.alsohere ul,
+.history ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.projects li button {
+  width: 100%;
+  text-align: left;
+}
+.projects li button.selected {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.rubric {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0 0 1rem;
+}
+.rubric dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.rubric dd {
+  margin: 0;
+}
+
+.badge {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.badge.open {
+  color: var(--ok);
+}
+.badge.reconnecting,
+.badge.connecting {
+  color: #e67700;
+}
+
+.history ol li,
+.alsohere ul li {
+  font-size: 0.9rem;
+  padding: 0.15rem 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+/* Sidebar stacks the server catalog + the local "opened" catalog. */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* dir: the project structure tree. */
+.structure .tree,
+.structure .tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 1rem;
+}
+.structure .tree {
+  padding-left: 0;
+  font-size: 0.9rem;
+}
+.structure .tree li {
+  margin: 0.15rem 0;
+}
+
+/* list: a row in the local catalog, with a forget button. */
+.catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.catalog-row > button:first-child {
+  flex: 1;
+  text-align: left;
+}
+button.ghost {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 0.3rem;
+}
+button.ghost:hover {
+  color: inherit;
+}
+
+/* offline editor (ProjectEditor / EditPanel): the edit → commit-with-rebase surface. */
+.edit {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.editor h3 {
+  margin: 0 0 0.5rem;
+}
+.badge.dirty {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.edit-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 32rem;
+}
+.edit-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.edit-controls input,
+.edit-controls select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.edit-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.edit-actions button.primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.edit-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Manage local data (ADR 0016 WorkspaceAdmin): storage footprint + the destructive local-state levers. */
+.manage-local h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+.storage-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+}
+.storage-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.storage-summary dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.storage-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.storage-estimate {
+  margin: 0 0 0.7rem;
+}
+.storage-estimate .bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.storage-estimate .fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+.storage-estimate p {
+  margin: 0.3rem 0 0;
+  font-size: 0.8rem;
+}
+.local-projects {
+  list-style: none;
+  margin: 0 0 0.7rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.local-projects li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+.local-projects .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.local-projects .muted {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+}
+.manage-local .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.manage-local button.danger {
+  color: var(--error);
+  border-color: var(--error);
+}
+.manage-local button.danger:hover:not(:disabled) {
+  background: var(--error);
+  color: #fff;
+}
+.manage-local .small {
+  font-size: 0.75rem;
+  margin: 0.6rem 0 0;
+}

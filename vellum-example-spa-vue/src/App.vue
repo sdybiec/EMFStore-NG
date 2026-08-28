@@ -1,0 +1,41 @@
+<script setup lang="ts">
+import { ref, type Ref } from "vue";
+import type { VellumClient } from "@vellum/client";
+import { clearReadCache } from "@vellum/client";
+import LoginForm from "./components/LoginForm.vue";
+import Connected from "./Connected.vue";
+
+/**
+ * The example SPA in Vue (ADR 0015 phase 4): a Rubric-model browser workspace on `@vellum/client` + `@vellum/vue`.
+ * The same app as the React example — connect, browse the server catalog and the local "opened" catalog, open a
+ * project to see its schema, structure, history, collaborators and auto-update, edit through the offline engine, and
+ * manage what the browser keeps.
+ *
+ * This shell only owns the session. `provideVellumClient` puts the client in Vue's injection context, and `provide`
+ * does **not** unwrap refs — handing it a `Ref` would give every `useVellumClient()` caller the ref object instead of
+ * the client. So the connected tree is its own component ({@link Connected}), created once a real client exists and
+ * providing it during its own setup. `:key` on the client rebuilds that subtree for a new session.
+ */
+// `ref` strips VellumClient's private members from the inferred type; keep the nominal type.
+const client = ref<VellumClient | null>(null) as Ref<VellumClient | null>;
+const username = ref<string | null>(null);
+
+function onConnected(connected: VellumClient, user: string): void {
+  client.value = connected;
+  username.value = user;
+}
+
+async function disconnect(): Promise<void> {
+  const closing = client.value;
+  client.value = null;
+  username.value = null;
+  await closing?.logout();
+  // Drop the offline read cache so a signed-out browser can't serve the previous session's reads.
+  await clearReadCache().catch(() => undefined);
+}
+</script>
+
+<template>
+  <LoginForm v-if="!client" @connected="onConnected" />
+  <Connected v-else :key="String(client.session())" :client="client" :username="username" @disconnect="disconnect" />
+</template>

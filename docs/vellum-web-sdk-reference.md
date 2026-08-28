@@ -344,6 +344,8 @@ out and clears the session store, optionally resetting the local workspace for a
 
 ## `@vellum/react` — hooks (✅ now)
 
+Runnable example: [`vellum-example-spa`](../vellum-example-spa/README.md) — the same SPA in each framework.
+
 ```tsx
 import { VellumProvider, useProjects, useVersionEvents, usePresence, useWorkspace } from "@vellum/react";
 ```
@@ -361,6 +363,8 @@ The offline-editing binding is at parity across all three adapters: `useWorkspac
 reactivity model.
 
 ## `@vellum/svelte` — stores (✅ now)
+
+Runnable example: [`vellum-example-spa-svelte`](../vellum-example-spa-svelte/README.md) — the same SPA in each framework.
 
 The same surface as `@vellum/react`, as Svelte stores — one of three adapters over the one framework-neutral core (React
 hooks, Svelte stores, Vue composables). Each store opens its work lazily (fetch/SSE/WebSocket on the first subscriber) and closes it when the
@@ -385,6 +389,8 @@ last subscriber leaves, which Svelte's `$store` auto-subscription drives on comp
 stores also take the client explicitly, so context is a convenience.
 
 ## `@vellum/vue` — composables (✅ now)
+
+Runnable example: [`vellum-example-spa-vue`](../vellum-example-spa-vue/README.md) — the same SPA in each framework.
 
 The same surface again, as Vue 3 composables — the third adapter over the one framework-neutral core (React hooks,
 Svelte stores, Vue composables, unchanged). `projectId` is reactive (a ref, getter, or plain value): the realtime

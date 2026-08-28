@@ -335,6 +335,11 @@ Each binding owns the same contract: reactive reads (`project` / `pending` / `ha
 refreshes the reads when it settles. You never call `refresh` by hand except from a version-event handler after a
 *remote* commit.
 
+Each framework also has a **runnable example app** — the same SPA three times, so you can read a whole application
+rather than a snippet: [React](../vellum-example-spa/README.md), [Svelte](../vellum-example-spa-svelte/README.md),
+[Vue](../vellum-example-spa-vue/README.md). Each README opens with a table of what its framework forces to differ from
+the React original, which is a shorter list than you might expect.
+
 ## 5 · React
 
 `useWorkspace` returns plain values, so a component reads them directly. `busy` gates the controls while a verb is in
