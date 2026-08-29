@@ -1,4 +1,4 @@
-import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, type CommitReceipt } from "@vellum/client";
+import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, VellumError, type CommitReceipt } from "@vellum/client";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "@vellum/client";
 import { MemoryBlobStore } from "./blobs.js";
 import { applyAll, copy, project as buildProject, type TestProject } from "./model.js";
@@ -66,6 +66,19 @@ export interface MemoryContender {
  * `RepositoryEndpoint` has and nothing had yet exercised on both sides. The direction matters: a double that
  * implements *more* than the real thing hides the seam, but a double that implements *less* leaves whole verbs with
  * only one implementation to disagree with — which is how `history` went missing.
+ *
+ * <p><b>Rejections are typed the way the transport types them.</b> Every refusal below throws the `@vellum/client`
+ * class the real transport maps that status to, with the same status: `ConflictError` (409) for a stale base, a held
+ * lock, a duplicate branch name or a re-shared project; a plain `VellumError` (400) for a branch, version or span
+ * that does not resolve. Both statuses were read off a live server rather than assumed — the guesses were wrong
+ * twice. This matters beyond tidiness: an app that branches on the error type behaved differently against this
+ * double than in production for as long as the double threw bare `Error`s, which is the same divergence class the
+ * contract exists to catch.
+ *
+ * <p>The one deliberate difference: an **unknown project** stays a bare `Error` here. The live server answers 403,
+ * because the route is ACL-guarded and telling an unauthorized caller that a project does not exist would leak its
+ * existence. This fake has no access control to express that with, so the contract does not cover the case rather
+ * than have the double assert an authorization outcome it cannot model.
  */
 export class MemoryVellumServer implements SyncEndpoint {
   /** Every version of a project, in commit order across all branches — the version store, not one branch's history. */
@@ -115,7 +128,7 @@ export class MemoryVellumServer implements SyncEndpoint {
 
   /** Seeds a project at its first version from an explicit state. Returns that version. */
   seedProject(projectId: string, state: TestProject): string {
-    if (this.projects.has(projectId)) throw new Error(`project already exists: ${projectId}`);
+    if (this.projects.has(projectId)) throw new ConflictError(`project already shared: ${projectId}`, 409);
     const version = this.versionFor(1);
     this.projects.set(projectId, [
       { version, state: copy(state), operations: [], log: log("seed"), branch: DEFAULT_BRANCH, previous: null, mergedFrom: null },
@@ -130,10 +143,10 @@ export class MemoryVellumServer implements SyncEndpoint {
    */
   seedBranch(projectId: string, name: string, from?: string): { name: string; head: string } {
     const heads = this.headsOf(projectId);
-    if (heads.has(name)) throw new Error(`branch already exists: ${name}`);
+    if (heads.has(name)) throw new ConflictError(`branch already exists: ${name}`, 409);
     const head = from ?? this.head(projectId);
     if (!this.versionsOf(projectId).some((v) => v.version === head)) {
-      throw new Error(`cannot branch ${name} from unknown version ${head}`);
+      throw new VellumError(`no such version: ${head} in ${projectId}`, 400);
     }
     heads.set(name, head);
     return { name, head };
@@ -152,7 +165,7 @@ export class MemoryVellumServer implements SyncEndpoint {
   /** The version record for `version`, for asserting on the graph — notably `mergedFrom` after a merge. */
   version(projectId: string, version: string): MemoryVersion {
     const found = this.versionsOf(projectId).find((v) => v.version === version);
-    if (!found) throw new Error(`no version ${version} of ${projectId}`);
+    if (!found) throw new VellumError(`no such version: ${version} in ${projectId}`, 400);
     return found;
   }
 
@@ -174,7 +187,7 @@ export class MemoryVellumServer implements SyncEndpoint {
   /** The head version of a project's default branch, or of `branch` when given. */
   head(projectId: string, branch = DEFAULT_BRANCH): string {
     const head = this.headsOf(projectId).get(branch);
-    if (head === undefined) throw new Error(`no such branch: ${branch} of ${projectId}`);
+    if (head === undefined) throw new VellumError(`no such branch: ${branch} in ${projectId}`, 400);
     return head;
   }
 
@@ -246,7 +259,7 @@ export class MemoryVellumServer implements SyncEndpoint {
       const entry = this.version(projectId, cursor);
       span.unshift(...copy(entry.operations));
       cursor = entry.previous;
-      if (cursor === null && from !== to) throw new Error(`unknown span ${from}..${to} of ${projectId}`);
+      if (cursor === null && from !== to) throw new VellumError(`${from} is not an ancestor of ${to}`, 400);
     }
     return span;
   }

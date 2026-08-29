@@ -69,7 +69,7 @@ npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_
 npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
-npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "24/24 ✓"
+npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "29/29 ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
@@ -98,7 +98,7 @@ the two implementations disagreeing, and the defect it was written for is exactl
 `history` method at all while every fake in the suite had one, so the whole unit suite passed and no browser branch
 verb worked against a real server.
 
-The 24 checks cover the seam's verb surface (`share` / `checkout` / `checkoutVersion` / `headOf` / `getChanges` /
+The 29 checks cover the seam's verb surface (`share` / `checkout` / `checkoutVersion` / `headOf` / `getChanges` /
 `commit` / `commitStream` / `branches` / `createBranch` / `history` / `acquireLock` / `releaseLock`, with a blunt
 capability check first, since the motivating defect was a missing method rather than a wrong answer) and its state
 transitions, in five groups:
@@ -121,6 +121,16 @@ transitions, in five groups:
   `ConflictError` (409) rather than the `LockUnavailableError` (423) a contended `acquireLock` raises. Rejections are
   asserted by *kind*, not by message — the class name is the one thing about a failure that survives the wire, and it
   is what turned a missing-verb `TypeError` into a named failure instead of a false pass during fault injection.
+- **how a refusal is typed** — a taken project id and a taken branch name are conflicts (409); a branch name, a
+  version or a span that does not resolve is a bad request (400), *not* a conflict, because the two mean opposite
+  things to a client: 409 is "reconcile and retry", 400 is "this can never succeed". The span check asserts both
+  halves — an empty array is the right answer for a span of no commits, so a server that returned it for an
+  unreachable one would be indistinguishable from "nothing changed", and a merge reading that commits the agreement.
+
+  Every status here was read off a live server before the check was written; two of the guesses were wrong. Left
+  out, and named in the contract as left out: 401/403 need an identity the in-memory server has no notion of (an
+  unknown project is 403 rather than 404 on the live server, so as not to leak a project's existence); 402/429/503
+  need server configuration a binding cannot arrange; 413 needs a body over the server's limit.
 
 Contention needs someone else, so the server runs with **two users** and the browser logs in as both: `e2e` is the
 subject, `ada` is the contender, and the binding grants `ada` `WRITER` on each project the contract shares (both the
@@ -132,8 +142,12 @@ does not build, so a stale copy would run an old list and report a green describ
 a run whose check count does not match the contract's, or falls below a floor. A tier that only reports "n/n pass"
 cannot tell you that n went down.
 
+The list is kept honest by `vellum-testkit-web/test/endpoint-drift.test.ts`, which runs each check against a server
+built to fail it — eleven near-misses, each asserting *which* check fails and what it says. Without that, a green run
+here cannot tell "every implementation is correct" from "every assertion has been weakened".
+
 ```bash
-npm run test:endpoint-contract   # → "endpoint contract (live RepositoryEndpoint, two sessions): 24/24 checks pass ✓"
+npm run test:endpoint-contract   # → "endpoint contract (live RepositoryEndpoint, two sessions): 29/29 checks pass ✓"
 ```
 
 **A limit, chosen rather than overlooked**: the merge checks prove a merge commit lands and moves only its target, not

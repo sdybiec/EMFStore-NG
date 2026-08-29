@@ -29,8 +29,9 @@ import { assertEqual, assertThrows, assertTrue, type ContractCheck } from "./con
  * <p><b>What keeps this list honest.</b> `test/endpoint-drift.test.ts` runs each check against a server built to
  * fail it — a missing verb, an untyped refusal, a base checked before the idempotency token, a streamed commit that
  * drops its payload, a span keyed on the project, a merge exempt from the base check, a lock that refuses its own
- * holder, a commit that reaches around one — and asserts *which* check fails and what it says. Without that, a
- * green run here cannot tell "every implementation is correct" from "every assertion has been weakened".
+ * holder, a commit that reaches around one, an idempotent share, a bad request reported as a conflict, an
+ * unreachable span answered empty — and asserts *which* check fails and what it says. Without that, a green run
+ * here cannot tell "every implementation is correct" from "every assertion has been weakened".
  */
 
 /** The endpoint verbs a conformant implementation must provide. Optional on the type; required to conform. */
@@ -137,6 +138,19 @@ const branchOf = (s: EndpointSubject) => s.branch ?? "trunk";
 function assertKind(err: unknown, kind: string, message: string): void {
   const name = err instanceof Error ? err.name : typeof err;
   assertTrue(name === kind, `${message}: expected a ${kind}, got ${name} (${String(err)})`);
+}
+
+/**
+ * Asserts a refusal's kind *and* its status, for the rejections whose whole point is which one they are.
+ *
+ * The distinction that earns this: a 409 says "the world moved, reconcile and try again" and a client is right to
+ * retry it; a 400 says "this request can never succeed" and retrying is a loop. `commitWithRebase` acts on exactly
+ * that difference, so a server that reported an unresolvable branch name as a conflict would put a client into one.
+ */
+function assertRefusal(err: unknown, kind: string, status: number, message: string): void {
+  assertKind(err, kind, message);
+  const actual = (err as { status?: unknown }).status;
+  assertTrue(actual === status, `${message}: expected HTTP ${status}, got ${String(actual)} (${String(err)})`);
 }
 
 /** Shares a fresh project, admits the contender to it, and returns `{ projectId, version }`. */
@@ -604,6 +618,89 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
       );
       assertEqual(await call(s, "headOf", projectId, branchOf(s)), receipt.version,
         "once the lock is released the very same commit must be accepted");
+    },
+  },
+
+  // --- how a refusal is typed ------------------------------------------------------------------------------------
+  //
+  // Every status below was read off a live server before the check was written, not assumed — two of the guesses
+  // were wrong. What is deliberately *not* here: 401 and 403 need an identity the in-memory server has no notion
+  // of (and an unknown project is 403 rather than 404 on the live server, so as not to leak a project's existence
+  // to a caller who may not read it); 402, 429 and 503 need server configuration a contract binding cannot arrange;
+  // 413 needs a body over the server's limit, which is slow and configuration-dependent to produce. Naming them
+  // here is the point — an error class nobody exercises is one nobody has checked either implementation raises.
+  {
+    name: "sharing a project id that already exists is refused as a conflict",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId } = await seed(s);
+      const err = await assertThrows(
+        () => call(s, "share", projectId, BASE, log("again")),
+        "share must not silently overwrite or fork an existing project",
+      );
+      assertRefusal(err, "ConflictError", 409, "a taken project id is a conflict — the caller may pick another and retry");
+    },
+  },
+  {
+    name: "creating a branch whose name is taken is refused as a conflict",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version, fork } = await seedFork(s, "contract-taken");
+      const err = await assertThrows(
+        () => call(s, "createBranch", projectId, fork, version),
+        "a second branch of the same name must not silently move the first",
+      );
+      assertRefusal(err, "ConflictError", 409, "a taken branch name is a conflict");
+    },
+  },
+  {
+    name: "naming a branch that does not exist is refused, and not as a conflict",
+    // The pair to the check above, and the reason `assertRefusal` pins the status. Both are refusals; only one is
+    // worth retrying. A server that answered 409 here would have `commitWithRebase` reconcile and retry forever
+    // against a branch name that is never going to resolve.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId } = await seed(s);
+      const err = await assertThrows(
+        () => call(s, "headOf", projectId, "no-such-branch"),
+        "a branch that does not exist must not report a head",
+      );
+      assertRefusal(err, "VellumError", 400, "an unresolvable branch name is a bad request, not a conflict");
+    },
+  },
+  {
+    name: "asking for a version that does not exist is refused, and not as a conflict",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId } = await seed(s);
+      const err = await assertThrows(
+        () => call(s, "checkoutVersion", projectId, "v-does-not-exist"),
+        "a version that does not exist must not materialize a state",
+      );
+      assertRefusal(err, "VellumError", 400, "an unresolvable version is a bad request, not a conflict");
+    },
+  },
+  {
+    name: "a span between unrelated versions is refused rather than answered empty",
+    // The most dangerous empty value in the seam. `getChanges` legitimately returns `[]` for a span of no
+    // commits — `from === to` — so a server that answered `[]` for a `from` that is not an ancestor of `to` would
+    // be indistinguishable from "nothing changed". A merge reading that concludes the branches agree and commits
+    // the agreement. Both halves are asserted here, because only the pair rules that out.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version, fork } = await seedFork(s, "contract-unrelated");
+      const theirs = retitle("orig", "on the fork", "fork");
+      const onFork = await call<{ version: string }>(
+        s, "commit", projectId, fork, version, theirs, theirs.logMessage,
+      );
+
+      assertEqual(await call(s, "getChanges", projectId, version, version), [],
+        "a span of no commits is legitimately empty — which is exactly why the next one must not be");
+      const err = await assertThrows(
+        () => call(s, "getChanges", projectId, onFork.version, version),
+        "a from that is not an ancestor of to must be reported, not answered with an empty span",
+      );
+      assertRefusal(err, "VellumError", 400, "an unreachable span is a bad request");
     },
   },
 ];

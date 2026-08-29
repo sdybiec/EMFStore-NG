@@ -1866,3 +1866,52 @@ The self-test carries its own anti-vacuity, since a drift test is exactly the ki
 tautology: iterating an empty or quietly shortened contract would pass, so the both-directions loop asserts a floor
 on the contract's length; and a *renamed* check is already caught, because the fault helper throws when it cannot
 find the name it was given rather than silently testing nothing.
+
+## The error taxonomy: five checks, and two statuses I guessed wrong
+
+The contract asserted two error kinds — `ConflictError` and `LockUnavailableError`. The client declares nine, mapped
+from HTTP status by `VellumTransport.toError`. An error class nobody exercises is one nobody has checked *either*
+implementation raises, which is the same standing this contract was written to remove from `history`.
+
+Before writing a check, a throwaway probe asked a live server what it actually returns for sixteen wrong inputs. Two
+predictions were wrong, and both would have shipped as confidently-worded checks:
+
+| Case | Predicted | Actual |
+| --- | --- | --- |
+| unknown project | 404 `NotFoundError` | **403 `ForbiddenError`** — the route is ACL-guarded, and answering 404 would tell an unauthorized caller that a project exists |
+| unknown branch, unknown version, unreachable span | 404 `NotFoundError` | **400**, which `toError` has no case for, so it falls through to a plain `VellumError` |
+
+The second is worth stating plainly: on the sync routes, `NotFoundError` is **unreachable**. Application code
+writing `catch (e) { if (e instanceof NotFoundError) … }` for "no such branch" never matches. That is a live
+finding, not a test detail, and it is now pinned as behaviour rather than left as an assumption in whichever
+direction the next reader guesses.
+
+The probe also caught a fault in itself. Four of its "invalid change package" cases came back `400 expected JSON
+object, got null` — which looks like server-side validation and was actually the probe sending a hand-written
+operation array with no `logMessage`. Nothing about 422 could be concluded from it, so 422 is *not* claimed anywhere;
+it is listed as out of scope with the rest. **A probe that is wrong about its own input reads exactly like a finding.**
+
+### What the five checks pin
+
+A taken project id and a taken branch name are **409**; an unresolvable branch, version or span is **400**. Both are
+refusals, and a contract asserting only that something threw would not distinguish them — but they mean opposite
+things to a caller. 409 is "the world moved, reconcile and retry", which is what `commitWithRebase` acts on; 400 is
+"this request can never succeed", and retrying it is a loop. So `assertRefusal` pins kind *and* status.
+
+The one that would matter most in production is the span. `getChanges` legitimately answers `[]` for a span of no
+commits, so an implementation that also answered `[]` for a `from` that is not an ancestor of `to` would be
+indistinguishable from "nothing changed" — and a merge reading it concludes the two branches agree and commits the
+agreement. The check asserts both halves for that reason: the empty case is empty, *and* the unreachable case
+throws. Neither alone rules it out.
+
+### The fake was throwing bare Errors, and that is a divergence of the kind this contract exists to find
+
+Aligning `MemoryVellumServer` to the mapped classes was not tidying. Until now the double threw `new Error(...)`
+where the real transport raises a typed `VellumError`, so any application branching on error type behaved
+differently against the testkit than in production — the fake-versus-real gap that produced the original defect,
+in the one place a test author is least likely to look, because both "throw" and both messages read the same.
+
+One difference is kept deliberately: an unknown project stays a bare `Error` in the fake. The live 403 is an
+*authorization* outcome, and a double with no access control asserting one would be cargo-culting a status it cannot
+model. The case is excluded from the contract and the reason recorded in both files, rather than papered over with a
+disjunction that would accept either answer.

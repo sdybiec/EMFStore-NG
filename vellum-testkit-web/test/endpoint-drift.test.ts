@@ -273,14 +273,83 @@ describe("the endpoint contract fails a server that deserves to fail it", () => 
     expect(failure!.message).toMatch(/must not slip past another client's sync lock/);
   });
 
+  it("catches a share that quietly succeeds on a project id already taken", async () => {
+    // "Make share idempotent" is a plausible-sounding simplification, and it turns a name collision between two
+    // users into one of them silently adopting the other's project — with a version id that is not theirs and a
+    // history they have never seen.
+    class ShareIsIdempotent extends MemoryVellumServer {
+      override async share(projectId: string, initial: unknown, log: WireLog): Promise<{ version: string }> {
+        try {
+          return await super.share(projectId, initial, log);
+        } catch {
+          return { version: await this.headOf(projectId, "trunk") };
+        }
+      }
+    }
+
+    const failure = await runCheck(
+      "sharing a project id that already exists is refused as a conflict",
+      new ShareIsIdempotent(),
+    );
+
+    expect(failure, "a share that adopts an existing project must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/must not silently overwrite or fork an existing project/);
+  });
+
+  it("catches an unresolvable branch name reported as a conflict", async () => {
+    // Both are refusals, so a contract that only asserted "it threw" would accept this. It matters because the two
+    // statuses mean opposite things to a client: 409 is "the world moved, reconcile and retry", 400 is "this can
+    // never succeed". Reported as a conflict, a typo'd branch name puts `commitWithRebase` into a retry loop.
+    class BranchMissIsAConflict extends MemoryVellumServer {
+      override async headOf(projectId: string, branch: string): Promise<string> {
+        try {
+          return await super.headOf(projectId, branch);
+        } catch (err) {
+          throw new ConflictError(err instanceof Error ? err.message : String(err), 409);
+        }
+      }
+    }
+
+    const failure = await runCheck(
+      "naming a branch that does not exist is refused, and not as a conflict",
+      new BranchMissIsAConflict(),
+    );
+
+    expect(failure, "a 400 reported as a 409 must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/expected a VellumError, got ConflictError/);
+  });
+
+  it("catches a span between unrelated versions answered with an empty array", async () => {
+    // The quietest failure in the whole seam. `[]` is a legitimate answer for a span of no commits, so an
+    // implementation that returns it for an unreachable one is indistinguishable from "nothing changed" — and a
+    // merge that reads it concludes the two branches agree and commits the agreement.
+    class EmptySpanForUnreachable extends MemoryVellumServer {
+      override async getChanges(projectId: string, from: string, to: string): Promise<unknown> {
+        try {
+          return await super.getChanges(projectId, from, to);
+        } catch {
+          return [];
+        }
+      }
+    }
+
+    const failure = await runCheck(
+      "a span between unrelated versions is refused rather than answered empty",
+      new EmptySpanForUnreachable(),
+    );
+
+    expect(failure, "an empty span for an unreachable range must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/must be reported, not answered with an empty span/);
+  });
+
   it("the unmodified server passes every check it was just shown to be able to fail", async () => {
-    // The other direction. Eight faults were caught above; this asserts the catching was not indiscriminate, and
+    // The other direction. Eleven faults were caught above; this asserts the catching was not indiscriminate, and
     // is also what would notice a check that fails for an incidental reason rather than the one it names.
     //
     // The floor is this loop's own anti-vacuity: iterating an empty contract passes, and so would iterating one
     // somebody had quietly shortened. (A *renamed* check is caught already — `runCheck` throws when it cannot find
     // the name, so each fault above fails loudly rather than silently stopping to test anything.)
-    expect(ENDPOINT_CONTRACT.length, "the endpoint contract has been shortened").toBeGreaterThanOrEqual(20);
+    expect(ENDPOINT_CONTRACT.length, "the endpoint contract has been shortened").toBeGreaterThanOrEqual(25);
     for (const check of ENDPOINT_CONTRACT satisfies ContractCheck[]) {
       expect(await runCheck(check.name, new MemoryVellumServer()), `a correct server should pass "${check.name}"`)
         .toBeNull();
