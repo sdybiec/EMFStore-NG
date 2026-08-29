@@ -2117,3 +2117,86 @@ It asserts the empty blob's address twice: once against the client's own `sha256
 `e3b0c442…`. The second looks redundant and is not. The first only proves the two sides agree with *each other*; a
 pair that had both drifted to the same wrong digest would pass it. The literal is the published SHA-256 of no bytes,
 so it anchors the agreement to something outside the system.
+
+## The streaming checkout: a gap the debt list had already named
+
+`ClientRouteParityTest.KNOWN_GAPS` had carried two entries since the sweep that created it: `checkout-stream` and
+`checkoutVersion-stream`, recorded as *"the browser streams commits but not checkouts, so a project large enough to
+need streaming can be written but not read back."* That is not a hypothetical. `commit` auto-routes to the NDJSON
+path at `DEFAULT_STREAM_THRESHOLD` operations, so the browser could create a project it had no way to open.
+
+The list is what made this findable a month after the fact. A gap nobody wrote down is indistinguishable from an
+oversight, and the test asserts in both directions — every recorded gap must *still* be a gap — so closing it was
+forced to include deleting the entries. A debt list that can only be appended to stops being true.
+
+### Streaming buys one property, and the shape of the code has to preserve it
+
+The obvious implementation is a method returning an array of lines. It is also pointless: the whole reason to read
+NDJSON incrementally is that the body is never held as one string and never parsed as one document, and buffering
+the lines into an array before returning throws that away while looking like it kept it. So the transport exposes an
+async generator, and `checkoutStream` consumes it — the same shape the desktop client's `receiveCheckoutStream` has
+with a `BufferedReader`, which keeps the two clients' memory behaviour the same rather than merely similar.
+
+What the claim is *not*: the project still gets materialized. A workspace has to open from a whole project. The
+honest statement is that peak memory is one line plus the accumulating result, instead of the text plus the parse
+tree plus the result.
+
+### The fixture is large for three separate reasons, and each is a different failure
+
+The contract check asserting "a streamed checkout is the buffered checkout" runs against 64 elements padded to a
+quarter megabyte. Each dimension answers a fault the others don't:
+
+- **Many** elements, because a one-element project cannot distinguish a reader that reassembles the body from one
+  that keeps only the first line.
+- **Distinguishable** elements, because a reader that repeats a line passes on the count. (The drift self-test has
+  both faults, and they fail on different assertions — a length mismatch and `element 1 differs`.)
+- **Padded**, because the bug a hand-rolled NDJSON reader actually has is at a chunk boundary, and a body that
+  arrives in one chunk never reaches it.
+
+The comparison is exact rather than approximate, and that is available rather than lucky: the server builds the
+buffered project by encoding each of `project.elementIds()` in turn, and the stream writes those same encodings one
+per line. So `{elements: [...]}` reassembled from the stream is the buffered response, not a paraphrase of it.
+
+### A chunk boundary a contract cannot reach, and a unit test can
+
+The contract runs against a real server and takes whatever chunking the socket gives it. That is the right thing for
+a contract and the wrong tool for pinning boundary handling, because the split point is not the test's to choose. So
+the client's unit suite got a `streamingFetch` that serves a body in exactly the chunks named — including a split
+placed between the two bytes of `é`.
+
+That test was checked by breaking it: dropping `{stream: true}` from the `TextDecoder` call fails that one test and
+nothing else. Without the flag each half of the sequence decodes to U+FFFD, which corrupts precisely the non-ASCII
+content nobody puts in a fixture. A guard that has never been observed failing is a guard nobody has read.
+
+### The first live run failed, and the check was right
+
+`a streamed checkout of a past version reaches that version` failed against the real server with *"did not begin
+with a {version, branch} header line"*. The instinct was that the route was broken. Probing it directly showed the
+body was perfectly well-formed:
+
+```
+{"version":"v0","branch":null}
+{"id":"e-0", …}
+```
+
+`branch` is **null**. A version can sit on more than one branch, so addressing a version names no branch — and the
+*buffered* `checkoutVersion` returns `"branch":null` too. My header guard demanded a string, so it rejected every
+valid by-version stream; the streaming reader was stricter than the route it was reading.
+
+The finding underneath is older than the streaming work. `CheckoutResult.branch` has been typed `string` since the
+by-version route existed, and has been `null` there the whole time. It went unnoticed because **nothing reads the
+field** — a `WorkspaceHost` tracks the branch it checked out on and never takes it from the response — which is a
+useful reminder that an unread field's type is unverified by construction, however long it has compiled. Now
+`string | null`, with the reason recorded where the type is.
+
+Worth noting what actually surfaced it: not a test written to check the type, but a *new* consumer being stricter
+than the old one. A type nobody depends on is a claim nobody has tested, and the way those get found is when
+something finally depends on them.
+
+### The rule this session adds
+
+**A guard that rejects a valid input fails identically to a finding.** The first live failure read exactly like a
+broken route, and the only thing that separated the two was probing the route directly instead of reasoning about
+it. This is the same shape as the earlier entry about a check failing because it asked the wrong question — the
+difference is that here the wrong question was asked by production code, not by a test, so believing the first
+reading would have meant "fixing" a server that was correct.
