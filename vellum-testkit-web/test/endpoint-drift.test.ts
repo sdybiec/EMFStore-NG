@@ -390,14 +390,91 @@ describe("the endpoint contract fails a server that deserves to fail it", () => 
     expect(failure!.message).toMatch(/an omitted fork point means the head/);
   });
 
+  it("catches a streamed checkout that loses its last element", async () => {
+    // The canonical hand-rolled NDJSON bug, and the reason the streaming checks exist at all. A reader that splits on
+    // newlines and discards whatever follows the final one works perfectly against a server that terminates its last
+    // line — which this one does — and silently drops an element the moment anything doesn't. The loss is one
+    // element out of sixty-four, in the middle of a quarter-megabyte body: nothing about the checkout looks wrong,
+    // and the project simply opens with something missing.
+    class LosesTheTail extends MemoryVellumServer {
+      override async checkoutStream(projectId: string, branch: string): Promise<{ project: unknown; version: string }> {
+        const full = await super.checkoutStream(projectId, branch);
+        const elements = (full.project as { elements: unknown[] }).elements;
+        return { ...full, project: { elements: elements.slice(0, -1) } };
+      }
+    }
+
+    const failure = await runCheck("a streamed checkout is the buffered checkout, element for element",
+      new LosesTheTail());
+
+    expect(failure, "a streamed checkout missing an element must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/a streamed checkout at head: the number of elements/);
+  });
+
+  it("catches a streamed checkout with the right element count and the wrong elements", async () => {
+    // The anti-vacuity pair to the fault above: a reader that mishandles its partial-line buffer can just as easily
+    // repeat a line as drop one, and a check comparing only lengths would call that conformant. Here every element
+    // comes back as the first, which is what re-parsing a buffer that was never advanced produces.
+    class RepeatsTheFirst extends MemoryVellumServer {
+      override async checkoutStream(projectId: string, branch: string): Promise<{ project: unknown; version: string }> {
+        const full = await super.checkoutStream(projectId, branch);
+        const elements = (full.project as { elements: unknown[] }).elements;
+        return { ...full, project: { elements: elements.map(() => elements[0]) } };
+      }
+    }
+
+    const failure = await runCheck("a streamed checkout is the buffered checkout, element for element",
+      new RepeatsTheFirst());
+
+    expect(failure, "a streamed checkout of the wrong elements must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/a streamed checkout at head: element 1 differs/);
+  });
+
+  it("catches a streamed checkout reassembled into the wrong shape", async () => {
+    // The stream is a header line plus element lines, and `{elements: [...]}` is the wrapper that makes those lines
+    // the project the buffered route would have sent. A reader that returns the bare array instead is off by one
+    // level — and everything downstream that reads `.elements` would find `undefined` and treat the project as empty,
+    // which is a checkout that succeeds and opens nothing.
+    class ForgetsTheWrapper extends MemoryVellumServer {
+      override async checkoutStream(projectId: string, branch: string): Promise<{ project: unknown; version: string }> {
+        const full = await super.checkoutStream(projectId, branch);
+        return { ...full, project: (full.project as { elements: unknown[] }).elements };
+      }
+    }
+
+    const failure = await runCheck("a streamed checkout is the buffered checkout, element for element",
+      new ForgetsTheWrapper());
+
+    expect(failure, "a streamed checkout that is not a project must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/the streamed project must be \{elements: \[\.\.\.\]\}/);
+  });
+
+  it("catches a by-version stream that answers at the head", async () => {
+    // Two routes differing by one path segment, both returning a plausible checkout of the same project: the mistake
+    // is wiring the by-version stream to the handler beside it, and nothing about the response says which version it
+    // came from except the version field. This is why that check commits before it reads — with the head still equal
+    // to the version asked for, a route that ignored its argument entirely would pass.
+    class AlwaysHead extends MemoryVellumServer {
+      override async checkoutVersionStream(projectId: string, _version: string): ReturnType<MemoryVellumServer["checkout"]> {
+        return this.checkout(projectId, DEFAULT_BRANCH);
+      }
+    }
+
+    const failure = await runCheck("a streamed checkout of a past version reaches that version, not the head",
+      new AlwaysHead());
+
+    expect(failure, "a by-version stream serving the head must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/must answer at that version, not at the head/);
+  });
+
   it("the unmodified server passes every check it was just shown to be able to fail", async () => {
-    // The other direction. Thirteen faults were caught above; this asserts the catching was not indiscriminate, and
+    // The other direction. Seventeen faults were caught above; this asserts the catching was not indiscriminate, and
     // is also what would notice a check that fails for an incidental reason rather than the one it names.
     //
     // The floor is this loop's own anti-vacuity: iterating an empty contract passes, and so would iterating one
     // somebody had quietly shortened. (A *renamed* check is caught already — `runCheck` throws when it cannot find
     // the name, so each fault above fails loudly rather than silently stopping to test anything.)
-    expect(ENDPOINT_CONTRACT.length, "the endpoint contract has been shortened").toBeGreaterThanOrEqual(28);
+    expect(ENDPOINT_CONTRACT.length, "the endpoint contract has been shortened").toBeGreaterThanOrEqual(30);
     for (const check of ENDPOINT_CONTRACT satisfies ContractCheck[]) {
       expect(await runCheck(check.name, new MemoryVellumServer()), `a correct server should pass "${check.name}"`)
         .toBeNull();

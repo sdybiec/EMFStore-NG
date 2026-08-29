@@ -226,6 +226,101 @@ export class VellumTransport {
     }
     return new Uint8Array(await response.arrayBuffer());
   }
+
+  /**
+   * Reads an **NDJSON** response one line at a time — the receiving half of the streaming pair whose sending half is
+   * {@link requestRaw} (spec §3.2). Yields each line's parsed JSON as it arrives off the socket.
+   *
+   * <p>The reason this is a generator rather than a method returning an array is the only property streaming buys on
+   * this side: the body is never held as one string, and never parsed as one document. A checkout of a large project
+   * is a megabytes-long response, and `await response.text()` followed by `JSON.parse` peaks at roughly three copies
+   * of it — the text, the parse tree, and the result. Consuming it line by line peaks at one line plus whatever the
+   * caller accumulates. That is exactly what the desktop client's `receiveCheckoutStream` does with a
+   * `BufferedReader`, and keeping the shape the same keeps the two clients' memory behaviour the same.
+   *
+   * <p>Non-2xx is mapped to the usual typed error <em>before</em> the first line is yielded, which the server makes
+   * possible by resolving a checkout fully before it writes any bytes: a caller therefore sees an authorization or
+   * lookup failure as a thrown error, not as a truncated stream.
+   *
+   * <p>A response with no readable `body` (a `fetch` polyfill, or a stub that supplies only text) falls back to
+   * buffering the whole body and splitting it. That is a correctness fallback, not a fast path: it yields the same
+   * lines and loses the memory property.
+   */
+  async *streamNdjson(
+    method: string,
+    path: string,
+    options: { query?: RequestOptions["query"]; signal?: AbortSignal } = {},
+  ): AsyncGenerator<unknown, void, undefined> {
+    const headers: Record<string, string> = {
+      "X-Correlation-Id": this.correlationId(),
+      Accept: "application/x-ndjson",
+    };
+    if (this.session) {
+      headers[SESSION_HEADER] = this.session;
+    }
+    const init: RequestInit = { method, headers };
+    if (options.signal) {
+      init.signal = options.signal;
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(this.url(path, options.query), init);
+    } catch (cause) {
+      throw new NetworkError(`request to ${path} failed (offline, TLS, or CORS)`, cause);
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      throw toError(response, text ? safeJson(text) : undefined);
+    }
+
+    const body = (response as { body?: ReadableStream<Uint8Array> | null }).body;
+    if (!body) {
+      for (const line of (await response.text()).split("\n")) {
+        if (line.trim()) yield parseLine(line, path);
+      }
+      return;
+    }
+
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "";
+    let drained = false;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        pending += decoder.decode(value, { stream: true });
+        // A chunk boundary falls wherever the network put it, so a line can span chunks and a chunk can hold many.
+        for (let nl = pending.indexOf("\n"); nl >= 0; nl = pending.indexOf("\n")) {
+          const line = pending.slice(0, nl);
+          pending = pending.slice(nl + 1);
+          if (line.trim()) yield parseLine(line, path);
+        }
+      }
+      pending += decoder.decode(); // flush any partial multi-byte sequence the last chunk ended on
+      drained = true;
+      if (pending.trim()) yield parseLine(pending, path);
+    } finally {
+      // A caller that stops iterating early (a `break`, or an error downstream) leaves the socket open otherwise.
+      if (!drained) await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+  }
+}
+
+/**
+ * Parses one NDJSON line. A `SyntaxError` here means the server sent something that is not the protocol, so it is
+ * re-thrown as a {@link VellumError} — a caller branching on the typed hierarchy should not have to also catch bare
+ * `SyntaxError` to cover a malformed response. 502 is the closest honest status from the client's seat: the request
+ * itself succeeded, and what came back was not what the route promises.
+ */
+function parseLine(line: string, path: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    throw new VellumError(`${path} returned a line that is not JSON: ${line.slice(0, 120)}`, 502);
+  }
 }
 
 function safeJson(text: string): unknown {

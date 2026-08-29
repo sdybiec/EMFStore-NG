@@ -264,9 +264,15 @@ streaming path** (`POST /commit-stream`) it auto-selects at or above `DEFAULT_ST
 header line then one operation per line, `Content-Type: application/x-ndjson`, byte-identical to the desktop
 `RepositoryHttpClient`'s stream — so the server parses a large change package incrementally under its op cap. Tune it
 with `options.streamThreshold`, force it with `options.forceStream`, or call `endpoint.commitStream(...)` directly.
+Reading has the same two encodings. `checkout` / `checkoutVersion` return the snapshot as one JSON document;
+`checkoutStream` / `checkoutVersionStream` read `GET /checkout-stream` and `GET /checkoutVersion-stream` as NDJSON — a
+`{version, branch}` header line, then one encoded element per line — and reassemble the identical `CheckoutResult`
+without ever holding the body as a single string. Unlike `commit` there is no auto-routing, because a client cannot
+know how large the answer is before it asks: an app that opens arbitrarily large projects should call the streaming
+form outright.
+
 Sync failures map to typed errors: `ConflictError` (409, stale base), `LockUnavailableError` (423, lock held),
-`ValidationError` (422, invalid model), `PayloadTooLargeError` (413). This is the buffered commit path; NDJSON
-streaming for very large change packages is a later optimization (the wire is identical for typical sizes).
+`ValidationError` (422, invalid model), `PayloadTooLargeError` (413).
 
 ## Workspace storage (`WorkspaceStore`)
 

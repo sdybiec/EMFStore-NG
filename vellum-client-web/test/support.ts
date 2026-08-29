@@ -74,5 +74,48 @@ function tryJson(text: string): unknown {
   }
 }
 
+/**
+ * A `fetch` stub that answers with a **streamed** body delivered in exactly the chunks given.
+ *
+ * The chunk boundaries are the point. {@link mockFetch} builds its `Response` from one string, so the runtime decides
+ * how (and whether) to split it — which means a test written against it cannot reach the bug an NDJSON reader
+ * actually has: a line, or a multi-byte character, cut across two reads. Passing the chunks explicitly puts the split
+ * where the test wants it. Chunks may be strings (encoded as UTF-8) or raw bytes, so a test can cut mid-character.
+ */
+export function streamingFetch(
+  chunks: Array<string | Uint8Array>,
+  options: { status?: number; headers?: Record<string, string> } = {},
+): MockFetch {
+  const calls: Captured[] = [];
+  const encoder = new TextEncoder();
+  const fetch: FetchLike = async (input, init) => {
+    const headers: Record<string, string> = {};
+    const raw = init?.headers as Record<string, string> | undefined;
+    if (raw) for (const [k, v] of Object.entries(raw)) headers[k] = v;
+    calls.push({ method: init?.method ?? "GET", url: input, headers, body: undefined });
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(typeof chunk === "string" ? encoder.encode(chunk) : chunk);
+        }
+        controller.close();
+      },
+    });
+    return new Response(body, {
+      status: options.status ?? 200,
+      headers: { "Content-Type": "application/x-ndjson", ...(options.headers ?? {}) },
+    });
+  };
+  return {
+    fetch,
+    calls,
+    last() {
+      const call = calls[calls.length - 1];
+      if (!call) throw new Error("no fetch calls captured");
+      return call;
+    },
+  };
+}
+
 /** A fixed correlation id so header assertions are deterministic. */
 export const fixedCorrelation = () => "test-correlation";

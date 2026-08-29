@@ -29,7 +29,8 @@ import { assertEqual, assertThrows, assertTrue, type ContractCheck } from "./con
  *
  * <p><b>What keeps this list honest.</b> `test/endpoint-drift.test.ts` runs each check against a server built to
  * fail it — a missing verb, an untyped refusal, a base checked before the idempotency token, a streamed commit that
- * drops its payload, a span keyed on the project, a merge exempt from the base check, a lock that refuses its own
+ * drops its payload, a streamed checkout that loses its last element or repeats its first, a by-version stream that
+ * answers at the head, a span keyed on the project, a merge exempt from the base check, a lock that refuses its own
  * holder, a commit that reaches around one, an idempotent share, a bad request reported as a conflict, an
  * unreachable span answered empty — and asserts *which* check fails and what it says. Without that, a green run
  * here cannot tell "every implementation is correct" from "every assertion has been weakened".
@@ -44,6 +45,8 @@ export const REQUIRED_ENDPOINT_MEMBERS = [
   "getChanges",
   "commit",
   "commitStream",
+  "checkoutStream",
+  "checkoutVersionStream",
   "branches",
   "createBranch",
   "history",
@@ -96,6 +99,70 @@ const BASE = {
     },
   ],
 };
+
+/**
+ * A project of `count` distinguishable elements, each padded to `padding` characters — the fixture the streaming
+ * checkout is read back through.
+ *
+ * <p>Both dimensions are load-bearing. **Many** elements, because a one-element project cannot tell a stream reader
+ * that reassembles the whole body from one that keeps only the first line. **Distinguishable** elements, because a
+ * reader that yields the same element `n` times would otherwise pass on the count. And **padded**, because the bug a
+ * hand-rolled NDJSON reader actually has is at a chunk boundary — a line split across two reads, or a multi-byte
+ * sequence split across two decodes — and a body small enough to arrive in one chunk never reaches it. A quarter of a
+ * megabyte crosses every chunk size a server or a socket picks.
+ */
+const wideProject = (count: number, padding: number) => ({
+  elements: Array.from({ length: count }, (_, i) => ({
+    id: `e-${i}`,
+    type: "Book",
+    attributes: {
+      title: { k: "s", v: `element ${i} ${"x".repeat(padding)}` },
+      pages: { k: "i", v: i },
+    },
+    references: {},
+    maps: {},
+    featureMaps: {},
+    multiAttributes: {},
+  })),
+});
+
+/**
+ * Asserts that a streamed checkout is the buffered one — the whole claim of the streaming read path.
+ *
+ * <p>Reports the first element that differs rather than dumping two projects, because at this fixture size the
+ * difference between "element 37 is missing" and a 256 KiB diff is the difference between a usable failure and one
+ * nobody reads. `branch` is compared only when both sides carry it: the live seam reports it, the in-memory fake does
+ * not model branches on a checkout result, and demanding it would fail the fake for something it never claimed.
+ */
+function assertSameCheckout(streamed: CheckoutLike, buffered: CheckoutLike, message: string): void {
+  assertEqual(streamed.version, buffered.version, `${message}: the version the checkout is anchored at`);
+  if (streamed.branch !== undefined && buffered.branch !== undefined) {
+    assertEqual(streamed.branch, buffered.branch, `${message}: the branch the checkout is on`);
+  }
+  const got = elementsOf(streamed.project, `${message}: the streamed project`);
+  const want = elementsOf(buffered.project, `${message}: the buffered project`);
+  assertEqual(got.length, want.length, `${message}: the number of elements`);
+  for (let i = 0; i < want.length; i++) {
+    const a = JSON.stringify(got[i]);
+    const b = JSON.stringify(want[i]);
+    assertTrue(a === b, `${message}: element ${i} differs — streamed ${trim(a)}, buffered ${trim(b)}`);
+  }
+}
+
+/** A checkout result as the contract reads it — `branch` optional, because only the live seam reports one. */
+interface CheckoutLike {
+  project: unknown;
+  version: string;
+  branch?: string;
+}
+
+function elementsOf(project: unknown, message: string): unknown[] {
+  const elements = (project as { elements?: unknown } | null)?.elements;
+  assertTrue(Array.isArray(elements), `${message} must be {elements: [...]}, got ${trim(JSON.stringify(project))}`);
+  return elements as unknown[];
+}
+
+const trim = (text: string) => (text.length > 160 ? `${text.slice(0, 160)}…` : text);
 
 const log = (message: string) => ({ author: "contract", timestamp: null, message });
 
@@ -494,6 +561,64 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
       assertEqual(streamed.version, buffered.version, "the streamed retry must replay the buffered commit's receipt");
       assertEqual(await call(s, "headOf", projectId, branchOf(s)), buffered.version,
         "switching encodings must not append a second version");
+    },
+  },
+  {
+    name: "a streamed checkout is the buffered checkout, element for element",
+    // The reading half of §3.2, and the one that closed the asymmetry: for a long time a browser could *write* a
+    // project too large to buffer — `commit` auto-routes past `DEFAULT_STREAM_THRESHOLD` operations — and had no way
+    // to read one back, so a project could be created that its own client could not open. The claim is exact rather
+    // than approximate: the server builds the buffered project by encoding each element of `project.elementIds()` in
+    // turn, and the stream writes those same encodings one per line, so the two must be equal and not merely similar.
+    //
+    // The fixture is deliberately large. Reassembling NDJSON means buffering a partial line across reads, and every
+    // way of getting that wrong — dropping the tail, mis-splitting a boundary, decoding a multi-byte sequence twice —
+    // is invisible in a body that arrives in one chunk. See `wideProject` for why each of its dimensions is there.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const projectId = s.freshProjectId();
+      const wide = wideProject(64, 4096);
+      await call(s, "share", projectId, wide, log("a project worth streaming"));
+      if (s.admit) await s.admit(projectId);
+
+      const streamed = await call<CheckoutLike>(s, "checkoutStream", projectId, branchOf(s));
+      const buffered = await call<CheckoutLike>(s, "checkout", projectId, branchOf(s));
+
+      assertEqual(elementsOf(buffered.project, "the fixture").length, wide.elements.length,
+        "the fixture must arrive whole before the streamed read can be compared against it — a checkout that "
+          + "returned one element would make the comparison below pass for the wrong reason");
+      assertSameCheckout(streamed, buffered, "a streamed checkout at head");
+    },
+  },
+  {
+    name: "a streamed checkout of a past version reaches that version, not the head",
+    // The by-version half, and the check that keeps `checkoutVersion-stream` from being served by whatever answers
+    // `checkout-stream`. Committing first is what gives it teeth: with head and the requested version equal, a route
+    // that ignored its `version` parameter entirely would pass.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const projectId = s.freshProjectId();
+      const wide = wideProject(24, 1024);
+      const shared = await call<{ version: string }>(s, "share", projectId, wide, log("v1"));
+      if (s.admit) await s.admit(projectId);
+      const edit = {
+        operations: [{
+          op: "attribute", element: "e-0", feature: "pages",
+          oldValue: { k: "i", v: 0 }, newValue: { k: "i", v: 999 },
+        }],
+        logMessage: log("v2"),
+      };
+      const moved = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), shared.version, edit, edit.logMessage,
+      );
+
+      const streamed = await call<CheckoutLike>(s, "checkoutVersionStream", projectId, shared.version);
+      const buffered = await call<CheckoutLike>(s, "checkoutVersion", projectId, shared.version);
+
+      assertTrue(moved.version !== shared.version, "the fixture must actually have moved the head");
+      assertEqual(streamed.version, shared.version,
+        "a streamed checkout of a superseded version must answer at that version, not at the head");
+      assertSameCheckout(streamed, buffered, "a streamed checkout at a past version");
     },
   },
 

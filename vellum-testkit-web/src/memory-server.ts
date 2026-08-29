@@ -431,6 +431,25 @@ export class MemoryVellumServer implements SyncEndpoint {
     return { project: this.state(projectId, version), version };
   }
 
+  /**
+   * The **streaming** checkout (`GET /checkout-stream`): the same snapshot, differently encoded — an NDJSON header
+   * line and one line per element instead of a single JSON document.
+   *
+   * <p>As with {@link commitStream}, delegating is the whole claim and deliberately the only one. A fake cannot prove
+   * that a chunked NDJSON body reassembles into the right project, because it never encodes one; only the live
+   * binding can. What both bindings can be held to is that the *answer* does not depend on which encoding the client
+   * chose — the streamed checkout must equal the buffered one, element for element and version for version. That is
+   * the property the contract check states, and it is the one a client picking a route by size actually relies on.
+   */
+  async checkoutStream(projectId: string, branch: string): Promise<{ project: unknown; version: string }> {
+    return this.checkout(projectId, branch);
+  }
+
+  /** The by-version half of {@link checkoutStream}. */
+  async checkoutVersionStream(projectId: string, version: string): Promise<{ project: unknown; version: string }> {
+    return this.checkoutVersion(projectId, version);
+  }
+
   async share(
     projectId: string,
     initial: unknown,

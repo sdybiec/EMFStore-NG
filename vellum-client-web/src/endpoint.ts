@@ -1,4 +1,5 @@
 import type { VellumTransport } from "./transport.js";
+import { VellumError } from "./errors.js";
 import { isValidBranchName, type BranchInfo, type VersionLink } from "./branches.js";
 
 /**
@@ -27,7 +28,16 @@ export interface CommitReceipt {
 export interface CheckoutResult {
   project: unknown;
   version: string;
-  branch: string;
+  /**
+   * The branch the checkout is on, or `null` when the route is not branch-scoped.
+   *
+   * <p>Nullable because {@link RepositoryEndpoint.checkoutVersion} addresses a *version*, and a version can sit on
+   * more than one branch — so the server answers `"branch": null` there, on the buffered and streamed routes alike.
+   * It was typed `string` until the streaming checkout was built, which was wrong for the by-version route the whole
+   * time and went unnoticed because nothing reads this field: a `WorkspaceHost` tracks the branch it checked out on
+   * and never takes it from the response. Found by a header guard that demanded a string and rejected a valid stream.
+   */
+  branch: string | null;
 }
 
 /** Optional recorded metadata for a {@link RepositoryEndpoint.share}. */
@@ -177,6 +187,57 @@ export class RepositoryEndpoint {
     return this.transport.request<CheckoutResult>("GET", `/projects/${seg(projectId)}/checkoutVersion`, {
       query: { version },
     });
+  }
+
+  /**
+   * The **streaming** checkout (`GET /projects/{id}/checkout-stream`, spec §3.2) — the receiving counterpart of
+   * {@link commitStream}, and the same wire the desktop client's `checkoutStream` reads. The response is NDJSON: one
+   * header line (`{version, branch}`), then one encoded element per line, which this reassembles into the identical
+   * {@link CheckoutResult} the buffered {@link checkout} returns.
+   *
+   * <p><b>Why it exists.</b> The buffered checkout holds the whole project as one JSON string and then as one parse
+   * tree before the result is built, so its peak is several copies of a snapshot that grows without bound. Streaming
+   * peaks at one line plus the elements accumulated so far. Until this was added the browser could *write* a project
+   * too large to buffer (commit auto-routes to the stream past `DEFAULT_STREAM_THRESHOLD` operations) and could not
+   * read it back — an asymmetry inside one feature that was recorded as a gap rather than chosen.
+   *
+   * <p>Unlike commit, this does <b>not</b> auto-route: {@link checkout} cannot know how large the answer is before it
+   * asks. Callers that open arbitrarily large projects should prefer this one outright.
+   */
+  async checkoutStream(projectId: string, branch: string): Promise<CheckoutResult> {
+    return this.receiveCheckoutStream(`/projects/${seg(projectId)}/checkout-stream`, { branch });
+  }
+
+  /** The by-version half of {@link checkoutStream} (`GET /projects/{id}/checkoutVersion-stream`). */
+  async checkoutVersionStream(projectId: string, version: string): Promise<CheckoutResult> {
+    return this.receiveCheckoutStream(`/projects/${seg(projectId)}/checkoutVersion-stream`, { version });
+  }
+
+  /**
+   * Reassembles an NDJSON checkout stream. The first line is the header; every line after it is one encoded element,
+   * and `{elements: [...]}` is exactly what the server's `WireCodec.encodeProject` produces — so the project this
+   * builds is the same value the buffered route would have sent, not an approximation of it.
+   */
+  private async receiveCheckoutStream(path: string, query: Record<string, string>): Promise<CheckoutResult> {
+    const elements: unknown[] = [];
+    let header: { version?: unknown; branch?: unknown } | undefined;
+    for await (const line of this.transport.streamNdjson("GET", path, { query })) {
+      if (header === undefined) {
+        header = line as { version?: unknown; branch?: unknown };
+      } else {
+        elements.push(line);
+      }
+    }
+    // Only `version` is required. `branch` is null on the by-version route — see {@link CheckoutResult.branch} — so
+    // demanding a string here rejects a perfectly good stream, which is exactly what the first live run did.
+    if (header === undefined || typeof header.version !== "string") {
+      throw new VellumError(`${path} did not begin with a {version, branch} header line`, 502);
+    }
+    return {
+      project: { elements },
+      version: header.version,
+      branch: typeof header.branch === "string" ? header.branch : null,
+    };
   }
 
   /**

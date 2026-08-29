@@ -3,15 +3,21 @@ import { RepositoryEndpoint } from "../src/endpoint.js";
 import { VellumTransport } from "../src/transport.js";
 import {
   ConflictError,
+  ForbiddenError,
   LockUnavailableError,
   PayloadTooLargeError,
   ValidationError,
 } from "../src/errors.js";
-import { fixedCorrelation, mockFetch } from "./support.js";
+import { fixedCorrelation, mockFetch, streamingFetch } from "./support.js";
 
 const BASE = "https://vellum.example";
 
 function endpoint(mf: ReturnType<typeof mockFetch>): RepositoryEndpoint {
+  return new RepositoryEndpoint(new VellumTransport({ baseUrl: BASE, fetch: mf.fetch, correlationId: fixedCorrelation }));
+}
+
+/** The same, over a {@link streamingFetch} — which answers with a real chunked body rather than one canned string. */
+function endpointOver(mf: ReturnType<typeof streamingFetch>): RepositoryEndpoint {
   return new RepositoryEndpoint(new VellumTransport({ baseUrl: BASE, fetch: mf.fetch, correlationId: fixedCorrelation }));
 }
 
@@ -130,6 +136,57 @@ describe("RepositoryEndpoint", () => {
     const mf = mockFetch({ json: { project, version: "v4", branch: "main" } });
     expect(await endpoint(mf).checkoutVersion("p", "v4")).toEqual({ project, version: "v4", branch: "main" });
     expect(mf.last().url).toBe(`${BASE}/projects/p/checkoutVersion?version=v4`);
+  });
+
+  it("reassembles a streamed checkout from its header and element lines", async () => {
+    // The reading half of §3.2. `{elements: [...]}` is not a convention this client invented — it is exactly what the
+    // server's `WireCodec.encodeProject` emits on the buffered route, built by encoding the same `elementIds()` in
+    // the same order the stream writes them. So the value assembled here is the buffered response, not a paraphrase.
+    const mf = streamingFetch([
+      '{"version":"v9","branch":"trunk"}\n{"id":"a"}\n',
+      '{"id":"b"}\n{"id":"c"}\n',
+    ]);
+    const result = await endpointOver(mf).checkoutStream("p", "trunk");
+    expect(result).toEqual({ project: { elements: [{ id: "a" }, { id: "b" }, { id: "c" }] }, version: "v9", branch: "trunk" });
+    expect(mf.last().method).toBe("GET");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/checkout-stream?branch=trunk`);
+  });
+
+  it("streams a checkout at a past version off its own route, with a null branch", async () => {
+    // `branch: null` is what the server actually sends here, on the buffered route too: a version can sit on more
+    // than one branch, so addressing one does not name a branch. The streaming reader required a string at first and
+    // rejected every real by-version stream — the failure is the reason `CheckoutResult.branch` is now nullable.
+    const mf = streamingFetch(['{"version":"v4","branch":null}\n{"id":"book"}\n']);
+    const result = await endpointOver(mf).checkoutVersionStream("p", "v4");
+    expect(result).toEqual({ project: { elements: [{ id: "book" }] }, version: "v4", branch: null });
+    expect(mf.last().url).toBe(`${BASE}/projects/p/checkoutVersion-stream?version=v4`);
+  });
+
+  it("treats a header-only stream as an empty project, not as a failure", async () => {
+    // A project with no elements is a legitimate state (everything in it was deleted), and its stream is one line.
+    const mf = streamingFetch(['{"version":"v2","branch":"trunk"}\n']);
+    expect(await endpointOver(mf).checkoutStream("p", "trunk")).toEqual({
+      project: { elements: [] }, version: "v2", branch: "trunk",
+    });
+  });
+
+  it("refuses a stream with no header rather than inventing a version", async () => {
+    // An empty body would otherwise produce a checkout anchored at `undefined`, which a workspace would happily open
+    // and then commit against — the failure would surface as a stale base much later, far from its cause.
+    await expect(endpointOver(streamingFetch([])).checkoutStream("p", "trunk"))
+      .rejects.toThrow(/did not begin with a \{version, branch\} header line/);
+    await expect(endpointOver(streamingFetch(['{"branch":"trunk"}\n{"id":"a"}\n'])).checkoutStream("p", "trunk"))
+      .rejects.toThrow(/did not begin with a \{version, branch\} header line/);
+    // But a *missing* branch is fine — only `version` is required, because the by-version route sends null for it.
+    expect(await endpointOver(streamingFetch(['{"version":"v1"}\n'])).checkoutStream("p", "trunk"))
+      .toEqual({ project: { elements: [] }, version: "v1", branch: null });
+  });
+
+  it("surfaces a refused stream as the typed error, not as an empty checkout", async () => {
+    // The server resolves a checkout fully before writing a byte precisely so this is possible: a caller must be able
+    // to tell "you may not read this project" from "this project is empty".
+    await expect(endpointOver(streamingFetch(['{"error":"forbidden"}'], { status: 403 })).checkoutStream("p", "trunk"))
+      .rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it("fetches the opaque operations between two versions (empty when absent)", async () => {

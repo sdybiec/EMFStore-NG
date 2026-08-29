@@ -10,7 +10,7 @@ import {
   UnavailableError,
   VellumError,
 } from "../src/errors.js";
-import { fixedCorrelation, mockFetch } from "./support.js";
+import { fixedCorrelation, mockFetch, streamingFetch } from "./support.js";
 
 const BASE = "https://vellum.example";
 
@@ -104,5 +104,78 @@ describe("VellumTransport", () => {
     expect(err).toBeInstanceOf(NetworkError);
     expect(err.status).toBe(0);
     expect(err.cause).toBeInstanceOf(TypeError);
+  });
+});
+
+describe("VellumTransport.streamNdjson", () => {
+  const lines = (t: VellumTransport, path = "/x") => {
+    const out: unknown[] = [];
+    return (async () => {
+      for await (const line of t.streamNdjson("GET", path)) out.push(line);
+      return out;
+    })();
+  };
+
+  it("yields one parsed value per line, however the chunks fall", async () => {
+    // Every split here is a boundary a reader can get wrong: mid-line, immediately after a newline, and a chunk
+    // holding two whole lines. A body delivered as one chunk — which is what a small `Response` gives you — exercises
+    // none of them, which is why the chunking is spelled out rather than left to the runtime.
+    const mf = streamingFetch(['{"version":"v1","bra', 'nch":"trunk"}\n{"id":"a"}\n', '{"id":"b"}\n{"id":"c"}\n']);
+    expect(await lines(transport(mf))).toEqual([
+      { version: "v1", branch: "trunk" },
+      { id: "a" },
+      { id: "b" },
+      { id: "c" },
+    ]);
+  });
+
+  it("reassembles a multi-byte character split across two chunks", async () => {
+    // `TextDecoder` without `{stream: true}` turns the half of a UTF-8 sequence at a chunk edge into U+FFFD, and the
+    // other half into a second one — silent corruption of exactly the non-ASCII content nobody puts in a fixture.
+    const encoded = new TextEncoder().encode('{"title":"café"}\n');
+    const cut = encoded.indexOf(0xc3) + 1; // between the two bytes of "é"
+    const mf = streamingFetch([encoded.slice(0, cut), encoded.slice(cut)]);
+    expect(await lines(transport(mf))).toEqual([{ title: "café" }]);
+  });
+
+  it("yields a final line that is not newline-terminated", async () => {
+    const mf = streamingFetch(['{"a":1}\n{"b":2}']);
+    expect(await lines(transport(mf))).toEqual([{ a: 1 }, { b: 2 }]);
+  });
+
+  it("ignores blank lines and an empty body", async () => {
+    expect(await lines(transport(streamingFetch(['{"a":1}\n\n\n{"b":2}\n'])))).toEqual([{ a: 1 }, { b: 2 }]);
+    expect(await lines(transport(streamingFetch([])))).toEqual([]);
+  });
+
+  it("maps a non-2xx to the typed error before yielding anything", async () => {
+    // The server resolves a checkout fully before it writes a byte, so a refusal is a clean status and not a
+    // truncated stream. A caller must see it as the thrown error it would get from the buffered route.
+    const mf = streamingFetch(['{"error":"no such project"}'], { status: 403 });
+    await expect(lines(transport(mf))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("reports a line that is not JSON as a VellumError, not a bare SyntaxError", async () => {
+    const mf = streamingFetch(['{"a":1}\nnot json at all\n']);
+    const err = await lines(transport(mf), "/projects/p/checkout-stream")
+      .then(() => { throw new Error("expected a rejection"); })
+      .catch((e: unknown) => e as VellumError);
+    expect(err).toBeInstanceOf(VellumError);
+    expect(err.message).toMatch(/returned a line that is not JSON: not json at all/);
+  });
+
+  it("sends the session and correlation headers like every other request", async () => {
+    const mf = streamingFetch(['{"a":1}\n']);
+    const t = transport(mf);
+    t.setSession("sess-7");
+    await lines(t);
+    expect(mf.last().headers["X-Session-Id"]).toBe("sess-7");
+    expect(mf.last().headers["X-Correlation-Id"]).toBe("test-correlation");
+    expect(mf.last().headers["Accept"]).toBe("application/x-ndjson");
+  });
+
+  it("wraps a fetch rejection as a NetworkError", async () => {
+    const t = new VellumTransport({ baseUrl: BASE, fetch: async () => { throw new TypeError("Failed to fetch"); } });
+    await expect(lines(t)).rejects.toBeInstanceOf(NetworkError);
   });
 });

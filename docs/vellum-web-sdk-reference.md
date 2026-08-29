@@ -142,6 +142,10 @@ verbs (`commit`/`update`/`sync`) on top of these.
 | --- | --- |
 | `commit` | `(projectId, branch, expectedBase, changePackage, log, options?) => Promise<CommitReceipt>` — `options.idempotencyKey` de-dupes a retried commit; auto-routes to the NDJSON stream at/above `options.streamThreshold` ops (default `DEFAULT_STREAM_THRESHOLD` = 1024), or on `options.forceStream`; payloads are opaque `WireCodec` values |
 | `commitStream` | `(projectId, branch, expectedBase, operations, log, options?) => Promise<CommitReceipt>` — the explicit NDJSON streaming commit (`POST /commit-stream`): a header line then one op per line, byte-identical to the desktop client |
+| `checkout` | `(projectId, branch) => Promise<CheckoutResult>` — the buffered snapshot at head |
+| `checkoutVersion` | `(projectId, version) => Promise<CheckoutResult>` — the buffered snapshot at a past version |
+| `checkoutStream` | `(projectId, branch) => Promise<CheckoutResult>` — the same snapshot over NDJSON (`GET /checkout-stream`): a `{version, branch}` header line then one element per line, reassembled into the identical `CheckoutResult` |
+| `checkoutVersionStream` | `(projectId, version) => Promise<CheckoutResult>` — the by-version half (`GET /checkoutVersion-stream`) |
 | `headOf` | `(projectId, branch) => Promise<string>` |
 | `getChanges` | `(projectId, from, to) => Promise<WireOperations>` |
 | `acquireLock` | `(projectId) => Promise<WireLockToken>` |
@@ -150,6 +154,14 @@ verbs (`commit`/`update`/`sync`) on top of these.
 For a very large change package the streaming path lets the server parse operations incrementally under its op cap
 instead of buffering the whole tree. It rides the full stack automatically: the offline engine's `commit`/`sync` verbs
 go through `endpoint.commit`, which routes by operation count.
+
+Reading has the same pair, and for the mirror-image reason: a buffered checkout holds the whole project as one JSON
+string and then as one parse tree before the result exists, so its peak is several copies of a snapshot that grows
+without bound. `checkoutStream` reads the body line by line and peaks at one line plus the elements so far. Unlike
+`commit`, it does **not** auto-route — `checkout` cannot know how large the answer is before it asks — so an app that
+opens arbitrarily large projects should call it outright. Both routes return the identical `CheckoutResult`; the
+conformance contract asserts exactly that, element for element, against a project large enough to arrive in several
+chunks.
 
 ## `client.realtime` + consumers — auto-update & presence (✅ now)
 

@@ -97,10 +97,6 @@ class ClientRouteParityTest {
     private static final Map<String, Map<String, String>> KNOWN_GAPS = Map.of(
             "Java client", Map.of(),
             "browser client", Map.of(
-                    "checkout-stream",
-                    "the browser streams commits (NDJSON commit-stream) but not checkouts, so a project large enough to need "
-                            + "streaming can be written but not read back. The asymmetry within one feature family is unintended.",
-                    "checkoutVersion-stream", "the by-version half of the streaming-checkout gap above",
                     "metamodels", "the metamodel catalog; an SPA offering a choice of metamodel has no way to list them",
                     "metamodelContent",
                     "the browser fetches /metamodel (the identifier) but never /metamodelContent (the schema itself), so it "
