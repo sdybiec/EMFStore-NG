@@ -73,6 +73,73 @@
 
       <build>
         <plugins>
+          <!--
+            Refuse to build against a stale Vellum jar in the local repository.
+
+            The documented invocation is `-pl repository-rcp -amd` — this tree and its *dependents*. Its
+            dependencies are deliberately not in that set, so every `com.humanfactor.emf.repository-*` bundle the
+            RCP MANIFESTs require is resolved from `~/.m2` rather than built from source. Edit one of those modules,
+            run the Tycho build without installing, and it compiles and tests the previously installed jar while
+            reporting a confident BUILD SUCCESS about code that is not in the working tree.
+
+            That happened: a fix to repository-clientkit was two days newer than the installed jar, and the RCP UI
+            tests — which require that bundle — would have exercised the old one. Nothing would have said so. This
+            is the same skew the browser harnesses guard (`vellum-client-web/e2e/harness.mjs`), in the dimension
+            that guard cannot see: it compares two prebuilt browser artifacts to their sources, not the Maven local
+            repository to the reactor. Here the failure is worse, because a stale browser artifact eventually shows
+            up as a missing route while a stale jar just quietly passes.
+
+            Runs in `validate` on the aggregator, which is the first project in the Tycho reactor, so it fails
+            before anything compiles. Each module is checked in two directions: its source tree must exist (or the
+            uptodate check would compare against nothing and pass vacuously), and the installed jar must be newer
+            than every file under it. A missing jar leaves the property unset and fails too, which is right — it
+            means the module was never installed.
+          -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-antrun-plugin</artifactId>
+            <!--
+              Aggregator only. Plugins declared here are inherited by every bundle beneath, and in a child
+              `${project.basedir}/../repository-core` resolves inside repository-rcp/ where no such directory
+              exists. The check needs to run exactly once, first, and running it in the aggregator does that.
+              (Found by running the real build: validating the aggregator alone cannot see child inheritance,
+              and the missing-source guard below is what failed rather than the check quietly passing.)
+            -->
+            <inherited>false</inherited>
+            <executions>
+              <execution>
+                <id>require-fresh-vellum-jars</id>
+                <phase>validate</phase>
+                <goals><goal>run</goal></goals>
+                <configuration>
+                  <target>
+                    <macrodef name="requireFresh">
+                      <attribute name="module"/>
+                      <sequential>
+                        <available file="${project.basedir}/../@{module}/src/main" type="dir"
+                                   property="src.present.@{module}"/>
+                        <fail unless="src.present.@{module}"
+                              message="@{module}/src/main is missing, so its freshness cannot be judged - this check would pass on nothing. Update the module list in repository-rcp/pom.xml."/>
+                        <uptodate property="fresh.@{module}"
+                                  targetfile="${settings.localRepository}/com/humanfactor/emf/@{module}/${project.version}/@{module}-${project.version}.jar">
+                          <srcfiles dir="${project.basedir}/../@{module}/src/main" includes="**/*"/>
+                        </uptodate>
+                        <fail unless="fresh.@{module}"
+                              message="@{module} is newer in the working tree than the jar installed in the local repository, or was never installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the installed copy and pass. Run:  mvn -B install -DskipTests"/>
+                      </sequential>
+                    </macrodef>
+                    <!-- Every com.humanfactor.emf.* bundle named by a Require-Bundle header under repository-rcp. -->
+                    <requireFresh module="repository-core"/>
+                    <requireFresh module="repository-client"/>
+                    <requireFresh module="repository-server"/>
+                    <requireFresh module="repository-clientkit"/>
+                    <requireFresh module="repository-clientkit-emf"/>
+                  </target>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+
           <!-- The Tycho build extension: teaches Maven the eclipse-plugin / -feature / -repository /
                -test-plugin / -target-definition packagings the modules above declare. -->
           <plugin>

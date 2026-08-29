@@ -66,6 +66,13 @@ mvn -o test        # at the repo root â€” builds core/client/server/clientkit/â€
 
 ## Tycho build (needs a target platform + a display)
 
+> **Install first.** `-pl repository-rcp -amd` builds this tree and its *dependents*; its **dependencies** are not
+> in that set, so every `com.humanfactor.emf.repository-*` bundle the MANIFESTs require resolves from the Maven
+> local repository rather than the reactor. Edit one of those modules, skip the install, and the build compiles and
+> tests the previously installed jar while reporting BUILD SUCCESS about code that is not in your tree. A
+> `validate`-phase check in `repository-rcp/pom.xml` refuses the build when any of the five is older than its
+> sources, naming the module and this command; it costs about four seconds and fails before anything compiles.
+
 The `tycho` profile is wired to the Tycho lifecycle: `tycho-maven-plugin` (the build extension that enables the
 `eclipse-plugin` / `-feature` / `-repository` / `-test-plugin` packagings), `target-platform-configuration`
 (resolving against `com.vellum.workbench.target`), the `com.vellum.workbench.product` repository (which
@@ -73,6 +80,7 @@ The `tycho` profile is wired to the Tycho lifecycle: `tycho-maven-plugin` (the b
 smoke tests in a real workbench. Build the product and run the UI tests with:
 
 ```sh
+mvn -B install -DskipTests                        # the SDK jars the RCP bundles resolve from ~/.m2
 xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify
 ```
 

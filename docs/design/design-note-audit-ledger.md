@@ -1609,3 +1609,43 @@ intermittent failure in a suite of 2 497 is the easiest thing in this repository
 would have left a public method whose javadoc — "waits, bounded, until every queued span has been folded into
 both buffers" — was false under load.
 
+## The third staleness dimension, and a guard that broke on its own first real run
+
+Three builds in this repository consume a **prebuilt** artifact rather than sources, and each is a place where a
+green result can describe code that is not in the tree:
+
+| Build | Consumes | Guarded by |
+| --- | --- | --- |
+| Browser harnesses | `repository-dist/target/vellum-server`, the transpiled engine bundle | `e2e/harness.mjs` freshness check |
+| Tycho / RCP | the `com.humanfactor.emf.repository-*` jars in `~/.m2` | a `validate`-phase check in `repository-rcp/pom.xml` |
+| Everything else | nothing — built from source | n/a |
+
+The middle row was open until now, and it was found by using it: the documented invocation is
+`-pl repository-rcp -amd`, which is this tree and its *dependents*, so its **dependencies** resolve from the local
+repository. A `repository-clientkit` fix was two days newer than the installed jar, and the RCP UI tests — which
+`Require-Bundle` it — would have run against the old one. The browser guard could not see this: it compares two
+browser artifacts to their sources, not the local repository to the reactor.
+
+**This dimension is the worst of the three to leave unguarded.** A stale browser artifact eventually surfaces as a
+missing route, which is confusing but visible. A stale jar just passes.
+
+### The guard broke, and the way it broke is the point
+
+Written as an antrun step on the aggregator and validated with `mvn -Ptycho -pl repository-rcp validate`, it
+passed clean and failed correctly on an injected skew. Run for real with `-amd`, it failed immediately — on
+`com.vellum.workbench.target`, complaining that `repository-core/src/main` was missing.
+
+Maven inherits `<build><plugins>` into every child, and in a child `${project.basedir}/../repository-core`
+resolves inside `repository-rcp/`. `<inherited>false</inherited>` fixes it; the check needs to run once, first.
+
+What matters is *which* assertion caught it. The guard has two per module: the jar must be newer than the
+sources, and **the source tree must exist** — because `<uptodate>` over a set that matches nothing returns true,
+and a check comparing against nothing passes vacuously. That second assertion exists purely to stop the guard
+lying, and the first thing it caught was the guard itself. A cheaper version without it would have reported
+BUILD SUCCESS from five checks that each compared a jar against an empty file set.
+
+**The rule:** validate a build-level guard through the invocation people actually run, not the narrowest one that
+exercises the logic. Aggregator-only `validate` could not observe plugin inheritance, which is a property of the
+full reactor and nothing else. And give every derived check an anti-vacuity assertion — the guards in this
+repository have now been saved by one twice, here and in `OpenApiCoverageTest`.
+
