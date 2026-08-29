@@ -1649,3 +1649,57 @@ exercises the logic. Aggregator-only `validate` could not observe plugin inherit
 full reactor and nothing else. And give every derived check an anti-vacuity assertion — the guards in this
 repository have now been saved by one twice, here and in `OpenApiCoverageTest`.
 
+## The verification tiers, re-measured — and what actually caught things this time
+
+The baseline above was taken at the end of the starter-template session. This is the same measurement after the
+branch/merge, attachments, parity-guard, tags and concurrency work, so the two can be diffed. Every row was run
+green at the end, on a clean tree.
+
+| Tier | Command | Result | vs baseline |
+| --- | --- | --- | --- |
+| Maven reactor | `mvn -B test` | 2,498 tests · 0 failures · 0 errors · 30 skipped, over 561 test classes | +16 tests, +3 classes |
+| Web packages | `npm test` in each | 541 across 9: client 365 · testkit 44 · react 14 · svelte 16 · vue 16 · create-app 24 · example-spa 24 · -svelte 19 · -vue 19 | +76 — client +64, testkit +12 |
+| Starter template | `npm run verify` | 12/12 | unchanged |
+| Merge parity | five `parity/run-parity*.mjs` | all five green | unchanged |
+| Real browser | WA · WB · WC | 19/19 · **25/25** · 4/4 | WB +9, the branch scenario |
+| Other live browser | live loop · tags · adapters · adapters:online · 5 SPA exercises | 19 · **7** · 10 · 6 · 2/4/5/5/4 | `tags` is new |
+| Soaks | WA `--soak` · WB · WC | 59/59 · **28/28** · 4/4 | WB +9 |
+| Tycho / RCP | `xvfb-run mvn -Ptycho … clean verify` | 76 tests · 0 failures over 39 classes; both products materialize | unchanged |
+
+### What found something, and it was not the tiers
+
+The baseline entry concluded that **the tier that finds something is the one whose subject you just touched**.
+That held again, but the sharper result this time is that most of the session's real defects were found by things
+that are not test tiers at all:
+
+| Found by | What it found |
+| --- | --- |
+| Writing a new scenario (WB branch) | Three defects at once: the worker keyed slot/log/lock by project id, `RepositoryEndpoint` had no `history`, and the capability guard demanded `history` for every branching verb |
+| A cold build, run once, read once | The j2cl `IllegalAccessError` — the stack trace was in stdout at every one of four sightings |
+| **One** failure in a 2,498-test reactor run | The `awaitSettled` race. Re-running would have hidden it; the identical expected/actual printout was the whole diagnosis |
+| The freshness guards themselves | Twice each. Stale dist + bundle before a browser run; stale `repository-core` in `~/.m2` before a Tycho build — both from a routine `package`-not-`install` gap |
+| A parity sweep of client vs server routes | Five unwired browser routes, of which `tags` was half-wired: readable, not writable |
+
+Only the last row is a check that ran on a schedule. The others came from *using* the system, *reading* output,
+or *building something new next to* the defect. The tiers' job in this session was regression: they held, which is
+what holding is for, and none of them found a new defect on its own.
+
+### The guards found more than the suites did
+
+Three staleness guards now exist, and two of them caught real skew within hours of being written — both times a
+`package` where an `install` was needed, which is not an exotic mistake. A tier that runs against a stale artifact
+does not fail; it passes and describes the wrong code. On this evidence the highest-yield thing to add to a
+verification setup is not another test tier but a check that the tiers are testing what you think they are.
+
+### One correction to the record
+
+An earlier summary in this session reported the WA fast path as `59/59`. It is **19/19**; 59/59 is the `--soak`
+figure, carried across from the wrong run. The runs were green either way.
+
+Then the table above was written with two more: the web total as 517 rather than 541, and Tycho as 74 tests
+rather than 76 — the latter from summing a `tail -4` that mixed surefire's per-*class* lines with its per-*module*
+totals. Both were caught by re-deriving each cell from the logs instead of from the notes, which took one command.
+Three arithmetic errors in one session's tallies, in a section whose whole claim is that a tally is only good for
+being diffed against a later one. **A number nobody re-derives is not a measurement.** The tiers were green
+throughout; it is the reporting that needed the check.
+
