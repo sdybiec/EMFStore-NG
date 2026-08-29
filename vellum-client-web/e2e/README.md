@@ -42,8 +42,17 @@ Every runner has a named npm script (see [Run](#run)).
 
 ## Run
 
+These exercises run against two **prebuilt** Maven artifacts — the standalone server dist and the transpiled
+merge-core bundle. Neither is rebuilt by `npm test`, so both go stale the moment you touch the Java sources behind
+them, and a stale one does not announce itself: a browser calling a route the running server predates reports
+`no route: POST /projects/…/branches`, which reads as a client bug. Every harness therefore checks freshness before
+it starts and **fails** with the artifact, the source file that outdates it, and the command that fixes it. Missing
+still skips; stale is a hard error, because a stale artifact produces a result that looks real. Set
+`VELLUM_E2E_SKIP_FRESHNESS=1` to downgrade it to a warning when running an old server against a new client on
+purpose.
+
 ```bash
-# prerequisites (once):
+# prerequisites (rebuild whenever the Java sources behind them change):
 mvn -pl repository-dist -am package                                   # the standalone server dist
 mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the transpiled merge-core bundle
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)

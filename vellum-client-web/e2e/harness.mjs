@@ -12,7 +12,7 @@ import { build } from "esbuild";
 import http from "node:http";
 import net from "node:net";
 import { spawn, execSync } from "node:child_process";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +24,83 @@ const BUNDLE_DIR = join(REPO, "vellum-engine-mergecore/target/vellum-engine-merg
 
 export const SKIP = 2;
 
-/** Exits with the SKIP code (not a failure) if a build prerequisite is missing, printing how to produce it. */
+/** The newest mtime (ms) under `dir`, recursively, or 0 when it does not exist. */
+function newestUnder(dir) {
+  if (!existsSync(dir)) return { at: 0, path: null };
+  let newest = { at: 0, path: null };
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const child = join(dir, entry.name);
+    const found = entry.isDirectory() ? newestUnder(child) : { at: statSync(child).mtimeMs, path: child };
+    if (found.at > newest.at) newest = found;
+  }
+  return newest;
+}
+
+/** The newest mtime among several files/directories, whichever exists. */
+function newestOf(paths) {
+  let newest = { at: 0, path: null };
+  for (const p of paths) {
+    if (!existsSync(p)) continue;
+    const found = statSync(p).isDirectory() ? newestUnder(p) : { at: statSync(p).mtimeMs, path: p };
+    if (found.at > newest.at) newest = found;
+  }
+  return newest;
+}
+
+/**
+ * The prebuilt artifacts these harnesses run against, and the sources each is built from.
+ *
+ * The server dist's inputs are derived from the jars the dist actually contains rather than a hand-kept list: a
+ * `<module>-<version>.jar` in `lib/` that matches a sibling module directory contributes that module's `src/main`.
+ * If the dist starts packaging another module, this notices without being edited.
+ *
+ * The engine bundle's inputs are the three source roots `vellum-engine-mergecore/pom.xml` names (`core.src`,
+ * `client.src`, and its own `src/main/java`), plus the pom itself, whose antrun `replace` rules rewrite the copied
+ * sources and so change the transpiler's input without any source file changing.
+ */
+function staleArtifacts() {
+  const stale = [];
+
+  const libDir = join(SERVER_DIST, "lib");
+  const distInputs = readdirSync(libDir)
+    .filter((jar) => jar.endsWith(".jar"))
+    .map((jar) => join(REPO, jar.replace(/-\d[^-]*(-SNAPSHOT)?\.jar$/, ""), "src/main"))
+    .filter((src) => existsSync(src));
+  const distBuiltAt = newestUnder(libDir).at;
+  const distSource = newestOf(distInputs);
+  if (distSource.at > distBuiltAt) {
+    stale.push({ what: "the server dist", source: distSource.path, hint: "mvn -pl repository-dist -am package -DskipTests" });
+  }
+
+  const engineSource = newestOf([
+    join(REPO, "repository-core/src/main/java"),
+    join(REPO, "repository-client/src/main/java"),
+    join(REPO, "vellum-engine-mergecore/src/main/java"),
+    join(REPO, "vellum-engine-mergecore/pom.xml"),
+  ]);
+  if (engineSource.at > newestUnder(BUNDLE_DIR).at) {
+    stale.push({
+      what: "the transpiled engine bundle",
+      source: engineSource.path,
+      hint: "mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests",
+    });
+  }
+  return stale;
+}
+
+/**
+ * Exits with the SKIP code (not a failure) if a build prerequisite is missing, printing how to produce it — and
+ * **fails** if one is present but older than the sources it was built from.
+ *
+ * Missing and stale are different problems and get different exits on purpose. A missing artifact means this tree
+ * cannot run the exercise, which is a fine reason to skip. A stale one means it *will* run, against something that
+ * is not the code under test, and report a result that looks real: a browser calling a route the running server was
+ * built before gets `no route: POST …`, which reads as a client bug. That cost a real debugging detour, so it is a
+ * hard failure naming the artifact, the source file that outdates it, and the command that fixes it.
+ *
+ * `VELLUM_E2E_SKIP_FRESHNESS=1` downgrades it to a warning, for the case where you are deliberately testing an old
+ * server against a new client.
+ */
 export function requirePrereqs() {
   const need = (path, hint) => {
     if (!existsSync(path)) {
@@ -39,6 +115,22 @@ export function requirePrereqs() {
   } catch {
     console.log("SKIP: no `java` on PATH");
     process.exit(SKIP);
+  }
+
+  const stale = staleArtifacts();
+  if (stale.length > 0) {
+    const lenient = process.env.VELLUM_E2E_SKIP_FRESHNESS === "1";
+    for (const { what, source, hint } of stale) {
+      console.log(
+        `${lenient ? "WARN" : "STALE"}: ${what} is older than its sources\n` +
+          `       newer: ${source.replace(REPO + "/", "")}\n` +
+          `       rebuild: ${hint}`,
+      );
+    }
+    if (!lenient) {
+      console.log("\n(set VELLUM_E2E_SKIP_FRESHNESS=1 to run anyway — results will not reflect your working tree)");
+      process.exit(1);
+    }
   }
 }
 
