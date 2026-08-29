@@ -34,6 +34,7 @@ public final class VellumConfigKeys {
     public static final String ALLOWED_ORIGINS = "vellum.allowed.origins";
     /** Directory of a built SPA the server serves at {@code /} off its own origin (ADR 0015 phase 5); absent ⇒ API-only. */
     public static final String UI_DIR = "vellum.ui.dir";
+    public static final String BLOB_DIR = "vellum.blob.dir";
     public static final String REPOSITORY_TLS_KEYSTORE = "vellum.repository.tls.keystore";
     public static final String REPOSITORY_TLS_PASSWORD = "vellum.repository.tls.password"; // secret (optional)
     public static final String ADMIN_TLS_KEYSTORE = "vellum.admin.tls.keystore";
@@ -105,6 +106,7 @@ public final class VellumConfigKeys {
             ConfigKey.optional(PRESENCE_RELAY, "none", "Cross-node presence fan-out: none (node-local, default) or jdbc (fleet-wide over the shared DB, so a user on one node is visible to peers on another). jdbc requires a configured datasource; it is best-effort and adds no durability."),
             ConfigKey.optional(ALLOWED_ORIGINS, null, "Comma-separated browser Origins allowed cross-origin for the SPA client (CORS, ADR 0015), e.g. https://app.example.com. Empty (default) ⇒ same-origin only; a same-origin browser needs no entry."),
             ConfigKey.optional(UI_DIR, null, "Directory of a built single-page app the server serves at / off its own origin (ADR 0015 phase 5 — the web-tech desktop host points this at its bundled UI so the SPA's absolute asset paths and the offline engine's secure context work same-origin). Absent (default) ⇒ the server is API-only."),
+            ConfigKey.optional(BLOB_DIR, null, "Directory backing the content-addressed blob store behind the attachment endpoints POST /blobs and GET /blobs/{hash} (spec §14.6). Absent (default) ⇒ the blob endpoints are not routed and a client attaching a file gets \"no route\"; set it and attachments work against this server. Filesystem-backed, so blobs outlive a restart — unlike the in-memory store the desktop-embedded local server uses for its throwaway workspace."),
             ConfigKey.optional(REPOSITORY_TLS_KEYSTORE, null, "Repository-port TLS keystore (PKCS#12); omit for plaintext"),
             ConfigKey.optionalSecret(REPOSITORY_TLS_PASSWORD, "Repository-port TLS keystore password"),
             ConfigKey.optional(ADMIN_TLS_KEYSTORE, null, "Admin-port TLS keystore (PKCS#12); omit for plaintext"),

@@ -2036,3 +2036,50 @@ opposite directions: the reactor's summaries are printed at `[WARNING]` level wh
 *no* level prefix at all, so the same anchor matched nothing and reported 0 tests under a BUILD SUCCESS. Both were
 caught by deriving each total two independent ways — per-module summaries and per-class lines — and requiring them
 to agree. A single derivation of a number is a guess with a plausible format.
+
+## The route nobody could reach: a whole client feature with no server to talk to
+
+Looking for the next conformance-contract gap turned up a defect instead, and a bigger one than the contract would
+have been. **The shipped standalone server did not serve `/blobs` at all.**
+
+`RepositoryHttpServer` routes the attachment endpoints only behind `withBlobStore(...)` — `blobs == null ⇒ disabled`.
+`repository-cli`'s `LocalServer`, the desktop-embedded server, called it on both its paths. `ServerLauncher` — the
+entry point of the dist that the SPA, the packaged desktop (`VELLUM_UI_DIR`) and every browser harness launch — had
+**zero** blob mentions: no wiring, no config key, no way to turn it on. A probe against a live `vellum-server`
+answered `no route: POST /blobs`.
+
+So `@vellum/client` shipped a complete attachment feature — `transportBlobs`, `AttachmentService`,
+`BlobUnavailableError`, the memory and IndexedDB blob caches, `file-nodes.ts`, all unit-tested — against routes its
+own deployment target did not answer. The desktop worked; the web deployment could not have.
+
+### A third blind spot for the route-parity test
+
+`ClientRouteParityTest` was green throughout, and correctly so. The route **is** in the server's dispatch table and
+the browser client **does** name it; both of the properties that test checks held. What it cannot see is a route the
+server dispatches *only when an optional component is wired*, when the shipped launcher wires none. That is now
+recorded in the test's own javadoc beside the two blind spots it already documents — the point of that list being
+that a check's limits are worth writing down where the next person will look for them.
+
+### The fix, and why it is off by default
+
+`vellum.blob.dir` (env `VELLUM_BLOB_DIR`), in the launcher's existing "a directory turns the feature on" shape —
+the same as `vellum.ui.dir`. Absent, nothing changes: the endpoints stay unrouted, which was verified rather than
+assumed by probing a launcher built from the change. Present, the endpoints are served by a `FilesystemBlobStore`
+rooted there.
+
+Filesystem rather than the in-memory store `LocalServer` uses, because the two servers differ in a way that matters:
+the desktop's local server backs a throwaway workspace, while a standalone server's versions outlive a restart, and
+blobs that did not would turn every restart into a project full of `File` nodes whose bytes are gone. Off by default
+for the same reason — a server should not accept file bytes it has nowhere durable to put.
+
+Probed after the change: unset ⇒ still `no route`; set ⇒ upload, byte-exact round trip, deduplication to one ref,
+all 256 byte values intact, 404 for an absent hash, and the empty blob hashing to `e3b0c442…` — the canonical SHA-256
+of empty input, which is an independent confirmation that the server's content addressing is the same function the
+browser's `sha256Hex` computes.
+
+### The package-not-install gap, a third time
+
+Compiling the integration tests against the change failed with `cannot find symbol` on the new accessor: the module
+resolves `repository-server` from `~/.m2`, and `mvn package` had built the jar without installing it. That is the
+same routine gap the two staleness guards each caught earlier in this session, arriving a third time by a different
+door — this time as a compile error rather than a silently green run, which is the benign version.

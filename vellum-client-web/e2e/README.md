@@ -90,6 +90,12 @@ still be invoked directly as `node <runner>.mjs`; the scripts above just make th
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing
 the command that produces each. It is opt-in — not wired into the default `vitest` suite, which has no browser or JDK.
 
+**Attachments need `VELLUM_BLOB_DIR`.** The blob endpoints (`POST /blobs`, `GET /blobs/{hash}`) are routed only when
+the server has a blob store, and the standalone server wires one only when `vellum.blob.dir` names a directory — so
+a harness exercising `AttachmentService` must pass `serverEnv: { VELLUM_BLOB_DIR: <a temp dir> }` or every upload
+comes back `no route: POST /blobs`. The default is deliberate: a server should not accept file bytes it has nowhere
+durable to put.
+
 ## Endpoint conformance contract (`run-endpoint-contract.mjs`)
 
 Every other runner here drives a *scenario*. This one drives a **contract**: `ENDPOINT_CONTRACT` from

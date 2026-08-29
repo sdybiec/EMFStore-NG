@@ -43,6 +43,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * route was never missing. It was missing from the one surface that needed it, while a sibling module had it,
  * and neither is authoritative over the other.
  *
+ * <p><b>A third blind spot, found the same way.</b> A route can be dispatched, documented, named by every client
+ * — and still unreachable in production, because the server routes it only when an optional component is wired and
+ * the shipped launcher never wires one. That was true of {@code /blobs} until {@code vellum.blob.dir} was added:
+ * {@code RepositoryHttpServer} routes the attachment endpoints only behind {@code withBlobStore}, the
+ * desktop-embedded {@code LocalServer} called it, and {@code ServerLauncher} — the entry point of the dist the SPA
+ * and the packaged desktop both run — did not, so an upload got {@code no route: POST /blobs}. This test was green
+ * throughout: the route is in the dispatch table and the browser client names it. What it cannot see is whether the
+ * shipped launcher turns it on, which is a property of neither the route table nor the client.
+ *
  * <p>So route coverage is the wrong granularity for that class, and
  * {@link #everySeamMemberHasAProductionImplementation()} is the right one: it compares a seam interface to the
  * implementation that is supposed to satisfy it, which is where a declared-but-absent capability actually

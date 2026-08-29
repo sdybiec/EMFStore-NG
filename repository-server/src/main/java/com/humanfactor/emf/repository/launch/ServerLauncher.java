@@ -192,7 +192,7 @@ public final class ServerLauncher {
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
                              boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
-                             List<String> allowedOrigins, String uiDir) {
+                             List<String> allowedOrigins, String uiDir, String blobDir) {
 
             public Tuning {
                 allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
@@ -202,11 +202,12 @@ public final class ServerLauncher {
              * when on the classpath, else the JDK host); 30s timeout; version-event SSE off (opt in with
              * {@code vellum.events.enabled=true} so clients auto-update on commit); presence off (opt in with
              * {@code vellum.presence.enabled=true}, requires the jetty provider); presence fan-out node-local
-             * ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB).
+             * ({@code vellum.presence.relay=jdbc} for fleet-wide over the shared DB); no static UI; and no blob
+             * store, so the attachment endpoints are not routed (opt in with {@code vellum.blob.dir=<path>}).
              */
             public static Tuning none() {
                 return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none",
-                        List.of(), null);
+                        List.of(), null, null);
             }
         }
 
@@ -415,9 +416,10 @@ public final class ServerLauncher {
                             .toList())
                     .orElse(List.of());
             String uiDir = cfg.find(VellumConfigKeys.UI_DIR).filter(s -> !s.isBlank()).orElse(null);
+            String blobDir = cfg.find(VellumConfigKeys.BLOB_DIR).filter(s -> !s.isBlank()).orElse(null);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
                     tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled,
-                    presenceRelay, allowedOrigins, uiDir);
+                    presenceRelay, allowedOrigins, uiDir, blobDir);
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -747,6 +749,19 @@ public final class ServerLauncher {
         // the engine worker's secure context (OPFS) work — unlike a file:// load. Off by default: the server stays API-only.
         if (config.tuning().uiDir() != null) {
             repository.withStaticUi(Path.of(config.tuning().uiDir()));
+        }
+        // Attachments (spec §14.6): POST /blobs and GET /blobs/{hash} are routed only when a blob store is wired, so
+        // until vellum.blob.dir (env VELLUM_BLOB_DIR) names a directory this server answers "no route" to an upload.
+        // That default is deliberate — a standalone server should not silently accept file bytes it has nowhere
+        // durable to put — but it was previously unreachable: the launcher had no way to wire one at all, so every
+        // client's attachment feature (the browser's AttachmentService, the workbench's BlobService) had no server to
+        // talk to here, while the desktop-embedded local server wired an in-memory store and worked.
+        //
+        // Filesystem-backed rather than in-memory on purpose: this server's versions outlive a restart, and blobs
+        // that did not would turn every restart into a project full of File nodes whose bytes are gone.
+        if (config.tuning().blobDir() != null) {
+            repository.withBlobStore(new com.humanfactor.emf.repository.blob.FilesystemBlobStore(
+                    Path.of(config.tuning().blobDir())));
         }
         // One shared stream-ticket store (ADR 0015 phases 0.2-0.4): the SSE endpoint and the presence WebSocket both
         // redeem browser tickets from it, so a ticket minted at POST /stream-tickets works for either stream.
@@ -1130,6 +1145,7 @@ public final class ServerLauncher {
                         config.isHessianTls() ? "[TLS]" : "[plaintext]")
                 : "";
         String events = config.tuning().eventsEnabled() ? ", live events on (SSE)" : "";
+        String blobs = config.tuning().blobDir() != null ? ", attachments on (" + config.tuning().blobDir() + ")" : "";
         boolean presenceOn = config.tuning().presenceEnabled()
                 && useJetty(config.tuning().httpProvider());
         boolean presenceFleet = presenceOn && "jdbc".equalsIgnoreCase(config.tuning().presenceRelay()) && config.isFleet();
@@ -1137,7 +1153,7 @@ public final class ServerLauncher {
         System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%n",
                 node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
                 node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                hessian, backend, events, presence);
+                hessian, backend, events, presence + blobs);
         System.out.println("Press Ctrl-C to stop.");
         node.awaitShutdown();
     }

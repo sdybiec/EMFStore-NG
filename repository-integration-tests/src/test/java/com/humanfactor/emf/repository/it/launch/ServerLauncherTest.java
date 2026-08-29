@@ -105,6 +105,20 @@ class ServerLauncherTest {
     }
 
     @Test
+    void attachmentEndpointsAreOptInAndOffByDefault() {
+        // The blob endpoints (POST /blobs, GET /blobs/{hash}) are routed only when a blob store is wired, and until
+        // vellum.blob.dir names a directory the launcher wires none — so a standalone server answers "no route" to an
+        // upload. That default is deliberate (a server should not accept file bytes it has nowhere durable to put),
+        // but it used to be unreachable: there was no key at all, so every client's attachment feature had no server
+        // to talk to here while the desktop-embedded local server wired an in-memory store and worked.
+        assertNull(ServerLauncher.Config.fromEnvironment(Map.of("VELLUM_USERS", "admin:pw")).tuning().blobDir(),
+                "attachments default off — no blob store, so the endpoints are not routed");
+        assertEquals("/srv/vellum/blobs", ServerLauncher.Config.fromEnvironment(
+                        Map.of("VELLUM_USERS", "admin:pw", "VELLUM_BLOB_DIR", "/srv/vellum/blobs")).tuning().blobDir(),
+                "VELLUM_BLOB_DIR opts in, and names the directory the store is rooted at");
+    }
+
+    @Test
     void configIsBuiltFromTheValidatedSchemaKeys() {
         // The launch config now flows through the documented, typed vellum.* keys (VellumConfigKeys) — the
         // single source of truth — rather than ad-hoc env reads.
@@ -447,7 +461,7 @@ class ServerLauncherTest {
                 Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
                 null, null, 5, 4, null, null, null, null, null, null, 10,
                 new ServerLauncher.Config.Tuning(1_000, 1_000, 100, "INFO", 0, "jdk", 30_000, true, false, "none",
-                        java.util.List.of(), null));
+                        java.util.List.of(), null, null));
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             RepositoryHttpClient repo = repoClient(node);
             repo.login("admin", "admin");
