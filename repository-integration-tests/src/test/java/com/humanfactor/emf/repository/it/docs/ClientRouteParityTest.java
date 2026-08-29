@@ -88,9 +88,6 @@ class ClientRouteParityTest {
     private static final Map<String, Map<String, String>> KNOWN_GAPS = Map.of(
             "Java client", Map.of(),
             "browser client", Map.of(
-                    "tags",
-                    "half-wired: the browser reads tags off history rows (VersionSummary.tags) but cannot set or remove one, "
-                            + "so an SPA can display a release marker it has no way to create",
                     "checkout-stream",
                     "the browser streams commits (NDJSON commit-stream) but not checkouts, so a project large enough to need "
                             + "streaming can be written but not read back. The asymmetry within one feature family is unintended.",

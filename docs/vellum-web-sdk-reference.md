@@ -120,11 +120,18 @@ The `AclGateway` contract; requires ADMIN on the project. The server enforces th
 | `grant` | `(projectId: string, username: string, role: RemoteRole) => Promise<void>` |
 | `revoke` | `(projectId: string, username: string) => Promise<void>` |
 
-## `client.history` — version graph (✅ now)
+## `client.history` — version graph and tags (✅ now)
+
+The `HistoryGateway` contract. The tag verbs carry the same names as their Java counterparts on
+`clientkit`'s `HistoryGateway` — `tag` / `removeTag` / `tags` — so the operation reads the same way whichever
+client you arrive from. Tagging requires WRITE; reading does not.
 
 | Method | Signature |
 | --- | --- |
 | `history` | `(projectId: string, branch?: string) => Promise<VersionSummary[]>` — newest-first; `{ id, branch, author?, message?, operations, hasSnapshot, previous?, mergedFrom?, tags }` |
+| `tags` | `(projectId: string) => Promise<Record<string, string>>` — `name → version id`, the direction you ask in ("where does `v2.0` point"). A version's own names are on `VersionSummary.tags`. |
+| `tag` | `(projectId: string, version: string, name: string) => Promise<void>` — re-tagging an existing name **moves** it, as the server's map assignment does |
+| `removeTag` | `(projectId: string, name: string) => Promise<boolean>` — `false` when the name was never attached, which is not an error |
 
 ## `client.endpoint` — sync transport (✅ now)
 

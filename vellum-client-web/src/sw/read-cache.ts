@@ -42,6 +42,11 @@ export const READ_ENDPOINT_PATTERNS: readonly RegExp[] = [
   new RegExp(`^/projects/${SEG}/checkoutVersion$`),
   new RegExp(`^/projects/${SEG}/changes$`),
   new RegExp(`^/projects/${SEG}/acl$`),
+  // Unlike every other entry, this path also serves writes: POST attaches a tag and DELETE removes one, on the
+  // same URL. They are excluded by `isCacheableReadRequest`'s method check, which runs before any pattern is
+  // consulted — worth stating, because the `/acl` note above separates read from write by *path*, and copying
+  // that reasoning to a path whose method is what distinguishes them would cache a mutation.
+  new RegExp(`^/projects/${SEG}/tags$`),
 ];
 
 /** The subset of `Request` the cache reads — so tests need not construct a full DOM `Request`. */

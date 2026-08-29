@@ -62,6 +62,7 @@ npm run test:wb             # Tier WB fast path → "Tier-WB real-browser tortur
 npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
 npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
+npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"

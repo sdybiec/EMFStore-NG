@@ -139,4 +139,44 @@ describe("HistoryGateway", () => {
     const rows = await new HistoryGateway(transport(mockFetch({ json: {} }))).history("p", "wip");
     expect(rows).toEqual([]);
   });
+
+  // The tag write path. It was missing while `VersionSummary.tags` was already populated, so a browser could
+  // render a release marker it had no way to create -- found by the client-parity sweep, not by a failing test.
+  it("reads the project's tags as name → version", async () => {
+    const mf = mockFetch({ json: { tags: { "v2.0": "v7", nightly: "v9" } } });
+    const tags = await new HistoryGateway(transport(mf)).tags("p");
+    expect(mf.last().method).toBe("GET");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/tags`);
+    expect(tags).toEqual({ "v2.0": "v7", nightly: "v9" });
+  });
+
+  it("reads an absent tags field as no tags rather than throwing", async () => {
+    await expect(new HistoryGateway(transport(mockFetch({ json: {} }))).tags("p")).resolves.toEqual({});
+  });
+
+  it("attaches a tag to a version", async () => {
+    const mf = mockFetch({ json: { tagged: true } });
+    await new HistoryGateway(transport(mf)).tag("p", "v7", "v2.0");
+    expect(mf.last().method).toBe("POST");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/tags`);
+    // Field names are the server's, and match what RepositoryHttpClient.tag posts.
+    expect(mf.last().body).toEqual({ name: "v2.0", version: "v7" });
+  });
+
+  it("removes a tag by name on the query string, and reports whether it existed", async () => {
+    const gone = mockFetch({ json: { removed: true } });
+    await expect(new HistoryGateway(transport(gone)).removeTag("p", "v2.0")).resolves.toBe(true);
+    expect(gone.last().method).toBe("DELETE");
+    expect(gone.last().url).toBe(`${BASE}/projects/p/tags?name=v2.0`);
+
+    // A name that was never attached is a false, not an error -- the Java client reports the same.
+    const absent = mockFetch({ json: { removed: false } });
+    await expect(new HistoryGateway(transport(absent)).removeTag("p", "nope")).resolves.toBe(false);
+  });
+
+  it("escapes a tag name that would otherwise alter the query string", async () => {
+    const mf = mockFetch({ json: { removed: false } });
+    await new HistoryGateway(transport(mf)).removeTag("p", "release/2.0 final&x=1");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/tags?name=release%2F2.0%20final%26x%3D1`);
+  });
 });

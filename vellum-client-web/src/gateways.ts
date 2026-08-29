@@ -101,8 +101,12 @@ export class AclGateway {
 }
 
 /**
- * A project's version history (the `HistoryGateway` contract of the conformance TCK, over HTTP). Read-only: the
- * version graph a browser history view renders.
+ * A project's version history and its tags (the `HistoryGateway` contract of the conformance TCK, over HTTP).
+ *
+ * <p>The tag verbs are named for their Java counterparts on purpose — `tag` / `removeTag` / `tags`, matching
+ * `clientkit`'s `HistoryGateway` — so the same operation reads the same way whichever client an SPA developer
+ * arrives from. They were absent here until a client-parity sweep found the read half wired and the write half
+ * not: a browser could render a release marker on a history row with no way to create one.
  */
 export class HistoryGateway {
   constructor(private readonly transport: VellumTransport) {}
@@ -115,6 +119,40 @@ export class HistoryGateway {
       { query: { branch } },
     );
     return (resp.versions ?? []).map(toVersionSummary);
+  }
+
+  /**
+   * The project's tags as `name → version id` (`GET /projects/{id}/tags`).
+   *
+   * Keyed by name rather than by version because that is the direction the server stores and a caller asks in —
+   * "where does `v2.0` point". A version carries its own names already, on {@link VersionSummary.tags}.
+   */
+  async tags(projectId: string): Promise<Record<string, string>> {
+    const resp = await this.transport.request<{ tags?: Record<string, string> }>(
+      "GET",
+      `/projects/${seg(projectId)}/tags`,
+    );
+    return resp?.tags ?? {};
+  }
+
+  /**
+   * Attaches `name` to `version` (`POST /projects/{id}/tags`). Requires WRITE.
+   *
+   * Re-tagging an existing name moves it, as the server's map assignment does; this reports what the server did
+   * rather than guarding against it, so the two clients cannot disagree about what a repeated tag means.
+   */
+  async tag(projectId: string, version: string, name: string): Promise<void> {
+    await this.transport.request("POST", `/projects/${seg(projectId)}/tags`, { body: { name, version } });
+  }
+
+  /** Removes `name`, returning whether it existed (`DELETE /projects/{id}/tags`). Requires WRITE. */
+  async removeTag(projectId: string, name: string): Promise<boolean> {
+    const resp = await this.transport.request<{ removed?: boolean }>(
+      "DELETE",
+      `/projects/${seg(projectId)}/tags`,
+      { query: { name } },
+    );
+    return resp?.removed === true;
   }
 }
 
