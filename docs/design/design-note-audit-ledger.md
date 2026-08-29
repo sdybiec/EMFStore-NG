@@ -1485,3 +1485,46 @@ of theorising were spent on a log nobody had scrolled up to read.
 One more thing this cost: the sighting count in this ledger was wrong at the time of the third fix. The entry said
 three; a fourth had happened during the branch/merge round and was reported in conversation but never written down.
 A ledger that tracks a defect by sighting count needs the count updated at each sighting, not at each fix.
+
+## The fakes were more capable than the real endpoint
+
+Asked to extend Tier WB with a branch scenario, the scenario found three defects before it found the one it was
+written for. All three had the same shape.
+
+**What the check was for.** A workspace is a *(project, branch)* pair, so two branches of one project need their own
+IndexedDB snapshot slot, OPFS pending log, and Web Lock. `branchSlot` and `BranchWorkspaces` existed for exactly this
+and were unit-tested. But the tests supplied a hand-written opener that passed `slot`, and the production worker entry
+never did — it keyed all three names by `config.projectId`. So the shipped guarantee did not hold in a browser, and
+the unit test's own fault-injection case (`honourSlot: false`) *was* production.
+
+**What it hit first.** The scenario could not get as far as the storage question, because branching did not work at
+all from a browser:
+
+| Defect | Why nothing caught it |
+| --- | --- |
+| `RepositoryEndpoint` had no `history` method | The `SyncEndpoint` seam declares it optional; every fake implements it |
+| `requireBranching` demanded `createBranch` **and** `branches` **and** `history` for *every* verb | Same: on a fake that has all three, an over-broad guard is invisible |
+| The worker keyed slot, log, and lock by project id | Every harness opens one branch |
+
+The middle one is the sharpest. `createBranch` does not read a history; `mergeFrom` does. Demanding all three meant a
+server whose branch routes were perfectly good refused to create a branch because it could not serve something the
+operation never calls. Combined with the first, *no* browser branch verb worked against a real server — a surface that
+had been shipped, documented, and covered by passing tests.
+
+**The rule.** A test double that implements more of an interface than the real implementation does not test the seam;
+it hides it. Optional members are where this concentrates, because a fake has no reason not to implement them and the
+production client has every reason to defer. The check is cheap and worth making a habit: for each optional member of
+a seam, ask which shipped implementation actually provides it — and if the honest answer is "the fakes", that is the
+finding, not a detail.
+
+Two earlier entries here reached the same conclusion from other directions. *The testing kit: the fake you do not
+write* is about a hand-written fake being a second implementation to keep in step rather than a proof. *Attachments:
+the test double was the thing that would have lied* is the mirror image of this one — there the double was too
+**weak**, and would have lied by omission; here it was too **strong**, and hid a missing method. The common failure is
+that the double and the subject were authored together, so they agree with each other rather than with reality.
+
+**Verification.** Nine assertions added to Tier WB; fault-injecting the slot fix fails six of them. Two that keep
+passing are honest passes — one is server-side, one pins `branchSlot`'s pure contract — and the runner says so at the
+assertion, because an assertion that reads stronger than it is becomes tomorrow's false confidence. Two unit tests
+were added for the upstream fixes, each fault-injected, so the fast suite guards what the gated tier found.
+

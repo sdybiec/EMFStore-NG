@@ -172,4 +172,30 @@ describe("RepositoryEndpoint", () => {
     const tooBig = mockFetch({ status: 413, json: { error: "too large" } });
     await expect(endpoint(tooBig).commit("p", "main", "v4", {}, {})).rejects.toBeInstanceOf(PayloadTooLargeError);
   });
+  /**
+   * `history` existed on the `SyncEndpoint` seam and on every fake in this suite, but never on the real endpoint —
+   * so `mergeFrom` was unreachable from a browser against a live server while every unit test passed. Caught by the
+   * Tier-WB branch scenario, which is the first thing to drive a branch verb over the production transport.
+   */
+  it("lifts a branch's history to the id/previous chain a fork-point computation needs", async () => {
+    const mf = mockFetch({
+      json: {
+        versions: [
+          { id: "v1", previous: null, author: "a", message: "root", operations: 0, tags: [] },
+          { id: "v2", previous: "v1", author: "a", message: "next", operations: 3, tags: ["rel"] },
+        ],
+      },
+    });
+    const chain = await endpoint(mf).history("p", "feature");
+    expect(mf.last().method).toBe("GET");
+    expect(mf.last().url).toBe(`${BASE}/projects/p/history?branch=feature`);
+    // A null `previous` is dropped rather than carried as null: VersionLink.previous is optional, and the root is the
+    // one version that genuinely has none.
+    expect(chain).toEqual([{ id: "v1" }, { id: "v2", previous: "v1" }]);
+  });
+
+  it("reads an empty history as an empty chain rather than throwing", async () => {
+    const mf = mockFetch({ json: {} });
+    await expect(endpoint(mf).history("p", "trunk")).resolves.toEqual([]);
+  });
 });

@@ -14,6 +14,14 @@
  *      **recovers the durable state tab 1 left in the shared stores** (not a fresh server fetch), then commits on top.
  *      Both edits reach the server head, and both tabs name the same writer lock — the browser-only single-writer
  *      identity that has no Java analog.
+ *   D. **Two branches of one project, live at once.** A workspace is a (project, branch) pair, so two branches must get
+ *      their own snapshot slot, pending log, and writer lock. When they do not, nothing raises: `checkout` recovers the
+ *      existing snapshot, so the second branch adopts the first's state and reports the branch you asked for while
+ *      holding the other's work. This check found exactly that — the worker entry keyed all three by project id — plus
+ *      two upstream defects it was blocked by: the browser endpoint had no `history` at all, and the host's capability
+ *      guard demanded `history` for every branching verb, so *no* browser branch verb worked against a real server.
+ *
+ *   Checks A–C hold one branch each, which is why none of them could see it.
  *
  *   node vellum-client-web/e2e/run-wb.mjs
  *
@@ -149,6 +157,55 @@ const result = await runHarness({
     }
     await ctxC.close();
 
+    // ---- Check D: two BRANCHES of one project, live at once in one context, over the real stores ------------------
+    // Checks A-C all hold one branch. This holds two, which is where the browser substrate stops being incidental:
+    // a project's OPFS pending log, its IndexedDB snapshot slot, and its Web Lock are all named from something, and
+    // if that something is the project id then two branches silently share one workspace. The failure is not an
+    // error -- the second branch's checkout *recovers* the first's durable state and reports the branch you asked
+    // for while holding the other one's work. `branchSlot` exists for exactly this, and this is the only tier that
+    // can prove it reaches the real stores.
+    const ctxD = await browser.newContext();
+    const PD = "wb-branches";
+    const dp1 = await openPage(ctxD);
+    const wbD1 = on(dp1);
+    const sd1 = await wbD1("login", origin, "e2e", "e2epass");
+    await wbD1("share", PD, "trunk", BASE);
+    await wbD1("open", "dTrunk", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PD, sd1) });
+    await wbD1("checkout", "dTrunk");
+    const dBranch = await wbD1("createBranch", "dTrunk", "feature");
+    // Park uncommitted work on trunk. This is what a shared slot would leak into the other branch.
+    await wbD1("edit", "dTrunk", [attrOp("title", "s", "trunk-parked", "orig")]);
+    const dTrunkPendingBefore = await wbD1("pending", "dTrunk");
+
+    // A second live worker on the SAME project but a DIFFERENT branch. Distinct workspace, so -- unlike Check C's
+    // same-branch race -- this must be admitted, not refused as single-writer contention.
+    const dp2 = await openPage(ctxD);
+    const wbD2 = on(dp2);
+    const sd2 = await wbD2("login", origin, "e2e", "e2epass");
+    const dFeatureOpen = await wbD2("openCatch", "dFeature", {
+      workerUrl: "/worker.bundle.js",
+      workerCfg: { ...workerCfg(PD, sd2), branch: "feature" },
+    });
+    let dFeatureProject = null;
+    let dFeaturePending = null;
+    let dFeatureBase = null;
+    let dFeatureCommit = null;
+    if (dFeatureOpen.ok) {
+      await wbD2("checkout", "dFeature");
+      dFeatureProject = await wbD2("project", "dFeature"); // must be the branch base, NOT trunk's parked edit
+      dFeaturePending = await wbD2("pending", "dFeature"); // must be empty; trunk's pending is trunk's
+      dFeatureBase = await wbD2("baseVersion", "dFeature");
+      await wbD2("edit", "dFeature", [attrOp("pages", "i", 7, 0)]);
+      dFeatureCommit = await wbD2("commit", "dFeature", "feature edits pages");
+    }
+    // Trunk's parked work survived a whole branch lifecycle next to it.
+    const dTrunkPendingAfter = await wbD1("pending", "dTrunk");
+    const dTrunkProject = await wbD1("project", "dTrunk");
+    const dSlots = [await wbD1("slotName", PD, "trunk"), await wbD1("slotName", PD, "feature")];
+    const headDTrunk = await (await fetch(origin + `/projects/${PD}/head?branch=trunk`, { headers: { "X-Session-Id": sd1 } })).json();
+    const headDFeature = await (await fetch(origin + `/projects/${PD}/head?branch=feature`, { headers: { "X-Session-Id": sd1 } })).json();
+    await ctxD.close();
+
     // ---- Gated soak: N independent users (N isolated contexts) over R rounds converge over real stores -------------
     // Each user owns one attribute of a shared element (aN), so their concurrent commits never hard-conflict; every
     // round each user bumps its own attribute offline then contends, first-wins-rest-rebase, against the live server.
@@ -203,13 +260,17 @@ const result = await runHarness({
       A: { baseVersion, u1Base, u2Base, u1Commit, u2Commit, u1Project, u2Project, u1Head, u2Head, headA },
       B: { t1Commit, t1Lock, t2Recovered, t2BaseAfterRecover, t2Commit, t2Lock, t2Project, headB },
       C: { busy, c1Commit, afterRelease, c2Recovered },
+      D: {
+        dBranch, dTrunkPendingBefore, dFeatureOpen, dFeatureProject, dFeaturePending, dFeatureBase,
+        dFeatureCommit, dTrunkPendingAfter, dTrunkProject, dSlots, headDTrunk, headDFeature,
+      },
       S,
     };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { A, B, C, S } = result;
+const { A, B, C, D, S } = result;
 const titleOf = (p) => p?.elements?.[0]?.attributes?.title?.v;
 const pagesOf = (p) => p?.elements?.[0]?.attributes?.pages?.v;
 const norm = (p) => JSON.stringify({ title: titleOf(p), pages: pagesOf(p) });
@@ -234,6 +295,19 @@ const checks = [
   ["C: the refusal names the single-writer condition (already open in another tab)", /already open in another tab/i.test(C.busy?.message ?? "")],
   ["C: the holding tab keeps working while the 2nd is refused", C.c1Commit?.status === "COMMITTED"],
   ["C: after the holder releases, the 2nd tab opens and recovers the shared state", C.afterRelease?.ok === true && titleOf(C.c2Recovered) === "c1-still-writing"],
+  // Check D — two branches of one project are two workspaces, over the real browser stores.
+  ["D: the branch was created off the trunk head", D.dBranch?.name === "feature"],
+  // `branchSlot` alone, which is a pure function and was never the broken part -- it is pinned here for the migration
+  // property (the default branch keeps the bare project id, so existing stored workspaces do not move). That the
+  // *worker* actually routes through it is what the behavioural checks below prove; this one would pass either way.
+  ["D: branchSlot separates branches and leaves the default one on the bare project id", D.dSlots?.[0] !== D.dSlots?.[1] && D.dSlots?.[0] === "wb-branches"],
+  ["D: a 2nd live worker on a DIFFERENT branch is admitted, not refused as single-writer", D.dFeatureOpen?.ok === true],
+  ["D: the feature checkout did NOT adopt trunk's parked edit", titleOf(D.dFeatureProject) === "orig"],
+  ["D: the feature workspace has its own (empty) pending log", Array.isArray(D.dFeaturePending) && D.dFeaturePending.length === 0],
+  ["D: the feature workspace is based on the branch head", D.dFeatureBase === D.dBranch?.head],
+  ["D: the feature commit landed (COMMITTED)", D.dFeatureCommit?.status === "COMMITTED"],
+  ["D: the commit advanced ONLY the feature head", D.headDFeature?.version === D.dFeatureCommit?.version && D.headDTrunk?.version === D.dBranch?.head],
+  ["D: trunk's parked work survived the branch's whole lifecycle", JSON.stringify(D.dTrunkPendingAfter) === JSON.stringify(D.dTrunkPendingBefore) && titleOf(D.dTrunkProject) === "trunk-parked"],
 ];
 
 // Gated soak assertions (only when --soak): N users × R rounds must all converge to one head carrying every user's
@@ -265,7 +339,8 @@ console.log(
         "live Vellum server and converged to one head carrying both edits; two tabs of one context handed a shared\n" +
         "workspace across OPFS + IndexedDB (recover, no clobber) under one Web-Lock writer identity; and a simultaneous\n" +
         "second live worker on one workspace was refused with the typed single-writer WorkspaceBusyError, then admitted\n" +
-        "once the holder released ✓" +
+        "once the holder released; and two BRANCHES of one project ran side by side as separate workspaces -- own slot,\n" +
+        "own pending log, own writer lock -- neither adopting the other's state ✓" +
         (S ? `\n(+ soak: ${S.users} users × ${S.rounds} rounds all converged over real stores)` : "")
     : "\nFAILED",
 );

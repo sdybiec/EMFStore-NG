@@ -10,6 +10,7 @@ import { resolveMergeCoreBundle, type GoogRuntime, type MergeCoreBundle } from "
 import { WorkspaceHost, type SyncEndpoint } from "./workspace-host.js";
 import { WorkspaceBusyError } from "../errors.js";
 import { startWorkspaceHostWorker } from "./worker.js";
+import { DEFAULT_BRANCH, branchSlot } from "../branches.js";
 
 /**
  * The real Web Worker entry for the offline-first engine (ADR 0015 phase 2.7): it stands up the transpiled engine with
@@ -35,7 +36,7 @@ export interface WorkerScope extends WorkerLike {
 export interface MergeCoreWorkerConfig {
   /** URLs of the transpiled goog bundles, in load order (bootstrap, JRE, app) — `importScripts`'d in the worker. */
   bundleScripts: string[];
-  /** The project whose workspace this worker drives; also scopes the write lock and the default store names. */
+  /** The project whose workspace this worker drives; with `branch`, scopes the write lock and store names. */
   projectId: string;
   /** Absolute base URL of the Vellum server. */
   baseUrl: string;
@@ -47,7 +48,7 @@ export interface MergeCoreWorkerConfig {
   author?: string;
   /** IndexedDB database name; defaults to `"vellum-workspace"`. */
   dbName?: string;
-  /** OPFS pending-log name; defaults to `vellum-pending-{projectId}`. */
+  /** OPFS pending-log name; defaults to `vellum-pending-{slot}`, the slot being branch-aware. */
   logName?: string;
 }
 
@@ -76,9 +77,16 @@ export async function bootMergeCoreWorker(
 ): Promise<WorkspaceHost> {
   env.importBundle(config.bundleScripts);
   const bundle = env.resolveBundle();
+  // A workspace is a (project, branch) pair, not a project. All three names below are per-workspace for that reason:
+  // the durable pending log, the snapshot slot, and the write lock. Keying any of them by project id alone makes two
+  // branches of one project collide in the browser's real stores, and the collision is silent — `checkout` recovers
+  // an existing snapshot, so the second branch adopts the first's state and reports the branch you asked for while
+  // holding the other one's work. `branchSlot` leaves the default branch on the bare project id, so nothing already
+  // stored has to migrate.
+  const slot = branchSlot(config.projectId, config.branch ?? DEFAULT_BRANCH);
   const [store, pendingLog] = await Promise.all([
     env.openWorkspaceStore(config.dbName ?? "vellum-workspace"),
-    env.openPendingLog(config.logName ?? `vellum-pending-${config.projectId}`),
+    env.openPendingLog(config.logName ?? `vellum-pending-${slot}`),
   ]);
   const endpoint = env.makeEndpoint(config.baseUrl, config.sessionId ?? null);
   const host = new WorkspaceHost({
@@ -87,10 +95,11 @@ export async function bootMergeCoreWorker(
     pendingLog,
     endpoint,
     projectId: config.projectId,
+    slot,
     ...(config.branch !== undefined ? { branch: config.branch } : {}),
     ...(config.author !== undefined ? { author: config.author } : {}),
   });
-  startWorkspaceHostWorker({ endpoint: endpointFromWorker(messageEndpoint), host, projectId: config.projectId });
+  startWorkspaceHostWorker({ endpoint: endpointFromWorker(messageEndpoint), host, workspaceId: slot });
   return host;
 }
 

@@ -89,14 +89,18 @@ export interface WorkspaceHostWorkerOptions {
   endpoint: MessageEndpoint;
   /** The store-backed host (already constructed with its bundle, stores, transport, and project id). */
   host: WorkspaceHost;
-  /** The project the workspace is opened for; scopes the write lock. */
-  projectId: string;
+  /**
+   * The **workspace** id that scopes the write lock — a (project, branch) slot, not a bare project id. Two branches
+   * of one project are two workspaces that must serialize independently; naming this `projectId` is what previously
+   * led callers to hand it one, so that a second branch was refused as single-writer contention with itself.
+   */
+  workspaceId: string;
 }
 
 /** Serves a store-backed {@link WorkspaceHost}'s SDK verbs over the worker endpoint, mutations under the write lock. */
 export function startWorkspaceHostWorker(options: WorkspaceHostWorkerOptions): void {
   serveEngine(options.endpoint, createWorkspaceHostEngine(options.host), {
     mutatingMethods: WORKSPACE_HOST_MUTATING_METHODS,
-    workspaceId: options.projectId,
+    workspaceId: options.workspaceId,
   });
 }

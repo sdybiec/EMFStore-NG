@@ -49,7 +49,7 @@ mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the tran
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
 npm test                    # single-actor loop → "real-browser live-server exercise: 19/19 checks pass ✓"
-npm run test:wb             # Tier WB fast path → "Tier-WB real-browser torture: 16/16 checks pass ✓"
+npm run test:wb             # Tier WB fast path → "Tier-WB real-browser torture: 25/25 checks pass ✓"
 npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
 npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
@@ -77,7 +77,7 @@ the command that produces each. It is opt-in — not wired into the default `vit
 [`spa-offline-torture-test-harness.md`](../../docs/design/spa-offline-torture-test-harness.md), build-order step 3): the
 Node **Tier-WA** harness's *seed → diverge → contend → converge* spine, but run over the **real** browser substrate —
 OPFS pending logs, IndexedDB snapshots, Web Workers, the Web Locks single-writer — against one live Vellum server. It
-scales `run-live-loop.mjs` from one worker to several actors across workers, pages, and browser contexts. Two checks,
+scales `run-live-loop.mjs` from one worker to several actors across workers, pages, and browser contexts. Four checks,
 each exercising something the in-memory Node tier structurally cannot:
 
 - **A — multi-user convergence.** Two independent users in two **isolated browser contexts** (each its own OPFS +
@@ -98,6 +98,17 @@ each exercising something the in-memory Node tier structurally cannot:
   contract: a second tab can branch on `WorkspaceBusyError` to open read-only or wait, rather than crash. (The error is
   raised in `pending/opfs.ts`, classified by `isExclusiveAccessError`, and its kind is preserved across the worker
   boundary by `connectMergeCoreWorker`; a unit test in `test/mergecore-worker.test.ts` pins both.)
+- **D — two branches of one project, live at once.** A workspace is a *(project, branch)* pair, so two branches need
+  their own snapshot slot, pending log, and writer lock. Trunk parks uncommitted work; a second live worker opens the
+  same project on `feature` — which must be **admitted**, unlike check C's same-branch race — checks out the branch
+  head without adopting trunk's parked edit, commits, and advances only the feature head, while trunk's work survives
+  intact. When the three names collide nothing raises: `checkout` recovers the existing snapshot, so the second branch
+  silently adopts the first's state and reports the branch you asked for while holding the other's work.
+
+  This check found that, and two upstream defects that blocked it: the browser `RepositoryEndpoint` had **no `history`
+  method at all**, and `WorkspaceHost`'s capability guard demanded `history` for *every* branching verb — so no browser
+  branch verb worked against a real server, while every unit test passed on fakes that implemented all three. Checks
+  A–C each hold one branch, which is why none of them could see any of it.
 
 The **`--soak`** flag adds a gated N-user convergence soak (the design note's analog of `-Dvellum.torture=true`, off the
 fast path): `WB_SOAK_USERS` (default 4) independent users, each in its own isolated context, each owning one attribute of

@@ -4,6 +4,7 @@ import {
   VellumTransport,
   RepositoryEndpoint,
   workspaceWriteLockName,
+  branchSlot,
 } from "../dist/index.js";
 
 /**
@@ -79,6 +80,11 @@ W.wb = {
 
   checkout: (id: string) => actors.get(id)!.ws.checkout(),
   edit: (id: string, ops: unknown[]) => actors.get(id)!.ws.edit(ops),
+  createBranch: (id: string, name: string, from?: string) => actors.get(id)!.ws.createBranch(name, from),
+  branches: (id: string) => actors.get(id)!.ws.branches(),
+  mergeFrom: (id: string, branch: string, policy = "PreferLocal", message?: string) =>
+    actors.get(id)!.ws.mergeFrom(branch, policy, message),
+  commit: (id: string, message: string) => actors.get(id)!.ws.commit(message),
   update: (id: string, policy: string) => actors.get(id)!.ws.update(policy),
   project: (id: string) => actors.get(id)!.ws.project(),
   pending: (id: string) => actors.get(id)!.ws.pending(),
@@ -123,6 +129,9 @@ W.wb = {
 
   /** The Web-Lock name that serializes writers of a workspace — asserted equal across two tabs of one workspace. */
   lockName: (projectId: string) => workspaceWriteLockName(projectId),
+
+  /** The storage slot a project/branch pair occupies — two branches of one project must not share one. */
+  slotName: (projectId: string, branch: string) => branchSlot(projectId, branch),
 
   /** Probe whether the workspace's exclusive writer lock is currently held (a tab holding it ⇒ `false` here). */
   async lockAvailable(projectId: string) {

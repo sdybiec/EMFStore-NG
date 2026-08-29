@@ -1,5 +1,5 @@
 import type { VellumTransport } from "./transport.js";
-import { isValidBranchName, type BranchInfo } from "./branches.js";
+import { isValidBranchName, type BranchInfo, type VersionLink } from "./branches.js";
 
 /**
  * A change package serialized to the wire (the output of the engine's `WireCodec.encodeChangePackage`). Opaque here —
@@ -208,6 +208,23 @@ export class RepositoryEndpoint {
     // Prefer `heads` (name + head); fall back to the bare name list a server predating it returns.
     if (Array.isArray(reply?.heads)) return reply.heads;
     return (reply?.branches ?? []).map((name) => ({ name }));
+  }
+
+  /**
+   * A branch's versions oldest-first, each with its first parent (`GET /projects/{id}/history`).
+   *
+   * Only `id` and `previous` are lifted, because that is the whole of {@link VersionLink} and all a fork-point
+   * computation reads: {@link mergeBase} intersects two branches' first-parent chains. The route returns richer rows
+   * (author, message, operation count, tags, `mergedFrom`) for a history *view*; a merge does not need them, and
+   * widening this return type would make every caller carry a shape it has no use for.
+   */
+  async history(projectId: string, branch: string): Promise<VersionLink[]> {
+    const resp = await this.transport.request<{ versions?: Array<{ id: string; previous?: string | null }> }>(
+      "GET",
+      `/projects/${seg(projectId)}/history`,
+      { query: { branch } },
+    );
+    return (resp?.versions ?? []).map((v) => ({ id: v.id, ...(v.previous != null ? { previous: v.previous } : {}) }));
   }
 
   /** The current head version id of `branch` (`GET /projects/{id}/head`). */

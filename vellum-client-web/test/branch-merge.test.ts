@@ -353,3 +353,61 @@ describe("WorkspaceFacade branch verbs", () => {
     expect(await trunk.hasPending()).toBe(true); // …and the work is still there
   });
 });
+
+/**
+ * The capability guard, which is only interesting for endpoints that implement *some* of the branch surface.
+ *
+ * Every fake above implements all of it, which is exactly why the real defect went unseen: `requireBranching` demanded
+ * `createBranch`, `branches` and `history` for **every** branching verb, and the production `RepositoryEndpoint` had no
+ * `history` at all — so a browser could not create or list a branch either, against a server whose branch routes were
+ * fine. The fakes were more capable than the real endpoint, so the guard only ever fired in production. These tests
+ * pin the granularity: a verb may demand what it calls, and nothing more.
+ */
+describe("branch capability guard", () => {
+  // Delegates explicitly rather than copying and deleting: `delete` removes only an own property, so a clone that
+  // still has BranchingServer on its prototype chain keeps resolving `history` and the guard never fires.
+  const withoutHistory = (server: BranchingServer): SyncEndpoint =>
+    ({
+      headOf: (p: string, b: string) => server.headOf(p, b),
+      getChanges: (p: string, f: string, t: string) => server.getChanges(p, f, t),
+      branches: () => server.branches(),
+      createBranch: (p: string, n: string, f?: string) => server.createBranch(p, n, f),
+      checkout: (p: string, b: string) => server.checkout(p, b),
+      checkoutVersion: (p: string, v: string) => server.checkoutVersion(p, v),
+      share: () => server.share(),
+      commit: (...args: Parameters<BranchingServer["commit"]>) => server.commit(...args),
+    }) as unknown as SyncEndpoint;
+
+  function openWithout(server: BranchingServer): WorkspaceFacade {
+    const host = new WorkspaceHost({
+      bundle: new RebasingBundle(),
+      store: new MemoryWorkspaceStore(),
+      pendingLog: new MemoryPendingLogStore(),
+      endpoint: withoutHistory(server),
+      projectId: "proj",
+      branch: DEFAULT_BRANCH,
+    });
+    const [app, engine] = loopback();
+    serveEngine(engine, createWorkspaceHostEngine(host), {
+      mutatingMethods: WORKSPACE_HOST_MUTATING_METHODS,
+      workspaceId: "proj",
+    });
+    return workspaceFacade(new WorkspaceClient(app));
+  }
+
+  it("creates and lists branches against an endpoint that cannot serve history", async () => {
+    const ws = openWithout(new BranchingServer());
+    await ws.checkout();
+    await expect(ws.createBranch("feature")).resolves.toMatchObject({ name: "feature" });
+    expect((await ws.branches()).map((b) => b.name)).toContain("feature");
+  });
+
+  it("refuses only mergeFrom, and says which capability is missing", async () => {
+    const server = new BranchingServer();
+    const ws = openWithout(server);
+    await ws.checkout();
+    await ws.createBranch("feature");
+    server.commitAs("feature", [{ op: "branch-edit" }]); // real work to merge, so this is not a trivial UP_TO_DATE
+    await expect(ws.mergeFrom("feature")).rejects.toThrow(/does not support history, which mergeFrom needs/);
+  });
+});

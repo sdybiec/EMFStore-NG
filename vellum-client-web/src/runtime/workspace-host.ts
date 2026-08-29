@@ -351,7 +351,7 @@ export class WorkspaceHost {
 
   /** The project's branches and their heads. */
   async branches(): Promise<BranchInfo[]> {
-    return this.requireBranching("branches").branches!(this.deps.projectId);
+    return this.requireBranching("branches", ["branches"]).branches!(this.deps.projectId);
   }
 
   /**
@@ -362,7 +362,7 @@ export class WorkspaceHost {
    */
   async createBranch(name: string, from?: string): Promise<BranchInfo> {
     const at = from ?? this.require().baseVersion();
-    return this.requireBranching("createBranch").createBranch!(this.deps.projectId, name, at);
+    return this.requireBranching("createBranch", ["createBranch"]).createBranch!(this.deps.projectId, name, at);
   }
 
   /**
@@ -387,7 +387,7 @@ export class WorkspaceHost {
    */
   async mergeFrom(otherBranch: string, policy = "PreferLocal", message?: string): Promise<MergeBranchOutcome> {
     const session = this.require();
-    const endpoint = this.requireBranching("mergeFrom");
+    const endpoint = this.requireBranching("mergeFrom", ["history"]);
     if (session.hasPending()) {
       throw new Error(
         `cannot merge ${otherBranch} into ${this.branch} with uncommitted local edits — commit or revert them first`,
@@ -467,10 +467,20 @@ export class WorkspaceHost {
   }
 
   /** The endpoint, proven to carry the optional branch methods — named so the failure says which verb needed them. */
-  private requireBranching(verb: string): SyncEndpoint {
+  /**
+   * Asserts the endpoint carries the capabilities `verb` actually calls, naming the missing ones.
+   *
+   * Each verb declares its own: `branches` and `createBranch` need only their namesake route, while `mergeFrom` also
+   * needs `history` to find the fork point. An earlier version demanded all three for every verb, which made a server
+   * with perfectly good branch routes refuse to create a branch because it could not serve a history the operation
+   * never reads. Nothing caught it, because every fake in the test suite implements all three — the fakes were more
+   * capable than the real endpoint, so the guard only ever fired in production.
+   */
+  private requireBranching(verb: string, needs: ReadonlyArray<"branches" | "createBranch" | "history">): SyncEndpoint {
     const endpoint = this.deps.endpoint;
-    if (!endpoint.createBranch || !endpoint.branches || !endpoint.history) {
-      throw new Error(`this endpoint does not support branching, which ${verb} needs`);
+    const missing = needs.filter((cap) => typeof endpoint[cap] !== "function");
+    if (missing.length > 0) {
+      throw new Error(`this endpoint does not support ${missing.join(" or ")}, which ${verb} needs`);
     }
     return endpoint;
   }
