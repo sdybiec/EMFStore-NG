@@ -1703,3 +1703,43 @@ Three arithmetic errors in one session's tallies, in a section whose whole claim
 being diffed against a later one. **A number nobody re-derives is not a measurement.** The tiers were green
 throughout; it is the reporting that needed the check.
 
+## The conformance TCK, extended to the seam that actually drifted
+
+The Java kit has had a conformance TCK since ADR 0004: one abstract contract, bound twice — in-memory in
+`repository-clientkit-testkit`, over HTTP in `repository-integration-tests` against a live server. The browser
+had the same machinery (`WORKSPACE_CONTRACT`, plain checks plus a vitest adapter, deliberately runner-agnostic)
+but pointed one layer too high. It pinned the **workspace facade**; the layer that drifted was the **sync
+endpoint** beneath it, where `RepositoryEndpoint` lacked a `history` every fake implemented.
+
+`ENDPOINT_CONTRACT` now covers that seam, bound twice the same way:
+
+| Binding | Runner | Where |
+| --- | --- | --- |
+| `MemoryVellumServer` | vitest | `vellum-testkit-web/test/conformance.test.ts` |
+| `RepositoryEndpoint` over `fetch` | plain Node + Chromium | `e2e/run-endpoint-contract.mjs`, against a live server |
+
+One list, two runners. That split is why the checks are plain async functions rather than `it()` cases — the
+existing `contract-checks.ts` already made that choice, for exactly this reason, and it paid off here without
+modification.
+
+Ten checks: a blunt capability check first (which verbs exist at all, since the motivating defect was a missing
+method rather than a wrong answer), then share/headOf agreement, checkout at head, commit advancing the head,
+a stale commit being refused, `getChanges` spanning a commit, `checkoutVersion` reaching a superseded version,
+`branches` reporting heads, `createBranch` forking without moving its source, and `history` being a rooted
+first-parent chain. Deleting `RepositoryEndpoint.history` again fails two of them — by name in the capability
+check, and behaviourally in the history check.
+
+### The contract's first run found a disagreement, and it was the contract that was wrong
+
+25 of 26 fake-binding checks passed immediately; `getChanges` returned an empty span. The cause was mine: the
+checks passed a bare operation array where a change package is `{ operations, logMessage }`, so
+`MemoryVellumServer` read `changePackage.operations` as `undefined` and committed **nothing**. The commit
+*succeeded*. Only the span check two steps later noticed.
+
+Worth recording for the shape rather than the slip: a commit verb that accepts the wrong argument shape by
+committing an empty change package is a silent no-op with a receipt, on both implementations. Nothing in this
+contract asserts that a commit's operations survive the round trip except `getChanges`, which is now the only
+thing standing between a caller and a version graph full of empty commits. The authority for the shape is
+`WorkspaceHost.commit`, which parses `session.changePackageJson(...)` into `ChangePackageBody` — checked there
+rather than copied from the fake, because the fake being self-consistent is not evidence.
+

@@ -1,5 +1,6 @@
 import { describe, it } from "vitest";
 import { WORKSPACE_CONTRACT, type ContractSubject } from "./contract-checks.js";
+import { ENDPOINT_CONTRACT, type EndpointSubject } from "./endpoint-checks.js";
 
 /**
  * Runs the workspace conformance contract as a vitest suite.
@@ -43,5 +44,36 @@ export function workspaceContract(name: string, open: () => Promise<ContractSubj
   });
 }
 
+/**
+ * Runs the **sync-endpoint** conformance contract as a vitest suite — the layer beneath the workspace facade.
+ *
+ * Bind it to whatever implements the seam. The fake binding runs here; the live binding runs in the e2e tier
+ * against `RepositoryEndpoint` over a real server, using {@link ENDPOINT_CONTRACT} directly, because a plain Node
+ * runner cannot call `it()`. Both drive the same list, which is the whole point: a check that only one side runs
+ * is a check that cannot detect them disagreeing.
+ *
+ * ```ts
+ * import { endpointContract } from "@vellum/testkit/contract";
+ *
+ * let n = 0;
+ * endpointContract("MemoryVellumServer", async () => ({
+ *   endpoint: new MemoryVellumServer(),
+ *   freshProjectId: () => `contract-${n++}`,
+ * }));
+ * ```
+ */
+export function endpointContract(name: string, open: () => Promise<EndpointSubject>): void {
+  describe(`endpoint contract: ${name}`, () => {
+    for (const check of ENDPOINT_CONTRACT) {
+      it(check.name, async () => {
+        const subject = await open();
+        await check.run(subject as unknown as Parameters<typeof check.run>[0]);
+      });
+    }
+  });
+}
+
 export { WORKSPACE_CONTRACT, assertEqual, assertTrue, assertThrows } from "./contract-checks.js";
 export type { ContractSubject, ContractCheck } from "./contract-checks.js";
+export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS } from "./endpoint-checks.js";
+export type { EndpointSubject } from "./endpoint-checks.js";
