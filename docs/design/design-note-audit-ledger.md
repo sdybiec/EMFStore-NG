@@ -1981,3 +1981,58 @@ delete that accepts any confirmation. The seventh — an ACL that reports a revo
 a *route* rather than as server state, because the server's own mutators enforce the invariant and reaching around
 them from outside would take more contrivance than the fault is worth; from the client's side a server with no guard
 and one that lies about the outcome are indistinguishable anyway.
+
+## Closing the parameter surface, and the check that had to prove it crossed the wire
+
+Two behaviours remained unexercised after the verb surface was complete, and both are *arguments* rather than verbs:
+`commit`'s auto-routing above `DEFAULT_STREAM_THRESHOLD`, and `createBranch` with no fork point.
+
+Two others were considered and left out for a structural reason worth stating: `createBranch` refusing an unusable
+name locally, and `branches()` falling back to a bare name list from a server predating `heads`. This contract binds
+two *different classes*, so anything `RepositoryEndpoint` does before or after the wire is not shared with the
+in-memory server and cannot be a shared check. Both are unit-tested in `vellum-client-web`; the exclusion is now
+recorded next to the error-taxonomy exclusions rather than left as a silent gap.
+
+### The check that cannot see what it is testing
+
+`commit` picks the NDJSON path at 1,024 operations, and the receipt is identical either way — so the contract cannot
+assert *which* encoding a call used, and should not try. What it asserts instead is what a caller actually depends
+on: a package of any size commits, and every operation arrives. The check sends a real 1,040-operation chain
+(sequential retitles, so each operation's `oldValue` is what its predecessor wrote and the package is valid against
+its base) and counts the span back.
+
+That leaves an obvious hole in the reasoning: the check would pass just as well if auto-routing never fired and the
+whole thing went buffered. So the claim was tested rather than asserted — truncating the client's NDJSON body by one
+line makes it fail with `expected 1040, got 1039`. The large commit does take the streaming path, and this is the
+only check in the suite that reaches a size where that path is chosen. **A comment claiming coverage is a hypothesis
+until the experiment that would falsify it has been run** — the same rule the ledger already applies to diagnoses,
+applied here to a claim about a test's own reach.
+
+### The tiers, re-measured
+
+Every row run green on a clean tree at the end of this session.
+
+| Tier | Command | Result |
+| --- | --- | --- |
+| Maven reactor | `mvn -B test` | 2,498 tests · 0 failures · 30 skipped, over 561 classes in 18 modules |
+| Web packages | `npm test` in each | 613 across 9: client 365 · testkit **116** · react 14 · svelte 16 · vue 16 · create-app 24 · example-spa 24 · -svelte 19 · -vue 19 |
+| Typechecks | `tsc --noEmit` ×5 | clean |
+| Starter template | `npm run verify` | 12/12 |
+| Merge parity | five `parity/run-parity*.mjs` | 19/19 fixtures each |
+| Real browser | WA · WB · WC | 19/19 · 25/25 · 4/4 |
+| Client-over-HTTP | endpoint · gateway · tags | **31/31** · **18/18** · 7/7 |
+| Other live browser | live loop · adapters · adapters:online · 5 SPA exercises | 19 · 10 · 6 · 2/4/5/5/4 |
+| Soaks | WA · WB · WC | 59/59 · 28/28 · 4/4 |
+| Tycho / RCP | `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` | 76 tests · 0 failures over 39 classes; both products materialize |
+
+The testkit is the only figure that moved this session, and all of the growth
+is contract machinery (44 at the last measurement, 116 now): the endpoint contract's error taxonomy and parameter surface, the gateway contract, and two
+drift self-tests. Nothing else changed, which is the shape a change confined to the testkit and the e2e tier should
+have.
+
+**One process note, twice earned.** Both tally extractions in this session were wrong on the first attempt, in
+opposite directions: the reactor's summaries are printed at `[WARNING]` level when a module has skips, so an
+`[INFO]`-anchored pattern silently dropped two modules and all 30 skips; and Tycho's surefire prints its lines with
+*no* level prefix at all, so the same anchor matched nothing and reported 0 tests under a BUILD SUCCESS. Both were
+caught by deriving each total two independent ways — per-module summaries and per-class lines — and requiring them
+to agree. A single derivation of a number is a guess with a plausible format.

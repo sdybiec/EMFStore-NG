@@ -1,3 +1,4 @@
+import { DEFAULT_STREAM_THRESHOLD } from "@vellum/client";
 import { assertEqual, assertThrows, assertTrue, type ContractCheck } from "./contract-checks.js";
 
 /**
@@ -111,6 +112,25 @@ const retitle = (from: string, to: string, message: string) => ({
   ],
   logMessage: log(message),
 });
+
+/**
+ * A chain of `count` retitles — `orig → step-0 → step-1 → …` — as one change package. Sequential rather than
+ * repeated so the package is *valid*: each operation's `oldValue` is what its predecessor wrote, which is what the
+ * server validates a change package against its base for.
+ */
+const retitleChain = (count: number, message: string) => {
+  const operations: unknown[] = [];
+  let from = "orig";
+  for (let i = 0; i < count; i++) {
+    const to = `step-${i}`;
+    operations.push({
+      op: "attribute", element: "book", feature: "title",
+      oldValue: { k: "s", v: from }, newValue: { k: "s", v: to },
+    });
+    from = to;
+  }
+  return { operations, logMessage: log(message) };
+};
 
 /** The operation array alone, for the streaming path — which takes operations rather than a change package. */
 const opsOf = (pkg: ReturnType<typeof retitle>) => pkg.operations;
@@ -432,6 +452,29 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
     },
   },
   {
+    name: "a change package past the streaming threshold commits, with every operation arriving",
+    // `commit` auto-routes to the NDJSON path at `DEFAULT_STREAM_THRESHOLD` operations. The contract cannot see
+    // *which* path a call took — the receipt is identical — and should not: what a caller depends on is that a
+    // change package of any size commits and arrives whole. This is the only check that crosses the threshold, so
+    // it is the only one that would notice the auto-routed path being misconfigured, and the failure it guards
+    // against appears *only* above a size no small test reaches.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const big = retitleChain(DEFAULT_STREAM_THRESHOLD + 16, "a large change package");
+
+      const receipt = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, big, big.logMessage,
+      );
+
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), receipt.version,
+        "a large commit must advance the head like any other");
+      const span = await call<unknown[]>(s, "getChanges", projectId, version, receipt.version);
+      assertEqual(span.length, big.operations.length,
+        "every operation must survive the encoding the client chose for a package this size");
+    },
+  },
+  {
     name: "one idempotency key covers both encodings",
     // The retry of a large commit may take the other path — a client that streams by size can buffer its retry, or
     // the reverse, if the change package was rebased in between. If the key only de-duplicated within an encoding,
@@ -455,6 +498,24 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
   },
 
   // --- branches and merge commits (spec §6) ---------------------------------------------------------------------
+  {
+    name: "createBranch with no fork point forks from the current head",
+    // The other half of `createBranch`, and a different code path on both sides: `from` omitted means "wherever the
+    // default branch is now", which is only distinguishable from "wherever it started" once the branch has moved.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const pkg = retitle("orig", "moved on", "moved on");
+      const moved = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage,
+      );
+
+      const created = await call<{ name: string; head: string }>(s, "createBranch", projectId, "contract-at-head");
+
+      assertEqual(created.head, moved.version, "an omitted fork point means the head, not the version share made");
+      assertEqual(await call(s, "headOf", projectId, "contract-at-head"), moved.version, "the new branch's head");
+    },
+  },
   {
     name: "branches diverge: each keeps its own head and its own first-parent chain",
     async run(subject) {
@@ -629,6 +690,12 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
   // to a caller who may not read it); 402, 429 and 503 need server configuration a contract binding cannot arrange;
   // 413 needs a body over the server's limit, which is slow and configuration-dependent to produce. Naming them
   // here is the point — an error class nobody exercises is one nobody has checked either implementation raises.
+  //
+  // Two more client-side behaviours are out of scope for the same structural reason the error taxonomy's gaps are:
+  // this contract binds two *different classes*, so anything `RepositoryEndpoint` does before or after the wire is
+  // not shared with the in-memory server and cannot be a shared check. `createBranch` refusing an unusable name
+  // locally, and `branches()` falling back to a bare name list from a server predating `heads`, are both of that
+  // kind; both are unit-tested in `vellum-client-web`.
   {
     name: "sharing a project id that already exists is refused as a conflict",
     async run(subject) {

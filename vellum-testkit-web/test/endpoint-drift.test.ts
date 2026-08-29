@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConflictError, LockUnavailableError, type CommitReceipt } from "@vellum/client";
+import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, type CommitReceipt } from "@vellum/client";
 import type { ChangePackageBody, WireLog } from "@vellum/client";
 import { ENDPOINT_CONTRACT, type ContractCheck } from "../src/contract.js";
 import { MemoryVellumServer } from "../src/memory-server.js";
@@ -342,14 +342,62 @@ describe("the endpoint contract fails a server that deserves to fail it", () => 
     expect(failure!.message).toMatch(/must be reported, not answered with an empty span/);
   });
 
+  it("catches a commit that silently truncates a large change package", async () => {
+    // What an undeclared server-side op cap looks like from a client: a receipt, an advanced head, and quietly
+    // fewer operations than were sent. Only a check that crosses the streaming threshold reaches a package big
+    // enough for a cap to bite, and only one that counts the span back notices the loss.
+    class TruncatesLargePackages extends MemoryVellumServer {
+      override async commit(
+        projectId: string,
+        branch: string,
+        expectedBase: string,
+        changePackage: ChangePackageBody,
+        log: WireLog,
+        options?: { idempotencyKey?: string; mergedFrom?: string },
+      ): Promise<CommitReceipt> {
+        const all = ops(changePackage);
+        const capped = all.length > 512 ? { ...changePackage, operations: all.slice(0, 512) } : changePackage;
+        return super.commit(projectId, branch, expectedBase, capped, log, options);
+      }
+    }
+
+    const failure = await runCheck(
+      "a change package past the streaming threshold commits, with every operation arriving",
+      new TruncatesLargePackages(),
+    );
+
+    expect(failure, "a commit that drops operations above a size must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/every operation must survive the encoding/);
+  });
+
+  it("catches createBranch forking from the root when no fork point was given", async () => {
+    // "Omitted means the beginning" instead of "omitted means now" — a plausible reading, and one that silently
+    // gives every branch made without an explicit point a history it did not ask for. Indistinguishable from
+    // correct until the default branch has moved.
+    class ForksFromTheRoot extends MemoryVellumServer {
+      override async createBranch(projectId: string, name: string, from?: string): Promise<{ name: string; head: string }> {
+        const chain = await this.history(projectId, DEFAULT_BRANCH);
+        return super.createBranch(projectId, name, from ?? chain[0]!.id);
+      }
+    }
+
+    const failure = await runCheck(
+      "createBranch with no fork point forks from the current head",
+      new ForksFromTheRoot(),
+    );
+
+    expect(failure, "forking from the root must not pass as forking from the head").not.toBeNull();
+    expect(failure!.message).toMatch(/an omitted fork point means the head/);
+  });
+
   it("the unmodified server passes every check it was just shown to be able to fail", async () => {
-    // The other direction. Eleven faults were caught above; this asserts the catching was not indiscriminate, and
+    // The other direction. Thirteen faults were caught above; this asserts the catching was not indiscriminate, and
     // is also what would notice a check that fails for an incidental reason rather than the one it names.
     //
     // The floor is this loop's own anti-vacuity: iterating an empty contract passes, and so would iterating one
     // somebody had quietly shortened. (A *renamed* check is caught already — `runCheck` throws when it cannot find
     // the name, so each fault above fails loudly rather than silently stopping to test anything.)
-    expect(ENDPOINT_CONTRACT.length, "the endpoint contract has been shortened").toBeGreaterThanOrEqual(25);
+    expect(ENDPOINT_CONTRACT.length, "the endpoint contract has been shortened").toBeGreaterThanOrEqual(28);
     for (const check of ENDPOINT_CONTRACT satisfies ContractCheck[]) {
       expect(await runCheck(check.name, new MemoryVellumServer()), `a correct server should pass "${check.name}"`)
         .toBeNull();

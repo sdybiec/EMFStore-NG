@@ -70,7 +70,7 @@ npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_
 npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
-npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "29/29 ✓"
+npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "31/31 ✓"
 npm run test:gateway-contract   # the gateway TCK (catalog / ACL / history) against a live server → "18/18 ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
@@ -100,7 +100,7 @@ the two implementations disagreeing, and the defect it was written for is exactl
 `history` method at all while every fake in the suite had one, so the whole unit suite passed and no browser branch
 verb worked against a real server.
 
-The 29 checks cover the seam's verb surface (`share` / `checkout` / `checkoutVersion` / `headOf` / `getChanges` /
+The 31 checks cover the seam's verb surface (`share` / `checkout` / `checkoutVersion` / `headOf` / `getChanges` /
 `commit` / `commitStream` / `branches` / `createBranch` / `history` / `acquireLock` / `releaseLock`, with a blunt
 capability check first, since the motivating defect was a missing method rather than a wrong answer) and its state
 transitions, in five groups:
@@ -114,8 +114,12 @@ transitions, in five groups:
   succeeded); and a fresh key on the same base is refused as stale, so the replay is provably the key's doing;
 - **the streaming encoding (spec §3.2)** — a `commitStream` advances the head and carries its operations, is refused
   on a stale base like any other, and shares one idempotency key with the buffered path, so a client that streams by
-  size and retries buffered does not double-apply;
-- **branches and merges (spec §6)** — two branches keep their own heads and their own first-parent chains, a span
+  size and retries buffered does not double-apply. One check crosses `DEFAULT_STREAM_THRESHOLD` with a real
+  1,040-operation package, so `commit`'s *auto-routing* is exercised end to end — proven by injection: truncating the
+  NDJSON body by one line fails it with `expected 1040, got 1039`, which is also how we know the large commit takes
+  the streaming path at all;
+- **branches and merges (spec §6)** — `createBranch` forks where told *and* at the head when told nothing; two
+  branches keep their own heads and their own first-parent chains, a span
   from the fork point carries only that branch's commits (what a merge reads), and a merge commit lands on its target
   without moving the branch it merged from, refused on a stale base like any other commit;
 - **the `sync` lock (spec §7.3)** — exclusive to its owner and released to the next taker; re-acquirable by the
