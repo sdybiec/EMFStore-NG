@@ -92,7 +92,7 @@ harness's neutral-vs-EMF differential does not apply; a **stronger** differentia
   torture scale over whole *schedules* rather than single merges.
 
 **Design move — share the workload, not the harness.** The Java `EditGenerator` / `ScenarioSpec` already emits a
-seed-deterministic stream of neutral ops, and `MergeParityFixtures` already serializes generated ops as `WireCodec`
+seed-deterministic stream of neutral ops, and `MergeParityFixturesTest` already serializes generated ops as `WireCodec`
 JSON. Extend that to emit the **whole plan** (per-actor intent streams + the interleaving schedule) as JSON; drive the
 browser actors from that same JSON. The browser harness then *literally* replays the Java torture plan through the
 browser substrate and grades it against the Java-computed reference state. This is the single highest-leverage decision:

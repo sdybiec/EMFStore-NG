@@ -36,14 +36,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * ADR 0015 phase 2 — the merge-algebra <b>parity gate</b>, broadened from the <b>EMFStore harvest</b> catalog. Where
- * {@code repository-core}'s {@code MergeParityFixtures} emits a small hand-authored set, this generator reuses
+ * {@code repository-core}'s {@code MergeParityFixturesTest} emits a small hand-authored set, this generator reuses
  * {@link HarvestSupport} — the same TestElement topology (attributes, a 1:1 reference, a 1:N reference, containment) the
  * harvested merge tests exercise — to emit golden fixtures over the harder, more realistic scenarios. It runs the real
  * {@link Merger} and serializes each scenario with {@link WireCodec} into the shared corpus under
  * {@code vellum-client-web/parity/merge/} (directory-as-truth: several generators contribute independently). The JS
  * runner replays every fixture in the directory against the transpiled engine.
  */
-class HarvestParityFixtures {
+class HarvestParityFixturesTest {
 
     private record Scenario(String name, String description, String policy,
                             Supplier<Project> base,

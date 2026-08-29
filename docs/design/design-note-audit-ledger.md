@@ -2392,3 +2392,60 @@ that made it findable, so it has been rewritten in place rather than deleted.
 and then break something inside it on purpose and watch the check go red. Every one of the six package typechecks
 here was falsified that way before this entry was written; the same discipline this repository already applies to
 contracts applies to the compiler, which is just another check that can be pointed at nothing.
+
+## The same blind spot on the Java side, guarding the parity corpus
+
+The rule from the previous entry — *"it compiles" is a claim about a file list* — generalizes past the compiler.
+Any check selected by a pattern can be pointed at nothing, and the reactor's own tally made the Java side testable:
+Surefire had reported 561 test classes, so the question was simply whether 561 is all of them.
+
+It was not. Walking every `src/test/java` tree for classes declaring `@Test` and diffing against the classes
+Surefire actually ran turned up three it had never executed. One, `EmfMappingContract`, is abstract and runs
+through two named subclasses — the contract-bound-twice pattern this repository uses on purpose. The other two
+were real:
+
+- `repository-core`'s **`MergeParityFixtures`**
+- `repository-integration-tests`' **`HarvestParityFixtures`**
+
+Neither name matches Surefire's includes (`Test*`, `*Test`, `*Tests`, `*TestCase`), so both were compiled every
+build and executed on none of them. Nothing warned, because from Surefire's side nothing had happened.
+
+### What was in them
+
+Each carried `fixturesMatchCommittedGoldens` — the check that the committed merge-parity goldens still match what
+the Java `Merger` produces. That is the hinge of the whole parity argument. Five separate JavaScript runners prove
+the transpiled engine reproduces those goldens exactly, 19 fixtures apiece, and every one of those runs is
+evidence about Java *only* while the goldens still describe Java. The goldens are a frozen copy of one
+implementation; the freshness check is the only thing tying the copy to the original.
+
+So the failure mode was quiet and total: had the Java merge behaviour drifted, the goldens would have gone stale,
+all five JS gates would have kept passing green against the stale snapshot, and the parity claim would have been
+vacuous in precisely the direction it exists to defend. This is the "one implementation agreeing with itself"
+rule with a delay in the middle — the JS side was not agreeing with Java, it was agreeing with a photograph of
+Java that nobody was re-taking.
+
+Run by hand, both classes passed. The corpus was current. **That was luck, not enforcement**, and the difference
+is the entire finding: a guard that happens to be satisfied is indistinguishable, from the outside, from a guard
+that is absent.
+
+The `vellum-client-web` README had even documented the guard — "the Java generator keeps the corpus honest:
+`mvn -pl repository-core test -Dtest=MergeParityFixtures`". True as written, and it describes a command nothing
+ran. A documented manual step is not a check; it is a note about a check somebody could perform.
+
+### Fixing the two, and then the class of them
+
+Both are renamed so Surefire sees them, which makes the golden-freshness check part of every build. That was
+falsified rather than assumed: corrupting one golden byte turns an ordinary `mvn -pl repository-core test` red
+with "golden fixture … is stale".
+
+But renaming two classes fixes two classes. The failure is silent by construction, so the next one would be found
+the same way this one was — by accident, or never. `EveryTestClassIsRunTest` now walks every `src/test/java` tree
+and fails the build on any non-abstract class that declares tests Surefire cannot see, naming the file. It was
+falsified with a deliberate `DeliberateOrphanSpec`, which it caught and named.
+
+### The rule
+
+**A check that can be pointed at nothing needs a second check that it is pointed at something.** Test selection
+by filename, `include` globs, profile activation, tag filters — each is a place where a check can be present in
+the tree, absent from the run, and reported as neither. Wherever a runner selects work by pattern, the count of
+what it selected is a number worth deriving independently and comparing.

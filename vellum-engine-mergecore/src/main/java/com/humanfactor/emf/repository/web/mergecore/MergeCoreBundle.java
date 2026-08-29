@@ -43,7 +43,7 @@ public final class MergeCoreBundle {
   /**
    * The <b>parity-gate</b> entry (ADR 0015 phase 2.8): replays one golden merge fixture through the transpiled
    * {@link Merger} and returns the result as a JSON string. It mirrors the Java generator
-   * ({@code MergeParityFixtures.buildFixture}) step for step — decode the base project + local + incoming ops from
+   * ({@code MergeParityFixturesTest.buildFixture}) step for step — decode the base project + local + incoming ops from
    * their {@code WireCodec} JSON, apply the local ops so the workspace is at base+local, run the merge under the named
    * policy, and encode {@code {status, decisionCount, mergedProject, mergedPending}}. Because this is the *same* merge
    * and {@code WireCodec} the goldens were generated with, the JS runner's field-by-field comparison must match exactly.

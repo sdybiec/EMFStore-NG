@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * fails if the merger's output drifts from the committed bytes, and regenerates them when run with
  * {@code -Dvellum.parity.write=true}.
  */
-class MergeParityFixtures {
+class MergeParityFixturesTest {
 
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
     private static final ModelElementId AUTHOR = ModelElementId.fromString("author");
@@ -92,7 +92,7 @@ class MergeParityFixtures {
             new Scenario("multiref-concurrent-add-same-target",
                 "Both add the same target to a unique multi-reference — set-union converges with no hard conflict.",
                 "PreferLocal",
-                MergeParityFixtures::listWithItem,
+                MergeParityFixturesTest::listWithItem,
                 () -> List.of(new MultiReferenceOperation(LIST, "items", true, 0, List.of(ITEM))),
                 () -> List.of(new MultiReferenceOperation(LIST, "items", true, 0, List.of(ITEM)))),
 
@@ -134,21 +134,21 @@ class MergeParityFixtures {
             new Scenario("multiattribute-concurrent-add-automerge",
                 "Both sides add a distinct value to a unique multi-valued attribute — set-union rides both along, no decision.",
                 "PreferLocal",
-                MergeParityFixtures::listWithItem,
+                MergeParityFixturesTest::listWithItem,
                 () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("urgent"), true)),
                 () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 0, List.<Object>of("review"), true))),
 
             new Scenario("featuremap-concurrent-add-datatype",
                 "Both sides add a distinct datatype entry to the same feature map — the merger reconciles the two adds.",
                 "PreferLocal",
-                MergeParityFixtures::library,
+                MergeParityFixturesTest::library,
                 () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.datatype("note", "a"))),
                 () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.datatype("note", "b")))),
 
             new Scenario("featuremap-add-ref-vs-delete-target-abort",
                 "Local adds a feature-map entry referencing an element the incoming side deletes — a hard conflict aborts.",
                 "AbortOnHardConflict",
-                MergeParityFixtures::libraryAndBook,
+                MergeParityFixturesTest::libraryAndBook,
                 () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.ref("borrowed", B1))),
                 () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true)))
         );

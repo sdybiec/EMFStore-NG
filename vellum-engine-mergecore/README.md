@@ -145,7 +145,7 @@ therefore loads the `BUNDLE_JAR` output** — which keeps every class and regist
 `goog.module` — into a Node `vm` (`parity/run-parity.mjs`), retrieves it via `goog.module.get`, and calls `mergeJson`.
 The `ADVANCED` link stays valuable as the whole-closure link check; the gate runs on the un-pruned `BUNDLE_JAR` engine.
 
-The transpiled `MergeCoreBundle.mergeJson(base, local, incoming, policy)` mirrors the Java `MergeParityFixtures.buildFixture`
+The transpiled `MergeCoreBundle.mergeJson(base, local, incoming, policy)` mirrors the Java `MergeParityFixturesTest.buildFixture`
 step for step (decode → apply local → merge → encode), and the harness feeds it through `vellum-client-web`'s
 `runMergeParity` / `assertParity`. **Result: 19/19 fixtures agree with the Java goldens** — the merge algebra is
 byte-for-byte identical in the browser engine.
