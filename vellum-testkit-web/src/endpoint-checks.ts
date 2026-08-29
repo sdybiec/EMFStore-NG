@@ -11,9 +11,16 @@ import { assertEqual, assertThrows, assertTrue, type ContractCheck } from "./con
  * exercises on both sides is a capability only one side has.
  *
  * <p><b>What is in scope.</b> The verb surface and its state transitions: what `share` establishes, what `commit`
- * advances, what a stale commit is refused with, what `history` and `branches` report about the graph. What is
- * **not** in scope is the merge algebra — settled against the Java goldens by the parity gates — or the wire
- * format, which is `WireCodec`'s business and identical by construction on both sides.
+ * advances, what a stale commit is refused with, what `history` and `branches` report about the graph, and the three
+ * things a commit has to survive besides being first — an idempotency key, a second encoding, and someone else's
+ * `sync` lock. What is **not** in scope is the merge algebra — settled against the Java goldens by the parity gates —
+ * or the wire format, which is `WireCodec`'s business and identical by construction on both sides.
+ *
+ * <p><b>Why the surface is wider than `SyncEndpoint`.</b> `SyncEndpoint` is the slice `WorkspaceHost` drives.
+ * `RepositoryEndpoint` presents more than that to a server — the NDJSON `commitStream` and the `sync` lock pair — and
+ * a verb the client ships but no contract exercises is a verb with one implementation, which is the exact shape
+ * `history` had. So the required set below is the client's seam, not the host's slice, and the in-memory server was
+ * widened to meet it rather than the contract narrowed to what it already had.
  *
  * <p>The checks are plain async functions rather than a test framework's cases, for the same reason
  * `contract-checks.ts` is: the fake binding runs under vitest, and the live binding runs under the e2e tier's
@@ -28,10 +35,16 @@ export const REQUIRED_ENDPOINT_MEMBERS = [
   "headOf",
   "getChanges",
   "commit",
+  "commitStream",
   "branches",
   "createBranch",
   "history",
+  "acquireLock",
+  "releaseLock",
 ] as const;
+
+/** What the contract needs from {@link EndpointSubject.contender} — the verbs contention is expressed in. */
+export const REQUIRED_CONTENDER_MEMBERS = ["commit", "acquireLock", "releaseLock"] as const;
 
 /** A version and its first parent, as `history` reports it. */
 interface VersionLinkish {
@@ -47,6 +60,19 @@ export interface EndpointSubject {
   freshProjectId(): string;
   /** The branch to work on; defaults to the seam's default branch. */
   branch?: string;
+  /**
+   * A **second client of the same server, under a different identity** — someone else, for the checks about what
+   * happens when someone else got there first. Required, not optional: a lock is exclusive *to an owner*, so a
+   * binding with only one identity cannot reach the refusal at all, and a contract that let it skip would report
+   * green for the half of the seam that only exists under contention.
+   */
+  contender: Record<string, (...args: never[]) => unknown>;
+  /**
+   * Called once per freshly shared project, before any check touches it — the binding's chance to give
+   * {@link contender} write access. Optional because it is *binding setup*, not a seam capability: the in-memory
+   * server has no access control to arrange, while the live server needs a `WRITER` grant on every new project.
+   */
+  admit?(projectId: string): Promise<void>;
 }
 
 const BASE = {
@@ -79,18 +105,55 @@ const retitle = (from: string, to: string, message: string) => ({
   logMessage: log(message),
 });
 
+/** The operation array alone, for the streaming path — which takes operations rather than a change package. */
+const opsOf = (pkg: ReturnType<typeof retitle>) => pkg.operations;
+
 /** Calls a verb by name, so a check reads the same whichever implementation is bound. */
 const call = <T>(s: EndpointSubject, verb: string, ...args: unknown[]): Promise<T> =>
   Promise.resolve((s.endpoint[verb] as unknown as (...a: unknown[]) => T)(...args));
 
+/** The same, on the second client — "someone else" doing it. */
+const other = <T>(s: EndpointSubject, verb: string, ...args: unknown[]): Promise<T> =>
+  Promise.resolve((s.contender[verb] as unknown as (...a: unknown[]) => T)(...args));
+
 const branchOf = (s: EndpointSubject) => s.branch ?? "trunk";
 
-/** Shares a fresh project and returns `{ projectId, version }`. */
+/**
+ * Asserts the *kind* of a rejection, not its wording. Both bindings raise the `@vellum/client` error classes — the
+ * live one by mapping the HTTP status, the fake by throwing them directly — and those set `name` from the class, so
+ * the class name is the one thing about a failure that crosses the wire unchanged. Asserting on the message instead
+ * would pin the server's prose; asserting only that *something* threw would accept a network error as a conflict.
+ *
+ * <p>That last case is not theoretical. Injecting "the endpoint no longer offers `commitStream`" into the live
+ * binding made the streamed stale-base check throw a `TypeError` from the missing verb — which `assertThrows` alone
+ * would have reported as the refusal it was looking for. The kind is what turned a false pass into a named failure.
+ */
+function assertKind(err: unknown, kind: string, message: string): void {
+  const name = err instanceof Error ? err.name : typeof err;
+  assertTrue(name === kind, `${message}: expected a ${kind}, got ${name} (${String(err)})`);
+}
+
+/** Shares a fresh project, admits the contender to it, and returns `{ projectId, version }`. */
 async function seed(s: EndpointSubject): Promise<{ projectId: string; version: string }> {
   const projectId = s.freshProjectId();
   const shared = await call<{ version: string }>(s, "share", projectId, BASE, log("init"));
+  if (s.admit) await s.admit(projectId);
   return { projectId, version: shared.version };
 }
+
+/** Shares a fresh project and forks `name` at its first version — the setup every cross-branch check starts from. */
+async function seedFork(
+  s: EndpointSubject,
+  name: string,
+): Promise<{ projectId: string; version: string; fork: string }> {
+  const { projectId, version } = await seed(s);
+  await call(s, "createBranch", projectId, name, version);
+  return { projectId, version, fork: name };
+}
+
+/** A key unique to one check run, so two checks (or two runs against one live server) never share an outcome. */
+let keys = 0;
+const freshKey = (label: string) => `contract-${label}-${Date.now()}-${keys++}`;
 
 export const ENDPOINT_CONTRACT: ContractCheck[] = [
   {
@@ -105,6 +168,12 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
         `this endpoint does not implement ${missing.join(", ")}. Optional on the SyncEndpoint type means a reduced `
           + "transport may omit it, not that a conformant one may — a fake that has it and a real client that does "
           + "not is exactly how the browser shipped unusable branch verbs.",
+      );
+      const absent = REQUIRED_CONTENDER_MEMBERS.filter((m) => typeof s.contender?.[m] !== "function");
+      assertTrue(
+        absent.length === 0,
+        `this binding's second client does not implement ${absent.join(", ")}, so the contention checks below would `
+          + "pass by never reaching a contended state.",
       );
     },
   },
@@ -148,10 +217,11 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
       const { projectId, version } = await seed(s);
       await call(s, "commit", projectId, branchOf(s), version, retitle("orig", "first", "first"), log("first"));
       // `version` is now one behind; committing against it must not silently succeed or overwrite.
-      await assertThrows(
+      const err = await assertThrows(
         () => call(s, "commit", projectId, branchOf(s), version, retitle("orig", "second", "stale"), log("stale")),
         "committing on a stale base must be refused",
       );
+      assertKind(err, "ConflictError", "a stale base is the conflict the whole rebase loop keys on");
     },
   },
   {
@@ -218,6 +288,316 @@ export const ENDPOINT_CONTRACT: ContractCheck[] = [
       const ids = new Set(chain.map((v) => v.id));
       const dangling = chain.filter((v) => v.previous != null && !ids.has(v.previous));
       assertEqual(dangling.map((v) => v.id), [], "every previous must resolve within the chain");
+    },
+  },
+  {
+    name: "checkout at head and checkoutVersion at that id materialize the same state",
+    // Two routes reconstruct a project — one from a branch pointer, one from a version id. They resolve the same
+    // version here, so any difference in what they return is a difference in reconstruction, not in the model.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const pkg = retitle("orig", "same either way", "retitle");
+      const receipt = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage,
+      );
+      const atHead = await call<{ project: unknown; version: string }>(s, "checkout", projectId, branchOf(s));
+      const atVersion = await call<{ project: unknown; version: string }>(
+        s, "checkoutVersion", projectId, receipt.version,
+      );
+      assertEqual(atHead.version, atVersion.version, "the two routes must be at the same version");
+      assertEqual(atHead.project, atVersion.project, "the two routes must reconstruct the same state");
+    },
+  },
+
+  // --- exactly-once (spec §14.3) --------------------------------------------------------------------------------
+  {
+    name: "a repeated idempotency key returns the first receipt and does not advance the head",
+    // The lost-acknowledgement case: the commit landed, the response did not arrive, the client retries. Without
+    // this, a retry appends a second copy — and for a non-idempotent operation no later merge can undo that.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const key = freshKey("once");
+      const pkg = retitle("orig", "once", "once");
+      const first = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage, { idempotencyKey: key },
+      );
+      const retry = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage, { idempotencyKey: key },
+      );
+      assertEqual(retry.version, first.version, "a retry under the same key must return the original version");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), first.version,
+        "a de-duplicated retry must not append a second version");
+    },
+  },
+  {
+    name: "the replay is the key's doing: the same base under a different key is refused as stale",
+    // The anti-vacuity half of the check above. An implementation that simply ignored `expectedBase` would pass the
+    // retry check for the wrong reason; this one fails it, because the only difference here is the key.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const pkg = retitle("orig", "once", "once");
+      await call(s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage, { idempotencyKey: freshKey("a") });
+      const err = await assertThrows(
+        () => call(s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage,
+          { idempotencyKey: freshKey("b") }),
+        "a second key on an already-superseded base is a new commit on a stale base, and must be refused",
+      );
+      assertKind(err, "ConflictError", "a fresh key does not excuse a stale base");
+    },
+  },
+  {
+    name: "an idempotency key still replays after the head has moved past its base",
+    // The ordering this pins is load-bearing and easy to get backwards: the token is honoured *before* the base is
+    // checked. A retry after a lost acknowledgement necessarily carries a base the server has itself moved past —
+    // its own commit moved it — so a base-first implementation rejects precisely the commit that already succeeded,
+    // and the client, told "stale", reconciles and re-applies work the server is already holding.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const key = freshKey("replay");
+      const mine = retitle("orig", "mine", "mine");
+      const first = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, mine, mine.logMessage, { idempotencyKey: key },
+      );
+      const next = retitle("mine", "theirs", "theirs");
+      const moved = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), first.version, next, next.logMessage,
+      );
+
+      const retry = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, mine, mine.logMessage, { idempotencyKey: key },
+      );
+
+      assertEqual(retry.version, first.version, "the retry must replay the original receipt, not be refused as stale");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), moved.version,
+        "replaying must leave the head where the later commit put it");
+    },
+  },
+
+  // --- the streaming encoding (spec §3.2) -----------------------------------------------------------------------
+  {
+    name: "a streamed commit advances the head and carries its operations",
+    // `commitStream` is the encoding a large change package takes so the server can parse it incrementally. The
+    // point of the check is that the encoding is all that differs: the head moves and the span is not empty, which
+    // is the pair a silently-dropped body would fail while still returning a plausible receipt.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const pkg = retitle("orig", "streamed", "streamed");
+      const receipt = await call<{ version: string }>(
+        s, "commitStream", projectId, branchOf(s), version, opsOf(pkg), pkg.logMessage,
+      );
+      assertTrue(receipt.version !== version, "a streamed commit must mint a new version");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), receipt.version,
+        "a streamed commit must advance the head like any other");
+      const span = await call<unknown[]>(s, "getChanges", projectId, version, receipt.version);
+      assertTrue(Array.isArray(span) && span.length > 0, "the streamed operations must be in the span it produced");
+    },
+  },
+  {
+    name: "a streamed commit on a stale base is refused",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      await call(s, "commit", projectId, branchOf(s), version, retitle("orig", "first", "first"), log("first"));
+      const stale = retitle("orig", "second", "stale");
+      const err = await assertThrows(
+        () => call(s, "commitStream", projectId, branchOf(s), version, opsOf(stale), stale.logMessage),
+        "streaming must not be a way around the optimistic base check",
+      );
+      assertKind(err, "ConflictError", "a streamed stale-base commit is the same conflict as a buffered one");
+    },
+  },
+  {
+    name: "one idempotency key covers both encodings",
+    // The retry of a large commit may take the other path — a client that streams by size can buffer its retry, or
+    // the reverse, if the change package was rebased in between. If the key only de-duplicated within an encoding,
+    // that retry would double-apply, and it would do so only above the streaming threshold: a bug that never
+    // appears in a small test.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const key = freshKey("either-way");
+      const pkg = retitle("orig", "either way", "either way");
+      const buffered = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage, { idempotencyKey: key },
+      );
+      const streamed = await call<{ version: string }>(
+        s, "commitStream", projectId, branchOf(s), version, opsOf(pkg), pkg.logMessage, { idempotencyKey: key },
+      );
+      assertEqual(streamed.version, buffered.version, "the streamed retry must replay the buffered commit's receipt");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), buffered.version,
+        "switching encodings must not append a second version");
+    },
+  },
+
+  // --- branches and merge commits (spec §6) ---------------------------------------------------------------------
+  {
+    name: "branches diverge: each keeps its own head and its own first-parent chain",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version, fork } = await seedFork(s, "contract-diverge");
+      const mine = retitle("orig", "on trunk", "trunk");
+      const theirs = retitle("orig", "on the fork", "fork");
+      const onTrunk = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, mine, mine.logMessage,
+      );
+      const onFork = await call<{ version: string }>(
+        s, "commit", projectId, fork, version, theirs, theirs.logMessage,
+      );
+
+      assertTrue(onTrunk.version !== onFork.version, "two branches must not share a version for different commits");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), onTrunk.version, "the source branch's head");
+      assertEqual(await call(s, "headOf", projectId, fork), onFork.version, "the fork's head");
+
+      const trunkChain = (await call<VersionLinkish[]>(s, "history", projectId, branchOf(s))).map((v) => v.id);
+      const forkChain = (await call<VersionLinkish[]>(s, "history", projectId, fork)).map((v) => v.id);
+      assertEqual(trunkChain, [version, onTrunk.version], "the source branch's chain is the fork point then its own");
+      assertEqual(forkChain, [version, onFork.version], "the fork's chain is the fork point then its own");
+    },
+  },
+  {
+    name: "a span from the fork point carries only that branch's commits",
+    // What a merge reads. `mergeBase` finds the fork point on both chains and then asks for each side's span; if a
+    // span leaked the other branch's operations, a merge would apply the far side's edits twice.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version, fork } = await seedFork(s, "contract-span");
+      const mine = retitle("orig", "on trunk", "trunk");
+      const theirs = retitle("orig", "on the fork", "fork");
+      const onTrunk = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, mine, mine.logMessage,
+      );
+      const onFork = await call<{ version: string }>(
+        s, "commit", projectId, fork, version, theirs, theirs.logMessage,
+      );
+
+      const trunkSpan = await call<unknown[]>(s, "getChanges", projectId, version, onTrunk.version);
+      const forkSpan = await call<unknown[]>(s, "getChanges", projectId, version, onFork.version);
+      assertTrue(trunkSpan.length > 0 && forkSpan.length > 0, "each side of a fork must have a non-empty span");
+      assertTrue(
+        JSON.stringify(trunkSpan) !== JSON.stringify(forkSpan),
+        "the two sides of a fork must not report the same operations — a span keyed on the project rather than the "
+          + "chain would, and every merge would then be a no-op that looked like agreement",
+      );
+    },
+  },
+  {
+    name: "a merge commit lands on its target branch and moves only that branch",
+    // The cross-branch merge edge. It rides the ordinary commit route with a `mergedFrom`, which is why the next
+    // check can hold it to the same stale-base refusal as any other commit.
+    //
+    // What this check does *not* prove is that the second parent was recorded, and that is a real limit rather than
+    // an oversight: `history` deliberately lifts only `id` and `previous` — the whole of `VersionLink`, and all a
+    // fork-point computation reads — so `mergedFrom` is not observable through the seam this contract holds. An
+    // implementation that accepted the parameter and dropped it would pass here. The Java side pins it (the server's
+    // own tests read `Version.mergedFrom`); widening `history` to expose it here would make every caller carry a
+    // field only this check wants. Recorded so the next reader knows the gap is chosen.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version, fork } = await seedFork(s, "contract-merge-src");
+      const theirs = retitle("orig", "on the fork", "fork");
+      const onFork = await call<{ version: string }>(
+        s, "commit", projectId, fork, version, theirs, theirs.logMessage,
+      );
+      const merge = retitle("orig", "merged", "merge the fork in");
+
+      const merged = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, merge, merge.logMessage, { mergedFrom: onFork.version },
+      );
+
+      assertTrue(merged.version !== version, "a merge commit must mint a version");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), merged.version, "the merged-into branch's head");
+      assertEqual(await call(s, "headOf", projectId, fork), onFork.version, "merging must not move the merged-from branch");
+    },
+  },
+  {
+    name: "a merge commit on a stale base is refused like any other commit",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version, fork } = await seedFork(s, "contract-merge-stale");
+      const theirs = retitle("orig", "on the fork", "fork");
+      const onFork = await call<{ version: string }>(
+        s, "commit", projectId, fork, version, theirs, theirs.logMessage,
+      );
+      await call(s, "commit", projectId, branchOf(s), version, retitle("orig", "moved on", "moved"), log("moved"));
+
+      const merge = retitle("orig", "merged", "merge the fork in");
+      const err = await assertThrows(
+        () => call(s, "commit", projectId, branchOf(s), version, merge, merge.logMessage,
+          { mergedFrom: onFork.version }),
+        "a merge commit must not be exempt from the base check",
+      );
+      assertKind(err, "ConflictError", "a stale merge is a conflict, not a special case");
+    },
+  },
+
+  // --- the sync lock (spec §7.3) --------------------------------------------------------------------------------
+  {
+    name: "the sync lock is exclusive, and releasing it hands it on",
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId } = await seed(s);
+      const mine = await call<unknown>(s, "acquireLock", projectId);
+      assertTrue(mine != null, "acquiring a free lock must return a token");
+
+      const err = await assertThrows(
+        () => other(s, "acquireLock", projectId),
+        "a lock held by one client must not be handed to another",
+      );
+      assertKind(err, "LockUnavailableError", "the whole point of a typed lock error is that a caller can back off");
+
+      await call(s, "releaseLock", projectId, mine);
+      const theirs = await other<unknown>(s, "acquireLock", projectId);
+      assertTrue(theirs != null, "a released lock must be acquirable by the client that was refused");
+      await other(s, "releaseLock", projectId, theirs);
+    },
+  },
+  {
+    name: "re-acquiring a lock you already hold is a renewal, not a refusal",
+    // A client that reacquires around a long sync must not deadlock against itself. The server's lease store keys
+    // the refusal on the *owner*, not on the lock being held at all; a check that only proved exclusivity would
+    // pass just as well against an implementation that refused everyone, including the holder.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId } = await seed(s);
+      const first = await call<unknown>(s, "acquireLock", projectId);
+      const again = await call<unknown>(s, "acquireLock", projectId);
+      assertTrue(again != null, "the holder must be able to renew its own lease");
+      await call(s, "releaseLock", projectId, again);
+      // Released — so someone else may now take it, which is what proves the renewal did not leak a second lease.
+      const theirs = await other<unknown>(s, "acquireLock", projectId);
+      assertTrue(theirs != null, `releasing a renewed lease must free it (the first token was ${String(first)})`);
+      await other(s, "releaseLock", projectId, theirs);
+    },
+  },
+  {
+    name: "a commit is refused while someone else holds the sync lock, and accepted once released",
+    // Note the kind: a lock-blocked commit is a ConflictError (409), not the LockUnavailableError (423) that a
+    // contended `acquireLock` raises. That is the server's mapping and it is the right one — the caller never asked
+    // for a lock, so what it needs to hear is "retry after reconciling", the same thing a stale base tells it.
+    async run(subject) {
+      const s = subject as unknown as EndpointSubject;
+      const { projectId, version } = await seed(s);
+      const held = await other<unknown>(s, "acquireLock", projectId);
+      const pkg = retitle("orig", "under the lock", "blocked");
+
+      const err = await assertThrows(
+        () => call(s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage),
+        "a commit must not slip past another client's sync lock",
+      );
+      assertKind(err, "ConflictError", "a lock-blocked commit reaches the client as a conflict to retry");
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), version, "the refused commit must not have landed");
+
+      await other(s, "releaseLock", projectId, held);
+      const receipt = await call<{ version: string }>(
+        s, "commit", projectId, branchOf(s), version, pkg, pkg.logMessage,
+      );
+      assertEqual(await call(s, "headOf", projectId, branchOf(s)), receipt.version,
+        "once the lock is released the very same commit must be accepted");
     },
   },
 ];

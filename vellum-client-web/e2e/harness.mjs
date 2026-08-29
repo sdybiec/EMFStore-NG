@@ -206,11 +206,14 @@ export async function startProxy({ files, serverUrl }) {
 /**
  * The whole lifecycle: check prereqs, build assets, launch the server, serve a single origin, launch Chromium, run
  * `drive({ browser, origin, serverUrl, bundleNames })`, and tear everything down. Returns the driver's result.
+ *
+ * `serverEnv` merges into the launched server's environment — a harness that needs a second user (`VELLUM_USERS`) or
+ * the realtime opt-ins says so here rather than standing up its own server.
  */
-export async function runHarness({ pages, drive }) {
+export async function runHarness({ pages, drive, serverEnv = {} }) {
   requirePrereqs();
   const { files, bundleNames } = await buildAssets({ pages });
-  const server = await startServer();
+  const server = await startServer(serverEnv);
   const proxy = await startProxy({ files, serverUrl: server.serverUrl });
   console.log(`origin ${proxy.origin}  → server ${server.serverUrl}\nserver ready`);
   const shell = resolveHeadlessShell();

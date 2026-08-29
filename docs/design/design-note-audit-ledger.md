@@ -1743,3 +1743,87 @@ thing standing between a caller and a version graph full of empty commits. The a
 `WorkspaceHost.commit`, which parses `session.changePackageJson(...)` into `ChangePackageBody` — checked there
 rather than copied from the fake, because the fake being self-consistent is not evidence.
 
+
+## Building the contract out: the fake was the one implementing less
+
+The endpoint TCK's first ten checks covered the verbs `SyncEndpoint` declares. But `SyncEndpoint` is the slice
+`WorkspaceHost` drives, not the seam the browser client presents to a server, and three verbs sat outside it with
+exactly one implementation each: the NDJSON `commitStream`, `acquireLock`, and `releaseLock`. `RepositoryEndpoint`
+ships all three. `MemoryVellumServer` had none of them.
+
+That is the same shape as the `history` defect, mirrored. The recorded lesson from attachments and from the branch
+work was that **a double implementing more of an interface than the real thing hides the seam**. This is the other
+direction, and it is not benign either: a double implementing *less* leaves whole verbs with only one implementation,
+and a verb with one implementation has nothing to disagree with. Widening the fake to meet the client — rather than
+narrowing the contract to what the fake already had — is what makes those checks mean anything.
+
+So the fake gained `commitStream` (delegating to `commit`, which *is* the claim: the encoding is all that differs),
+per-project `sync` leases with the server's own owner semantics, and a lock-blocked commit. The guards inside its
+commit now run in `RepositoryService.commit`'s order — token, then lock, then base — because that order is the
+behaviour, not an implementation detail; see below.
+
+The contract went from 10 checks to 24, in five groups: the graph, exactly-once, the streaming encoding, branches
+and merges, and the `sync` lock.
+
+### Contention needs someone else, so the subject grew a second client
+
+A lock is exclusive **to an owner**, and the server takes the owner from the authenticated session. One session can
+therefore never observe a refusal: it re-acquires its own lease and everything looks fine. `EndpointSubject` now
+carries a `contender` — a second client of the same server under a different identity — and it is **required**, not
+optional, because a binding that could skip it would report green for the half of the seam that only exists under
+contention. The live binding logs in a second user and grants it `WRITER` on every project the contract shares; the
+fake hands out `server.asClient("someone-else")`.
+
+The `admit` hook that does the granting *is* optional, and the distinction is worth keeping straight: `admit` is
+binding-local setup (the in-memory server has no access control to arrange), where `contender` is a capability the
+checks are written in terms of. Optional setup is fine. An optional capability is where drift lives.
+
+### The ordering of a commit's three guards is the behaviour
+
+The check worth the most here is "an idempotency key still replays after the head has moved past its base". A retry
+after a lost acknowledgement necessarily arrives with a base the server has already moved past — *its own commit*
+moved it — so an implementation that checks the base before the token rejects precisely the commit that already
+succeeded, tells the client "stale", and invites it to reconcile and re-apply work the server is holding. For a
+non-idempotent operation nothing downstream can undo that.
+
+Injecting the reversal into the fake fails three checks by name and nothing else. That is the whole argument for
+writing the ordering down as a check rather than as a comment.
+
+### Twenty-four green on the first live run, which is when a contract is worth least
+
+The live binding passed all 24 immediately. Taken alone that is not evidence, so every new behaviour was broken and
+watched:
+
+| Injected fault | Failed, by name |
+| --- | --- |
+| commit ignores another client's lock (fake) | the lock-blocked commit check, alone |
+| base checked before the idempotency token (fake) | all three exactly-once checks, alone |
+| the lock refuses its own holder too (fake) | the renewal check, alone — exclusivity still passed |
+| `commitStream` drops its operations (fake) | the streamed-commit check, alone |
+| `getChanges` returns the whole project (fake) | the fork-point span check, alone — the plain span check still passed |
+| a merge drags the merged-from branch along (fake) | the merge-lands check, alone |
+| buffered commit drops `X-Idempotency-Key` (**live**) | all three exactly-once checks |
+| the endpoint stops offering `commitStream` (**live**) | the capability check *by name*, plus all three streaming checks |
+
+The last one paid for a decision made earlier in the same sitting. With the verb missing, the streamed stale-base
+check threw a `TypeError` from the absent method — and `assertThrows` alone would have swallowed that as the refusal
+it was looking for. Asserting the error's **kind** is what turned a false pass into a named failure. A check that
+only asserts *something* threw will eventually accept the wrong thing.
+
+### A limit recorded rather than papered over
+
+The merge checks prove a merge commit lands on its target and does not move the branch it merged from. They do not
+prove the second parent was recorded, and cannot: `RepositoryEndpoint.history` deliberately lifts only `id` and
+`previous` — the whole of `VersionLink`, and all a fork-point computation reads — so `mergedFrom` is not observable
+through this seam at all. An implementation that accepted the parameter and dropped it would pass. Widening
+`history` to expose a field only this check wants would make every caller carry it; the Java side pins it instead.
+Written down in the check itself, so the next reader knows the gap is chosen rather than missed.
+
+### The tier's own anti-vacuity
+
+The runner builds `vellum-testkit-web` before it starts. The contract is the one artifact this tier consumes that
+the harness does not build, so a stale `dist` would run an old list of checks and report a green describing nothing
+in the working tree — the third instance this session of the same failure mode, at the one place the freshness
+guards do not reach. And the page reports how many checks the contract *holds* alongside how many ran, so a
+shortened list is a failure rather than a shorter green run: a tier that only says "n/n pass" cannot tell you that n
+went down.

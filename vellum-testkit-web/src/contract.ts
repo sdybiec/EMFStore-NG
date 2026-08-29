@@ -56,8 +56,10 @@ export function workspaceContract(name: string, open: () => Promise<ContractSubj
  * import { endpointContract } from "@vellum/testkit/contract";
  *
  * let n = 0;
+ * const server = new MemoryVellumServer();
  * endpointContract("MemoryVellumServer", async () => ({
- *   endpoint: new MemoryVellumServer(),
+ *   endpoint: server,
+ *   contender: server.asClient("someone-else"), // the contention checks need a second identity
  *   freshProjectId: () => `contract-${n++}`,
  * }));
  * ```
@@ -75,5 +77,5 @@ export function endpointContract(name: string, open: () => Promise<EndpointSubje
 
 export { WORKSPACE_CONTRACT, assertEqual, assertTrue, assertThrows } from "./contract-checks.js";
 export type { ContractSubject, ContractCheck } from "./contract-checks.js";
-export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS } from "./endpoint-checks.js";
+export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
 export type { EndpointSubject } from "./endpoint-checks.js";

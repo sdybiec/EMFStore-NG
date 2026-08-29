@@ -40,5 +40,5 @@ export type {
 } from "./model.js";
 
 // The endpoint contract's checks, framework-free, for a runner that is not vitest (the e2e tier).
-export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS } from "./endpoint-checks.js";
+export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
 export type { EndpointSubject } from "./endpoint-checks.js";

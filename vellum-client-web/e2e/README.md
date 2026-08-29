@@ -17,6 +17,10 @@ Chromium), in three families:
 - **Framework adapters** — `run-adapters-live.mjs` drives the Svelte + Vue **offline** bindings against the real engine,
   and `run-adapters-online.mjs` the **online** ones (catalog / SSE / presence) against the real server
   ([below](#framework-adapters-run-adapters-livemjs)).
+- **Client-over-HTTP** — no engine and no UI, just `@vellum/client` against the live server:
+  `run-endpoint-contract.mjs` (the sync-endpoint conformance contract, the live half of a TCK the in-memory server
+  runs too — see [below](#endpoint-conformance-contract-run-endpoint-contractmjs)) and `run-tags.mjs` (the tag write
+  path).
 
 Every runner has a named npm script (see [Run](#run)).
 
@@ -65,7 +69,7 @@ npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_
 npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
-npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "10/10 ✓"
+npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "24/24 ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
@@ -83,6 +87,59 @@ still be invoked directly as `node <runner>.mjs`; the scripts above just make th
 
 The harness **skips** (exit 2, not a failure) if the server dist, the transpiled bundle, or a JDK is absent, printing
 the command that produces each. It is opt-in — not wired into the default `vitest` suite, which has no browser or JDK.
+
+## Endpoint conformance contract (`run-endpoint-contract.mjs`)
+
+Every other runner here drives a *scenario*. This one drives a **contract**: `ENDPOINT_CONTRACT` from
+[`vellum-testkit-web`](../../vellum-testkit-web/src/endpoint-checks.ts), the behavioural specification of the browser
+sync seam, bound to the production `RepositoryEndpoint` over real HTTP. The same list runs under vitest against the
+in-memory `MemoryVellumServer`. Two bindings of one list is the arrangement — the only arrangement — that can catch
+the two implementations disagreeing, and the defect it was written for is exactly that: `RepositoryEndpoint` had no
+`history` method at all while every fake in the suite had one, so the whole unit suite passed and no browser branch
+verb worked against a real server.
+
+The 24 checks cover the seam's verb surface (`share` / `checkout` / `checkoutVersion` / `headOf` / `getChanges` /
+`commit` / `commitStream` / `branches` / `createBranch` / `history` / `acquireLock` / `releaseLock`, with a blunt
+capability check first, since the motivating defect was a missing method rather than a wrong answer) and its state
+transitions, in five groups:
+
+- **the graph** — what `share` establishes, what `commit` advances, what a stale commit is refused *with*, whether
+  `history` is a rooted first-parent chain, and whether the two reconstruction routes (`checkout` at head,
+  `checkoutVersion` at that id) agree;
+- **exactly-once (spec §14.3)** — a repeated `X-Idempotency-Key` replays the first receipt without advancing the head;
+  it still replays after the head has moved *past its base*, which pins the guard ordering (token before base —
+  reversed, a retry after a lost acknowledgement is rejected as stale, which is precisely the commit that already
+  succeeded); and a fresh key on the same base is refused as stale, so the replay is provably the key's doing;
+- **the streaming encoding (spec §3.2)** — a `commitStream` advances the head and carries its operations, is refused
+  on a stale base like any other, and shares one idempotency key with the buffered path, so a client that streams by
+  size and retries buffered does not double-apply;
+- **branches and merges (spec §6)** — two branches keep their own heads and their own first-parent chains, a span
+  from the fork point carries only that branch's commits (what a merge reads), and a merge commit lands on its target
+  without moving the branch it merged from, refused on a stale base like any other commit;
+- **the `sync` lock (spec §7.3)** — exclusive to its owner and released to the next taker; re-acquirable by the
+  holder (a renewal, not a deadlock); and blocking someone else's commit, which reaches the client as a
+  `ConflictError` (409) rather than the `LockUnavailableError` (423) a contended `acquireLock` raises. Rejections are
+  asserted by *kind*, not by message — the class name is the one thing about a failure that survives the wire, and it
+  is what turned a missing-verb `TypeError` into a named failure instead of a false pass during fault injection.
+
+Contention needs someone else, so the server runs with **two users** and the browser logs in as both: `e2e` is the
+subject, `ada` is the contender, and the binding grants `ada` `WRITER` on each project the contract shares (both the
+lock and commit routes are WRITE-gated). A binding with one identity cannot reach a lock refusal at all, which is why
+`EndpointSubject.contender` is required rather than optional.
+
+The runner builds the testkit before it starts — the contract is the one artifact this tier consumes that the harness
+does not build, so a stale copy would run an old list and report a green describing nothing in the tree — and refuses
+a run whose check count does not match the contract's, or falls below a floor. A tier that only reports "n/n pass"
+cannot tell you that n went down.
+
+```bash
+npm run test:endpoint-contract   # → "endpoint contract (live RepositoryEndpoint, two sessions): 24/24 checks pass ✓"
+```
+
+**A limit, chosen rather than overlooked**: the merge checks prove a merge commit lands and moves only its target, not
+that the second parent was *recorded* — `history` deliberately lifts only `id` and `previous` (the whole of
+`VersionLink`, and all a fork-point computation reads), so `mergedFrom` is not observable through this seam. The Java
+side pins it instead.
 
 ## Tier WB — multi-actor real-browser torture
 

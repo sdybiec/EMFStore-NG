@@ -17,9 +17,18 @@ workspaceContract("openTestWorkspace", async () => asSubject(await openTestWorks
  * (`npm run test:endpoint-contract`), driving the same `ENDPOINT_CONTRACT` list. Two bindings, one list — a check
  * only one of them runs cannot detect the two disagreeing, which is precisely how the browser came to ship branch
  * verbs that worked against every fake and against no real server.
+ *
+ * A fresh server per check, and a second client of it under another identity — the contract's contention checks need
+ * someone else to hold the lock, and one handle cannot be someone else. `admit` is unused here: the fake has no
+ * access control to grant, where the live binding must give its second user WRITE on every project it shares.
  */
 let contractProject = 0;
-endpointContract("MemoryVellumServer", async () => ({
-  endpoint: new MemoryVellumServer() as unknown as Record<string, (...args: never[]) => unknown>,
-  freshProjectId: () => `endpoint-contract-${contractProject++}`,
-}));
+const loosely = (o: object) => o as unknown as Record<string, (...args: never[]) => unknown>;
+endpointContract("MemoryVellumServer", async () => {
+  const server = new MemoryVellumServer();
+  return {
+    endpoint: loosely(server),
+    contender: loosely(server.asClient("someone-else")),
+    freshProjectId: () => `endpoint-contract-${contractProject++}`,
+  };
+});
