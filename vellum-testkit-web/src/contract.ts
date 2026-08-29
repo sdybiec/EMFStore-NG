@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 import { WORKSPACE_CONTRACT, type ContractSubject } from "./contract-checks.js";
 import { ENDPOINT_CONTRACT, type EndpointSubject } from "./endpoint-checks.js";
 import { GATEWAY_CONTRACT, type GatewaySubject } from "./gateway-checks.js";
+import { BLOB_CONTRACT, type BlobSubject } from "./blob-checks.js";
 
 /**
  * Runs the workspace conformance contract as a vitest suite.
@@ -97,9 +98,28 @@ export function gatewayContract(name: string, open: () => Promise<GatewaySubject
   });
 }
 
+/**
+ * Runs the **blob transport** conformance contract as a vitest suite — the seam attachments travel over.
+ *
+ * Two implementations of one seam, like the endpoint contract: `MemoryBlobStore` here, and the production
+ * `transportBlobs` over `fetch` in the e2e tier (which needs a server started with `VELLUM_BLOB_DIR`).
+ */
+export function blobContract(name: string, open: () => Promise<BlobSubject>): void {
+  describe(`blob contract: ${name}`, () => {
+    for (const check of BLOB_CONTRACT) {
+      it(check.name, async () => {
+        const subject = await open();
+        await check.run(subject as unknown as Parameters<typeof check.run>[0]);
+      });
+    }
+  });
+}
+
 export { WORKSPACE_CONTRACT, assertEqual, assertTrue, assertThrows } from "./contract-checks.js";
 export type { ContractSubject, ContractCheck } from "./contract-checks.js";
 export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
 export type { EndpointSubject } from "./endpoint-checks.js";
 export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js";
 export type { GatewaySubject } from "./gateway-checks.js";
+export { BLOB_CONTRACT, REQUIRED_BLOB_MEMBERS } from "./blob-checks.js";
+export type { BlobSubject } from "./blob-checks.js";

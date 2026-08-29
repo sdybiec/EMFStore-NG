@@ -21,7 +21,9 @@ Chromium), in three families:
   `run-endpoint-contract.mjs` (the sync-endpoint conformance contract, the live half of a TCK the in-memory server
   runs too — see [below](#endpoint-conformance-contract-run-endpoint-contractmjs)),
   `run-gateway-contract.mjs` (the same for the project-administration gateways — see
-  [below](#gateway-conformance-contract-run-gateway-contractmjs)), and `run-tags.mjs` (the tag write path).
+  [below](#gateway-conformance-contract-run-gateway-contractmjs)), `run-blob-contract.mjs` (the blob transport
+  attachments travel over — see [below](#blob-conformance-contract-run-blob-contractmjs)), and `run-tags.mjs` (the
+  tag write path).
 
 Every runner has a named npm script (see [Run](#run)).
 
@@ -72,6 +74,7 @@ npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
 npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "31/31 ✓"
 npm run test:gateway-contract   # the gateway TCK (catalog / ACL / history) against a live server → "18/18 ✓"
+npm run test:blob-contract      # the blob-transport TCK (attachments) against a live server → "9/9 ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
@@ -205,6 +208,39 @@ the double actually used to do.
 
 ```bash
 npm run test:gateway-contract   # → "gateway contract (live server): 18/18 checks pass ✓"
+```
+
+## Blob conformance contract (`run-blob-contract.mjs`)
+
+`BLOB_CONTRACT` covers the seam attachments travel over — `POST /blobs` and `GET /blobs/{hash}` (spec §14.6), as
+`BlobTransport` presents them. Two implementations of one list, like the endpoint contract: `MemoryBlobStore` under
+vitest, and the production `transportBlobs` over `fetch` here. It is the browser counterpart of the desktop kit's
+`BlobTransportContract`, and asserts the same five things that one does — a round trip, deduplication, distinct
+hashes, null for an absent hash, an empty blob — so both clients are held to one story about the same server.
+
+Three checks have no Java counterpart, each for a browser-specific reason:
+
+- **the hash the server files content under is the one the client computed.** `AttachmentService` records a `File`
+  node's `blobHash` from `sha256Hex` locally — that is what makes an attachment referenceable with no network — and
+  then uploads. If the server addressed the same bytes differently the reference would dangle silently, far from
+  its cause. Because the fake computes it with the browser's Web Crypto digest and the live server computes it
+  independently in Java, this check is a real agreement between two implementations rather than a tautology.
+- **every byte value survives the round trip.** Attachments are arbitrary bytes, and a text-mode body or a UTF-8
+  decode corrupts them invisibly on ASCII fixtures. All 256 values, compared byte for byte.
+- **a blob larger than one buffer survives.** 256 KiB, varied content — a transport correct at eleven bytes and
+  truncating at a quarter megabyte is what a chunking bug looks like.
+
+**This needs `VELLUM_BLOB_DIR`**, which the runner sets to a fresh temp directory per run (fresh so the
+deduplication checks observe deduplication rather than inherit it). Until that key existed the standalone server
+wired no blob store at all, so the browser's whole attachment feature had no server to be held against — a
+fake-only binding would have proved nothing about the pairing, which is the point of a contract bound twice.
+
+`vellum-testkit-web/test/blob-drift.test.ts` keeps the list honest with five faults, every one of which returns a
+plausible hash and a successful-looking upload: salted addressing, one hash for everything, an absent blob thrown
+rather than returned as null, high bytes corrupted, and a large blob truncated.
+
+```bash
+npm run test:blob-contract   # → "blob contract (live transportBlobs): 9/9 checks pass ✓"
 ```
 
 ## Tier WB — multi-actor real-browser torture

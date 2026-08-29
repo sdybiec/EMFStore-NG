@@ -2083,3 +2083,37 @@ Compiling the integration tests against the change failed with `cannot find symb
 resolves `repository-server` from `~/.m2`, and `mvn package` had built the jar without installing it. That is the
 same routine gap the two staleness guards each caught earlier in this session, arriving a third time by a different
 door — this time as a compile error rather than a silently green run, which is the benign version.
+
+## The blob contract, and what a second implementation buys a hash
+
+With `vellum.blob.dir` wired, the blob transport could finally be bound twice: `MemoryBlobStore` under vitest and
+the production `transportBlobs` over `fetch` against a live server. Nine checks — the same five the desktop kit's
+`BlobTransportContract` asserts, so both clients are held to one story about the same server, plus three the browser
+needs on its own.
+
+The one worth naming is **"the hash the server files content under is the one the client computed"**. It reads like
+a tautology until you notice which two things are being compared: the fake computes the address with the browser's
+Web Crypto SHA-256, and the live server computes it independently in Java. Binding the check twice turns a
+restatement into a real agreement between two digests. And the invariant is load-bearing — `AttachmentService`
+records a `File` node's `blobHash` locally *before* uploading, which is what makes an attachment referenceable with
+no network; if the server filed the same bytes under a different name the reference would dangle, silently, far from
+its cause.
+
+The other two are browser-specific for concrete reasons rather than thoroughness. Attachments are arbitrary bytes,
+and a text-mode body or a UTF-8 decode corrupts them invisibly on ASCII fixtures — NUL having caught this repository
+before — so one check sends all 256 values and compares byte for byte. And one sends 256 KiB, because a transport
+correct at eleven bytes and truncating at a quarter megabyte is exactly what a chunking bug is.
+
+**Every fault in the drift self-test returns a plausible hash and a successful-looking upload.** Salted addressing,
+one hash for everything, an absent blob thrown rather than returned as null, high bytes flattened, a large blob
+truncated: not one of them fails at the call. That is the shape attachment bugs have, and it is why every check
+reads the bytes back rather than trusting a receipt — an attachment that uploads "successfully" and cannot be opened
+later is invisible from the committing client, whose project looks right and whose file still opens from the local
+cache. Only someone else's checkout finds the reference dangling.
+
+### A note on what the empty-blob check is doing
+
+It asserts the empty blob's address twice: once against the client's own `sha256Hex`, and once against the literal
+`e3b0c442…`. The second looks redundant and is not. The first only proves the two sides agree with *each other*; a
+pair that had both drifted to the same wrong digest would pass it. The literal is the published SHA-256 of no bytes,
+so it anchors the agreement to something outside the system.
