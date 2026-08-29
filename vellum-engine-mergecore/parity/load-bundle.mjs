@@ -9,6 +9,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { requireFreshEngineBundle } from "./freshness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..");
@@ -63,7 +64,14 @@ export function selectBundles(files) {
 
 /**
  * Loads the transpiled bundle and returns the raw `MergeCoreBundle` (with `mergeJson` / `maxSeverity`). Throws a
- * build-hint error if the bundle is not present — run the Maven package first (`target/` is git-ignored).
+ * build-hint error if the bundle is not present — run the Maven package first (`target/` is git-ignored) — and
+ * refuses a bundle that is present but **older than the sources it was transpiled from**.
+ *
+ * <p>The freshness refusal is here, rather than in each harness, because every consumer of the transpiled engine
+ * comes through this function: Tier WA and the five parity harnesses. When the check lived only beside the
+ * browser harnesses, WA ran green against a stale bundle while WB and WC correctly refused to start, and the
+ * parity harnesses — which decide whether the JS engine agrees with the Java one byte for byte — had no check at
+ * all. Enforcing it at the load point means a harness cannot obtain the engine without also being current.
  */
 export function loadMergeCoreBundle() {
   if (!existsSync(bundleDir)) {
@@ -72,6 +80,7 @@ export function loadMergeCoreBundle() {
         "build it first:  mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package",
     );
   }
+  requireFreshEngineBundle();
   const sandbox = {
     // Closure's uncompiled bootstrap: identity eval-prefilter, no debug loader / deps fetch (no DOM in Node).
     CLOSURE_EVAL_PREFILTER: (s) => s,

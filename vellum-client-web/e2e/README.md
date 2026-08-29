@@ -48,8 +48,10 @@ them, and a stale one does not announce itself: a browser calling a route the ru
 `no route: POST /projects/…/branches`, which reads as a client bug. Every harness therefore checks freshness before
 it starts and **fails** with the artifact, the source file that outdates it, and the command that fixes it. Missing
 still skips; stale is a hard error, because a stale artifact produces a result that looks real. Set
-`VELLUM_E2E_SKIP_FRESHNESS=1` to downgrade it to a warning when running an old server against a new client on
-purpose.
+`VELLUM_SKIP_FRESHNESS=1` to downgrade it to a warning when running an old server against a new client on
+purpose. The engine-bundle half of the check lives in `vellum-engine-mergecore/parity/freshness.mjs` and is
+enforced by the bundle loader, so the Node torture tier and the five parity harnesses are covered too — they
+load the engine through the same function and cannot obtain it without being current.
 
 ```bash
 # prerequisites (rebuild whenever the Java sources behind them change):
