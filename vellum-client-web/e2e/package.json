@@ -20,7 +20,8 @@
     "test:tags": "node run-tags.mjs",
     "test:endpoint-contract": "node run-endpoint-contract.mjs",
     "test:gateway-contract": "node run-gateway-contract.mjs",
-    "test:blob-contract": "node run-blob-contract.mjs"
+    "test:blob-contract": "node run-blob-contract.mjs",
+    "test:realtime-contract": "node run-realtime-contract.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.21.5",

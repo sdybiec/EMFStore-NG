@@ -15,9 +15,33 @@ export interface VersionEvent {
   version: string;
 }
 
+/**
+ * A **terminal notice** the server sends before ending a stream, as a named SSE event.
+ *
+ * The two are not interchangeable, and the server spends a separate frame on each because the client's correct
+ * response differs:
+ *
+ * - `"revoked"` — READ on this project was taken away. Definitive: reconnecting re-runs the authorization gate and
+ *   is denied, so the right response is to stop and tell the user their access changed.
+ * - `"expired"` — the session behind the stream is no longer valid. The right response is to re-authenticate and
+ *   resubscribe; reconnecting with the same dead session cannot succeed.
+ *
+ * Either way the stream stops rather than reconnecting, because in both cases the retry would fail for a reason a
+ * retry cannot fix. Before this existed both frames reached nobody: they are *named* events, which the platform
+ * delivers to `addEventListener` and never to `onmessage`, and only `onmessage` was wired. The stream would then see
+ * the server hang up, read it as a transient drop, and burn its whole backoff schedule against a server that had
+ * already said "stop" — while the app was told nothing at all.
+ */
+export type StreamNotice = "revoked" | "expired";
+
 export interface VersionEventStreamOptions {
   /** Called for each version event — the browser engine drives an `update` from here (auto-update). */
   onEvent: (event: VersionEvent) => void;
+  /**
+   * Called when the server ends the stream deliberately — see {@link StreamNotice}. The stream is closed by the time
+   * this returns; an app re-authenticates on `"expired"` and surfaces the access change on `"revoked"`.
+   */
+  onNotice?: (notice: StreamNotice, detail: { reason?: string }) => void;
   /** Called when the stream's connection state changes. */
   onStatus?: (status: ConnectionStatus) => void;
   /** Called on a connect failure or a malformed frame (best-effort; the stream keeps reconnecting). */
@@ -84,6 +108,9 @@ export class VersionEventStream {
         this.status("open");
       };
       source.onmessage = (event) => this.deliver(event.data);
+      // Named events, which never reach `onmessage`. Both are terminal, so neither schedules a reconnect.
+      source.addEventListener("revoked", (event) => this.notice("revoked", event));
+      source.addEventListener("expired", (event) => this.notice("expired", event));
       source.onerror = () => this.scheduleReconnect();
     } catch (error) {
       this.options.onError?.(error);
@@ -103,6 +130,29 @@ export class VersionEventStream {
     } catch (error) {
       this.options.onError?.(error); // a malformed frame is dropped, not fatal
     }
+  }
+
+  /**
+   * Handles a terminal notice: tell the app which one it was, then stop.
+   *
+   * Closing *before* the callback matters — an `onerror` follows the frame as the server ends the stream, and a
+   * still-open stream would schedule a reconnect underneath the app's handler.
+   */
+  private notice(notice: StreamNotice, event: unknown): void {
+    if (this.closed) {
+      return;
+    }
+    const data = (event as { data?: unknown } | null)?.data;
+    let detail: { reason?: string } = {};
+    if (typeof data === "string" && data.length > 0) {
+      try {
+        detail = JSON.parse(data) as { reason?: string };
+      } catch {
+        detail = {}; // the notice is what matters; a malformed body does not make it less terminal
+      }
+    }
+    this.close();
+    this.options.onNotice?.(notice, detail);
   }
 
   private scheduleReconnect(): void {

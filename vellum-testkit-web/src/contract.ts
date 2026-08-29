@@ -3,6 +3,7 @@ import { WORKSPACE_CONTRACT, type ContractSubject } from "./contract-checks.js";
 import { ENDPOINT_CONTRACT, type EndpointSubject } from "./endpoint-checks.js";
 import { GATEWAY_CONTRACT, type GatewaySubject } from "./gateway-checks.js";
 import { BLOB_CONTRACT, type BlobSubject } from "./blob-checks.js";
+import { REALTIME_CONTRACT, type RealtimeSubject } from "./realtime-checks.js";
 
 /**
  * Runs the workspace conformance contract as a vitest suite.
@@ -115,6 +116,26 @@ export function blobContract(name: string, open: () => Promise<BlobSubject>): vo
   });
 }
 
+/**
+ * Runs the **realtime** conformance contract as a vitest suite — the version-event stream and the presence channel.
+ *
+ * Two implementations of one seam, like the endpoint contract: `MemoryRealtimeServer` here, and real
+ * `EventSource` / `WebSocket` against a live server in the e2e tier. The consumers are the same classes in both.
+ *
+ * Every check waits on a condition rather than asserting immediately, because delivery is asynchronous in both
+ * bindings and by wildly different amounts — see `RealtimeSubject.settle`.
+ */
+export function realtimeContract(name: string, open: () => Promise<RealtimeSubject>): void {
+  describe(`realtime contract: ${name}`, () => {
+    for (const check of REALTIME_CONTRACT) {
+      it(check.name, async () => {
+        const subject = await open();
+        await check.run(subject as unknown as Parameters<typeof check.run>[0]);
+      });
+    }
+  });
+}
+
 export { WORKSPACE_CONTRACT, assertEqual, assertTrue, assertThrows } from "./contract-checks.js";
 export type { ContractSubject, ContractCheck } from "./contract-checks.js";
 export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
@@ -123,3 +144,5 @@ export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js"
 export type { GatewaySubject } from "./gateway-checks.js";
 export { BLOB_CONTRACT, REQUIRED_BLOB_MEMBERS } from "./blob-checks.js";
 export type { BlobSubject } from "./blob-checks.js";
+export { REALTIME_CONTRACT, REQUIRED_REALTIME_MEMBERS } from "./realtime-checks.js";
+export type { RealtimeSubject, EventsHandle, PresenceHandle, SeenEvent, SeenPeer } from "./realtime-checks.js";

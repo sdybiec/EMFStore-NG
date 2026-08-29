@@ -18,7 +18,7 @@ export type {
 export { Realtime, toWebSocketUrl } from "./realtime.js";
 export type { EventSourceFactory, WebSocketFactory, RealtimeOptions } from "./realtime.js";
 export { VersionEventStream } from "./realtime/events.js";
-export type { VersionEvent, VersionEventStreamOptions } from "./realtime/events.js";
+export type { VersionEvent, VersionEventStreamOptions, StreamNotice } from "./realtime/events.js";
 export { PresenceSession } from "./realtime/presence.js";
 export type { Peer, PresenceSessionOptions } from "./realtime/presence.js";
 export { AutoUpdater, workspaceClientTarget, startAutoUpdate } from "./realtime/auto-update.js";

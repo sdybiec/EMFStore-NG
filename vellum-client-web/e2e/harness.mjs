@@ -110,7 +110,13 @@ export const freePort = () =>
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Prefer Playwright's `chromium_headless_shell` (this Chromium build removed the old `--headless` mode). */
-function resolveHeadlessShell() {
+/**
+ * The pre-installed Chromium this environment provides, since `playwright install` is unavailable here.
+ *
+ * Exported because a tier may need to launch its own browser rather than go through {@link runHarness} — the
+ * realtime contract does, since its presence channel is a WebSocket and the proxy in `runHarness` cannot carry one.
+ */
+export function resolveHeadlessShell() {
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
   if (root && existsSync(root)) {
     const shell = readdirSync(root).find((d) => d.startsWith("chromium_headless_shell"));
@@ -198,6 +204,41 @@ export async function startProxy({ files, serverUrl }) {
     });
     req.pipe(up);
   });
+  // WebSocket upgrades. `http.createServer` fires "upgrade" instead of "request" for these, so a proxy that only
+  // wires the request handler silently drops every socket — the page's `new WebSocket(...)` just never opens, which
+  // looks from the browser exactly like a server with presence turned off. The presence exercise never hit this
+  // because it has the server serve the SPA directly (VELLUM_UI_DIR) and so has no proxy in the path at all; the
+  // realtime contract tier does, and every presence check failed on it.
+  proxy.on("upgrade", (req, socket, head) => {
+    const upstream = http.request(serverUrl + req.url, {
+      method: req.method,
+      headers: { ...req.headers, host: serverUrl.replace(/^https?:\/\//, "") },
+    });
+    upstream.on("upgrade", (upstreamRes, upstreamSocket, upstreamHead) => {
+      const statusLine = `HTTP/1.1 ${upstreamRes.statusCode} ${upstreamRes.statusMessage}\r\n`;
+      const headers = Object.entries(upstreamRes.headers)
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}\r\n`).join("");
+      socket.write(statusLine + headers + "\r\n");
+      // Bytes the upstream sent alongside its handshake belong to the *client*, so they are written out — not
+      // `unshift`ed, which would push them into this socket's own read buffer and corrupt the first frame. Node's
+      // WebSocket client tolerated the mistake because the head was empty; Chromium's did not.
+      if (upstreamHead?.length) socket.write(upstreamHead);
+      upstreamSocket.pipe(socket);
+      socket.pipe(upstreamSocket);
+      upstreamSocket.on("error", () => socket.destroy());
+      socket.on("error", () => upstreamSocket.destroy());
+    });
+    upstream.on("response", (res) => {
+      // The server refused the handshake (401/403 on a spent or unauthorized ticket). Relay it rather than hanging:
+      // the client distinguishes those two, and a dropped socket would erase the distinction.
+      socket.write(`HTTP/1.1 ${res.statusCode} ${res.statusMessage}\r\n\r\n`);
+      socket.destroy();
+    });
+    upstream.on("error", () => socket.destroy());
+    if (head?.length) upstream.write(head);
+    upstream.end();
+  });
+
   const proxyPort = await freePort();
   await new Promise((r) => proxy.listen(proxyPort, "127.0.0.1", r));
   return { origin: `http://127.0.0.1:${proxyPort}`, close: () => proxy.close() };

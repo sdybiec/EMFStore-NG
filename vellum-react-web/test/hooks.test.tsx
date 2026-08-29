@@ -13,9 +13,31 @@ class FakeEventSource {
   onmessage: ((e: { data: unknown }) => void) | null = null;
   onerror: ((e: unknown) => void) | null = null;
   closed = false;
+  /**
+   * Named-event listeners. `VersionEventStream` registers for the server's `revoked` / `expired` frames, which the
+   * SSE spec delivers here and never to `onmessage`. This fake had none — and a fake missing a member the client
+   * calls does not fail loudly; the call throws inside the connect path, is caught as a connection error, and
+   * shows up as an unexplained extra reconnect.
+   */
+  readonly listeners = new Map<string, Set<(event: unknown) => void>>();
   constructor(readonly url: string) {
     FakeEventSource.instances.push(this);
   }
+  addEventListener(type: string, handler: (event: unknown) => void): void {
+    let held = this.listeners.get(type);
+    if (!held) this.listeners.set(type, (held = new Set()));
+    held.add(handler);
+  }
+
+  removeEventListener(type: string, handler: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(handler);
+  }
+
+  /** Delivers a **named** frame, which reaches only its own listeners — never `onmessage`. */
+  emitNamed(type: string, data: string): void {
+    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
+  }
+
   close(): void {
     this.closed = true;
   }
@@ -39,6 +61,21 @@ class FakeWebSocket {
   send(data: string): void {
     this.sent.push(data);
   }
+  addEventListener(type: string, handler: (event: unknown) => void): void {
+    let held = this.listeners.get(type);
+    if (!held) this.listeners.set(type, (held = new Set()));
+    held.add(handler);
+  }
+
+  removeEventListener(type: string, handler: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(handler);
+  }
+
+  /** Delivers a **named** frame, which reaches only its own listeners — never `onmessage`. */
+  emitNamed(type: string, data: string): void {
+    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
+  }
+
   close(): void {
     this.closed = true;
   }

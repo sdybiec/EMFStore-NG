@@ -1,0 +1,106 @@
+/**
+ * Tier: the **realtime** conformance contract against a live server.
+ *
+ * `REALTIME_CONTRACT` — the version-event SSE stream and the presence WebSocket (ADR 0015 phase 3, spec §14.5) —
+ * driven through the production `VersionEventStream` and `PresenceSession` over the browser's real `EventSource`
+ * and `WebSocket`. The other binding holds the same consumers to the same list over an in-memory double.
+ *
+ * This side is the only one that can prove the *wire format* is what the consumers expect: it is the only one that
+ * goes through `text/event-stream` bytes and real WebSocket framing. In particular it is the only place the
+ * server's named `revoked` frame is a real named SSE event rather than a double's imitation of one — and that frame
+ * reached nobody until this contract was written.
+ *
+ * Both channels are opt-in on the server, so the run sets `VELLUM_EVENTS_ENABLED` and `VELLUM_PRESENCE_ENABLED`;
+ * without them neither opens and every check fails for a reason that has nothing to do with the client.
+ *
+ *   node vellum-client-web/e2e/run-realtime-contract.mjs
+ */
+import { execSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import { resolveHeadlessShell, startServer } from "./harness.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const TESTKIT = resolve(HERE, "../../vellum-testkit-web");
+
+// The one artifact this tier consumes that the harness does not build: the contract itself. A stale copy would run
+// an old list and report a green that describes nothing in the working tree.
+console.log("building the testkit (the contract this tier runs)…");
+execSync("npx tsc -p tsconfig.json", { cwd: TESTKIT, stdio: "inherit" });
+
+// **The server serves the page itself** (`VELLUM_UI_DIR`), rather than the shared harness's reverse proxy.
+//
+// This is not a preference. The presence channel is a WebSocket, and the harness proxy — a plain
+// `http.createServer` that forwards requests — silently drops upgrades: the page's socket sits in "connecting"
+// forever, with no error, which from the browser is indistinguishable from a server with presence switched off.
+// Teaching the proxy to relay upgrades got the handshake through from a Node client and still not from Chromium.
+// Serving same-origin removes the proxy from the path entirely, which is also how the two-user presence exercise
+// has always worked — and it is closer to the packaged-desktop deployment besides.
+const ui = mkdtempSync(join(tmpdir(), "vellum-realtime-contract-"));
+await build({
+  entryPoints: [join(HERE, "realtime-contract.browser.ts")],
+  outfile: join(ui, "main.bundle.js"),
+  bundle: true, format: "iife", platform: "browser", target: "es2022", logLevel: "warning",
+});
+writeFileSync(join(ui, "index.html"),
+  '<!doctype html><meta charset="utf-8"><title>realtime contract</title><script src="/main.bundle.js"></script>');
+
+const server = await startServer({
+  VELLUM_USERS: "e2e:e2epass,ada:adapass",
+  VELLUM_UI_DIR: ui,
+  // Both channels are opt-in on the server. Without these neither opens and every check fails for a reason that has
+  // nothing to do with the client — the tier would be measuring its own configuration.
+  VELLUM_EVENTS_ENABLED: "true",
+  VELLUM_PRESENCE_ENABLED: "true",
+});
+const browser = await chromium.launch({ executablePath: resolveHeadlessShell(), args: ["--no-sandbox"] });
+let expected = 0;
+let results = [];
+try {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("[pageerror]", e.message));
+  await page.goto(server.serverUrl + "/");
+  ({ expected, results } = await page.evaluate((o) => window.runRealtimeContract(o), server.serverUrl));
+  await ctx.close();
+} finally {
+  await browser.close();
+  server.kill();
+}
+
+console.log("\n=== assertions ===");
+let exitCode = 0;
+for (const { name, ok, ms, error } of results) {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ms === undefined ? "" : `  (${ms}ms)`}`);
+  if (!ok) {
+    console.log(`      ${error}`);
+    exitCode = 1;
+  }
+}
+
+// Anti-vacuity: the page reports how many checks the contract holds as well as how many ran, so a binding that
+// returned early — or a stale testkit build carrying a shorter list — fails rather than reporting a shorter green.
+const MINIMUM = 10;
+if (results.length !== expected) {
+  console.log(`\nFAILED: the contract holds ${expected} checks but ${results.length} ran`);
+  exitCode = 1;
+} else if (expected < MINIMUM) {
+  console.log(
+    `\nFAILED: only ${expected} checks in REALTIME_CONTRACT (expected at least ${MINIMUM}) — this is almost`
+      + " certainly a stale ../../vellum-testkit-web/dist; rebuild it with `npm --prefix ../../vellum-testkit-web run build`",
+  );
+  exitCode = 1;
+}
+
+console.log(
+  exitCode === 0
+    ? `\nrealtime contract (live EventSource + WebSocket): ${results.length}/${expected} checks pass — the same\n`
+        + "list MemoryRealtimeServer is held to in vellum-testkit-web, over real SSE bytes and real WebSocket\n"
+        + "frames, so a notice the server sends and the client never reads now fails ✓"
+    : "\nFAILED",
+);
+process.exit(exitCode);

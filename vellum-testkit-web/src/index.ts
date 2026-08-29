@@ -44,6 +44,10 @@ export type {
 export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
 export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js";
 export { BLOB_CONTRACT, REQUIRED_BLOB_MEMBERS } from "./blob-checks.js";
+export { REALTIME_CONTRACT, REQUIRED_REALTIME_MEMBERS } from "./realtime-checks.js";
+export type { RealtimeSubject, EventsHandle, PresenceHandle, SeenEvent, SeenPeer } from "./realtime-checks.js";
 export type { BlobSubject } from "./blob-checks.js";
 export type { GatewaySubject } from "./gateway-checks.js";
 export type { EndpointSubject } from "./endpoint-checks.js";
+export { MemoryRealtimeServer } from "./realtime.js";
+export type { MemoryVersionEvent, MemoryPeer } from "./realtime.js";

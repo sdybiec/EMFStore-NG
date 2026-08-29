@@ -35,9 +35,31 @@ class FakeEventSource {
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   closed = false;
+  /**
+   * Named-event listeners. Present because `VersionEventStream` registers for the server's `revoked` / `expired`
+   * frames, which the SSE spec delivers here and never to `onmessage` — this fake had none, so the client could not
+   * have read those frames even if it had tried, and for a long time it did not. A double shaped to the members a
+   * client already uses cannot report that the client uses too few.
+   */
+  readonly listeners = new Map<string, Set<(event: unknown) => void>>();
   constructor(readonly url: string) {
     FakeEventSource.instances.push(this);
   }
+  addEventListener(type: string, handler: (event: unknown) => void): void {
+    let held = this.listeners.get(type);
+    if (!held) this.listeners.set(type, (held = new Set()));
+    held.add(handler);
+  }
+
+  removeEventListener(type: string, handler: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(handler);
+  }
+
+  /** Delivers a **named** frame, which reaches only its own listeners — never `onmessage`. */
+  emitNamed(type: string, data: string): void {
+    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
+  }
+
   close(): void {
     this.closed = true;
   }
