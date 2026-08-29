@@ -668,8 +668,9 @@ optimistic commit that happens to carry a second parent.
 // that version until something is committed onto it, which is why this is safe to offer as an ordinary action.
 const branch = await ws.createBranch(name);
 
-// This workspace stays on its own branch. Open a second one on the new branch to work there — switching in place
-// would strand the pending log, whose operations were recorded against the branch it is on.
+// This workspace stays on its own branch: switching it in place would strand the pending log, whose operations
+// were recorded against the branch it is on. `BranchWorkspaces` holds one workspace per branch and does the
+// switching — including giving each branch its own storage slot, without which they share a snapshot.
 const all = await ws.branches(); // [{ name, head }] — enough for a picker, no round trip per branch
 
 // …work happens on both branches, over hours or days…
@@ -688,10 +689,12 @@ if (outcome.status === "ABORTED") {
 
 Four things to know before building UI on this:
 
-- **The workspace does not switch branches.** A `WorkspaceHost` is open on one branch for its lifetime. Repointing it
-  would strand the pending log, whose operations were recorded against the branch it is on, so an app opens a second
-  workspace on the other branch instead. That is also why `createBranch` returns the branch rather than moving you to
-  it.
+- **The workspace does not switch branches — `BranchWorkspaces` does.** A `WorkspaceHost` is open on one branch for
+  its lifetime; repointing it would strand the pending log. The helper holds one workspace per branch, switches
+  between them (`switchTo`, `branchFromHere`), reports which parked branches still hold uncommitted work
+  (`unsyncedBranches`), and — the part that is not bookkeeping — gives each branch **its own storage slot**. Without
+  that they share one snapshot, and because `checkout` recovers rather than overwrites, the second branch silently
+  adopts the first's state while reporting the branch you asked for.
 - **`mergeFrom` refuses to run with uncommitted edits.** A merge commit's change package is derived from committed
   state on both sides; landing one over un-pushed work would either drop that work or commit it under a merge
   message. Commit or revert first.

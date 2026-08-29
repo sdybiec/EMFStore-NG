@@ -131,6 +131,45 @@
         <artifactId>maven-antrun-plugin</artifactId>
         <executions>
           <execution>
+            <!--
+              Delete every `failure` marker in the j2cl build cache before the transpile runs.
+
+              THE FINDING. The plugin keys each cache entry by a hash of its inputs and records the outcome as a
+              `success` or `failure` file beside the results. A `failure` entry is **permanent**: the plugin
+              refuses the build with a bare `Build failed, check log for failures` and never recomputes it. The
+              marker is zero bytes and the entry's `results` is empty, which is why no diagnostic was ever found,
+              even under -X.
+
+              What made it look intermittent is that the key is **not stable across runs for identical inputs**.
+              Two entries were observed for byte-identical inputs — same 6 input groups, same 769 file hashes, no
+              hash differing — whose only difference was the *order* of two input groups (`bootstrap` and
+              `jsinterop` swapped), so the plugin hashes an unordered collection. One ordering had been recorded
+              `success`, the other `failure`, and every build then coin-flipped between them: observed directly as
+              fail / pass / fail on three consecutive `package` runs with nothing changed in between.
+
+              That explains every previous observation: the "transient" failure, the rerun that "clears" it (it
+              lands on the other key), and why the reverted maven-clean-plugin execution appeared to help — it
+              deleted the whole cache, poisoned entry included, so nothing was left to land on.
+
+              Deleting only the markers is the minimal fix and was verified: with the marker gone the entry is
+              recomputed, succeeds, and the duplicate key disappears. It cannot defeat the incremental cache the
+              way a blanket clean did, because a `success` entry is never touched — only entries the plugin itself
+              gave up on, which are worthless by construction.
+            -->
+            <id>sweep-poisoned-j2cl-cache</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <delete includeemptydirs="true" quiet="true">
+                  <fileset dir="${project.build.directory}/gwt3BuildCache" includes="**/failure" erroronmissingdir="false"/>
+                </delete>
+              </target>
+            </configuration>
+          </execution>
+          <execution>
             <id>rewrite-jre-refs</id>
             <phase>generate-sources</phase>
             <goals>
@@ -174,30 +213,8 @@
       <!--
         3. Transpile the self-contained set to a JS bundle.
 
-        NOTE — do not add a maven-clean-plugin execution here to clear `target/${project.build.finalName}` first.
-        That was tried and reverted. What is established: with the execution firing, a warm re-`package` failed
-        every time; with it suppressed, the same command succeeded and re-emitted three bundles. That A/B is why
-        the execution is gone, and it is the whole of what was proven.
-
-        What is NOT established is a root cause, and an earlier version of this comment overstated one. The bare
-        `Build failed, check log for failures` — no file, no line, no diagnostic — has since been seen **with the
-        execution already removed**, immediately after a full reactor build. From a manually emptied `target`,
-        `package` three times running succeeds, and `package` → module `test` → `package` succeeds, so the plugin
-        is idempotent under every sequence that could be constructed on demand; the failure has not been
-        reproduced deliberately. Resource pressure during the forked transpile is the standing suspicion (the
-        plugin runs with an 8 GB `NODE_OPTIONS` max-old-space-size) but it is a hypothesis, not a finding. Tracked
-        as owed in `docs/design/design-note-audit-ledger.md`.
-
-        (That flag is spelled without its leading dashes on purpose: an XML comment may not contain a double
-        hyphen, and writing it verbatim here made the POM unparseable.)
-
-        The failure is transient and a nuisance rather than a blocker: it leaves the previously built bundles in
-        place, and **re-running the same command clears it** (three failures so far, each followed by three
-        consecutive successes with nothing else changed). A full `clean package` also works but is not needed.
-        The stale-bundle accumulation the execution was meant to prevent (a
-        content-hashed name changes when sources change, leaving the old file beside the new) is caught instead by
-        `selectBundles` in `parity/load-bundle.mjs`, which refuses anything but exactly one bundle per role and
-        names that same remedy: `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package`.
+        The `sweep-poisoned-j2cl-cache` execution above is what makes this build deterministic. See the long
+        explanation there; the short version is that the plugin marks a failed cache entry and never retries it.
       -->
       <plugin>
         <groupId>${j2cl.maven.plugin.group}</groupId>

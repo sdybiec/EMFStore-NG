@@ -33,6 +33,21 @@ export function isValidBranchName(name: unknown): name is string {
   return typeof name === "string" && name.length > 0 && name.length <= 255 && !/[\s/?#&=]/.test(name);
 }
 
+/**
+ * The storage slot for one branch of a project — the canonical way to keep two branches of the same project open
+ * locally without them clobbering each other.
+ *
+ * A `WorkspaceStore`'s default slot is the project id, because for a long time a workspace was always on one branch.
+ * The moment two are open at once that default is a silent data-loss bug: both write the same snapshot, and the
+ * loser's uncommitted work is simply gone. Passing this as `WorkspaceHostDeps.slot` is what separates them.
+ *
+ * The default branch keeps the bare project id, so a single-branch app's storage is byte-identical to what it was
+ * before this existed — no migration, and no re-checkout for anyone who never branches.
+ */
+export function branchSlot(projectId: string, branch: string): string {
+  return branch === DEFAULT_BRANCH ? projectId : `${projectId}@${branch}`;
+}
+
 /** The shape {@link mergeBase} reads: a version and its first parent, as `GET /history` reports them. */
 export interface VersionLink {
   id: string;

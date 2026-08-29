@@ -158,6 +158,16 @@ export interface WorkspaceHostDeps {
   newCommitToken?: () => string;
   /** Defaults to {@link DEFAULT_BRANCH} — the branch a shared project actually lands on. */
   branch?: string;
+  /**
+   * The **storage** identity for this workspace's snapshot — defaults to `store.projectSlot(projectId)`.
+   *
+   * It is separable from `projectId` for exactly one reason: `projectId` names the project *on the server*, and by
+   * default the slot is derived from it, so two workspaces on two branches of the same project would write the same
+   * snapshot and silently clobber each other. A caller keeping more than one branch of a project open locally must
+   * give each its own slot ({@link branchSlot} mints the canonical one) — and its own pending log, which it already
+   * supplies.
+   */
+  slot?: string;
   /** Commit-log author identity; defaults to `"browser"`. */
   author?: string;
 }
@@ -178,7 +188,7 @@ export class WorkspaceHost {
   constructor(private readonly deps: WorkspaceHostDeps) {
     this.branch = deps.branch ?? DEFAULT_BRANCH;
     this.author = deps.author ?? "browser";
-    this.slot = deps.store.projectSlot(deps.projectId);
+    this.slot = deps.slot ?? deps.store.projectSlot(deps.projectId);
     this.mintToken = deps.newCommitToken ?? (() => (globalThis as { crypto: { randomUUID(): string } }).crypto.randomUUID());
   }
 

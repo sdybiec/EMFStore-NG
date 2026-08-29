@@ -18,11 +18,12 @@ or to a row in the reconciliation table, and every note is reachable from `READM
 Both items this ledger once left for a human — [the container build](#resolved-the-container-build) and
 [the rendered HTML twins](#resolved-the-rendered-html-twins) — are resolved and guarded, as are all four
 intermittent tests it once carried ([three](#resolved-three-intermittent-tests-two-different-causes--and-neither-was-a-short-timeout),
-then [a fourth](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again)). **One item is
-outstanding:** [the j2cl bundle build fails intermittently](#owed-the-j2cl-bundle-build-fails-intermittently-and-the-first-diagnosis-was-wrong),
-with no root cause established. The browser branch/merge gap named here previously is
+then [a fourth](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again)), and so is the
+longest-standing item of all — [the j2cl bundle build](#resolved-the-j2cl-bundle-build-failure-was-a-poisoned-cache-entry-not-a-flaky-compiler),
+which turned out not to be flaky at all. The browser branch/merge gap named here previously is
 [closed](#branch-and-merge-the-browser-gap-was-a-server-gap) — server routes included, since it had none — and that
-sweep found a live default-branch defect in four files that no test could have caught. Nothing else is outstanding **within the scopes audited so far**, and that
+sweep found a live default-branch defect in four files that no test could have caught. **Nothing is outstanding**
+**within the scopes audited so far**, and that
 qualifier is the point: this ledger claimed completeness twice before its scope was widened, and each widening
 found more than the sweep that preceded it.
 
@@ -810,9 +811,11 @@ warned about while it was still open, made an hour later by the person who wrote
 scope to make a flake cheap to measure is the same move as shrinking it to make it disappear.** The A/B was redone
 at suite scope before any conclusion was drawn.
 
-## Owed: the j2cl bundle build fails intermittently, and the first diagnosis was wrong
+## Resolved: the j2cl bundle build failure was a poisoned cache entry, not a flaky compiler
 
-**Still owed** (2026-08-28). `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` sometimes fails with a
+**Resolved** (2026-08-29) — see [the diagnosis](#the-diagnosis-a-permanent-failure-marker-under-a-non-deterministic-key)
+appended below; the account in this section is what was believed before it, kept because the wrong turns are the
+useful part. `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` sometimes failed with a
 bare `Build failed, check log for failures` — no file, no line, no diagnostic, even under `-X`. It is **transient**:
 the previously built bundles are left in place, and simply **running the same command again clears it** — three
 sightings so far, each followed by three consecutive successes with nothing else changed. So it is a nuisance rather
@@ -1387,3 +1390,57 @@ started catching the exact bug the section above describes.
 `WorkspaceHost` is open on one branch for its lifetime, and repointing it would strand a pending log recorded against
 the other one — but it means an app that wants two branches open must open two workspaces, and no helper does that
 for it yet.
+
+## The diagnosis: a permanent failure marker under a non-deterministic key
+
+The j2cl build failure was owed here through four sightings and three wrong diagnoses. It is now understood, and it
+was never a flaky compiler. Two facts, together:
+
+**1. A failed cache entry is permanent.** The plugin keys each task by a hash of its inputs and records the outcome
+as a `success` or `failure` file beside the results, under `target/gwt3BuildCache`. A `failure` entry is never
+retried: the build stops with `Build failed, check log for failures` and reuses that verdict forever. The marker is
+**zero bytes** and the entry's `results` directory is **empty**, which is the entire reason no diagnostic was ever
+found — including under `-X`, where people looked. Nothing is written because nothing is kept.
+
+**2. The key is not stable for identical inputs.** Two `transpiled_js` entries existed side by side whose inputs
+were byte-identical — the same six input groups, the same 769 file hashes, **not one hash differing**. Their only
+difference was the *order* of two of those groups: `bootstrap` and `jsinterop` appeared swapped. The plugin hashes
+an unordered collection, so the same inputs can produce either key.
+
+One key had been recorded `success` and the other `failure`. Every build then landed on one or the other at random.
+Observed directly, three `package` runs back to back with nothing changed in between: **fail, pass, fail.**
+
+That is the whole thing, and it retro-explains every earlier observation:
+
+| Observation | What it actually was |
+| --- | --- |
+| "Transient — a rerun clears it" | The rerun landed on the other key |
+| "Three failures, each followed by three consecutive successes" | Coin flips, read as a pattern |
+| "No diagnostic even under `-X`" | The marker is empty by construction |
+| The reverted `maven-clean-plugin` A/B | Clean deleted the whole cache, poisoned entry included, so there was nothing left to land on. It **did** work — for a reason nobody had, which is why the failure came back once a new poisoned entry formed |
+| "Resource pressure during the forked transpile" | Disk 23 GB free, 14.6 GB RAM free at the moment of a reproduced failure |
+
+### The fix, and why it is not the one that was reverted
+
+An `initialize`-phase step deletes every `failure` marker under the build cache before the transpile runs. Verified
+both ways: removing the marker by hand made the entry recompute, succeed, and the duplicate key disappear; and
+poisoning a live `success` entry by hand, then building, produced a real re-transpile instead of the instant refusal.
+
+It cannot defeat the incremental cache the way a blanket clean did, because **a `success` entry is never touched**.
+Only entries the plugin itself gave up on are removed, and those are worthless by construction — the alternative to
+deleting one is failing forever.
+
+### The method note
+
+Three diagnoses failed because each tried to explain *timing* — a phase, an ordering, a resource — for a failure
+whose cause was **state**. The thing that broke it open was cheap and was available the whole time: the error says
+"check log for failures", so look for the log it means. It is on disk, per task, in the build cache, and the fact
+that it is empty is itself the finding.
+
+The generalizable rule: **when a tool says to check something, check that thing before theorising.** Four sightings
+were spent on hypotheses about the build lifecycle while an unread directory held the answer — not in its contents,
+but in its shape.
+
+One more thing this cost: the sighting count in this ledger was wrong at the time of the fix. The entry said three;
+a fourth had happened during the branch/merge round and was reported in conversation but never written down. A
+ledger that tracks a defect by sighting count needs the count updated at each sighting, not at each fix.

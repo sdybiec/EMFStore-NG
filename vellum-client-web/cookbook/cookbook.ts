@@ -310,8 +310,9 @@ export async function branchAndMerge(
   // that version until something is committed onto it, which is why this is safe to offer as an ordinary action.
   const branch = await ws.createBranch(name);
 
-  // This workspace stays on its own branch. Open a second one on the new branch to work there — switching in place
-  // would strand the pending log, whose operations were recorded against the branch it is on.
+  // This workspace stays on its own branch: switching it in place would strand the pending log, whose operations
+  // were recorded against the branch it is on. `BranchWorkspaces` holds one workspace per branch and does the
+  // switching — including giving each branch its own storage slot, without which they share a snapshot.
   const all = await ws.branches(); // [{ name, head }] — enough for a picker, no round trip per branch
 
   // …work happens on both branches, over hours or days…

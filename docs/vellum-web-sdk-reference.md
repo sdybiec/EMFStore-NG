@@ -369,7 +369,31 @@ if (outcome.status === "ABORTED") show(outcome.conflicts); // nothing was commit
 | `mergeBase(ours, theirs)` | The fork point, from the two first-parent chains — so a merge carries only work done since they diverged |
 
 **The workspace never switches branches.** A `WorkspaceHost` is open on one branch for its lifetime; repointing it
-would strand the pending log, whose operations were recorded against that branch. Open a second workspace instead.
+would strand the pending log, whose operations were recorded against that branch. `BranchWorkspaces` owns the second
+workspace for you:
+
+```ts
+import { BranchWorkspaces, branchSlot } from "@vellum/client";
+
+const branches = new BranchWorkspaces({
+  projectId: "proj",
+  // The app builds the host, so it owns worker lifecycle — and MUST pass `slot` through, plus a pending log of its own.
+  openOn: ({ projectId, branch, slot }) => openWorkspaceWorker({ projectId, branch, slot }),
+});
+
+await branches.current();                     // the active branch's workspace
+await branches.switchTo("second-edition");    // work on another branch; the one you left is parked, not lost
+await branches.on("second-edition");          // reach a branch without making it current (a merge source)
+await branches.branchFromHere("third");       // create + open + switch, the one-button gesture
+await branches.unsyncedBranches();            // which parked branches still hold uncommitted work — badge these
+branches.close("second-edition");             // release a workspace; durable state survives, reopening recovers
+```
+
+> **`slot` is not optional bookkeeping.** A `WorkspaceStore`'s default slot is the project id, so two branches of one
+> project share one snapshot — and because `checkout` *recovers* from an existing snapshot rather than overwriting,
+> the second branch silently adopts the first's state and reports the branch you asked for while holding another
+> branch's base. `branchSlot(projectId, branch)` mints the separated key; the default branch keeps the bare project
+> id, so nothing existing has to migrate.
 
 **Merging reconciles client-side and commits the result.** That is the same split the desktop uses: the merge algebra
 runs where the conflict policy and the user's choices are, and the server records the edge. The consequence worth
