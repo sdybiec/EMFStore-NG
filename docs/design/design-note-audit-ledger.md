@@ -2449,3 +2449,34 @@ falsified with a deliberate `DeliberateOrphanSpec`, which it caught and named.
 by filename, `include` globs, profile activation, tag filters — each is a place where a check can be present in
 the tree, absent from the run, and reported as neither. Wherever a runner selects work by pattern, the count of
 what it selected is a number worth deriving independently and comparing.
+
+### The guard's own blind spots, found by falsifying it
+
+The first version of `EveryTestClassIsRunTest` passed. Falsifying it — the discipline the previous entry ends with
+— showed it was wrong in three ways, each an instance of the very thing it was written to catch.
+
+**It only knew one runner.** It walked `src/test/java` trees and applied plain Surefire's includes. But the Tycho
+bundles under `repository-rcp` use the OSGi layout, with sources directly under `src/`, so the guard never looked
+at them at all — 39 test classes outside its reach. Worse, those three bundles each configure
+`tycho-surefire-plugin` with `<include>**/*Test.java</include>`, which is *narrower* than Surefire's defaults: a
+class named `FooTests` runs everywhere else in this repository and would be silently skipped there. The guard now
+walks those bundles too and **reads each one's include list out of its own `pom.xml`**, because a guard carrying
+its own copy of the build's configuration is this same failure one level up.
+
+**It pruned the directory it lives in.** The walk skipped the usual build-output directory names — `target`,
+`node_modules`, and, copied in without thinking, `build` and `dist`. This class lives in
+`com/humanfactor/emf/repository/build/`. It pruned its own package. A prune list is an exclude list, and an
+exclude list is exactly the hazard here; it is now only what this repository actually generates.
+
+**Its detector was anchored to one formatting style.** `^\s*@Test` matches how every test here happens to be
+written and misses `class X { @Test void y() {} }`. A check that can only see conventionally-formatted code is a
+check with a silent gap, which is the wrong shape for this one in particular. It now matches the annotation
+anywhere it can legally appear, with comments stripped first so prose about `@Test` is never read as `@Test`.
+
+Two of those three would have left the guard permanently green and useless, and the run that found them looked
+identical to the run that did not: pass, pass. The only difference was pointing it at something known to be
+broken.
+
+**The rule, sharpened: a guard is not in service until it has failed on purpose.** Green is not evidence of
+anything until you have seen the same check go red for a known cause. This applies with most force to guards
+*about* coverage, because their failure mode is to report nothing and look correct doing it.
