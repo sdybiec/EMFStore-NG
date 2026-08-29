@@ -19,7 +19,7 @@ Both items this ledger once left for a human — [the container build](#resolved
 [the rendered HTML twins](#resolved-the-rendered-html-twins) — are resolved and guarded, as are all four
 intermittent tests it once carried ([three](#resolved-three-intermittent-tests-two-different-causes--and-neither-was-a-short-timeout),
 then [a fourth](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again)), and so is the
-longest-standing item of all — [the j2cl bundle build](#resolved-the-j2cl-bundle-build-failure-was-a-poisoned-cache-entry-not-a-flaky-compiler),
+longest-standing item of all — [the j2cl bundle build](#resolved-the-j2cl-bundle-build-failure-was-a-module-export-not-a-flaky-compiler),
 which turned out not to be flaky at all. The browser branch/merge gap named here previously is
 [closed](#branch-and-merge-the-browser-gap-was-a-server-gap) — server routes included, since it had none — and that
 sweep found a live default-branch defect in four files that no test could have caught. **Nothing is outstanding**
@@ -811,9 +811,9 @@ warned about while it was still open, made an hour later by the person who wrote
 scope to make a flake cheap to measure is the same move as shrinking it to make it disappear.** The A/B was redone
 at suite scope before any conclusion was drawn.
 
-## Resolved: the j2cl bundle build failure was a poisoned cache entry, not a flaky compiler
+## Resolved: the j2cl bundle build failure was a module export, not a flaky compiler
 
-**Resolved** (2026-08-29) — see [the diagnosis](#the-diagnosis-a-permanent-failure-marker-under-a-non-deterministic-key)
+**Resolved** (2026-08-29) — see [the diagnosis](#the-diagnosis-a-module-export-opened-as-a-side-effect-of-a-cacheable-task)
 appended below; the account in this section is what was believed before it, kept because the wrong turns are the
 useful part. `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package` sometimes failed with a
 bare `Build failed, check log for failures` — no file, no line, no diagnostic, even under `-X`. It is **transient**:
@@ -1391,75 +1391,97 @@ started catching the exact bug the section above describes.
 the other one — but it means an app that wants two branches open must open two workspaces, and no helper does that
 for it yet.
 
-## The diagnosis: a permanent failure marker under a non-deterministic key
+## The diagnosis: a module export opened as a side effect of a cacheable task
 
-The j2cl build failure was owed here through four sightings and three wrong diagnoses. It is now understood, and it
-was never a flaky compiler. Two facts, together:
+The j2cl build failure was owed here through four sightings and **four** wrong diagnoses — the fourth being the one
+this section used to contain. It is now understood, and it was never a flaky compiler.
 
-**1. A failed cache entry is permanent.** The plugin keys each task by a hash of its inputs and records the outcome
-as a `success` or `failure` file beside the results, under `target/gwt3BuildCache`. A `failure` entry is never
-retried: the build stops with `Build failed, check log for failures` and reuses that verdict forever. The marker is
-**zero bytes** and the entry's `results` directory is **empty**, which is the entire reason no diagnostic was ever
-found — including under `-X`, where people looked. Nothing is written because nothing is kept.
+### The cause
 
-**2. Two entries existed for what looks like the same work.** Two `transpiled_js` entries sat side by side whose
-recorded inputs were byte-identical — the same six input groups, the same 769 file hashes, **not one hash
-differing**. The only visible difference was the *order* of two groups in the summary: `bootstrap` and `jsinterop`
-appeared swapped.
+j2cl transpiles **inside the Maven JVM**, and its javac frontend reads `jdk.compiler` internals. Nothing on the
+command line grants that access; there was no `.mvn/jvm.config` and no `--add-exports` anywhere in the build.
+Instead, j2cl-tasks ships `ModuleAccess.ensureJdkCompilerAccess()`, which opens ten `com.sun.tools.javac.*`
+packages at runtime through `Unsafe`. It works, and it is guarded by an `initialized` flag so it runs once.
 
-*How* the second key arose is **not** established, and an earlier version of this section said it was — that the
-plugin hashes an unordered collection. That is a reasonable reading of the swap, but the summary's array order may
-simply be serialization order and need not be what the key is computed over. Two candidate mechanisms are open:
+Its **only caller is `GwtIncompatiblePreprocessor`**, and the only user of that is `StripSourcesTask` — the
+`stripped_sources` cache entry. So the exports are opened as a *side effect* of one particular task running.
 
-- **Unstable keying**, as above; or
-- **Interrupted builds.** The plugin treats a cache-entry directory as an in-progress lock and, when it has been
-  untouched for **ten seconds**, another build deletes it and takes over — `STALE BUILD DETECTED - build was stale
-  after 10 seconds, deleting it to take over`. Ten seconds is a very short threshold for a transpile that pauses on
-  GC or IO, and this repository's own history is full of builds killed by timeouts. A takeover racing an entry that
-  is genuinely still working is a plausible route to a spurious `failure`.
+That is the bug. The tasks are independently cached. Serve `stripped_sources` from the disk cache while
+`transpiled_js` still has to run, and nothing in that JVM ever opens the module:
 
-This is recorded as open rather than resolved because **the fix does not depend on which it is.** Fact 1 stands on
-its own: a `failure` marker is permanent and the entry is worthless, so sweeping it is right whatever wrote it.
+```
+java.lang.IllegalAccessError: class com.google.j2cl.transpiler.frontend.javac.JavacParser
+cannot access class com.sun.tools.javac.util.Context (in module jdk.compiler)
+because module jdk.compiler does not export com.sun.tools.javac.util to unnamed module
+```
 
-One key had been recorded `success` and the other `failure`. Every build then landed on one or the other at random.
-Observed directly, three `package` runs back to back with nothing changed in between: **fail, pass, fail.**
+The failure therefore tracks **cache state**, not the sources — which is exactly why it read as intermittent from
+the outside while being perfectly deterministic from the inside.
 
-That is the whole thing, and it retro-explains every earlier observation:
+### The fix
 
-| Observation | What it actually was |
+`.mvn/jvm.config` grants the ten exports up front, so access no longer depends on which tasks happen to run. The
+list is `ModuleAccess`'s own `JDK_COMPILER_PACKAGES`, read out of the shipped class rather than guessed.
+
+Verified by a clean cold build: `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package` from an
+empty cache, `BUILD SUCCESS`, bundle emitted, and all three soak tiers subsequently green against it.
+
+That file needs a guard of its own, because the obvious way to record any of the above — a comment at the top —
+**breaks every `mvn` command in the repository.** The launcher concatenates `jvm.config` and passes every token
+to the JVM; this Maven does not strip `#` lines, so even `mvn -v` dies with `Could not find or load main class #`.
+Found by doing it. The prose lives in `JvmConfigTest`, the file stays flags-only, and that test also pins the ten
+packages and their `ALL-UNNAMED` target.
+
+### What the marker sweep is actually for
+
+The `initialize`-phase sweep of `failure` markers stays, but it is **containment, not the cause**, and the previous
+version of this section had that backwards. A `failure` entry is permanent: the plugin keys each task by a hash of
+its inputs, writes `success` or `failure` beside the results, and on `failure` refuses with
+`Build failed, check log for failures` forever. The marker is **zero bytes** and `results` is **empty**, which is
+why no diagnostic was ever found, including under `-X`.
+
+So any interrupted build — an OOM, a kill, a cancelled CI job — leaves a working copy that cannot build again until
+someone deletes a file they have no way to know exists. Sweeping makes failure retryable. That is worth keeping on
+its own terms, and it is all the sweep was ever doing.
+
+### The correction, stated plainly
+
+The previous diagnosis — two cache keys for byte-identical inputs, one recorded `success` and one `failure`, builds
+coin-flipping between them — is **wrong**, and it was shipped in a commit message, a pom comment, and this ledger.
+
+It was falsified by the experiment that should have been run before claiming a fix: sweep the marker, rebuild,
+observe. If the coin-flip story were right the rebuild would land on the good key and pass. It failed again, with
+the same `IllegalAccessError`, and simply re-hashed to a fresh entry. The two keys were real but incidental; the
+`fail / pass / fail` sequence tracked which tasks were cache-served in each run.
+
+| Earlier claim | What it actually was |
 | --- | --- |
-| "Transient — a rerun clears it" | The rerun landed on the other key |
-| "Three failures, each followed by three consecutive successes" | Coin flips, read as a pattern |
-| "No diagnostic even under `-X`" | The marker is empty by construction |
-| The reverted `maven-clean-plugin` A/B | Clean deleted the whole cache, poisoned entry included, so there was nothing left to land on. It **did** work — for a reason nobody had, which is why the failure came back once a new poisoned entry formed |
-| "Resource pressure during the forked transpile" | Disk 23 GB free, 14.6 GB RAM free at the moment of a reproduced failure |
-
-The stale-takeover mechanism was found **after** this section was first written, while verifying the fix — which is
-why the causal claim above is now hedged and was not before. Recording it here rather than quietly editing the
-earlier text is the point: this is the third time a j2cl explanation has been stated too strongly, and the pattern
-matters more than any one of the explanations.
-
-### The fix, and why it is not the one that was reverted
-
-An `initialize`-phase step deletes every `failure` marker under the build cache before the transpile runs. Verified
-both ways: removing the marker by hand made the entry recompute, succeed, and the duplicate key disappear; and
-poisoning a live `success` entry by hand, then building, produced a real re-transpile instead of the instant refusal.
-
-It cannot defeat the incremental cache the way a blanket clean did, because **a `success` entry is never touched**.
-Only entries the plugin itself gave up on are removed, and those are worthless by construction — the alternative to
-deleting one is failing forever.
+| "Transient — a rerun clears it" | A rerun that also had to rebuild `stripped_sources` opened the module |
+| "Fail / pass / fail = coin flips between two keys" | Which tasks were cache-served that run |
+| "No diagnostic even under `-X`" | True, and still true — but the stack trace is in the build's own stdout, and always was |
+| The reverted `maven-clean-plugin` A/B | Clean forces `stripped_sources` to rebuild, which opens the module. It worked, for a reason nobody had |
+| "Resource pressure during the forked transpile" | Disk 23 GB free, 14.6 GB RAM free at a reproduced failure |
 
 ### The method note
 
-Three diagnoses failed because each tried to explain *timing* — a phase, an ordering, a resource — for a failure
-whose cause was **state**. The thing that broke it open was cheap and was available the whole time: the error says
-"check log for failures", so look for the log it means. It is on disk, per task, in the build cache, and the fact
-that it is empty is itself the finding.
+Four diagnoses failed, and they failed in two distinct ways worth separating.
 
-The generalizable rule: **when a tool says to check something, check that thing before theorising.** Four sightings
-were spent on hypotheses about the build lifecycle while an unread directory held the answer — not in its contents,
-but in its shape.
+The first three tried to explain *timing* — a phase, an ordering, a resource — for a failure whose cause was
+**state**. The fourth made the opposite error: it found a real piece of state, built a mechanism out of it, and
+never ran the one-command experiment that would have killed it.
 
-One more thing this cost: the sighting count in this ledger was wrong at the time of the fix. The entry said three;
-a fourth had happened during the branch/merge round and was reported in conversation but never written down. A
-ledger that tracks a defect by sighting count needs the count updated at each sighting, not at each fix.
+The rule the first three produced was "when a tool says to check something, check that thing before theorising."
+That rule was followed — the per-task cache log *was* read — and it still produced a wrong answer, because the
+thing checked was empty and its emptiness got promoted into a theory. The better rule is narrower and harder:
+
+**A diagnosis is not finished until you have run the experiment that would falsify it.** Sweeping the marker and
+rebuilding takes one command and thirty seconds. It was available at every one of the four sightings. Each time,
+the explanation was published instead.
+
+The plain error underneath all four: **the actual stack trace was in the build's own output the whole time.** Not
+in the cache, not under `-X`, not anywhere that needed finding — printed to stdout by the failing run. Four rounds
+of theorising were spent on a log nobody had scrolled up to read.
+
+One more thing this cost: the sighting count in this ledger was wrong at the time of the third fix. The entry said
+three; a fourth had happened during the branch/merge round and was reported in conversation but never written down.
+A ledger that tracks a defect by sighting count needs the count updated at each sighting, not at each fix.

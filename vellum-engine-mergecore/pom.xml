@@ -134,34 +134,29 @@
             <!--
               Delete every `failure` marker in the j2cl build cache before the transpile runs.
 
-              THE FINDING. The plugin keys each cache entry by a hash of its inputs and records the outcome as a
-              `success` or `failure` file beside the results. A `failure` entry is **permanent**: the plugin
-              refuses the build with a bare `Build failed, check log for failures` and never recomputes it. The
-              marker is zero bytes and the entry's `results` is empty, which is why no diagnostic was ever found,
-              even under -X.
+              This is the *containment*, not the cause. The cause is fixed in `.mvn/jvm.config`; read that first.
+              Summary: j2cl's javac frontend needs jdk.compiler internals, and the only code that opens them
+              (`ModuleAccess.ensureJdkCompilerAccess`) is reachable solely from the `stripped_sources` task. Serve
+              that task from cache while `transpiled_js` still has to run and the transpile dies on
+              `IllegalAccessError`. The exports are now granted up front, so that no longer happens.
 
-              What made it look intermittent is that the key is **not stable across runs for identical inputs**.
-              Two entries were observed for byte-identical inputs — same 6 input groups, same 769 file hashes, no
-              hash differing — whose only difference was the *order* of two input groups (`bootstrap` and
-              `jsinterop` swapped), so the plugin hashes an unordered collection. One ordering had been recorded
-              `success`, the other `failure`, and every build then coin-flipped between them: observed directly as
-              fail / pass / fail on three consecutive `package` runs with nothing changed in between.
+              What this step is still for: a `failure` entry is **permanent**. The plugin keys each cache entry by
+              a hash of its inputs and writes a `success` or `failure` file beside the results; on `failure` it
+              refuses the build with a bare `Build failed, check log for failures` and never recomputes. The marker
+              is zero bytes and the entry's `results` is empty, so there is no diagnostic to find, even under -X.
+              Any interrupted build — OOM, a kill, a cancelled CI job — therefore leaves a repository that cannot
+              build again until someone deletes a file they have no way to know about. Sweeping the markers makes
+              failure retryable, which is worth keeping whatever wrote them.
 
-              That explains every previous observation: the "transient" failure, the rerun that "clears" it (it
-              lands on the other key), and why the reverted maven-clean-plugin execution appeared to help — it
-              deleted the whole cache, poisoned entry included, so nothing was left to land on.
+              Verified in isolation against a synthetic cache rather than by inference: a `failure` marker is
+              deleted; a `success` marker and its entry are left untouched (so the incremental cache is not
+              defeated the way a blanket clean would defeat it); and the step is a clean no-op when the cache
+              directory does not exist yet, which is the state of every fresh clone.
 
-              Deleting only the markers is the minimal fix. Three properties were verified in isolation, against a
-              synthetic cache rather than by inference: a `failure` marker is deleted; a `success` marker and its
-              entry are left untouched (so the incremental cache is not defeated the way the reverted blanket clean
-              defeated it); and the step is a clean no-op when the cache directory does not exist yet, which is the
-              state of every fresh clone. Separately, removing a real marker by hand made the poisoned entry
-              recompute and succeed, and the duplicate key disappeared.
-
-              NOTE — the *origin* of a second cache key for identical inputs is not established; see the ledger.
-              The plugin also takes over a cache entry that has sat untouched for ten seconds
-              (`STALE BUILD DETECTED`), which is a plausible route to a spurious failure on a slow or interrupted
-              transpile. This step is right either way: a `failure` entry is worthless whatever wrote it.
+              CORRECTION, recorded because the earlier text here asserted otherwise: the two cache entries seen for
+              apparently identical inputs were NOT the mechanism. Sweeping the marker and rebuilding reproduces the
+              same failure deterministically — the entry simply re-hashes and fails again. `fail / pass / fail`
+              across consecutive runs tracked which tasks were cache-served in each run, not any coin flip.
             -->
             <id>sweep-poisoned-j2cl-cache</id>
             <phase>initialize</phase>
