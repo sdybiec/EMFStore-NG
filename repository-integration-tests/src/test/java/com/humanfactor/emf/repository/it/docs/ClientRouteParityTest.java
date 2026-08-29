@@ -1,0 +1,323 @@
+package com.humanfactor.emf.repository.it.docs;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Every route the server dispatches is reached by each shipped client, or is listed here with a reason.
+ *
+ * <p><b>The axis this exists for.</b> {@link OpenApiCoverageTest} compares the dispatch tables to the OpenAPI
+ * documents in both directions, and is thorough — but it compares the server to its <em>contract</em>, never to
+ * its <em>clients</em>. A route can be dispatched, documented, called by one client and reached by no other, and
+ * every existing check stays green.
+ *
+ * <p><b>What counts as reaching a route.</b> A path-position mention in client source: a literal beginning
+ * {@code "/route}, or a segment following an interpolation, {@code }/route}. Comments are stripped first, so a
+ * javadoc that merely names {@code GET /projects/{id}/history} does not count as wiring it — that specific
+ * false pass is what the stripping is for. The rule is deliberately generous otherwise: it proves the client
+ * <em>names</em> the route, not that it calls it correctly.
+ *
+ * <p><b>What the route check cannot see, established by trying it.</b> The defect that prompted this test —
+ * {@code RepositoryEndpoint} having no {@code history} method, so no browser branch verb worked against a real
+ * server — would <em>not</em> have been caught by {@link #everyServerRouteIsReachedOrExplained()}. Deleting the
+ * method again and re-running leaves it green. The reason is worth recording, because it is a finding in its
+ * own right: <b>the browser package has two HTTP surfaces</b>. {@code RepositoryEndpoint} serves the
+ * offline-sync loop, {@code gateways.ts} serves project administration, and they overlap — {@code gateways.ts}
+ * was already calling {@code /projects/&#123;id&#125;/history} for the history view. At package granularity the
+ * route was never missing. It was missing from the one surface that needed it, while a sibling module had it,
+ * and neither is authoritative over the other.
+ *
+ * <p>So route coverage is the wrong granularity for that class, and
+ * {@link #everySeamMemberHasAProductionImplementation()} is the right one: it compares a seam interface to the
+ * implementation that is supposed to satisfy it, which is where a declared-but-absent capability actually
+ * lives. Between them the two checks cover "no client names this route" and "the production implementation is
+ * behind its own interface". Neither can see a route that is named but called wrongly; the conformance TCK is
+ * the tool for that, and the Tier WB/WC scenarios for cross-cutting client state that no interface describes.
+ *
+ * <p><b>Why the exclusions are split in two.</b> Before this test there was no file anywhere recording that a
+ * route was <em>deliberately</em> absent from a client, which left every gap indistinguishable from an
+ * oversight. {@link #NOT_APPLICABLE} is a decision — this client should never call this route, and why.
+ * {@link #KNOWN_GAPS} is a debt — it should, and does not yet. Both are asserted in both directions, so a gap
+ * that gets closed fails until it is removed from the list and an exclusion naming a route that no longer
+ * exists fails too. A list that can only be appended to is a list that stops being true.
+ */
+class ClientRouteParityTest {
+
+    private static final String DISPATCH =
+            "repository-server/src/main/java/com/humanfactor/emf/repository/transport/http/server/RepositoryHttpServer.java";
+
+    /** Routes a client is right never to call, and the reason it is right. */
+    private static final Map<String, Map<String, String>> NOT_APPLICABLE = Map.of(
+            "Java client", Map.of(
+                    "healthz", "a liveness probe for orchestrators and load balancers, not a client operation",
+                    "readyz", "a readiness probe; start-up scripts and the browser harnesses poll it, a client library does not",
+                    "metrics", "the Prometheus scrape endpoint, for an operator's collector",
+                    "stream-tickets",
+                    "browser-only by construction: EventSource and WebSocket cannot set request headers (ADR 0015 phase 0.2), "
+                            + "so a browser mints a short-lived ticket and passes it as ?ticket=. The Java client sets its "
+                            + "X-Session-Id header on the stream directly and has no use for one."),
+            "browser client", Map.of(
+                    "healthz", "a liveness probe for orchestrators and load balancers, not an SPA operation",
+                    "metrics", "the Prometheus scrape endpoint, for an operator's collector",
+                    "exportHistory",
+                    "bulk history transfer, used by the CLI for migration and backup. An SPA moves a project by sharing and "
+                            + "syncing it, not by shipping a whole history as one payload.",
+                    "importHistory", "the ingest half of the bulk transfer above; same reasoning"));
+
+    /**
+     * Routes a client ought to reach and does not. Each is a real gap in the SPA surface, found by the sweep
+     * this test was written from — listed rather than silently tolerated, and asserted to still be missing so
+     * the list cannot outlive the debt.
+     */
+    private static final Map<String, Map<String, String>> KNOWN_GAPS = Map.of(
+            "Java client", Map.of(),
+            "browser client", Map.of(
+                    "tags",
+                    "half-wired: the browser reads tags off history rows (VersionSummary.tags) but cannot set or remove one, "
+                            + "so an SPA can display a release marker it has no way to create",
+                    "checkout-stream",
+                    "the browser streams commits (NDJSON commit-stream) but not checkouts, so a project large enough to need "
+                            + "streaming can be written but not read back. The asymmetry within one feature family is unintended.",
+                    "checkoutVersion-stream", "the by-version half of the streaming-checkout gap above",
+                    "metamodels", "the metamodel catalog; an SPA offering a choice of metamodel has no way to list them",
+                    "metamodelContent",
+                    "the browser fetches /metamodel (the identifier) but never /metamodelContent (the schema itself), so it "
+                            + "cannot render or validate against the model it is editing"));
+
+    private record Client(String label, List<Path> sources, int minimumReached) { }
+
+    private static List<Client> clients() {
+        return List.of(
+                new Client("Java client",
+                        List.of(Path.of("repository-client/src/main/java/com/humanfactor/emf/repository/"
+                                + "transport/http/client/RepositoryHttpClient.java")),
+                        25),
+                new Client("browser client", sourcesUnder(Path.of("vellum-client-web/src"), ".ts"), 20));
+    }
+
+    /** {@code case "share":} and {@code case "suspend" ->} — the switch forms the server dispatches with. */
+    private static final Pattern SWITCH_CASE = Pattern.compile("case \"([a-zA-Z-]+)\"\\s*(?::|->)");
+
+    /** {@code p[2].equals("events")} — segment tests, under whatever the local array is called. */
+    private static final Pattern SEGMENT_TEST = Pattern.compile("\\w+\\[\\d+]\\.equals\\(\"([a-zA-Z-]+)\"\\)");
+
+    /** A path segment opening a literal: {@code "/commit}, {@code `/projects}. */
+    private static final Pattern LITERAL_PATH = Pattern.compile("[\"`]/([a-zA-Z-]+)");
+
+    /** A path segment following an interpolation or concatenation: {@code ${id}/history}. */
+    private static final Pattern INTERPOLATED_PATH = Pattern.compile("}/([a-zA-Z-]+)");
+
+    @Test void everyServerRouteIsReachedOrExplained() {
+        List<String> unreached = new ArrayList<>();
+        Set<String> routes = dispatchedRoutes();
+        for (Client c : clients()) {
+            Set<String> reached = reachedRoutes(c);
+            for (String route : routes) {
+                if (reached.contains(route) || excluded(c, route)) continue;
+                unreached.add(c.label() + ": the server dispatches \"" + route + "\", this client never names it, "
+                        + "and no entry explains why");
+            }
+        }
+        assertTrue(unreached.isEmpty(),
+                unreached.size() + " route(s) are served but unreachable from a shipped client, with nothing "
+                        + "recording whether that is a decision or an oversight. Wire it, or add it to "
+                        + "NOT_APPLICABLE (a decision) or KNOWN_GAPS (a debt) with a reason:\n  "
+                        + String.join("\n  ", unreached));
+    }
+
+    @Test void everyRecordedGapIsStillAGap() {
+        List<String> closed = new ArrayList<>();
+        for (Client c : clients()) {
+            Set<String> reached = reachedRoutes(c);
+            for (String route : KNOWN_GAPS.get(c.label()).keySet()) {
+                if (reached.contains(route)) {
+                    closed.add(c.label() + ": \"" + route + "\" is listed as a known gap but the client now reaches it");
+                }
+            }
+        }
+        assertTrue(closed.isEmpty(),
+                closed.size() + " recorded gap(s) have been closed. Delete them from KNOWN_GAPS — a debt list "
+                        + "nobody removes from stops describing the debt:\n  " + String.join("\n  ", closed));
+    }
+
+    @Test void everyExclusionNamesARouteTheServerStillHas() {
+        Set<String> routes = dispatchedRoutes();
+        List<String> stale = new ArrayList<>();
+        for (Client c : clients()) {
+            for (Map<String, String> list : List.of(NOT_APPLICABLE.get(c.label()), KNOWN_GAPS.get(c.label()))) {
+                for (String route : list.keySet()) {
+                    if (!routes.contains(route)) {
+                        stale.add(c.label() + ": \"" + route + "\" is excluded, but the server dispatches nothing "
+                                + "by that name any more");
+                    }
+                }
+            }
+        }
+        assertTrue(stale.isEmpty(),
+                stale.size() + " exclusion(s) name a route that no longer exists. A stale exemption silently "
+                        + "widens as routes are renamed:\n  " + String.join("\n  ", stale));
+    }
+
+    /**
+     * A seam interface and the shipped class that implements it, with the members the class may legitimately omit.
+     *
+     * <p>Optional members ({@code history?()}) exist so a <em>reduced</em> endpoint can leave them out — a
+     * read-only transport, a test double, a server too old to serve them. The production implementation is the
+     * one thing that must be complete, and inverting that is exactly how the {@code history} defect happened:
+     * the seam declared it, every fake implemented it, the real endpoint did not, and the capability guard
+     * therefore only ever fired against a real server.
+     */
+    private record Seam(String label, Path declaration, String interfaceName, Path implementation, String className,
+                        Set<String> mayOmit) { }
+
+    private static final List<Seam> SEAMS = List.of(
+            new Seam("the browser sync endpoint",
+                    Path.of("vellum-client-web/src/runtime/workspace-host.ts"), "SyncEndpoint",
+                    Path.of("vellum-client-web/src/endpoint.ts"), "RepositoryEndpoint",
+                    Set.of()));
+
+    @Test void everySeamMemberHasAProductionImplementation() {
+        List<String> missing = new ArrayList<>();
+        for (Seam s : SEAMS) {
+            Set<String> declared = interfaceMembers(s);
+            Set<String> implemented = classMethods(s);
+            assertTrue(declared.size() >= 5,
+                    s.label() + ": only " + declared.size() + " member(s) parsed out of " + s.interfaceName()
+                            + "; the declaration style probably changed and this check is passing on nothing");
+            for (String member : declared) {
+                if (!implemented.contains(member) && !s.mayOmit().contains(member)) {
+                    missing.add(s.label() + ": " + s.interfaceName() + " declares \"" + member + "\", "
+                            + s.className() + " does not implement it");
+                }
+            }
+        }
+        assertTrue(missing.isEmpty(),
+                missing.size() + " seam member(s) are declared but absent from the production implementation. "
+                        + "An optional member is optional for reduced and fake implementations, not for the real "
+                        + "one — when only the fakes have it, the tests pass and the shipped client cannot do it:\n  "
+                        + String.join("\n  ", missing));
+    }
+
+    /** Member names declared by the interface, optional markers included. */
+    private static Set<String> interfaceMembers(Seam s) {
+        String source = stripComments(read(repoRoot().resolve(s.declaration())));
+        Matcher block = Pattern.compile(
+                "interface\\s+" + Pattern.quote(s.interfaceName()) + "\\s*\\{(.*?)\\n}", Pattern.DOTALL).matcher(source);
+        if (!block.find()) return Set.of();
+        Set<String> members = new TreeSet<>();
+        Matcher m = Pattern.compile("(?m)^\\s{2}([a-zA-Z][a-zA-Z0-9]*)\\??\\(").matcher(block.group(1));
+        while (m.find()) members.add(m.group(1));
+        return members;
+    }
+
+    /** Method names the implementing class defines. */
+    private static Set<String> classMethods(Seam s) {
+        String source = stripComments(read(repoRoot().resolve(s.implementation())));
+        Set<String> methods = new TreeSet<>();
+        Matcher m = Pattern.compile("(?m)^\\s{2}(?:async\\s+)?([a-zA-Z][a-zA-Z0-9]*)\\(").matcher(source);
+        while (m.find()) methods.add(m.group(1));
+        return methods;
+    }
+
+    /**
+     * Both sides are recovered from source by pattern, so a client rewritten to build URLs some other way would
+     * shrink to nothing and every check above would pass vacuously. The floor is asserted rather than assumed —
+     * the same trap {@link OpenApiCoverageTest#theDispatchTablesParseIntoRoutes()} guards.
+     */
+    @Test void theSourcesParseIntoRoutesAndCalls() {
+        assertTrue(dispatchedRoutes().size() >= 25,
+                "only " + dispatchedRoutes().size() + " route(s) parsed out of the dispatch table; the dispatch "
+                        + "style probably changed, and until the patterns are updated this test checks almost nothing");
+        for (Client c : clients()) {
+            Set<String> reached = reachedRoutes(c);
+            assertTrue(reached.size() >= c.minimumReached(),
+                    c.label() + ": only " + reached.size() + " route(s) were recovered from its sources, expected "
+                            + "at least " + c.minimumReached() + ". The URL-construction style probably changed.");
+        }
+    }
+
+    // ---- parsing ------------------------------------------------------------------------------------------------
+
+    private static boolean excluded(Client c, String route) {
+        return NOT_APPLICABLE.get(c.label()).containsKey(route) || KNOWN_GAPS.get(c.label()).containsKey(route);
+    }
+
+    /** The literal segments the server branches on. */
+    private static Set<String> dispatchedRoutes() {
+        String source = read(repoRoot().resolve(DISPATCH));
+        Set<String> routes = new TreeSet<>();
+        for (Pattern p : List.of(SWITCH_CASE, SEGMENT_TEST)) {
+            Matcher m = p.matcher(source);
+            while (m.find()) routes.add(m.group(1));
+        }
+        return routes;
+    }
+
+    /** The path segments a client's sources name, comments removed. */
+    private static Set<String> reachedRoutes(Client c) {
+        Set<String> reached = new LinkedHashSet<>();
+        for (Path source : c.sources()) {
+            String code = stripComments(read(repoRoot().resolve(source)));
+            for (Pattern p : List.of(LITERAL_PATH, INTERPOLATED_PATH)) {
+                Matcher m = p.matcher(code);
+                while (m.find()) reached.add(m.group(1));
+            }
+        }
+        return reached;
+    }
+
+    /**
+     * Removes block and line comments. The line rule skips {@code //} preceded by a colon so a {@code https://}
+     * URL does not truncate the rest of its line — which would under-count and raise a false alarm.
+     */
+    private static String stripComments(String source) {
+        return source.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?<!:)//[^\\n]*", " ");
+    }
+
+    private static List<Path> sourcesUnder(Path dir, String extension) {
+        try (Stream<Path> walk = Files.walk(repoRoot().resolve(dir))) {
+            return walk.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(extension))
+                    .map(p -> repoRoot().relativize(p))
+                    .sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot walk " + dir, e);
+        }
+    }
+
+    private static Path repoRoot() {
+        try {
+            // …/repository-integration-tests/target/test-classes → the repo root is three parents up.
+            Path testClasses = Path.of(
+                    ClientRouteParityTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return testClasses.getParent().getParent().getParent();
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalStateException("cannot locate the test-classes directory", e);
+        }
+    }
+
+    private static String read(Path p) {
+        try {
+            return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read " + p, e);
+        }
+    }
+}

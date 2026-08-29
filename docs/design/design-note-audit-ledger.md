@@ -1528,3 +1528,40 @@ passing are honest passes — one is server-side, one pins `branchSlot`'s pure c
 assertion, because an assertion that reads stronger than it is becomes tomorrow's false confidence. Two unit tests
 were added for the upstream fixes, each fault-injected, so the fast suite guards what the gated tier found.
 
+## The guard that did not catch the bug it was written for
+
+Asked to build a client↔server route-parity guard — the axis `OpenApiCoverageTest` leaves open, since it compares
+the server to its *contract* and never to its *clients* — the obvious validation was to delete `RepositoryEndpoint.history`
+again and check the new guard went red.
+
+It stayed green.
+
+**Why, and it is a finding.** The browser package has **two HTTP surfaces**. `RepositoryEndpoint` serves the
+offline-sync loop; `gateways.ts` serves project administration and the history view. They overlap, and
+`gateways.ts` was already calling `GET /projects/{id}/history` for its version list. At package granularity the
+route was never missing — it was missing from the one surface that needed it while a sibling module had it, with
+neither authoritative over the other. Route coverage is simply the wrong granularity for that class of defect.
+
+The right granularity is the **seam**: compare an interface to the implementation that is supposed to satisfy it.
+`SyncEndpoint` declared `history?()`, every test fake implemented it, and the shipped `RepositoryEndpoint` did
+not. Deleting the method now fails that check immediately and by name. Optional members are the concentrator
+here: they exist so a *reduced* implementation — read-only transport, test double, older server — may leave them
+out, and the production implementation is the one thing that must be complete. Inverting that is the whole bug.
+
+**What each check can and cannot see**, since the pair is only useful if the boundary is stated:
+
+| Check | Catches | Blind to |
+| --- | --- | --- |
+| Route parity | No client names this route at all | A route named by one module and needed by another |
+| Seam completeness | The shipped implementation is behind its own interface | A member present but wired wrongly |
+| Conformance TCK | Behavioural disagreement between real and fake | State the interface does not describe |
+| Tier WB/WC | Storage identity, locks, cross-tab state | Anything single-actor |
+
+**The method note.** The guard was nearly shipped on the strength of "it finds five real gaps", which it does —
+`tags` write, both streaming checkouts, the metamodel catalog and its content. Finding real defects is not
+evidence that a check catches the defect it was justified by, and those are easy to conflate when the new check
+is green and the bug is fixed. Running the original defect back through a new guard costs one edit and is the
+only thing that distinguishes the two. Here it turned a claim I had already made in conversation — that a route
+check would have caught `history` — into a correction, plus a second finding about the package's shape that
+nothing else had surfaced.
+
