@@ -1,4 +1,13 @@
-import type { UpdateOutcome, CommitOutcome, CommitRebaseOutcome, PreviewOutcome, WorkspaceUsage, CommitStatus } from "./workspace-host.js";
+import type {
+  UpdateOutcome,
+  CommitOutcome,
+  CommitRebaseOutcome,
+  MergeBranchOutcome,
+  PreviewOutcome,
+  WorkspaceUsage,
+  CommitStatus,
+} from "./workspace-host.js";
+import type { BranchInfo } from "../branches.js";
 import { WorkspaceDirectory } from "../workspace/directory.js";
 import type { WorkspaceRegistry } from "../workspace/registry.js";
 import type { WorkspaceStore } from "../workspace/store.js";
@@ -205,6 +214,41 @@ export class WorkspaceFacade {
   /** The uncommitted local operations. */
   pending<T = unknown>(): Promise<T[]> {
     return this.rpc.call<T[]>("pending");
+  }
+
+  /**
+   * The project's branches and the version each head points at (`GET /projects/{id}/branches`) — enough to populate a
+   * branch picker and to start a merge without a second round trip per branch.
+   */
+  branches(): Promise<BranchInfo[]> {
+    return this.rpc.call<BranchInfo[]>("branches");
+  }
+
+  /**
+   * Creates a branch forked at `from`, or at this workspace's current base when omitted — "branch from here".
+   *
+   * The workspace stays on its own branch. Switching in place would strand the pending log, whose operations were
+   * recorded against the branch it is on; an app opens a second workspace on the new branch instead.
+   */
+  createBranch(name: string, from?: string): Promise<BranchInfo> {
+    return from === undefined
+      ? this.rpc.call<BranchInfo>("createBranch", name)
+      : this.rpc.call<BranchInfo>("createBranch", name, from);
+  }
+
+  /**
+   * Merges `branch` into this workspace's branch and lands it as one **merge commit** carrying that branch's tip as a
+   * second parent (spec §6) — the browser counterpart of the Java tour's scene 13.
+   *
+   * Only the work done since the two branches forked is carried across; the fork point is computed from their
+   * histories. Returns `status: "ABORTED"` with the conflict clusters when the reconcile cannot be made
+   * automatically — **nothing is committed in that case** — and throws if the workspace has uncommitted edits, which
+   * a merge cannot safely land on top of.
+   */
+  mergeFrom(branch: string, policy = "PreferLocal", message?: string): Promise<MergeBranchOutcome> {
+    return message === undefined
+      ? this.rpc.call<MergeBranchOutcome>("mergeFrom", branch, policy)
+      : this.rpc.call<MergeBranchOutcome>("mergeFrom", branch, policy, message);
   }
 
   /** The base version the workspace is anchored at. */

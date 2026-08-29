@@ -28,6 +28,7 @@ import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.ValidationException;
+import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
@@ -390,11 +391,17 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,
                                          ChangePackage cp, LogMessage log, CommitToken token, boolean forceStream) {
+        return doCommit(projectId, branch, expectedBase, cp, log, token, forceStream, null);
+    }
+
+    private Map<String, Object> doCommit(String projectId, String branch, VersionId expectedBase,
+                                         ChangePackage cp, LogMessage log, CommitToken token, boolean forceStream,
+                                         VersionId mergedFrom) {
         if (forceStream || cp.size() >= streamThreshold) {
-            return sendCommitStream(projectId, branch, expectedBase, cp, log, token);
+            return sendCommitStream(projectId, branch, expectedBase, cp, log, token, mergedFrom);
         }
         Map<String, String> headers = token == null ? Map.of() : Map.of(IDEMPOTENCY_HEADER, token.value());
-        return post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch),
+        return post("/projects/" + seg(projectId) + "/commit?branch=" + q(branch) + mergedFromParam(mergedFrom),
                 Json.obj("expectedBase", expectedBase.value(),
                         "changePackage", WireCodec.encodeChangePackage(cp),
                         "log", WireCodec.encodeLog(log)),
@@ -403,11 +410,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     /** Streams the change package as NDJSON: one header line, then one operation per line. */
     private Map<String, Object> sendCommitStream(String projectId, String branch, VersionId expectedBase,
-                                                 ChangePackage cp, LogMessage log, CommitToken token) {
+                                                 ChangePackage cp, LogMessage log, CommitToken token,
+                                                 VersionId mergedFrom) {
         Object header = Json.obj("expectedBase", expectedBase.value(), "log", WireCodec.encodeLog(log));
         Iterable<byte[]> lines = () -> ndjson(header, cp.operations());
         HttpRequest.Builder builder = HttpRequest.newBuilder(
-                        base.resolve("/projects/" + seg(projectId) + "/commit-stream?branch=" + q(branch)))
+                        base.resolve("/projects/" + seg(projectId) + "/commit-stream?branch=" + q(branch)
+                                + mergedFromParam(mergedFrom)))
                 .header("Content-Type", "application/x-ndjson")
                 .POST(HttpRequest.BodyPublishers.ofByteArrays(lines));
         if (token != null) {
@@ -504,6 +513,40 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             }
         }
         return out;
+    }
+
+    /**
+     * Records a <b>merge commit</b> on {@code branch}: an optimistic commit whose new version carries
+     * {@code mergedFrom} — the tip of the branch being merged in — as a second parent, which is what puts the
+     * cross-branch merge edge into the version graph (spec §6).
+     *
+     * <p>The change package is the merge <em>result</em> already reconciled onto {@code branch}: the server records
+     * the edge, it does not re-run the merge. That split is deliberate and matches the desktop flow — the merge
+     * algebra runs where the conflict policy and the user's choices are, and the server stays the arbiter of
+     * ordering and validity rather than of intent.
+     */
+    public VersionId commitMerge(String projectId, String branch, VersionId expectedBase, VersionId mergedFrom,
+                                 ChangePackage changePackage, LogMessage log, CommitToken token) {
+        Map<String, Object> resp =
+                doCommit(projectId, branch, expectedBase, changePackage, log, token, false, mergedFrom);
+        return VersionId.of((String) resp.get("version"));
+    }
+
+    /**
+     * Creates a branch named {@code name} whose head starts at {@code from} (the fork point), and returns it.
+     * Passing a null {@code from} forks from the current head of the server's default branch.
+     */
+    public Branch createBranch(String projectId, String name, VersionId from) {
+        Map<String, Object> body = from == null
+                ? Json.obj("name", name)
+                : Json.obj("name", name, "from", from.value());
+        Map<String, Object> resp = post("/projects/" + seg(projectId) + "/branches", body, Map.of());
+        return new Branch((String) resp.get("name"), VersionId.of((String) resp.get("head")));
+    }
+
+    /** The `?mergedFrom=` query fragment, or empty for an ordinary commit. */
+    private static String mergedFromParam(VersionId mergedFrom) {
+        return mergedFrom == null ? "" : "&mergedFrom=" + q(mergedFrom.value());
     }
 
     public List<String> branches(String projectId) {

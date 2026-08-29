@@ -35,6 +35,8 @@ export {
   restoreSession,
 } from "./auth/session.js";
 export type { SessionStore, StoredSession, StorageLike } from "./auth/session.js";
+export { DEFAULT_BRANCH, isValidBranchName, mergeBase } from "./branches.js";
+export type { BranchInfo, VersionLink } from "./branches.js";
 export { AttachmentService, BlobUnavailableError } from "./files/attachments.js";
 export { MemoryBlobCache, IndexedDbBlobCache } from "./files/blob-cache.js";
 export type { BlobCache } from "./files/blob-cache.js";
@@ -117,6 +119,7 @@ export type {
   CommitRebaseOutcome,
   WorkspaceUsage,
   CommitStatus,
+  MergeBranchOutcome,
 } from "./runtime/workspace-host.js";
 export {
   bootMergeCoreWorker,

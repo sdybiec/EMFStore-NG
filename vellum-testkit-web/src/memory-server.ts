@@ -1,4 +1,4 @@
-import { ConflictError, type CommitReceipt } from "@vellum/client";
+import { ConflictError, DEFAULT_BRANCH, type CommitReceipt } from "@vellum/client";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "@vellum/client";
 import { MemoryBlobStore } from "./blobs.js";
 import { applyAll, copy, project as buildProject, type TestProject } from "./model.js";
@@ -9,6 +9,12 @@ export interface MemoryVersion {
   state: TestProject;
   operations: unknown[];
   log: WireLog;
+  /** The branch this version was committed onto. */
+  branch: string;
+  /** The first parent — the branch head this landed on — or null at the project root. */
+  previous: string | null;
+  /** The second parent when this is a merge commit: the tip of the branch that was merged in (spec §6). */
+  mergedFrom: string | null;
 }
 
 export interface MemoryServerOptions {
@@ -32,7 +38,10 @@ export interface MemoryServerOptions {
  * enough for the attribute model {@link MemoryMergeCoreBundle} understands.
  */
 export class MemoryVellumServer implements SyncEndpoint {
+  /** Every version of a project, in commit order across all branches — the version store, not one branch's history. */
   private readonly projects = new Map<string, MemoryVersion[]>();
+  /** project → branch name → that branch's head version. A branch is a *pointer*; the versions live above. */
+  private readonly branchHeads = new Map<string, Map<string, string>>();
   /** Idempotency key → the receipt its commit produced, so a retry returns the original rather than committing again. */
   private readonly receipts = new Map<string, CommitReceipt>();
   private readonly versionFor: (sequence: number) => string;
@@ -58,8 +67,43 @@ export class MemoryVellumServer implements SyncEndpoint {
   seedProject(projectId: string, state: TestProject): string {
     if (this.projects.has(projectId)) throw new Error(`project already exists: ${projectId}`);
     const version = this.versionFor(1);
-    this.projects.set(projectId, [{ version, state: copy(state), operations: [], log: log("seed") }]);
+    this.projects.set(projectId, [
+      { version, state: copy(state), operations: [], log: log("seed"), branch: DEFAULT_BRANCH, previous: null, mergedFrom: null },
+    ]);
+    this.branchHeads.set(projectId, new Map([[DEFAULT_BRANCH, version]]));
     return version;
+  }
+
+  /**
+   * Creates a branch at `from` (defaulting to the default branch's head) and returns its head — which *is* the fork
+   * point, because a new branch carries no commits of its own until something is committed onto it.
+   */
+  seedBranch(projectId: string, name: string, from?: string): { name: string; head: string } {
+    const heads = this.headsOf(projectId);
+    if (heads.has(name)) throw new Error(`branch already exists: ${name}`);
+    const head = from ?? this.head(projectId);
+    if (!this.versionsOf(projectId).some((v) => v.version === head)) {
+      throw new Error(`cannot branch ${name} from unknown version ${head}`);
+    }
+    heads.set(name, head);
+    return { name, head };
+  }
+
+  /** Creates a branch as the {@link SyncEndpoint} — the async face of {@link seedBranch}, which arranges one directly. */
+  async createBranch(projectId: string, name: string, from?: string): Promise<{ name: string; head: string }> {
+    return this.seedBranch(projectId, name, from);
+  }
+
+  /** The project's branches and their heads. */
+  branchList(projectId: string): Array<{ name: string; head: string }> {
+    return [...this.headsOf(projectId)].map(([name, head]) => ({ name, head }));
+  }
+
+  /** The version record for `version`, for asserting on the graph — notably `mergedFrom` after a merge. */
+  version(projectId: string, version: string): MemoryVersion {
+    const found = this.versionsOf(projectId).find((v) => v.version === version);
+    if (!found) throw new Error(`no version ${version} of ${projectId}`);
+    return found;
   }
 
   /**
@@ -67,32 +111,65 @@ export class MemoryVellumServer implements SyncEndpoint {
    * Unlike {@link commit} this takes no expected base: it is not modelling a racing client, it *is* the other client
    * having already won. Returns the new head version.
    */
-  commitAs(projectId: string, operations: readonly unknown[], message = "remote edit", author = "someone-else"): string {
-    const history = this.history(projectId);
-    const head = history[history.length - 1]!;
-    const entry = {
+  commitAs(
+    projectId: string,
+    operations: readonly unknown[],
+    message = "remote edit",
+    author = "someone-else",
+    branch = DEFAULT_BRANCH,
+  ): string {
+    return this.append(projectId, branch, operations, log(message, author), null).version;
+  }
+
+  /** The head version of a project's default branch, or of `branch` when given. */
+  head(projectId: string, branch = DEFAULT_BRANCH): string {
+    const head = this.headsOf(projectId).get(branch);
+    if (head === undefined) throw new Error(`no such branch: ${branch} of ${projectId}`);
+    return head;
+  }
+
+  /** The committed state at the default branch's head, or at `version` when given. */
+  state(projectId: string, version?: string): TestProject {
+    return copy(this.version(projectId, version ?? this.head(projectId)).state);
+  }
+
+  /** The committed state at a branch's head. */
+  stateOf(projectId: string, branch: string): TestProject {
+    return copy(this.version(projectId, this.head(projectId, branch)).state);
+  }
+
+  /**
+   * Appends a version onto `branch`. `mergedFrom` makes it a merge commit — the one thing that gives a version a
+   * second parent, and so the only way a cross-branch merge edge enters the graph.
+   */
+  private append(
+    projectId: string,
+    branch: string,
+    operations: readonly unknown[],
+    logMessage: WireLog,
+    mergedFrom: string | null,
+  ): MemoryVersion {
+    const history = this.versionsOf(projectId);
+    const previous = this.head(projectId, branch);
+    const entry: MemoryVersion = {
       version: this.versionFor(history.length + 1),
-      state: applyAll(head.state, operations),
+      state: applyAll(this.version(projectId, previous).state, operations),
       operations: copy([...operations]),
-      log: log(message, author),
+      log: logMessage,
+      branch,
+      previous,
+      mergedFrom,
     };
     history.push(entry);
+    this.headsOf(projectId).set(branch, entry.version);
     this.commits.push({ projectId, version: entry.version, operations: entry.operations, log: entry.log });
-    return entry.version;
+    return entry;
   }
 
-  /** The current head version of a project. */
-  head(projectId: string): string {
-    const history = this.history(projectId);
-    return history[history.length - 1]!.version;
-  }
-
-  /** The committed state at head, or at `version` when given. */
-  state(projectId: string, version?: string): TestProject {
-    const history = this.history(projectId);
-    const entry = version === undefined ? history[history.length - 1] : history.find((v) => v.version === version);
-    if (!entry) throw new Error(`no version ${version} of ${projectId}`);
-    return copy(entry.state);
+  private headsOf(projectId: string): Map<string, string> {
+    const heads = this.branchHeads.get(projectId);
+    if (!heads) throw new Error(`no such project: ${projectId}`);
+    return heads;
   }
 
   /** Whether this project exists on the server. */
@@ -107,20 +184,40 @@ export class MemoryVellumServer implements SyncEndpoint {
 
   // --- SyncEndpoint ------------------------------------------------------------------------------------------------
 
-  async headOf(projectId: string, _branch: string): Promise<string> {
-    return this.head(projectId);
+  async headOf(projectId: string, branch: string): Promise<string> {
+    return this.head(projectId, branch);
   }
 
   async getChanges(projectId: string, from: string, to: string): Promise<unknown> {
-    const history = this.history(projectId);
-    const start = history.findIndex((v) => v.version === from);
-    const end = history.findIndex((v) => v.version === to);
-    if (start < 0 || end < 0) throw new Error(`unknown span ${from}..${to} of ${projectId}`);
-    return history.slice(start + 1, end + 1).flatMap((v) => copy(v.operations));
+    // Walk back through first parents, as the server does — which is why a fork point (on both chains) works as
+    // `from` for either branch, and why a version on an unrelated branch is reported rather than silently empty.
+    const span: unknown[] = [];
+    for (let cursor: string | null = to; cursor !== null && cursor !== from; ) {
+      const entry = this.version(projectId, cursor);
+      span.unshift(...copy(entry.operations));
+      cursor = entry.previous;
+      if (cursor === null && from !== to) throw new Error(`unknown span ${from}..${to} of ${projectId}`);
+    }
+    return span;
   }
 
-  async checkout(projectId: string, _branch: string): Promise<{ project: unknown; version: string }> {
-    return { project: this.state(projectId), version: this.head(projectId) };
+  /** A branch's first-parent chain, root first — the shape `GET /history` returns and `mergeBase` intersects. */
+  async history(projectId: string, branch: string): Promise<Array<{ id: string; previous?: string }>> {
+    const chain: Array<{ id: string; previous?: string }> = [];
+    for (let cursor: string | null = this.head(projectId, branch); cursor !== null; ) {
+      const entry = this.version(projectId, cursor);
+      chain.unshift(entry.previous === null ? { id: entry.version } : { id: entry.version, previous: entry.previous });
+      cursor = entry.previous;
+    }
+    return chain;
+  }
+
+  async branches(projectId: string): Promise<Array<{ name: string; head: string }>> {
+    return this.branchList(projectId);
+  }
+
+  async checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }> {
+    return { project: this.stateOf(projectId, branch), version: this.head(projectId, branch) };
   }
 
   async checkoutVersion(projectId: string, version: string): Promise<{ project: unknown; version: string }> {
@@ -133,11 +230,11 @@ export class MemoryVellumServer implements SyncEndpoint {
 
   async commit(
     projectId: string,
-    _branch: string,
+    branch: string,
     expectedBase: string,
     changePackage: ChangePackageBody,
     _log: WireLog,
-    options?: { idempotencyKey?: string },
+    options?: { idempotencyKey?: string; mergedFrom?: string },
   ): Promise<CommitReceipt> {
     // Exactly-once first: a key the server has already honoured returns its original receipt, before any base check.
     // Order matters — a retry after a lost acknowledgement arrives with a base the server has itself moved past, so
@@ -146,29 +243,28 @@ export class MemoryVellumServer implements SyncEndpoint {
     if (key !== undefined && this.receipts.has(key)) {
       return this.receipts.get(key)!;
     }
-    const history = this.history(projectId);
-    const head = history[history.length - 1]!;
-    if (expectedBase !== head.version) {
-      throw new ConflictError(`stale base ${expectedBase}; head is ${head.version}`, 409);
+    const head = this.head(projectId, branch);
+    if (expectedBase !== head) {
+      // A merge commit is refused on a stale base exactly like any other commit — that is the point of it riding the
+      // ordinary commit path, and a fake that exempted merges would hide a real client bug.
+      throw new ConflictError(`stale base ${expectedBase}; head is ${head}`, 409);
     }
     const operations = (changePackage.operations as unknown[] | undefined) ?? [];
-    const entry = {
-      version: this.versionFor(history.length + 1),
-      state: applyAll(head.state, operations),
-      operations: copy(operations),
-      log: changePackage.logMessage,
+    const entry = this.append(projectId, branch, operations, changePackage.logMessage, options?.mergedFrom ?? null);
+    const receipt: CommitReceipt = {
+      version: entry.version,
+      branch,
+      sequence: this.versionsOf(projectId).length,
     };
-    history.push(entry);
-    this.commits.push({ projectId, version: entry.version, operations: entry.operations, log: entry.log });
-    const receipt: CommitReceipt = { version: entry.version, branch: "main", sequence: history.length };
     if (key !== undefined) this.receipts.set(key, receipt);
     return receipt;
   }
 
-  private history(projectId: string): MemoryVersion[] {
-    const history = this.projects.get(projectId);
-    if (!history) throw new Error(`no such project: ${projectId}`);
-    return history;
+  /** Every version of a project, across all branches. Named for what it is — a store, not one branch's history. */
+  private versionsOf(projectId: string): MemoryVersion[] {
+    const versions = this.projects.get(projectId);
+    if (!versions) throw new Error(`no such project: ${projectId}`);
+    return versions;
   }
 }
 

@@ -485,6 +485,18 @@ public final class SecuredRepositoryService {
      */
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, CommitToken token) {
+        return commit(sid, projectId, branch, expectedBase, cp, log, token, null);
+    }
+
+    /**
+     * Optimistic commit that may carry a second parent — see
+     * {@link RepositoryService#commit(String, String, VersionId, ChangePackage, LogMessage, String, CommitToken, VersionId)}.
+     * A merge commit is authorized and charged exactly like any other commit: it is a WRITE on the target branch, and
+     * its operations count against every budget, because the work it lands is real work regardless of where the
+     * operations were first recorded.
+     */
+    public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, CommitToken token, VersionId mergedFrom) {
         Session session = guard(sid, projectId, Action.WRITE);
         String user = session.username();
         int operations = cp.size();
@@ -515,7 +527,7 @@ public final class SecuredRepositoryService {
             throw overBudget;
         }
         try {
-            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, user, token);
+            Version v = delegate.commit(projectId, branch, expectedBase, cp, log, user, token, mergedFrom);
             reservations.forEach(CommitQuota.Reservation::confirm);
             return v;
         } catch (RuntimeException e) {

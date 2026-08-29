@@ -5,12 +5,13 @@ import { AutoUpdater, startAutoUpdate, workspaceClientTarget } from "../src/real
 import type { AutoUpdateTarget } from "../src/realtime/auto-update.js";
 import type { UpdateOutcome } from "../src/runtime/workspace-host.js";
 import type { VersionEvent } from "../src/realtime/events.js";
+import { DEFAULT_BRANCH } from "../src/branches.js";
 import { mockFetch } from "./support.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const ev = (over: Partial<VersionEvent> = {}): VersionEvent => ({
   projectId: "proj",
-  branch: "main",
+  branch: DEFAULT_BRANCH,
   version: "v1",
   ...over,
 });

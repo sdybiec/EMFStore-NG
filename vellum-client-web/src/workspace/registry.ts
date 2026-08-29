@@ -1,4 +1,5 @@
 import type { WorkspaceStore } from "./store.js";
+import { DEFAULT_BRANCH } from "../branches.js";
 
 /**
  * The browser workspace **registry** (ADR 0015 phase 4) — the catalog of projects checked out locally, mirroring the
@@ -15,7 +16,7 @@ import type { WorkspaceStore } from "./store.js";
 /** One catalog entry: a locally checked-out project and where it is anchored. */
 export interface WorkspaceEntry {
   projectId: string;
-  /** The branch the workspace tracks (defaults to `"main"` when registering without one). */
+  /** The branch the workspace tracks (defaults to {@link DEFAULT_BRANCH} when registering without one). */
   branch: string;
   /** The base version the workspace is anchored at (advanced on update/commit; refresh via {@link WorkspaceRegistry.register}). */
   baseVersion: string;
@@ -55,13 +56,13 @@ export class WorkspaceRegistry {
 
   /**
    * Adds or updates an entry (keyed by `projectId`) — call after a successful `share` / `checkout`, and again to
-   * refresh `baseVersion` after an update/commit. `branch` defaults to `"main"`.
+   * refresh `baseVersion` after an update/commit. `branch` defaults to {@link DEFAULT_BRANCH}.
    */
   async register(entry: { projectId: string; branch?: string; baseVersion: string; name?: string }): Promise<void> {
     const blob = await this.read();
     const next: WorkspaceEntry = {
       projectId: entry.projectId,
-      branch: entry.branch ?? "main",
+      branch: entry.branch ?? DEFAULT_BRANCH,
       baseVersion: entry.baseVersion,
       ...(entry.name !== undefined ? { name: entry.name } : {}),
     };

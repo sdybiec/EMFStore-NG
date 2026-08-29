@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WorkspaceRegistry } from "../src/workspace/registry.js";
 import { MemoryWorkspaceStore } from "../src/workspace/store.js";
+import { DEFAULT_BRANCH } from "../src/branches.js";
 
 function registry(): { reg: WorkspaceRegistry; store: MemoryWorkspaceStore } {
   const store = new MemoryWorkspaceStore();
@@ -15,13 +16,13 @@ describe("WorkspaceRegistry", () => {
     expect(await reg.has("p")).toBe(false);
   });
 
-  it("registers, lists, and gets entries (branch defaults to main)", async () => {
+  it("registers, lists, and gets entries (branch defaults to the server default)", async () => {
     const { reg } = registry();
     await reg.register({ projectId: "book", baseVersion: "v1", name: "The Book" });
     await reg.register({ projectId: "notes", branch: "trunk", baseVersion: "v9" });
 
     expect(await reg.list()).toEqual([
-      { projectId: "book", branch: "main", baseVersion: "v1", name: "The Book" },
+      { projectId: "book", branch: DEFAULT_BRANCH, baseVersion: "v1", name: "The Book" },
       { projectId: "notes", branch: "trunk", baseVersion: "v9" },
     ]);
     expect(await reg.get("notes")).toEqual({ projectId: "notes", branch: "trunk", baseVersion: "v9" });
@@ -54,7 +55,7 @@ describe("WorkspaceRegistry", () => {
     const store = new MemoryWorkspaceStore();
     await new WorkspaceRegistry(store).register({ projectId: "p", baseVersion: "v1" });
     // a new registry instance backed by the same store reads the persisted blob.
-    expect(await new WorkspaceRegistry(store).list()).toEqual([{ projectId: "p", branch: "main", baseVersion: "v1" }]);
+    expect(await new WorkspaceRegistry(store).list()).toEqual([{ projectId: "p", branch: DEFAULT_BRANCH, baseVersion: "v1" }]);
   });
 
   it("reads a corrupt blob as empty rather than throwing", async () => {

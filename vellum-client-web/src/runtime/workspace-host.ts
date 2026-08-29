@@ -5,6 +5,7 @@ import { ConflictError } from "../errors.js";
 import type { EngineHost } from "./host.js";
 import type { MergeCoreBundle, WorkspaceSession } from "./engine.js";
 import type { MergeOutput } from "../parity/runner.js";
+import { DEFAULT_BRANCH, mergeBase, type BranchInfo, type VersionLink } from "../branches.js";
 
 /**
  * The host orchestration around the synchronous transpiled engine (ADR 0015 phase 2.7): it drives the **asynchronous**
@@ -62,10 +63,29 @@ export interface SyncEndpoint {
     log: WireLog,
     /** A durable idempotency token (`X-Idempotency-Key`, spec §14.3): a retry carrying the same key is de-duplicated
      *  server-side, so a commit whose acknowledgement was lost returns the already-committed version instead of a
-     *  duplicate. `RepositoryEndpoint.commit` reads `options.idempotencyKey`. */
-    options?: { idempotencyKey?: string },
+     *  duplicate. `RepositoryEndpoint.commit` reads `options.idempotencyKey`. `mergedFrom` makes the commit a merge
+     *  commit, giving the new version a second parent (spec §6). */
+    options?: { idempotencyKey?: string; mergedFrom?: string },
   ): Promise<CommitReceipt>;
+  /** Creates a branch forked at `from` (or at the default branch's head when omitted). Optional: only branching needs it. */
+  createBranch?(projectId: string, name: string, from?: string): Promise<BranchInfo>;
+  /** The project's branches with their heads. Optional: only branching needs it. */
+  branches?(projectId: string): Promise<BranchInfo[]>;
+  /** A branch's first-parent version chain, root first — what {@link mergeBase} intersects. Optional. */
+  history?(projectId: string, branch: string): Promise<VersionLink[]>;
 }
+
+/**
+ * The outcome of a {@link WorkspaceHost.mergeFrom}.
+ *
+ * `status: "ABORTED"` reports a hard conflict **before anything is committed**: a cross-branch merge that cannot be
+ * reconciled automatically must stop and show the clusters, not land half of itself. `UP_TO_DATE` means the other
+ * branch had nothing this one has not already got.
+ */
+export type MergeBranchOutcome =
+  | { status: "UP_TO_DATE"; version: string; from: string; mergedFrom: string }
+  | { status: "ABORTED"; version: string; from: string; mergedFrom: string; decisionCount: number; conflicts: unknown }
+  | { status: "MERGED"; version: string; from: string; mergedFrom: string; decisionCount: number };
 
 /** The result of an {@link WorkspaceHost.update}. */
 export type UpdateOutcome =
@@ -136,7 +156,7 @@ export interface WorkspaceHostDeps {
   projectId: string;
   /** Mints an opaque idempotency token for a commit batch; defaults to `crypto.randomUUID()`. Injectable for tests. */
   newCommitToken?: () => string;
-  /** Defaults to `"main"`. */
+  /** Defaults to {@link DEFAULT_BRANCH} — the branch a shared project actually lands on. */
   branch?: string;
   /** Commit-log author identity; defaults to `"browser"`. */
   author?: string;
@@ -156,7 +176,7 @@ export class WorkspaceHost {
   private commitToken: string | null = null;
 
   constructor(private readonly deps: WorkspaceHostDeps) {
-    this.branch = deps.branch ?? "main";
+    this.branch = deps.branch ?? DEFAULT_BRANCH;
     this.author = deps.author ?? "browser";
     this.slot = deps.store.projectSlot(deps.projectId);
     this.mintToken = deps.newCommitToken ?? (() => (globalThis as { crypto: { randomUUID(): string } }).crypto.randomUUID());
@@ -317,6 +337,132 @@ export class WorkspaceHost {
       "version"
     >;
     return { version: head, ...preview };
+  }
+
+  /** The project's branches and their heads. */
+  async branches(): Promise<BranchInfo[]> {
+    return this.requireBranching("branches").branches!(this.deps.projectId);
+  }
+
+  /**
+   * Creates a branch forked at `from`, or at this workspace's current base when omitted — the fork point a user means
+   * by "branch from here". The workspace itself does **not** switch to it: this host is open on one branch for its
+   * lifetime, and silently repointing it would strand the pending log, whose operations were recorded against the
+   * branch it is on. An app opens a second workspace on the new branch.
+   */
+  async createBranch(name: string, from?: string): Promise<BranchInfo> {
+    const at = from ?? this.require().baseVersion();
+    return this.requireBranching("createBranch").createBranch!(this.deps.projectId, name, at);
+  }
+
+  /**
+   * Merges `otherBranch` **into this workspace's branch** (spec §6, the Java tour's scene 13): reconciles the work
+   * that branch has done since the fork onto this branch's head, and lands it as a single merge commit carrying the
+   * other branch's tip as a second parent.
+   *
+   * <h4>Why it is shaped this way</h4>
+   *
+   * The reconciliation runs **here**, not on the server, and that is the same split the desktop uses: the merge
+   * algebra belongs where the conflict policy and the user's choices are, and the server stays the arbiter of
+   * ordering and validity rather than of intent. The server's only extra job is recording the second parent, which
+   * is why merging rides the ordinary commit route with a `mergedFrom`.
+   *
+   * The fork point is computed, not guessed: {@link mergeBase} intersects the two branches' first-parent chains, so
+   * only work done *since* they diverged is carried across. Merging from the root instead would re-apply the other
+   * branch's whole history and turn every settled edit into a fresh conflict.
+   *
+   * **It refuses to run with uncommitted local edits.** A merge commit's change package is derived from committed
+   * state on both sides; landing one on top of un-pushed work would either drop that work or commit it under a merge
+   * message, and neither is something a caller could have meant.
+   */
+  async mergeFrom(otherBranch: string, policy = "PreferLocal", message?: string): Promise<MergeBranchOutcome> {
+    const session = this.require();
+    const endpoint = this.requireBranching("mergeFrom");
+    if (session.hasPending()) {
+      throw new Error(
+        `cannot merge ${otherBranch} into ${this.branch} with uncommitted local edits — commit or revert them first`,
+      );
+    }
+    const ours = session.baseVersion();
+    const theirHead = await endpoint.headOf(this.deps.projectId, otherBranch);
+    const base = mergeBase(
+      await endpoint.history!(this.deps.projectId, this.branch),
+      await endpoint.history!(this.deps.projectId, otherBranch),
+    );
+    if (base === null) {
+      throw new Error(`${otherBranch} and ${this.branch} share no common ancestor in this project`);
+    }
+    if (base === theirHead) {
+      // Their tip is already an ancestor of ours: there is nothing on that branch we do not have.
+      return { status: "UP_TO_DATE", version: ours, from: otherBranch, mergedFrom: theirHead };
+    }
+
+    // Their work since the fork is the side being merged in; ours is what it must be reconciled against. `PreferLocal`
+    // therefore keeps *their* side on a contended feature — "local" here means the operations being merged in, which
+    // is the same orientation the Java tour uses.
+    const theirs = await endpoint.getChanges(this.deps.projectId, base, theirHead);
+    const oursSinceFork = await endpoint.getChanges(this.deps.projectId, base, ours);
+    const theirState = await endpoint.checkout(this.deps.projectId, otherBranch);
+    const merged = JSON.parse(
+      this.deps.bundle.mergeJson(
+        JSON.stringify(theirState.project),
+        JSON.stringify(theirs),
+        JSON.stringify(oursSinceFork),
+        policy,
+      ),
+    ) as MergeOutput;
+    if (merged.status !== "MERGED") {
+      return {
+        status: "ABORTED",
+        version: ours,
+        from: otherBranch,
+        mergedFrom: theirHead,
+        decisionCount: merged.decisionCount,
+        conflicts: (merged as { conflicts?: unknown }).conflicts ?? [],
+      };
+    }
+
+    const operations = merged.mergedPending as unknown[];
+    const logMessage: WireLog = {
+      author: this.author,
+      timestamp: null,
+      message: message ?? `merge ${otherBranch} into ${this.branch}`,
+    };
+    const receipt = await endpoint.commit(
+      this.deps.projectId,
+      this.branch,
+      ours,
+      { operations, logMessage },
+      logMessage,
+      { idempotencyKey: this.mintToken(), mergedFrom: theirHead },
+    );
+    // Pull the merge commit back in the ordinary way, so the local session and snapshot advance through exactly the
+    // path every other incoming change takes rather than a second one written for merges.
+    //
+    // A failure *here* is not a failed merge: the receipt above is the server's confirmation that it landed. Throwing
+    // would tell the caller the opposite of the truth and invite them to merge again. The workspace is merely stale,
+    // which the next `update` — or a reload, which recovers — fixes on its own.
+    try {
+      await this.update(policy);
+    } catch {
+      // deliberately swallowed; the merge is committed, only the local catch-up did not happen
+    }
+    return {
+      status: "MERGED",
+      version: receipt.version,
+      from: otherBranch,
+      mergedFrom: theirHead,
+      decisionCount: merged.decisionCount,
+    };
+  }
+
+  /** The endpoint, proven to carry the optional branch methods — named so the failure says which verb needed them. */
+  private requireBranching(verb: string): SyncEndpoint {
+    const endpoint = this.deps.endpoint;
+    if (!endpoint.createBranch || !endpoint.branches || !endpoint.history) {
+      throw new Error(`this endpoint does not support branching, which ${verb} needs`);
+    }
+    return endpoint;
   }
 
   /** The unresolved-conflict inbox from the last aborted {@link update} (`[{ local, incoming }]`); empty otherwise. */
@@ -510,7 +656,7 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "revert", "clearStuckCommit", "forget"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "revert", "clearStuckCommit", "forget", "createBranch", "mergeFrom"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
@@ -545,5 +691,14 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     usage: (): Promise<WorkspaceUsage> => host.usage(),
     pendingCommit: (): CommitStatus | null => host.pendingCommit(),
     clearStuckCommit: (): Promise<boolean> => host.clearStuckCommit(),
+    branches: (): Promise<BranchInfo[]> => host.branches(),
+    createBranch: (name: unknown, from?: unknown): Promise<BranchInfo> =>
+      host.createBranch(String(name), from === undefined ? undefined : String(from)),
+    mergeFrom: (branch: unknown, policy?: unknown, message?: unknown): Promise<MergeBranchOutcome> =>
+      host.mergeFrom(
+        String(branch),
+        policy === undefined ? undefined : String(policy),
+        message === undefined ? undefined : String(message),
+      ),
   };
 }

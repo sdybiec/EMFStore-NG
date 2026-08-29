@@ -950,12 +950,12 @@ public final class RepositoryHttpServer {
                     break;
                 case "commit":
                     if (method.equals("POST")) {
-                        return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);
+                        return commit(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), mergedFrom(q), ex);
                     }
                     break;
                 case "commit-stream":
                     if (method.equals("POST")) {
-                        return commitStream(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), ex);
+                        return commitStream(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), mergedFrom(q), ex);
                     }
                     break;
                 case "changes":
@@ -987,11 +987,28 @@ public final class RepositoryHttpServer {
                     break;
                 case "branches":
                     if (method.equals("GET")) {
+                        List<Object> branches = new ArrayList<>();
                         List<String> names = new ArrayList<>();
                         for (Branch b : server.getBranches(sid, projectId)) {
                             names.add(b.name());
+                            branches.add(Json.obj("name", b.name(), "head", b.head().value()));
                         }
-                        return Json.obj("branches", names);
+                        // `branches` stays a name array for the clients that already read it; `heads` carries the
+                        // head each name points at, which is what a branch picker needs and what a merge starts from.
+                        return Json.obj("branches", names, "heads", branches);
+                    }
+                    if (method.equals("POST")) {
+                        Map<String, Object> b = body(ex);
+                        String name = (String) b.get("name");
+                        Object from = b.get("from");
+                        // Default the fork point to the current head of the *default* branch rather than of some
+                        // implied current branch: a request that names no version is asking to branch from the
+                        // project as it stands, and there is no per-connection "current branch" on this protocol.
+                        VersionId at = from == null
+                                ? server.headOf(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT))
+                                : VersionId.of((String) from);
+                        Branch created = server.createBranch(sid, projectId, at, name);
+                        return Json.obj("name", created.name(), "head", created.head().value());
                     }
                     break;
                 case "acl":
@@ -1299,13 +1316,27 @@ public final class RepositoryHttpServer {
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 
-    private Object commit(SessionId sid, String projectId, String branch, ServerExchange ex) throws IOException {
+    private Object commit(SessionId sid, String projectId, String branch, VersionId mergedFrom, ServerExchange ex)
+            throws IOException {
         Map<String, Object> body = body(ex);
         VersionId expectedBase = VersionId.of((String) body.get("expectedBase"));
         ChangePackage cp = WireCodec.decodeChangePackage(body.get("changePackage"));
         LogMessage log = WireCodec.decodeLog(body.get("log"));
-        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex));
+        Version v = server.commit(sid, projectId, branch, expectedBase, cp, log, idempotencyToken(ex), mergedFrom);
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
+    }
+
+    /**
+     * The optional {@code mergedFrom} query parameter: the tip of the branch being merged in, which makes a commit a
+     * <b>merge commit</b> and gives the new version a second parent (spec §6). Absent for an ordinary commit.
+     *
+     * <p>It is a query parameter rather than a change-package field because it describes the <em>version graph</em>,
+     * not the model change — the same reason {@code branch} is one. That also keeps the streaming commit path
+     * identical: the NDJSON body shape does not change to carry a merge.
+     */
+    private static VersionId mergedFrom(Map<String, String> q) {
+        String value = q.get("mergedFrom");
+        return value == null || value.isEmpty() ? null : VersionId.of(value);
     }
 
     /**
@@ -1315,7 +1346,8 @@ public final class RepositoryHttpServer {
      * bounds memory against a hostile client; the body is fully drained before rejecting so the
      * client still receives a clean response.
      */
-    private Object commitStream(SessionId sid, String projectId, String branch, ServerExchange ex) throws IOException {
+    private Object commitStream(SessionId sid, String projectId, String branch, VersionId mergedFrom,
+                                ServerExchange ex) throws IOException {
         VersionId expectedBase;
         LogMessage log;
         List<AbstractOperation> operations = new ArrayList<>();
@@ -1344,7 +1376,7 @@ public final class RepositoryHttpServer {
                     + maxStreamedOperations + "-operation limit");
         }
         Version v = server.commit(sid, projectId, branch, expectedBase,
-                new ChangePackage(operations, log), log, idempotencyToken(ex));
+                new ChangePackage(operations, log), log, idempotencyToken(ex), mergedFrom);
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 

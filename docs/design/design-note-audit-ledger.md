@@ -20,9 +20,9 @@ Both items this ledger once left for a human — [the container build](#resolved
 intermittent tests it once carried ([three](#resolved-three-intermittent-tests-two-different-causes--and-neither-was-a-short-timeout),
 then [a fourth](#resolved-a-fourth-intermittent-test--and-the-wait-was-on-the-wrong-signal-again)). **One item is
 outstanding:** [the j2cl bundle build fails intermittently](#owed-the-j2cl-bundle-build-fails-intermittently-and-the-first-diagnosis-was-wrong),
-with no root cause established. One **feature** gap is named rather than owed: the browser has no branch
-create/merge surface — see [Attachments](#attachments-the-test-double-was-the-thing-that-would-have-lied), which
-closed the file-attachment gap beside it. Nothing else is outstanding **within the scopes audited so far**, and that
+with no root cause established. The browser branch/merge gap named here previously is
+[closed](#branch-and-merge-the-browser-gap-was-a-server-gap) — server routes included, since it had none — and that
+sweep found a live default-branch defect in four files that no test could have caught. Nothing else is outstanding **within the scopes audited so far**, and that
 qualifier is the point: this ledger claimed completeness twice before its scope was widened, and each widening
 found more than the sweep that preceded it.
 
@@ -1309,3 +1309,81 @@ Two smaller things, recorded because they are the kind that rot:
 
 **Still absent, and deliberately so:** the browser has no branch create/merge surface (the Java tour's scene 13).
 That is the next real gap, and naming it here is cheaper than rediscovering it.
+
+## Branch and merge: the browser gap was a server gap
+
+Asked to add branch create/merge to the browser, the first useful act was not writing browser code. It was checking
+what the server would accept — and the answer was **nothing**. `GET /projects/{id}/branches` listed branches;
+creating one and recording a merge commit existed on `RepositoryService` and `VersioningEngine` and had **no HTTP
+route at all**. The Java tour's scene 13 says so in its own javadoc — *"branching is not a Golden-Path handle verb
+today … the branch operations drop to the in-process `RepositoryService`"* — which is exactly the kind of sentence
+this ledger has learned to read as a map. A feature reachable only in-process is a feature no client outside the JVM
+has.
+
+So the work ran server-first: a `mergedFrom` on the commit path, a `POST` on the branches route, then the browser.
+
+### The default branch was wrong in four files, and nothing could have noticed
+
+Establishing the facts turned up a live defect that had nothing to do with the request. `Branch.DEFAULT` is
+`"trunk"`. The browser's `WorkspaceHost`, `WorkspaceRegistry`, `AutoUpdater` and the worker config all defaulted to
+`"main"`.
+
+The e2e README already records this class of bug being found once — the SPA exercise hit it, and the fix aligned
+`gateways.ts`. **The other four sites were never touched.** Nothing failed in the years since, for a reason worth
+stating plainly: *every harness passes a branch explicitly*, so no test exercised any default. And the one site where
+it mattered most fails silently by construction — `AutoUpdater` filters version events by branch, so with the wrong
+default it matched nothing, and auto-update simply never fired. No error, no 404, no log line: the feature was just
+absent.
+
+The fix is one exported `DEFAULT_BRANCH` that every defaulting site imports, and a guard that reads `Branch.DEFAULT`
+**out of the Java source** and compares — the same technique as the doc guards, asserting against the other
+language's actual text rather than against a second copy of the belief. A companion check greps the four files for a
+fresh branch literal, because the failure mode that returns is a *new* hard-coded default that happens to match
+today's value.
+
+Both halves were fault-injected. Reverting one site to `"main"` fails the grep by filename; the cross-language
+assertion fails if either side moves.
+
+### Merging is a commit, and that had to stay true through three layers
+
+The temptation was a `POST /projects/{id}/merge`. It was refused, and the reason generalizes: a merge commit must be
+idempotent under retry, refused on a stale base, refused under another client's sync lock, validated at the trust
+boundary, and charged against every quota. `SecuredRepositoryService.commit` already does all five. A parallel merge
+path would have been a second place for those guarantees to drift, and the drift would be invisible until someone
+lost an update.
+
+So `mergedFrom` is a parameter on the existing path, in all three layers — one nullable argument on the service, one
+query parameter on the route, one field in `CommitOptions` — and the only thing that branches is which engine verb
+appends. The integration test asserts the consequence directly: a merge commit on a stale base is refused like any
+other commit.
+
+### What the fork point had to be computed from
+
+A merge that started from the project root would re-apply the other branch's entire history over the target and turn
+every long-settled edit into a fresh conflict. So the fork point is computed, not assumed — `mergeBase` intersects
+the two branches' first-parent chains, which works because the server's `history` walks a branch head back through
+the fork into its parent branch, so two branches share a prefix. It is walked from *their* newest backwards, which
+guarantees the result lies on their chain — the precondition `getChanges(base, theirHead)` needs, since that walks
+back from the head through `previous`.
+
+### Two fakes, again — and this time one of them had never been exercised at all
+
+The pattern from the attachments round repeated, with a new variant.
+
+`FakeBundle.mergeJson` returns `"{}"`. It is a stub, and until `mergeFrom` nothing called it: every other verb reaches
+the algebra through a *session*, not through the standalone merge. So the client's first branch test failed with
+`ABORTED` — not because the merge logic was wrong, but because the shared fake had a hole nobody had stepped in.
+`FakeBundle` also models a reconcile by adopting the incoming span as the rebased local pending, which makes a
+workspace that merely caught up look dirty; `mergeFrom` refuses to run on a dirty workspace, so without correcting
+that the guard would have fired on every merge and the tests would have passed for the wrong reason.
+
+The testkit's `MemoryVellumServer` had the deeper gap: **a single linear version list, with `branch` accepted and
+ignored on every method.** An app developer testing a branch flow through it would have watched two branches quietly
+share one history. It now stores a version graph with `previous` and `mergedFrom` and a head per branch — and the
+moment it stopped ignoring the parameter, four of its own tests failed, because they were passing `"main"`. The fake
+started catching the exact bug the section above describes.
+
+**Still absent:** nothing in the browser tier switches a workspace between branches. That is deliberate — a
+`WorkspaceHost` is open on one branch for its lifetime, and repointing it would strand a pending log recorded against
+the other one — but it means an app that wants two branches open must open two workspaces, and no helper does that
+for it yet.

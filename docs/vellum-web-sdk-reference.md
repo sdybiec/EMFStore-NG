@@ -69,6 +69,7 @@ VellumClient.open(baseUrl)          // open + addServer
 | `export(Path)` / `importBundle(Path, …)` | browser download/upload of a bundle (future) | 🚫 n/a |
 | `close()` | `client.logout()` + close streams + worker teardown | ✅ now |
 | kit `BlobService` (attach/open/replace/remove) | `AttachmentService` over `client.blobs` + a `BlobCache` | ✅ now |
+| `RepositoryService.createBranch` / `commitMerge` | `ws.createBranch(name, from?)` / `ws.mergeFrom(branch, policy)` | ✅ now |
 | — (browser addition) | `client.readyz()` — server readiness | ✅ now |
 | — (browser addition) | version-event + presence consumption | ✅ now |
 
@@ -342,6 +343,45 @@ Safety is tiered in the surface: `clearCaches` drops only re-fetchable derived s
 `forgetAll` / `reset` are destructive and pair with `hasUnsyncedWork` / `hasAnyUnsyncedWork`. `signOut({ purge })` logs
 out and clears the session store, optionally resetting the local workspace for a shared device. See the
 [parity checklist](design/workspace-admin-parity.md) for how this maps to the Java kit.
+
+## Branches — create and merge (✅ now)
+
+The browser counterpart of the Java tour's scene 13. Until this landed neither operation had an HTTP route at all:
+`GET /projects/{id}/branches` listed them, and creating or merging was reachable only in-process, so the gap was on
+the *server* before it was in the browser.
+
+```ts
+import { DEFAULT_BRANCH } from "@vellum/client";
+
+await ws.branches();                            // [{ name, head }] — a picker, and where a merge starts
+await ws.createBranch("second-edition");        // forks at this workspace's current base
+await ws.createBranch("from-a-tag", "v42");     // …or at a named version
+const outcome = await ws.mergeFrom("second-edition", "PreferLocal");
+if (outcome.status === "ABORTED") show(outcome.conflicts); // nothing was committed
+```
+
+| Piece | What it is |
+| --- | --- |
+| `POST /projects/{id}/branches` | `{name, from?}` → `{name, head}`. WRITE-gated; refuses a duplicate name. `from` defaults to the branch's current head |
+| `GET /projects/{id}/branches` | `{branches: [name], heads: [{name, head}]}` — `heads` is additive, so an older server still answers |
+| `?mergedFrom=` on `/commit` and `/commit-stream` | Makes the commit a **merge commit**: the new version carries that version as a second parent |
+| `DEFAULT_BRANCH` | `"trunk"` — Java's `Branch.DEFAULT`. The one constant every branch-defaulting site imports |
+| `mergeBase(ours, theirs)` | The fork point, from the two first-parent chains — so a merge carries only work done since they diverged |
+
+**The workspace never switches branches.** A `WorkspaceHost` is open on one branch for its lifetime; repointing it
+would strand the pending log, whose operations were recorded against that branch. Open a second workspace instead.
+
+**Merging reconciles client-side and commits the result.** That is the same split the desktop uses: the merge algebra
+runs where the conflict policy and the user's choices are, and the server records the edge. The consequence worth
+relying on is that a merge is refused on a stale base, de-duplicated by its idempotency token, and quota-charged like
+any commit — because it rides the ordinary commit route rather than one of its own.
+
+**`mergeFrom` throws on a dirty workspace** rather than guessing what to do with uncommitted edits, and returns
+`ABORTED` with the conflict clusters — having committed nothing — when the reconcile needs a human.
+
+> **The default branch is interop, not preference.** It must equal Java's `Branch.DEFAULT`. A mismatch does not throw:
+> every read of a real project 404s, and the version-event filter silently matches nothing, so auto-update never
+> fires. That exact bug was live in four files here; `test/branches.test.ts` now reads `Branch.java` and compares.
 
 ## `AttachmentService` — file attachments (✅ now)
 

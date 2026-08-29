@@ -294,6 +294,43 @@ export async function attachAFile(
   return { hash: attached.blobHash, uploaded, readBack };
 }
 
+// ---- recipe 14 · branch and merge ------------------------------------------------------------------------------
+
+/**
+ * Branching is cheap and merging is a commit — the two facts an app's UI should be built on. A branch is a *pointer*
+ * at a version, so creating one costs nothing and destroys nothing; merging is an ordinary optimistic commit that
+ * happens to carry a second parent.
+ */
+export async function branchAndMerge(
+  ws: WorkspaceFacade,
+  name: string,
+): Promise<{ created: string; status: string }> {
+  // #region branch-merge
+  // A branch starts at a version — here, wherever this workspace currently is. Nothing is copied; its head *is*
+  // that version until something is committed onto it, which is why this is safe to offer as an ordinary action.
+  const branch = await ws.createBranch(name);
+
+  // This workspace stays on its own branch. Open a second one on the new branch to work there — switching in place
+  // would strand the pending log, whose operations were recorded against the branch it is on.
+  const all = await ws.branches(); // [{ name, head }] — enough for a picker, no round trip per branch
+
+  // …work happens on both branches, over hours or days…
+
+  // Merging brings the other branch's work since the fork into this one, as a single merge commit whose second
+  // parent is that branch's tip. Only the fork-point-onward work is carried: the fork is computed from the two
+  // histories, not assumed.
+  const outcome = await ws.mergeFrom(name, "PreferLocal");
+
+  if (outcome.status === "ABORTED") {
+    // A hard conflict stops the merge *before* anything is committed — show the clusters and let the user choose,
+    // exactly as recipe 3 does for an update. A half-landed merge would be far worse than none.
+    console.log("merge conflicts", outcome.conflicts);
+  }
+  // #endregion branch-merge
+
+  return { created: branch.name, status: `${outcome.status}:${all.length}` };
+}
+
 // ---- fixtures (deliberately outside every quoted region) --------------------------------------------------------
 
 /**

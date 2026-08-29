@@ -41,7 +41,7 @@ export interface MergeCoreWorkerConfig {
   baseUrl: string;
   /** The authenticated session id to carry on requests, or null/absent for an unauthenticated (read-only) endpoint. */
   sessionId?: string | null;
-  /** Defaults to `"main"`. */
+  /** Defaults to {@link DEFAULT_BRANCH}. */
   branch?: string;
   /** Commit-log author identity; defaults to `"browser"`. */
   author?: string;

@@ -261,6 +261,15 @@ paths:
       parameters:
         - { name: projectId, in: path, required: true, schema: { type: string } }
         - { $ref: '#/components/parameters/Branch' }
+        - name: mergedFrom
+          in: query
+          required: false
+          schema: { type: string }
+          description: >
+            The tip of the branch being merged in. Supplying it makes this a merge commit: the appended version
+            carries it as a second parent, putting the cross-branch merge edge into the version graph (spec §6).
+            Omit it for an ordinary commit. A merge commit is authorized, quota-charged and refused on a stale base
+            exactly like any other commit.
         - name: X-Idempotency-Key
           in: header
           required: false
@@ -282,6 +291,11 @@ paths:
       parameters:
         - { name: projectId, in: path, required: true, schema: { type: string } }
         - { $ref: '#/components/parameters/Branch' }
+        - name: mergedFrom
+          in: query
+          required: false
+          schema: { type: string }
+          description: The tip of the branch being merged in — see the buffered commit route.
       responses:
         "200": { description: The created version. }
         "409": { $ref: '#/components/responses/Conflict' }
@@ -314,10 +328,59 @@ paths:
         - { name: projectId, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: The branch names.
+          description: >
+            The branch names, and `heads` pairing each name with the version its head points at — the head is where a
+            merge starts, so listing without it would force a round trip per branch.
           content:
             application/json:
-              schema: { type: object, properties: { branches: { type: array, items: { type: string } } } }
+              schema:
+                type: object
+                properties:
+                  branches: { type: array, items: { type: string } }
+                  heads:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        head: { type: string }
+    post:
+      summary: Create a branch
+      description: >
+        Creates a branch whose head starts at an existing version — the fork point. A new branch carries no commits
+        of its own until something is committed onto it, so its head *is* that version. Requires WRITE on the
+        project, and counts against the per-branch quota scope. Refuses a name that already exists rather than
+        aliasing it, which would let two clients believe they were on separate lines of history.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: The new branch's name. }
+                from:
+                  type: string
+                  description: >
+                    The version to fork at. Omitted, the fork point is the current head of the branch named by the
+                    `branch` query parameter (the server default when that is absent too).
+      responses:
+        "200":
+          description: The created branch and the version its head points at.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  head: { type: string }
+        "402": { $ref: '#/components/responses/QuotaExceeded' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "422": { $ref: '#/components/responses/Unprocessable' }
 
   /projects/{projectId}/events:
     get:

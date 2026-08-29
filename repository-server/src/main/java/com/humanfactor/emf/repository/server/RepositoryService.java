@@ -324,8 +324,24 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      */
     public Version commit(String projectId, String branchName, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, String owner, CommitToken token) {
+        return commit(projectId, branchName, expectedBase, cp, log, owner, token, null);
+    }
+
+    /**
+     * Optimistic commit that may be a <b>merge commit</b>: when {@code mergedFrom} is non-null the appended version
+     * carries it as a second parent, which is what puts a cross-branch merge edge into the version graph (spec §6).
+     *
+     * <p>Merging goes through this method rather than a parallel one on purpose. A merge commit is an ordinary commit
+     * in every respect that matters for safety — it must be idempotent under retry, refused on a stale base, refused
+     * while another client holds the sync lock, and validated at the trust boundary — and a second implementation
+     * would be a second place for those five guarantees to drift. The only thing merging changes is which engine verb
+     * appends, so that is the only thing that branches below.
+     */
+    public Version commit(String projectId, String branchName, VersionId expectedBase,
+                          ChangePackage cp, LogMessage log, String owner, CommitToken token, VersionId mergedFrom) {
         Span span = tracer.start("commit");
         span.attribute("project", projectId).attribute("branch", branchName).attribute("ops", cp.size());
+        if (mergedFrom != null) span.attribute("mergedFrom", mergedFrom.value());
         try {
             // The critical section is serialized per project — within one JVM by the default
             // coordinator, or fleet-wide by a JdbcCommitCoordinator over a shared datastore — so the
@@ -365,7 +381,9 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
-                        created = engine.commit(projectId, branchName, cp, log);
+                        created = mergedFrom == null
+                                ? engine.commit(projectId, branchName, cp, log)
+                                : engine.commitMerge(projectId, branchName, mergedFrom, cp, log);
                     }
                     if (schema.isPresent()) {
                         // Validation passed above, so this new state is proven conformant: a later commit whose base is

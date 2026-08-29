@@ -2,6 +2,7 @@ import type { Realtime } from "../realtime.js";
 import { VersionEventStream, type VersionEvent, type VersionEventStreamOptions } from "./events.js";
 import type { UpdateOutcome } from "../runtime/workspace-host.js";
 import type { ConnectionStatus } from "./reconnect.js";
+import { DEFAULT_BRANCH } from "../branches.js";
 
 /**
  * Auto-update — the phase-3 wiring that turns the realtime *consumption* layer into an *action* on the offline-first
@@ -26,7 +27,7 @@ export interface AutoUpdaterOptions {
   target: AutoUpdateTarget;
   /** Only events for this project trigger an update. */
   projectId: string;
-  /** Only events for this branch trigger an update (an event with no branch is not filtered out). Defaults to `"main"`. */
+  /** Only events for this branch trigger an update (an event with no branch is not filtered out). Defaults to {@link DEFAULT_BRANCH}. */
   branch?: string;
   /** The merge policy passed to `update`. Defaults to `"PreferLocal"`. */
   policy?: string;
@@ -60,7 +61,7 @@ export class AutoUpdater {
   constructor(private readonly options: AutoUpdaterOptions) {}
 
   private get branch(): string {
-    return this.options.branch ?? "main";
+    return this.options.branch ?? DEFAULT_BRANCH;
   }
   private get policy(): string {
     return this.options.policy ?? "PreferLocal";

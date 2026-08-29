@@ -1,4 +1,5 @@
 import type { VellumTransport } from "./transport.js";
+import { isValidBranchName, type BranchInfo } from "./branches.js";
 
 /**
  * A change package serialized to the wire (the output of the engine's `WireCodec.encodeChangePackage`). Opaque here —
@@ -46,6 +47,15 @@ export interface CommitOptions {
   idempotencyKey?: string;
   /** Advisory lock-owner identity; superseded server-side by the authenticated session, so it is not sent. */
   owner?: string;
+  /**
+   * The tip of the branch being merged in. Supplying it makes this a **merge commit**: the appended version carries
+   * it as a second parent, which is what puts the cross-branch merge edge into the version graph (spec §6).
+   *
+   * <p>It rides the same commit route rather than one of its own, and that is deliberate on both sides of the wire: a
+   * merge commit must be idempotent under retry, refused on a stale base and refused under someone else's sync lock,
+   * exactly like any commit. A separate path would be a second place for those guarantees to drift.
+   */
+  mergedFrom?: string;
   /**
    * Operation-count threshold at or above which {@link RepositoryEndpoint.commit} auto-routes to the NDJSON
    * streaming endpoint (`/commit-stream`) instead of one buffered JSON body, so the server parses the change package
@@ -97,7 +107,7 @@ export class RepositoryEndpoint {
       return this.commitStream(projectId, branch, expectedBase, ops as unknown[], log, options);
     }
     return this.transport.request<CommitReceipt>("POST", `/projects/${seg(projectId)}/commit`, {
-      query: { branch },
+      query: options.mergedFrom ? { branch, mergedFrom: options.mergedFrom } : { branch },
       body: { expectedBase, changePackage, log },
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
     });
@@ -120,7 +130,7 @@ export class RepositoryEndpoint {
   ): Promise<CommitReceipt> {
     const lines = [JSON.stringify({ expectedBase, log }), ...operations.map((op) => JSON.stringify(op))];
     return this.transport.requestRaw<CommitReceipt>("POST", `/projects/${seg(projectId)}/commit-stream`, {
-      query: { branch },
+      query: options.mergedFrom ? { branch, mergedFrom: options.mergedFrom } : { branch },
       body: lines.join("\n") + "\n",
       contentType: "application/x-ndjson",
       ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
@@ -167,6 +177,37 @@ export class RepositoryEndpoint {
     return this.transport.request<CheckoutResult>("GET", `/projects/${seg(projectId)}/checkoutVersion`, {
       query: { version },
     });
+  }
+
+  /**
+   * Creates a branch named `name` forked at `from` (`POST /projects/{id}/branches`), and returns it. Omit `from` to
+   * fork from the current head of the server's default branch.
+   *
+   * A new branch carries **no commits of its own** — its head *is* the fork point until something is committed onto
+   * it. That is why creating one is safe and cheap, and why an app can offer it as an ordinary action rather than a
+   * ceremony.
+   */
+  async createBranch(projectId: string, name: string, from?: string): Promise<BranchInfo> {
+    if (!isValidBranchName(name)) {
+      throw new Error(`not a usable branch name: ${JSON.stringify(name)}`);
+    }
+    return this.transport.request<BranchInfo>("POST", `/projects/${seg(projectId)}/branches`, {
+      body: from === undefined ? { name } : { name, from },
+    });
+  }
+
+  /**
+   * The project's branches (`GET /projects/{id}/branches`), each with the version its head points at — the head is
+   * what a merge starts from, so listing without it would force a second round trip per branch.
+   */
+  async branches(projectId: string): Promise<BranchInfo[]> {
+    const reply = await this.transport.request<{ branches?: string[]; heads?: BranchInfo[] }>(
+      "GET",
+      `/projects/${seg(projectId)}/branches`,
+    );
+    // Prefer `heads` (name + head); fall back to the bare name list a server predating it returns.
+    if (Array.isArray(reply?.heads)) return reply.heads;
+    return (reply?.branches ?? []).map((name) => ({ name }));
   }
 
   /** The current head version id of `branch` (`GET /projects/{id}/head`). */

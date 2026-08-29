@@ -1,5 +1,6 @@
 import type { FetchLike } from "@vellum/client";
 import type { MemoryVellumServer } from "./memory-server.js";
+import { DEFAULT_BRANCH } from "@vellum/client";
 
 /** One captured HTTP call — what the transport actually put on the wire. */
 export interface CapturedRequest {
@@ -72,7 +73,7 @@ const ROUTES: Route[] = [
   },
   (call) => {
     const match = /^\/projects\/([^/]+)\/branches$/.exec(call.path);
-    return match && call.method === "GET" ? { json: { branches: ["main"] } } : undefined;
+    return match && call.method === "GET" ? { json: { branches: [DEFAULT_BRANCH] } } : undefined;
   },
   (call) => {
     const match = /^\/projects\/([^/]+)\/(contentType|metamodel)$/.exec(call.path);

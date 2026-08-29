@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
   attachAFile,
+  branchAndMerge,
   connect,
   editOffline,
   resolveAConflict,
@@ -86,6 +87,35 @@ class ScriptedServer implements SyncEndpoint {
   ): Promise<{ version: string; branch: string; sequence: number }> {
     this.head = `v${++this.seq}`;
     return { version: this.head, branch, sequence: this.seq };
+  }
+}
+
+/** A {@link ScriptedServer} that also branches — the four reads and one write the branch recipe drives. */
+class BranchingScriptedServer extends ScriptedServer {
+  private readonly branchHeads = new Map<string, string>([["trunk", "v0"]]);
+
+  branchNames(): string[] {
+    return [...this.branchHeads.keys()];
+  }
+
+  override async headOf(_projectId?: string, branch?: string): Promise<string> {
+    return branch === undefined ? this.head : (this.branchHeads.get(branch) ?? this.head);
+  }
+
+  async createBranch(_projectId: string, name: string, from?: string): Promise<{ name: string; head: string }> {
+    const head = from ?? this.head;
+    this.branchHeads.set(name, head);
+    return { name, head };
+  }
+
+  async branches(): Promise<Array<{ name: string; head: string }>> {
+    return [...this.branchHeads].map(([name, head]) => ({ name, head }));
+  }
+
+  async history(_projectId: string, branch: string): Promise<Array<{ id: string; previous?: string }>> {
+    // One linear chain per branch is enough: the recipe's merge is a no-op fast path, and the branch-merge suite
+    // owns the diverged case.
+    return [{ id: "v0" }, ...(this.branchHeads.get(branch) === "v0" ? [] : [{ id: this.head, previous: "v0" }])];
   }
 }
 
@@ -255,6 +285,18 @@ describe("cookbook recipes", () => {
     expect(guarded.tight).toBe(true);      // still under pressure
     expect(guarded.forgotten).toEqual([]); // and unsynced work is still never shed automatically
     expect(await dirty.ws.hasPending()).toBe(true);
+  });
+
+  it("14 · branch and merge — creates a branch, then lands a merge commit with a second parent", async () => {
+    const server = new BranchingScriptedServer();
+    const { ws } = openLocalWorkspace(server, "doc");
+    await ws.checkout();
+
+    const out = await branchAndMerge(ws, "second-edition");
+
+    expect(out.created).toBe("second-edition");
+    expect(out.status.startsWith("UP_TO_DATE")).toBe(true); // nothing on the branch yet, so nothing to merge
+    expect(server.branchNames()).toContain("second-edition");
   });
 
   it("13 · attach a file offline — caches, then uploads before it commits", async () => {

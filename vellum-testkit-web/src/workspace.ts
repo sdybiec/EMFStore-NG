@@ -1,5 +1,6 @@
 import {
   AttachmentService,
+  DEFAULT_BRANCH,
   MemoryBlobCache,
   MemoryPendingLogStore,
   MemoryWorkspaceStore,
@@ -23,7 +24,7 @@ import type { TestProject } from "./model.js";
 export interface TestWorkspaceOptions {
   /** The project to open. Defaults to `"proj"`. */
   projectId?: string;
-  /** The branch the workspace tracks. Defaults to `"main"`. */
+  /** The branch the workspace tracks. Defaults to {@link DEFAULT_BRANCH} — what a shared project lands on. */
   branch?: string;
   /** Seeds the server with this project state and checks it out. Mutually exclusive with an existing `server`. */
   initial?: TestProject;
@@ -98,7 +99,7 @@ export interface TestWorkspace {
  */
 export async function openTestWorkspace(options: TestWorkspaceOptions = {}): Promise<TestWorkspace> {
   const projectId = options.projectId ?? "proj";
-  const branch = options.branch ?? "main";
+  const branch = options.branch ?? DEFAULT_BRANCH;
   const server = options.server ?? new MemoryVellumServer();
   if (options.initial && !server.has(projectId)) {
     server.seedProject(projectId, options.initial);

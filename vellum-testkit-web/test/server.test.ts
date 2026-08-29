@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ConflictError, VellumClient } from "@vellum/client";
 import { MemoryVellumServer, mockFetch, vellumServerFetch, project } from "../src/index.js";
+import { DEFAULT_BRANCH } from "@vellum/client";
 
 /**
  * The in-memory server's own behaviour. The three properties below are the ones a hand-rolled fake gets wrong, and
@@ -17,16 +18,16 @@ describe("MemoryVellumServer", () => {
     const base = server.seed("proj", { book: { title: "orig" } });
     server.commitAs("proj", []); // someone else moved the head
 
-    await expect(server.commit("proj", "main", base, pkg([]), log)).rejects.toBeInstanceOf(ConflictError);
-    await expect(server.commit("proj", "main", base, pkg([]), log)).rejects.toThrow(/stale base/);
+    await expect(server.commit("proj", DEFAULT_BRANCH, base, pkg([]), log)).rejects.toBeInstanceOf(ConflictError);
+    await expect(server.commit("proj", DEFAULT_BRANCH, base, pkg([]), log)).rejects.toThrow(/stale base/);
   });
 
   it("de-duplicates a retry carrying the same idempotency key, without advancing the head", async () => {
     const server = new MemoryVellumServer();
     const base = server.seed("proj", { book: { title: "orig" } });
 
-    const first = await server.commit("proj", "main", base, pkg([]), log, { idempotencyKey: "k1" });
-    const retry = await server.commit("proj", "main", base, pkg([]), log, { idempotencyKey: "k1" });
+    const first = await server.commit("proj", DEFAULT_BRANCH, base, pkg([]), log, { idempotencyKey: "k1" });
+    const retry = await server.commit("proj", DEFAULT_BRANCH, base, pkg([]), log, { idempotencyKey: "k1" });
 
     expect(retry.version).toBe(first.version);
     expect(server.head("proj")).toBe(first.version);
@@ -38,10 +39,10 @@ describe("MemoryVellumServer", () => {
     // behind. Checking the base before the key would reject the commit that in fact succeeded.
     const server = new MemoryVellumServer();
     const base = server.seed("proj", { book: { title: "orig" } });
-    const first = await server.commit("proj", "main", base, pkg([]), log, { idempotencyKey: "k1" });
+    const first = await server.commit("proj", DEFAULT_BRANCH, base, pkg([]), log, { idempotencyKey: "k1" });
     server.commitAs("proj", []);
 
-    const retry = await server.commit("proj", "main", base, pkg([]), log, { idempotencyKey: "k1" });
+    const retry = await server.commit("proj", DEFAULT_BRANCH, base, pkg([]), log, { idempotencyKey: "k1" });
 
     expect(retry.version).toBe(first.version);
   });
@@ -61,7 +62,7 @@ describe("MemoryVellumServer", () => {
     const { version } = await server.share("fresh", project({ note: { body: "hi" } }), log);
 
     expect(server.projectIds()).toEqual(["fresh"]);
-    expect(await server.checkout("fresh", "main")).toEqual({ project: server.state("fresh"), version });
+    expect(await server.checkout("fresh", DEFAULT_BRANCH)).toEqual({ project: server.state("fresh"), version });
   });
 });
 

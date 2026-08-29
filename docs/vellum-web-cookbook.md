@@ -656,6 +656,56 @@ A file conflict needs no special handling. Two clients repointing the same `File
 attribute conflict on `blobHash`, so recipe 3 resolves it unchanged — that is the payoff of a file being an ordinary
 element.
 
+## 14 · Branch and merge
+
+A branch is a **pointer at a version**, not a copy. Creating one costs nothing, copies nothing, and cannot lose
+anything — which is why an app can offer it as an ordinary action rather than a ceremony. Merging is an ordinary
+optimistic commit that happens to carry a second parent.
+
+<!-- recipe: branch-merge -->
+```ts
+// A branch starts at a version — here, wherever this workspace currently is. Nothing is copied; its head *is*
+// that version until something is committed onto it, which is why this is safe to offer as an ordinary action.
+const branch = await ws.createBranch(name);
+
+// This workspace stays on its own branch. Open a second one on the new branch to work there — switching in place
+// would strand the pending log, whose operations were recorded against the branch it is on.
+const all = await ws.branches(); // [{ name, head }] — enough for a picker, no round trip per branch
+
+// …work happens on both branches, over hours or days…
+
+// Merging brings the other branch's work since the fork into this one, as a single merge commit whose second
+// parent is that branch's tip. Only the fork-point-onward work is carried: the fork is computed from the two
+// histories, not assumed.
+const outcome = await ws.mergeFrom(name, "PreferLocal");
+
+if (outcome.status === "ABORTED") {
+  // A hard conflict stops the merge *before* anything is committed — show the clusters and let the user choose,
+  // exactly as recipe 3 does for an update. A half-landed merge would be far worse than none.
+  console.log("merge conflicts", outcome.conflicts);
+}
+```
+
+Four things to know before building UI on this:
+
+- **The workspace does not switch branches.** A `WorkspaceHost` is open on one branch for its lifetime. Repointing it
+  would strand the pending log, whose operations were recorded against the branch it is on, so an app opens a second
+  workspace on the other branch instead. That is also why `createBranch` returns the branch rather than moving you to
+  it.
+- **`mergeFrom` refuses to run with uncommitted edits.** A merge commit's change package is derived from committed
+  state on both sides; landing one over un-pushed work would either drop that work or commit it under a merge
+  message. Commit or revert first.
+- **The reconciliation runs in your browser, not on the server.** The merge algebra belongs where the conflict policy
+  and the user's choices are; the server records the second parent and stays the arbiter of ordering and validity. So
+  a merge is refused on a stale base, de-duplicated by its idempotency token, and quota-charged exactly like any other
+  commit — because it *is* one.
+- **The second parent is the point.** Without it the model state would still be right and the version graph would be
+  wrong: history would show the branch's work appearing from nowhere, and every reader of `mergedFrom` — including the
+  workbench's history graph — would draw a straight line where a merge happened.
+
+There is no separate conflict path for branches: a cross-branch clash is the same attribute conflict as any other, so
+recipe 3 resolves it unchanged.
+
 ## Shipping it
 
 Not a recipe, because there is no runnable snippet — this is build configuration, and the parts that *can* be executed
