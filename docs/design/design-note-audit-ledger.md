@@ -1402,10 +1402,24 @@ retried: the build stops with `Build failed, check log for failures` and reuses 
 **zero bytes** and the entry's `results` directory is **empty**, which is the entire reason no diagnostic was ever
 found — including under `-X`, where people looked. Nothing is written because nothing is kept.
 
-**2. The key is not stable for identical inputs.** Two `transpiled_js` entries existed side by side whose inputs
-were byte-identical — the same six input groups, the same 769 file hashes, **not one hash differing**. Their only
-difference was the *order* of two of those groups: `bootstrap` and `jsinterop` appeared swapped. The plugin hashes
-an unordered collection, so the same inputs can produce either key.
+**2. Two entries existed for what looks like the same work.** Two `transpiled_js` entries sat side by side whose
+recorded inputs were byte-identical — the same six input groups, the same 769 file hashes, **not one hash
+differing**. The only visible difference was the *order* of two groups in the summary: `bootstrap` and `jsinterop`
+appeared swapped.
+
+*How* the second key arose is **not** established, and an earlier version of this section said it was — that the
+plugin hashes an unordered collection. That is a reasonable reading of the swap, but the summary's array order may
+simply be serialization order and need not be what the key is computed over. Two candidate mechanisms are open:
+
+- **Unstable keying**, as above; or
+- **Interrupted builds.** The plugin treats a cache-entry directory as an in-progress lock and, when it has been
+  untouched for **ten seconds**, another build deletes it and takes over — `STALE BUILD DETECTED - build was stale
+  after 10 seconds, deleting it to take over`. Ten seconds is a very short threshold for a transpile that pauses on
+  GC or IO, and this repository's own history is full of builds killed by timeouts. A takeover racing an entry that
+  is genuinely still working is a plausible route to a spurious `failure`.
+
+This is recorded as open rather than resolved because **the fix does not depend on which it is.** Fact 1 stands on
+its own: a `failure` marker is permanent and the entry is worthless, so sweeping it is right whatever wrote it.
 
 One key had been recorded `success` and the other `failure`. Every build then landed on one or the other at random.
 Observed directly, three `package` runs back to back with nothing changed in between: **fail, pass, fail.**
@@ -1419,6 +1433,11 @@ That is the whole thing, and it retro-explains every earlier observation:
 | "No diagnostic even under `-X`" | The marker is empty by construction |
 | The reverted `maven-clean-plugin` A/B | Clean deleted the whole cache, poisoned entry included, so there was nothing left to land on. It **did** work — for a reason nobody had, which is why the failure came back once a new poisoned entry formed |
 | "Resource pressure during the forked transpile" | Disk 23 GB free, 14.6 GB RAM free at the moment of a reproduced failure |
+
+The stale-takeover mechanism was found **after** this section was first written, while verifying the fix — which is
+why the causal claim above is now hedged and was not before. Recording it here rather than quietly editing the
+earlier text is the point: this is the third time a j2cl explanation has been stated too strongly, and the pattern
+matters more than any one of the explanations.
 
 ### The fix, and why it is not the one that was reverted
 

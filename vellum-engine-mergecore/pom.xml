@@ -151,10 +151,17 @@
               lands on the other key), and why the reverted maven-clean-plugin execution appeared to help — it
               deleted the whole cache, poisoned entry included, so nothing was left to land on.
 
-              Deleting only the markers is the minimal fix and was verified: with the marker gone the entry is
-              recomputed, succeeds, and the duplicate key disappears. It cannot defeat the incremental cache the
-              way a blanket clean did, because a `success` entry is never touched — only entries the plugin itself
-              gave up on, which are worthless by construction.
+              Deleting only the markers is the minimal fix. Three properties were verified in isolation, against a
+              synthetic cache rather than by inference: a `failure` marker is deleted; a `success` marker and its
+              entry are left untouched (so the incremental cache is not defeated the way the reverted blanket clean
+              defeated it); and the step is a clean no-op when the cache directory does not exist yet, which is the
+              state of every fresh clone. Separately, removing a real marker by hand made the poisoned entry
+              recompute and succeed, and the duplicate key disappeared.
+
+              NOTE — the *origin* of a second cache key for identical inputs is not established; see the ledger.
+              The plugin also takes over a cache entry that has sat untouched for ten seconds
+              (`STALE BUILD DETECTED`), which is a plausible route to a spurious failure on a slow or interrupted
+              transpile. This step is right either way: a `failure` entry is worthless whatever wrote it.
             -->
             <id>sweep-poisoned-j2cl-cache</id>
             <phase>initialize</phase>
