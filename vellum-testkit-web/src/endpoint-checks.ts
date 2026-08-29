@@ -25,6 +25,12 @@ import { assertEqual, assertThrows, assertTrue, type ContractCheck } from "./con
  * <p>The checks are plain async functions rather than a test framework's cases, for the same reason
  * `contract-checks.ts` is: the fake binding runs under vitest, and the live binding runs under the e2e tier's
  * plain Node runner. One list, two runners, no second copy of the assertions.
+ *
+ * <p><b>What keeps this list honest.</b> `test/endpoint-drift.test.ts` runs each check against a server built to
+ * fail it — a missing verb, an untyped refusal, a base checked before the idempotency token, a streamed commit that
+ * drops its payload, a span keyed on the project, a merge exempt from the base check, a lock that refuses its own
+ * holder, a commit that reaches around one — and asserts *which* check fails and what it says. Without that, a
+ * green run here cannot tell "every implementation is correct" from "every assertion has been weakened".
  */
 
 /** The endpoint verbs a conformant implementation must provide. Optional on the type; required to conform. */

@@ -1827,3 +1827,42 @@ in the working tree — the third instance this session of the same failure mode
 guards do not reach. And the page reports how many checks the contract *holds* alongside how many ran, so a
 shortened list is a failure rather than a shorter green run: a tier that only says "n/n pass" cannot tell you that n
 went down.
+
+### The self-test the build-out was missing
+
+The contract above was built by injecting eight faults by hand, reading which check failed, and reverting. That
+established the checks bite. It also left **nothing in the tree that would say so again** — the injections were
+transient, and the only bindings remaining were the two real ones, both green. A green contract with no self-test
+cannot distinguish "every implementation is correct" from "every assertion has been weakened", and the second is
+what an edit made in good faith silently produces.
+
+`WORKSPACE_CONTRACT` had had that self-test since it was written (`drift.test.ts`, four near-miss engine faults,
+each asserting which check fails and what it says). `ENDPOINT_CONTRACT` now has the same thing one layer down, in
+`endpoint-drift.test.ts`: eight servers, each correct about everything except one guard, and each usually a guard
+that is *present but reachable around* rather than absent. A missing verb; a refusal that is right except for its
+type; the base checked before the idempotency token; a streamed commit that mints a version for operations it
+dropped; a span keyed on the project rather than on its two arguments; a merge exempt from the base check; a lock
+that refuses the client already holding it; and a commit that retries around the lock it just correctly refused.
+
+Every fault is a subclass of `MemoryVellumServer` written through its public surface. That constraint was worth
+keeping: the first two designs needed `private locks` widened to `protected`, which is a production-side change made
+solely to let a test reach inside. The version that survived expresses the lock evasion as a *retry* — catch the
+refusal, notice the base was current, and go around via `commitAs`, which appends with no guard. That is both
+achievable from outside and a more realistic bug than reaching into the lease map would have been.
+
+### Two faults failed the contract without any assertion running
+
+Predicting the failure messages got two of eight wrong, and the way they were wrong is the useful part. The
+base-before-token server and the lock that refuses its holder both make the check fail by **propagating a rejection**
+rather than by tripping an assertion, so the message is the server's, not the contract's. The retry never returns
+for the check to inspect it.
+
+That is the finding rather than a nuisance. A base-first server does not answer the retry wrongly — it *refuses*
+it, and a client that trusts the refusal reconciles and re-applies a commit the server is already holding. The
+assertions were rewritten to pin the error's `name` and the fixture's own message, which says what actually
+happened instead of what was expected to.
+
+The self-test carries its own anti-vacuity, since a drift test is exactly the kind of thing that can rot into
+tautology: iterating an empty or quietly shortened contract would pass, so the both-directions loop asserts a floor
+on the contract's length; and a *renamed* check is already caught, because the fault helper throws when it cannot
+find the name it was given rather than silently testing nothing.
