@@ -2217,3 +2217,66 @@ Both were operator error rather than repository defects, and neither is interest
 recording is the shape: **a build verdict is not a measurement, and "BUILD SUCCESS" is the easiest false green there
 is** — it is what an empty run, a skipped module, and a fully passing suite all print. The tally is the measurement,
 and it has to be read against a known baseline or it cannot tell you that it went to zero.
+
+## The metamodel routes, and what an independently-written encoder buys
+
+The last two entries on the browser client's debt list were `metamodels` and `metamodelContent` — ADR 0008's two
+schema surfaces. `RepositoryGateway.metamodelOf` had returned a project's metamodel *identifier* since that ADR
+landed, so an SPA could name the schema it was editing against and had no way to fetch it, and a metamodel picker
+had nothing to populate from.
+
+Closing them empties `KNOWN_GAPS` for both clients. That is worth stating precisely, because an empty list is
+ambiguous on its face: it now means *every route the server dispatches is reached by both shipped clients or
+recorded in `NOT_APPLICABLE` with a reason*. The four entries the original sweep found were each closed by building
+the verb, binding it in a conformance contract, and deleting the entry — which the test forces, since it asserts
+every recorded gap is still a gap.
+
+### The probe went first, because of what happened last time
+
+Before writing any client code, the routes were exercised against the shipped server dist. That is a direct
+consequence of the `/blobs` finding earlier in this ledger: a route can be dispatched, documented and named by every
+client and still be dead in production, because the server only wires it behind an optional component the launcher
+never supplies. The probe confirmed these are not that shape — they reach `RepositoryService` unconditionally — and
+in the same run captured the exact wire shapes and statuses the checks would be written against, including that an
+unknown project answers **403** rather than 404 (the ACL check runs first, consistent with the sync routes) and that
+uploading someone else's project schema is 403 for ADMINISTER.
+
+It also turned up the fact that made the strongest check possible: the catalog hash is a **plain SHA-256** of the
+content. Verified by computing it locally rather than assumed from the field name.
+
+### Two implementations, or the round trip proves nothing
+
+The contract asserts that arbitrary bytes survive a round trip through the in-memory double. That check is worth
+exactly as much as the independence of the two encoders — if the double called `btoa` like the client does, it would
+pass for *any* pair of mutually inverse functions, including a pair that agreed on a wrong answer, and would say
+nothing at all about the chunking, which is the part that can actually be wrong. So the double implements base64
+from the alphabet, in about fifteen lines. This is the same move as the literal `e3b0c442…` in the blob contract's
+empty-blob check: anchor the agreement to something outside the pair.
+
+The hash check earns its keep the same way. A double returning `hash-0000…` — right shape, wrong function — passes a
+check that merely compares `publish`'s hash to the entry's, because both come from the same double. Comparing
+against the browser's own `sha256Hex` makes it an agreement between Web Crypto and the server's Java digest. That
+fault is in the drift self-test, and it is the one that would otherwise have been easiest to write vacuously.
+
+### A comment that was wrong about the code it described
+
+The chunking test was first written with the explanation that `toBase64`'s chunk size had to be a multiple of three,
+since base64 encodes three bytes to four characters. The test passed. It should not have: 0x8000 is 32768, which is
+not a multiple of three.
+
+The claim was wrong about the implementation, not about base64. `toBase64` chunks only the `String.fromCharCode`
+calls — that is what the chunking is *for*, since spreading a large array overflows the stack — and hands the whole
+assembled string to a single `btoa`, so the grouping never sees a chunk boundary. Rewriting the comment to say that,
+and then breaking the code the way the wrong comment implied was safe (one `btoa` per chunk), fails two tests. The
+comment now describes the property that is actually being pinned.
+
+**A passing test with a wrong explanation is a worse artifact than a failing one.** The next person to touch the
+chunk size would have gone looking for a multiple of three and found the constraint imaginary — or, worse, "fixed"
+the encoder to match the comment.
+
+### Two more instances of a claim nobody had re-derived
+
+`HistoryGateway.history` was documented as newest-first in `docs/vellum-web-sdk-reference.md` and in the client
+README's usage example. The server returns oldest-first. This is the *same* wrong claim already recorded in this
+ledger and already fixed in the source doc comment — the copies in the docs were never swept for, because fixing the
+one that was found felt like fixing the problem. A caller reading `[0]` as "latest" gets the root commit.
