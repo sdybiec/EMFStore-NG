@@ -2280,3 +2280,64 @@ the encoder to match the comment.
 README's usage example. The server returns oldest-first. This is the *same* wrong claim already recorded in this
 ledger and already fixed in the source doc comment — the copies in the docs were never swept for, because fixing the
 one that was found felt like fixing the problem. A caller reading `[0]` as "latest" gets the root commit.
+
+## The realtime contract: a fake shaped to the client it was testing
+
+The last surface without a conformance binding was realtime — the version-event SSE stream and the presence
+WebSocket. It is also the surface where a fake can hide the most, and it did.
+
+The client's own `FakeEventSource` modelled `onopen`, `onmessage`, `onerror`. Those are exactly the three members
+`VersionEventStream` uses, and every realtime unit test was green against it for as long as it had existed. It had
+no `addEventListener` at all — so no test could express a **named** SSE event, so nothing could notice that the
+server's `event: revoked` and `event: expired` frames were reaching nobody.
+
+They were. In the SSE specification a named frame is delivered to listeners registered for that name and *never* to
+`onmessage`, and only `onmessage` was wired. The server spends a separate frame on each of those two states
+precisely so a client can tell them apart — revocation is definitive, expiry means re-authenticate — and the browser
+saw neither. What it saw was the server hanging up, which it read as a transient drop, so it reconnected into a
+refusal and burned its whole backoff schedule against a server that had already said stop, while the app was told
+nothing about why its data had gone cold.
+
+**A double built to match the client cannot report that the client does too little.** That is the sharpest form of
+the rule this ledger already carries about doubles nobody compares to the real thing: this one *was* compared, to
+the client — which is the wrong direction. The new `MemoryRealtimeServer` implements the parts of the platform the
+client does not currently use, and that is why it found this.
+
+### The live binding refused three of my assumptions in a row
+
+Each is recorded where it happened; together they are the argument for binding a contract twice.
+
+1. **The peer snapshot is self-inclusive.** The double excluded a caller from their own peer list, on the reasoning
+   that a hub showing you yourself is obviously wrong. The live server includes you, and self-exclusion is the
+   *app's* job — the example SPA filters the local user before rendering "also here", and the RCP passes its own
+   `me()` down for it. My double was wrong and so was the check. It now pins what is actually load-bearing: every
+   entry names its user, because an app can only filter itself out of a list that says who is in it.
+2. **Which notice arrives is a race inside the server.** The revocation check demanded `revoked` and got `expired`,
+   for a revocation that had definitely happened: the server picks by *how it noticed* — an active hook sets a flag,
+   a throttled re-authorization finds the grant gone — and either can win. Pinning one pinned a mechanism. The check
+   now accepts either, because what an app depends on is being told at all, which is the thing that was broken.
+3. **A connection cannot open on a microtask.** The double announced `open` before the consumer had attached its
+   handlers, because `Realtime.openVersionEvents` awaits a ticket mint first. Every check failed. A real
+   `EventSource` is never that eager — and the fake's *shorter* latency is what exposed it, where a live binding
+   would have made the same race intermittent.
+
+### Two harness findings, and a check that measured its own runner
+
+The tier's presence checks all failed with the socket stuck in "connecting", no error. The shared harness proxies
+HTTP and silently drops WebSocket upgrades — `http.createServer` fires `upgrade` rather than `request` — so from the
+browser it is indistinguishable from a server with presence switched off. Teaching the proxy to relay upgrades got
+the handshake through from a Node client and still not from Chromium. Serving the page from the server itself
+(`VELLUM_UI_DIR`) removes the proxy from the path, which is how the two-user presence exercise has always worked and
+why it never hit this.
+
+Separately, the first run of the contract reported every check as "timed out in 5000ms" with none of the checks'
+own messages. The deadline inside `waitFor` was 5000ms and vitest's per-test timeout is 5000ms; the runner won, and
+killed each test before its assertion could say what had never arrived. **A check whose deadline meets its runner's
+reports the runner's opinion, not its own.** The deadline is now well under it.
+
+### The rule
+
+**A double is only evidence about a client if it was built from the protocol, not from the client.** Every fake in
+this repository is now suspect in the same specific way: not "does it behave correctly" but "does it implement
+anything the client does not already call". The ones that do not cannot fail the client for omission — only for
+commission — and omission is the defect that has cost this project the most.
