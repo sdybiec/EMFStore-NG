@@ -2200,3 +2200,20 @@ broken route, and the only thing that separated the two was probing the route di
 it. This is the same shape as the earlier entry about a check failing because it asked the wrong question — the
 difference is that here the wrong question was asked by production code, not by a test, so believing the first
 reading would have meant "fixing" a server that was correct.
+
+### A green build that ran nothing, caught by the same arithmetic as always
+
+Verifying this change, the Tycho tier was invoked as `mvn -f repository-rcp/pom.xml verify`. It printed
+**BUILD SUCCESS** in 0.129 seconds. Every module in that build sits behind a `tycho` profile, so the run built the
+parent pom and nothing else — no bundles, no products, no UI tests, and not the `require-fresh-vellum-jars` guard.
+
+Nothing in the output said so. The only thing that caught it was the standing habit of deriving the tally two ways
+before reporting it: 0 test classes and 0 tests, against a tier whose baseline is 76 across 39. A second attempt
+with the profile got as far as the UI tests and failed at process exit code 13 — SWT with no display, because the
+documented invocation is `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` and I had dropped the front of
+it.
+
+Both were operator error rather than repository defects, and neither is interesting on its own. What is worth
+recording is the shape: **a build verdict is not a measurement, and "BUILD SUCCESS" is the easiest false green there
+is** — it is what an empty run, a skipped module, and a fully passing suite all print. The tally is the measurement,
+and it has to be read against a known baseline or it cannot tell you that it went to zero.
