@@ -82,7 +82,7 @@ token before an update could double-apply a non-idempotent edit. This is the Sve
 
 ```bash
 npm install
-npm run typecheck   # tsc --noEmit (strict)
+npm run typecheck   # tsc -p tsconfig.check.json — src *and* test (vitest does not typecheck)
 npm test            # vitest — subscribes to the stores against the real client with fake SSE/WebSocket + scripted fetch
 npm run build       # tsc → dist/
 ```

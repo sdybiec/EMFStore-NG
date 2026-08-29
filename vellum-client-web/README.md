@@ -320,7 +320,7 @@ const snapshot = await store.readSnapshot(slot);         // null if never checke
 
 ```bash
 npm install
-npm run typecheck   # tsc --noEmit (strict)
+npm run typecheck   # tsc -p tsconfig.check.json — src *and* test (vitest does not typecheck)
 npm test            # vitest run
 npm run build       # emit dist/ (ESM + .d.ts)
 ```

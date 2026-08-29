@@ -585,7 +585,7 @@ const { projects } = useProjects(useVellumClient());
 | `useProjects(client)` | `{ projects, loading, error, reload }` |
 | `useVersionEvents(client, projectId, onEvent?)` | `{ event, status }` — the auto-update trigger |
 | `usePresence(client, projectId)` | `{ peers, status, announce }` — the "also here" list |
-| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` — the offline `WorkspaceFacade` binding; `facade` is reactive (a ref/getter), so the refs reset + reload when it changes |
+| `useWorkspace(facade)` | `{ project, pending, hasPending, baseVersion, busy, error, edit, update, commit, commitWithRebase, sync, refresh }` — the offline `WorkspaceFacade` binding; `facade` is reactive (a ref/getter), so the refs reset + reload when it changes — hold it in a `shallowRef`, since `ref`'s deep unwrapping strips the facade's private fields and the result no longer typechecks as one |
 
 `provideVellumClient` / `useVellumClient` pass the client through Vue's provide/inject; the composables also take the
 client explicitly, so that is a convenience.

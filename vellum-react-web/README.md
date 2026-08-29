@@ -73,7 +73,7 @@ before an update could double-apply a non-idempotent edit.
 
 ```bash
 npm install       # symlinks ../vellum-client-web via the file: dependency (build it first)
-npm run typecheck # tsc --noEmit (strict, react-jsx)
+npm run typecheck   # tsc -p tsconfig.check.json — src *and* test (vitest does not typecheck)
 npm test          # vitest (jsdom) + @testing-library/react
 npm run build     # emit dist/ (ESM + .d.ts)
 ```

@@ -77,7 +77,10 @@ requirement.
 `useWorkspace` binds the **offline engine** (a `WorkspaceFacade`, running in a Web Worker) to Vue refs — the working
 reads plus the SDK edit verbs, each of which runs the facade call and then re-reads the working state so the refs
 update. `facade` is reactive (a ref/getter), so the refs reset and reload when it changes (e.g. null → an opened
-facade). It does not open the workspace (the app calls `facade.open()` / `checkout()`); a null facade holds an inert
+facade) — hold it in a **`shallowRef`**, not a `ref`: `WorkspaceFacade` keeps its transport and registry
+context in private fields, and `ref`'s deep unwrapping walks the class into a structural type without them,
+which no longer typechecks as a `WorkspaceFacade`. `shallowRef` is also the right choice on its own terms,
+since a worker handle is not something to deep-proxy. It does not open the workspace (the app calls `facade.open()` / `checkout()`); a null facade holds an inert
 binding whose verbs reject. Wire auto-update by calling `refresh` (or `update`) from a `useVersionEvents` handler.
 Prefer `commitWithRebase` over `sync` to push — it commits first, so a lost-ack retry de-duplicates via the idempotency
 token before an update could double-apply a non-idempotent edit. With this, the offline-editing binding is at parity
@@ -87,7 +90,7 @@ across `@vellum/react`, `@vellum/svelte`, and `@vellum/vue`.
 
 ```bash
 npm install
-npm run typecheck   # tsc --noEmit (strict)
+npm run typecheck   # tsc -p tsconfig.check.json — src *and* test (vitest does not typecheck)
 npm test            # vitest — runs each composable in an effectScope against the real client with fake SSE/WebSocket
 npm run build       # tsc → dist/
 ```
