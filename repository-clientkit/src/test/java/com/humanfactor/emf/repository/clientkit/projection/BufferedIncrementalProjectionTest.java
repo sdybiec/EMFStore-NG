@@ -124,6 +124,42 @@ class BufferedIncrementalProjectionTest {
         return projection;
     }
 
+    /**
+     * {@code awaitSettled} must not report settled while a span it accepted is still unfolded.
+     *
+     * <p>It used to. The idle test was "queue empty and not folding", and {@code drain()} removes the span from
+     * the queue before it can set the folding flag — so a check landing in that window saw an empty queue, no
+     * fold in progress, and returned true with the span dequeued and unapplied. The caller then read a projection
+     * missing the very span it had just supplied.
+     *
+     * <p>This is a loop rather than a scripted interleaving because the window contains no user code to hold open
+     * — it is two instructions in another thread. Twenty thousand rounds hit it in about a third of a second on
+     * the original; the assertion names the round so a regression reports how quickly it reappeared. The fix
+     * counts spans from before they enter the queue until after both folds return, which no window can straddle.
+     *
+     * <p>The symptom this cost a reactor run to recognise: the conformance contract failed with expected and
+     * actual printing <em>identically</em>, because the projection it compared was still being folded and had
+     * caught up by the time the failure message was rendered.
+     */
+    @Test
+    void awaitSettledDoesNotReportSettledWhileASpanIsStillUnfolded() throws Exception {
+        BufferedIncrementalProjection<Box> p = pair();
+
+        String previous = "v1-value";
+        for (int round = 2; round <= 20_000; round++) {
+            String next = "v" + round + "-value";
+            List<AbstractOperation> span = rename(previous, next);
+            applyToReplica(span);
+            p.onAdvanced(VersionId.of("v" + round), span);
+
+            assertTrue(p.awaitSettled(PATIENCE), "never settled at round " + round);
+            assertEquals(next, p.projection().value,
+                    "awaitSettled returned before the fold landed, at round " + round);
+            assertEquals(0, p.stats().pending(), "settled, so nothing may still be in flight");
+            previous = next;
+        }
+    }
+
     /** One advance, one swap, and the span folded into <b>both</b> buffers rather than one. */
     @Test
     void everySpanReachesBothBuffers() throws Exception {

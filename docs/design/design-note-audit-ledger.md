@@ -1565,3 +1565,47 @@ only thing that distinguishes the two. Here it turned a claim I had already made
 check would have caught `history` — into a correction, plus a second finding about the package's shape that
 nothing else had surfaced.
 
+## The assertion whose expected and actual printed the same
+
+A reactor run failed once in `BufferedIncrementalProjectionConformanceTest`, at the first of forty spans, with
+expected and actual rendering **character-for-character identical**. It passed on re-run and 3/3 in isolation.
+
+That identity is the whole diagnosis, and it is worth naming as a signal: **an assertion whose two sides print
+the same has compared a value that changed between the comparison and the message.** Nothing about equality is
+wrong; the object is live. It converts "flaky test" into "something is still writing to this", which is a much
+smaller thing to look for.
+
+**What it was.** `BufferedIncrementalProjection` runs an applier thread, and `awaitSettled` is the hook the
+conformance contract uses to wait for asynchronous publication before it reads. Its idle test was
+`queue.isEmpty() && !folding`, and the applier's loop is:
+
+```java
+next = queue.poll(50, MILLISECONDS);   // the span leaves the queue here
+...
+folding = true;                        // and the flag is set here
+```
+
+Between those two statements the queue is empty and nothing is folding, while a span sits dequeued and
+unapplied. A check landing there returned `true` having waited for nothing, and the caller read a projection
+missing the span it had just supplied. The window is two instructions in another thread, which is why it
+surfaced roughly once per full reactor run and never in isolation.
+
+The counter now runs from before a span enters the queue until after both folds return, which no window can
+straddle. `Stats.pending()` was fixed by the same change: it reported `queue.size()`, while its javadoc promises
+"spans queued and not yet applied to both buffers" — the in-flight span was missing from the number the class
+tells operators to alarm on.
+
+**Not the accessor.** The contract reads through the bare `projection()`, which the class documents as "safe only
+inside `read()`", and that was the first suspicion. It was wrong: `read()` protects against a *torn* buffer
+mid-fold, not against one that has not been folded yet. Had the contract used it, the assertion would have failed
+identically. The settle-then-read design is sound; only `awaitSettled` failed to honour it.
+
+**Verification.** The window holds no user code, so the regression test is a loop rather than a scripted
+interleaving: 20 000 rounds of advance → `awaitSettled` → read. It fails at round 48 against the old condition
+and passes against the new one, and the conformance test that surfaced it now passes 5/5 plus both modules.
+
+**The method note.** This was found only because a full-reactor run was watched rather than re-run. A single
+intermittent failure in a suite of 2 497 is the easiest thing in this repository to dismiss, and dismissing it
+would have left a public method whose javadoc — "waits, bounded, until every queued span has been folded into
+both buffers" — was false under load.
+

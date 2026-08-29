@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
@@ -87,9 +88,19 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
     private final Thread applier;
     private volatile boolean running = true;
 
-    /** Signalled when the queue drains and no fold is in flight. */
+    /** Signalled when no span is in flight — see {@link #inFlight} for why the queue alone cannot say that. */
     private final Object idle = new Object();
-    private volatile boolean folding;
+
+    /**
+     * Spans accepted and not yet folded into <b>both</b> buffers.
+     *
+     * <p>Incremented before the span becomes visible in {@link #queue} and decremented only after
+     * {@link #applyInLockstep} returns, so it is never an under-count. The queue on its own cannot answer this:
+     * {@code poll()} removes the span before the applier can mark itself busy, and a "queue empty and not folding"
+     * test taken in that window reports settled while a span sits dequeued and unfolded. {@link #awaitSettled}
+     * returned true there, and its caller then read a projection missing the span it had just supplied.
+     */
+    private final AtomicInteger inFlight = new AtomicInteger();
 
     private final AtomicLong swaps = new AtomicLong();
     private final AtomicLong foldsApplied = new AtomicLong();
@@ -168,6 +179,8 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
     public void onAdvanced(VersionId head, List<AbstractOperation> span) {
         Objects.requireNonNull(head, "head");
         Objects.requireNonNull(span, "span");
+        // Count first, publish second: the reverse order reopens the window this counter exists to close.
+        inFlight.incrementAndGet();
         queue.add(new Pending(head, List.copyOf(span)));
     }
 
@@ -196,7 +209,7 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
     public boolean awaitSettled(Duration timeout) throws InterruptedException {
         long deadline = System.nanoTime() + timeout.toNanos();
         synchronized (idle) {
-            while (!queue.isEmpty() || folding) {
+            while (inFlight.get() > 0) {
                 long remainingNanos = deadline - System.nanoTime();
                 if (remainingNanos <= 0) {
                     return false;
@@ -209,7 +222,7 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
 
     /** Counters. {@link Stats#pending()} is the one to alarm on — see the ceiling note in the class javadoc. */
     public Stats stats() {
-        return new Stats(swaps.get(), foldsApplied.get(), reads.get(), queue.size());
+        return new Stats(swaps.get(), foldsApplied.get(), reads.get(), inFlight.get());
     }
 
     /**
@@ -231,7 +244,7 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
 
     @Override
     public String toString() {
-        return "BufferedIncrementalProjection[serving " + version() + ", " + queue.size() + " pending]";
+        return "BufferedIncrementalProjection[serving " + version() + ", " + inFlight.get() + " pending]";
     }
 
     // ---- the applier ------------------------------------------------------------------------------------------
@@ -249,15 +262,15 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
                 signalIfIdle();
                 continue;
             }
-            folding = true;
             try {
                 applyInLockstep(next);
             } catch (RuntimeException foldFailed) {
                 // A fold that throws leaves this buffer behind its partner, which the lockstep invariant cannot
                 // repair — the pair is now unusable and verify() is what will say so. Keep the thread alive so the
-                // queue does not silently stop draining.
+                // queue does not silently stop draining. The span still stops being in flight: it will not be
+                // retried, and leaving it counted would hang every awaitSettled after it.
             } finally {
-                folding = false;
+                inFlight.decrementAndGet();
                 signalIfIdle();
             }
         }
@@ -288,7 +301,7 @@ public final class BufferedIncrementalProjection<T> implements ProjectionCache<T
     }
 
     private void signalIfIdle() {
-        if (queue.isEmpty() && !folding) {
+        if (inFlight.get() == 0) {
             synchronized (idle) {
                 idle.notifyAll();
             }
