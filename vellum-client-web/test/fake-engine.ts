@@ -7,7 +7,15 @@ import type { MergeCoreBundle, WorkspaceSession } from "../src/runtime/engine.js
  * Shared by the runtime tests that pin store/transport orchestration.
  */
 export class FakeBundle implements MergeCoreBundle {
-  mergeJson(): string {
+  /**
+   * The four arguments the real `mergeJson` takes, even though this stub ignores them.
+   *
+   * It was declared zero-arg — which `implements MergeCoreBundle` should have rejected, and did not, because no
+   * test file in this package was typechecked until now. The cost was not theoretical: `RebasingBundle` in
+   * `branch-merge.test.ts` overrides this with the *real* four-argument signature, and a subclass cannot widen a
+   * parameter list its base narrowed. The override was silently incompatible with its own base class.
+   */
+  mergeJson(_baseJson: string, _localJson: string, _incomingJson: string, _policy: string): string {
     return "{}";
   }
   maxSeverity(a: string, b: string): string {

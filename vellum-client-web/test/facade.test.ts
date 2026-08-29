@@ -287,7 +287,9 @@ describe("WorkspaceFacade", () => {
     it("workspaceUsage omits the estimate when none is available", async () => {
       const store = new MemoryWorkspaceStore();
       const registry = new WorkspaceRegistry(store);
-      const report = await workspaceUsage(registry, store, { estimate: undefined });
+      // `{}`, not `{ estimate: undefined }`: under `exactOptionalPropertyTypes` an explicit `undefined` is not the
+      // same as an absent key, and "none injected" is what this test means.
+      const report = await workspaceUsage(registry, store, {});
       // no ambient navigator.storage in the test env, and none injected → estimate omitted
       expect(report).not.toHaveProperty("estimate");
       expect(report.projectCount).toBe(0);

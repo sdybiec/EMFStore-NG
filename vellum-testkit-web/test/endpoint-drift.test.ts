@@ -21,20 +21,6 @@ import { MemoryVellumServer } from "../src/memory-server.js";
  * visibility was widened to make the test possible.
  */
 
-const BASE = {
-  elements: [
-    {
-      id: "book",
-      type: "Book",
-      attributes: { title: { k: "s", v: "orig" }, pages: { k: "i", v: 100 } },
-      references: {},
-      maps: {},
-      featureMaps: {},
-      multiAttributes: {},
-    },
-  ],
-};
-
 let projects = 0;
 
 /**

@@ -11,7 +11,8 @@
   },
   "include": [
     "src",
-    "cookbook"
+    "cookbook",
+    "test"
   ],
-  "//3": "Scoped to src + cookbook, not test/. The test suites use deliberately partial fakes (a WorkspaceSession with the three methods a case needs) and padding them out to satisfy the interface would be churn for no reader's benefit. The cookbook is different: it is quoted into a document that calls it compiled."
+  "//3": "test/ was excluded here on the grounds that its fakes are deliberately partial and completing them would be churn for no reader's benefit. That reasoning was wrong in a specific way: the fakes were not merely partial, they were declared `implements EventSource` / `implements WebSocket` and then handed over through `as unknown as`, so the declaration was never enforced. Neither fake had addEventListener, so no test could express a named SSE event, so nothing noticed that the server's `revoked` and `expired` frames reached no listener in the client at all. Completing the fakes cost about six method bodies; not completing them cost a shipped defect. test/ is checked from here on."
 }

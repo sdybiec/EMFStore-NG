@@ -5,6 +5,9 @@ import { VersionEventStream, type VersionEvent } from "../src/realtime/events.js
 import { PresenceSession, type Peer } from "../src/realtime/presence.js";
 import { backoffDelay, exhausted, type Scheduler } from "../src/realtime/reconnect.js";
 import { mockFetch } from "./support.js";
+// Shared, compiler-checked stand-ins. They live in one module now because the per-file copies they
+// replace each modelled only the members the client already called — see channels.ts for what that cost.
+import { FakeEventSource, FakeWebSocket } from "./channels.js";
 
 const BASE = "https://vellum.example";
 
@@ -29,89 +32,14 @@ class ManualScheduler implements Scheduler {
   }
 }
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  closed = false;
-  /**
-   * Named-event listeners. Present because `VersionEventStream` registers for the server's `revoked` / `expired`
-   * frames, which the SSE spec delivers here and never to `onmessage` — this fake had none, so the client could not
-   * have read those frames even if it had tried, and for a long time it did not. A double shaped to the members a
-   * client already uses cannot report that the client uses too few.
-   */
-  readonly listeners = new Map<string, Set<(event: unknown) => void>>();
-  constructor(readonly url: string) {
-    FakeEventSource.instances.push(this);
-  }
-  addEventListener(type: string, handler: (event: unknown) => void): void {
-    let held = this.listeners.get(type);
-    if (!held) this.listeners.set(type, (held = new Set()));
-    held.add(handler);
-  }
-
-  removeEventListener(type: string, handler: (event: unknown) => void): void {
-    this.listeners.get(type)?.delete(handler);
-  }
-
-  /** Delivers a **named** frame, which reaches only its own listeners — never `onmessage`. */
-  emitNamed(type: string, data: string): void {
-    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
-  }
-
-  close(): void {
-    this.closed = true;
-  }
-  open(): void {
-    this.onopen?.({});
-  }
-  emit(data: string): void {
-    this.onmessage?.({ data });
-  }
-  fail(): void {
-    this.onerror?.({});
-  }
-}
-
-class FakeWebSocket {
-  static instances: FakeWebSocket[] = [];
-  readyState = 0; // CONNECTING until open
-  sent: string[] = [];
-  closed = false;
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  onclose: ((event: unknown) => void) | null = null;
-  constructor(readonly url: string) {
-    FakeWebSocket.instances.push(this);
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.closed = true;
-    this.readyState = 3;
-  }
-  open(): void {
-    this.readyState = 1; // OPEN
-    this.onopen?.({});
-  }
-  emit(data: string): void {
-    this.onmessage?.({ data });
-  }
-  fail(): void {
-    this.onerror?.({});
-  }
-}
 
 function realtime(kind: "es" | "ws"): Realtime {
   let n = 0;
   const mf = mockFetch(() => ({ json: { ticket: `tkt-${n++}`, expiresInSeconds: 60 } }));
   const transport = new VellumTransport({ baseUrl: BASE, fetch: mf.fetch });
   return kind === "es"
-    ? new Realtime(transport, { eventSourceFactory: (url) => new FakeEventSource(url) as unknown as EventSource })
-    : new Realtime(transport, { webSocketFactory: (url) => new FakeWebSocket(url) as unknown as WebSocket });
+    ? new Realtime(transport, { eventSourceFactory: (url) => new FakeEventSource(url) })
+    : new Realtime(transport, { webSocketFactory: (url) => new FakeWebSocket(url) });
 }
 
 beforeEach(() => {

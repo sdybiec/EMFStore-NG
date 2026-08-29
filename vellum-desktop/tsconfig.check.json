@@ -1,0 +1,15 @@
+{
+  "//": "Typecheck-only config: the same compiler settings as the build, widened to the code the build does not emit. vitest runs test/ through esbuild, which strips types without checking them, so a test file is only ever typechecked if a tsconfig names it \u2014 and until this file existed, none did. The first run found real errors in every package it was pointed at.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src",
+    "test"
+  ]
+}

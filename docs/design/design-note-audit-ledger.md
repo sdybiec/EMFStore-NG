@@ -2341,3 +2341,54 @@ reports the runner's opinion, not its own.** The deadline is now well under it.
 this repository is now suspect in the same specific way: not "does it behave correctly" but "does it implement
 anything the client does not already call". The ones that do not cannot fail the client for omission — only for
 commission — and omission is the defect that has cost this project the most.
+
+## Acting on that rule, and finding the check that had never run
+
+The rule above — a double is only evidence if it was built from the protocol — is testable rather than merely
+advisory, because TypeScript's DOM library *is* the protocol, written outside this repository. Declaring a fake
+`implements EventSource` makes that library the judge of whether the double is a complete stand-in, including for
+members nobody here thought of. So each hand-rolled fake was rewritten to extend the real `EventTarget` and declare
+what it stands for, and every `as unknown as EventSource` cast was deleted, a cast being precisely the instruction
+to skip that judgement.
+
+Then the guards were falsified, and they did not fire.
+
+**No test file in any browser package had ever been typechecked.** Every `tsconfig.json` in the monorepo read
+`"include": ["src"]`, and vitest runs test files through esbuild, which strips types without checking them. So the
+`implements` clauses just added were inert, and so was every type error that had ever been written in a browser
+test. The five "typechecks clean" reported while this tier was being built were accurate about what those commands
+ran — `src/` — and were described as the packages' typechecks, which was more than they were.
+
+Pointing a config at `test/` for the first time found real errors in every package it was aimed at: 14 in
+`vellum-client-web`, 12 in `vellum-react-web`, 4 in `vellum-vue-web`, 3 in `vellum-testkit-web`, 2 in
+`vellum-desktop`, 1 in `vellum-svelte-web`. Two are worth naming, because they are findings and not tidying:
+
+- **`ref<WorkspaceFacade | null>(null)` does not typecheck as an argument to `useWorkspace`.** The facade keeps its
+  transport and registry context in `private readonly` fields; Vue's `UnwrapRef` walks the class into a structural
+  type with the private members gone, which is then not a `WorkspaceFacade`. The reactive-facade path is documented
+  and was covered by a passing test — a test that could not have reported this, because it was never compiled. The
+  answer is `shallowRef`, which is also what it should have been regardless: nobody wants a worker handle
+  deep-proxied.
+- **Two desktop tests said `{ ...CONFIG, port: undefined }` and meant "no port configured".** Under
+  `exactOptionalPropertyTypes` those are different types, and at runtime they are different objects: one has the
+  key. The tests passed because the code under test happened to check the value rather than the key.
+
+### The excluded directory had a written rationale, and it was wrong
+
+`vellum-client-web` was the one package that had confronted this. Its `tsconfig.check.json` existed *because*
+vitest does not typecheck — it was added when a real type error was found sitting in a cookbook recipe quoted into
+the docs as compiled source — and it deliberately scoped itself to `src` and `cookbook`, with a note explaining
+why: the test fakes are partial on purpose, and completing them "would be churn for no reader's benefit".
+
+The premise was true and the conclusion did not follow. The fakes were not merely partial; they were *declared* to
+implement platform interfaces and then cast past that declaration. Completing them cost about six method bodies.
+Not completing them cost the `revoked`/`expired` defect in the paragraphs above. A deliberate exclusion with a
+recorded reason is better than an accidental one, and it is still the same blind spot — the note is the artifact
+that made it findable, so it has been rewritten in place rather than deleted.
+
+### The rule
+
+**"It compiles" is a claim about a file list.** Before repeating a green typecheck, name what was in the include —
+and then break something inside it on purpose and watch the check go red. Every one of the six package typechecks
+here was falsified that way before this entry was written; the same discipline this repository already applies to
+contracts applies to the compiler, which is just another check that can be pointed at nothing.

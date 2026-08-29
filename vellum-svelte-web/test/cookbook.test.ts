@@ -46,7 +46,7 @@ describe("cookbook · Svelte", () => {
     await vi_waitFor(() => views.includes("1 unsynced edits"));
 
     await push();
-    await vi_waitFor(() => views.at(-1) === "All changes pushed");
+    await vi_waitFor(() => views[views.length - 1] === "All changes pushed");
 
     stop();
     const seen = views.length;

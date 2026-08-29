@@ -93,6 +93,44 @@ class FakeWorkspaceSession implements WorkspaceSession {
   hasPending(): boolean {
     return this.pendingOps.length > 0;
   }
+  /**
+   * The six members this "faithful stand-in" was missing.
+   *
+   * The class has declared `implements WorkspaceSession` since it was written, and the doc comment above claims it
+   * honours the contract — but no test file in this package was ever typechecked (`tsconfig.json` includes only
+   * `src`, and vitest strips types with esbuild rather than checking them), so the declaration asserted nothing.
+   * A stand-in missing `conflicts` and `resolve` cannot fail code that never calls them, and cannot notice code
+   * that should.
+   */
+  previewIncoming(incomingJson: string, policy: string): string {
+    this.recorded.push(`previewIncoming:${policy}`);
+    return JSON.stringify({ status: "CLEAN", decisionCount: 0, incoming: JSON.parse(incomingJson) });
+  }
+
+  conflicts(): string {
+    this.recorded.push("conflicts");
+    return JSON.stringify({ clusters: [] });
+  }
+
+  resolve(policy: string): string {
+    this.recorded.push(`resolve:${policy}`);
+    return JSON.stringify({ status: "MERGED", decisionCount: 0 });
+  }
+
+  baseProject(): string {
+    return JSON.stringify(this.base);
+  }
+
+  changePackageJson(author: string, message: string): string {
+    return JSON.stringify({ operations: this.pendingOps, logMessage: { author, timestamp: null, message } });
+  }
+
+  markCommitted(newVersion: string): void {
+    this.recorded.push(`markCommitted:${newVersion}`);
+    this.pendingOps = [];
+    this.version = newVersion;
+  }
+
   revert(): void {
     this.pendingOps = [];
   }
@@ -218,6 +256,11 @@ describe("write-lock discipline for the transpiled engine", () => {
     const bundle: MergeCoreBundle = {
       mergeJson: () => JSON.stringify({ status: "MERGED", decisionCount: 0, mergedProject: {}, mergedPending: [] }),
       maxSeverity: (a, b) => (a >= b ? a : b),
+      // This test only exercises merging, but a `MergeCoreBundle` opens sessions too, and a literal that omits the
+      // verb is not one — a distinction the compiler makes only now that these files are typechecked at all.
+      openSession: () => {
+        throw new Error("this bundle is for the merge path; no test here opens a session");
+      },
     };
     // Wrap merge so we can observe interleaving through the lock.
     const observed = {

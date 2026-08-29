@@ -1,7 +1,7 @@
 {
   "name": "@vellum/vue",
   "version": "0.1.0",
-  "description": "Thin Vue bindings for the Vellum browser client (ADR 0015 phase 4) — composables over the framework-neutral @vellum/client.",
+  "description": "Thin Vue bindings for the Vellum browser client (ADR 0015 phase 4) \u2014 composables over the framework-neutral @vellum/client.",
   "type": "module",
   "license": "UNLICENSED",
   "sideEffects": false,
@@ -20,7 +20,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run"
   },
   "peerDependencies": {

@@ -7,84 +7,163 @@ import type { WorkspaceFacade } from "@vellum/client";
 
 const BASE = "https://vellum.example";
 
-class FakeEventSource {
+/**
+ * A fake `EventSource` — `implements EventSource`, built on the real `EventTarget`.
+ *
+ * The version this replaces modelled exactly the members the hook's stream happened to call and was handed over
+ * through `as unknown as EventSource`, a cast that erases every check the compiler could make. What it erased was
+ * the one that mattered: no `addEventListener`, so no test here could express a **named** SSE event, and the
+ * server's `revoked` / `expired` frames reaching nobody was invisible. TypeScript's DOM library is written outside
+ * this repository, so `implements` lets it require members nobody here thought of.
+ */
+class FakeEventSource extends EventTarget implements EventSource {
+  readonly CONNECTING = 0 as const;
+  readonly OPEN = 1 as const;
+  readonly CLOSED = 2 as const;
+  readonly withCredentials = false;
+  readyState: number = 0;
+
+  // `EventSource` narrows these past `EventTarget`, so a subclass restates them and delegates straight through.
+  override addEventListener<K extends keyof EventSourceEventMap>(type: K,
+    listener: (this: EventSource, ev: EventSourceEventMap[K]) => unknown,
+    options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: (this: EventSource, event: MessageEvent) => unknown,
+    options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: unknown, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener as EventListenerOrEventListenerObject, options);
+  }
+
+  override removeEventListener<K extends keyof EventSourceEventMap>(type: K,
+    listener: (this: EventSource, ev: EventSourceEventMap[K]) => unknown,
+    options?: boolean | EventListenerOptions): void;
+  override removeEventListener(type: string, listener: (this: EventSource, event: MessageEvent) => unknown,
+    options?: boolean | EventListenerOptions): void;
+  override removeEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions): void;
+  override removeEventListener(type: string, listener: unknown, options?: boolean | EventListenerOptions): void {
+    super.removeEventListener(type, listener as EventListenerOrEventListenerObject, options);
+  }
+
   static instances: FakeEventSource[] = [];
-  onopen: ((e: unknown) => void) | null = null;
-  onmessage: ((e: { data: unknown }) => void) | null = null;
-  onerror: ((e: unknown) => void) | null = null;
+  onopen: ((this: EventSource, ev: Event) => unknown) | null = null;
+  onmessage: ((this: EventSource, ev: MessageEvent) => unknown) | null = null;
+  onerror: ((this: EventSource, ev: Event) => unknown) | null = null;
   closed = false;
-  /**
-   * Named-event listeners. `VersionEventStream` registers for the server's `revoked` / `expired` frames, which the
-   * SSE spec delivers here and never to `onmessage`. This fake had none — and a fake missing a member the client
-   * calls does not fail loudly; the call throws inside the connect path, is caught as a connection error, and
-   * shows up as an unexplained extra reconnect.
-   */
-  readonly listeners = new Map<string, Set<(event: unknown) => void>>();
   constructor(readonly url: string) {
+    super();
     FakeEventSource.instances.push(this);
   }
-  addEventListener(type: string, handler: (event: unknown) => void): void {
-    let held = this.listeners.get(type);
-    if (!held) this.listeners.set(type, (held = new Set()));
-    held.add(handler);
-  }
-
-  removeEventListener(type: string, handler: (event: unknown) => void): void {
-    this.listeners.get(type)?.delete(handler);
-  }
-
-  /** Delivers a **named** frame, which reaches only its own listeners — never `onmessage`. */
+  /** A **named** frame. Reaches only listeners registered for it, because `EventTarget` says so — not this class. */
   emitNamed(type: string, data: string): void {
-    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
+    this.dispatchEvent(new MessageEvent(type, { data }));
   }
 
   close(): void {
     this.closed = true;
+    this.readyState = this.CLOSED;
   }
+
   emit(data: string): void {
-    this.onmessage?.({ data });
+    const event = new MessageEvent("message", { data });
+    this.onmessage?.call(this as EventSource, event);
+    this.dispatchEvent(event);
   }
 }
 
-class FakeWebSocket {
+/**
+ * A fake `WebSocket` — `implements WebSocket`, built on the real `EventTarget`, for the same reason as the
+ * `EventSource` above. The version this replaces carried a hand-written listener map and reached the hook through
+ * `as unknown as WebSocket`; the map was written by the same hand as the code it was testing, so it could only
+ * agree with itself about what "a named frame" means.
+ */
+class FakeWebSocket extends EventTarget implements WebSocket {
   static instances: FakeWebSocket[] = [];
+
+  readonly CONNECTING = 0 as const;
+  readonly OPEN = 1 as const;
+  readonly CLOSING = 2 as const;
+  readonly CLOSED = 3 as const;
+  readonly extensions = "";
+  readonly protocol = "";
+  readonly bufferedAmount = 0;
+  binaryType: BinaryType = "blob";
   readyState = 1;
   sent: string[] = [];
   closed = false;
-  onopen: ((e: unknown) => void) | null = null;
-  onmessage: ((e: { data: unknown }) => void) | null = null;
-  onerror: ((e: unknown) => void) | null = null;
-  onclose: ((e: unknown) => void) | null = null;
+
+  onopen: ((this: WebSocket, ev: Event) => unknown) | null = null;
+  onmessage: ((this: WebSocket, ev: MessageEvent) => unknown) | null = null;
+  onerror: ((this: WebSocket, ev: Event) => unknown) | null = null;
+  onclose: ((this: WebSocket, ev: CloseEvent) => unknown) | null = null;
+
   constructor(readonly url: string) {
+    super();
     FakeWebSocket.instances.push(this);
   }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  addEventListener(type: string, handler: (event: unknown) => void): void {
-    let held = this.listeners.get(type);
-    if (!held) this.listeners.set(type, (held = new Set()));
-    held.add(handler);
+
+  override addEventListener<K extends keyof WebSocketEventMap>(type: K,
+    listener: (this: WebSocket, ev: WebSocketEventMap[K]) => unknown,
+    options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: unknown, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener as EventListenerOrEventListenerObject, options);
   }
 
-  removeEventListener(type: string, handler: (event: unknown) => void): void {
-    this.listeners.get(type)?.delete(handler);
+  override removeEventListener<K extends keyof WebSocketEventMap>(type: K,
+    listener: (this: WebSocket, ev: WebSocketEventMap[K]) => unknown,
+    options?: boolean | EventListenerOptions): void;
+  override removeEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions): void;
+  override removeEventListener(type: string, listener: unknown, options?: boolean | EventListenerOptions): void {
+    super.removeEventListener(type, listener as EventListenerOrEventListenerObject, options);
+  }
+
+  send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
+    if (typeof data === "string") this.sent.push(data);
   }
 
   /** Delivers a **named** frame, which reaches only its own listeners — never `onmessage`. */
   emitNamed(type: string, data: string): void {
-    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
+    this.dispatchEvent(new MessageEvent(type, { data }));
   }
 
-  close(): void {
+  /** Idempotent, as the platform's is: closing a closed socket does nothing and fires nothing. */
+  close(code?: number, reason?: string): void {
+    if (this.readyState === this.CLOSED) return;
     this.closed = true;
+    this.readyState = this.CLOSED;
+    const event = closeEvent(code ?? 1000, reason ?? "");
+    this.onclose?.call(this as WebSocket, event);
+    this.dispatchEvent(event);
   }
+
   open(): void {
-    this.onopen?.({});
+    this.readyState = this.OPEN;
+    const event = new Event("open");
+    this.onopen?.call(this as WebSocket, event);
+    this.dispatchEvent(event);
   }
+
   emit(data: string): void {
-    this.onmessage?.({ data });
+    const event = new MessageEvent("message", { data });
+    this.onmessage?.call(this as WebSocket, event);
+    this.dispatchEvent(event);
   }
+}
+
+/**
+ * A `close` event carrying its code and reason. `CloseEvent` is a browser global and is not one in every runtime
+ * these tests run under, so the constructor is used where it exists and an `Event` carrying the same fields stands
+ * in where it does not.
+ */
+function closeEvent(code: number, reason: string): CloseEvent {
+  const Ctor = (globalThis as { CloseEvent?: new (type: string, init: { code: number; reason: string }) => CloseEvent })
+    .CloseEvent;
+  if (Ctor) return new Ctor("close", { code, reason });
+  return Object.assign(new Event("close"), { code, reason, wasClean: code === 1000 }) as unknown as CloseEvent;
 }
 
 /** A mock fetch that answers the ticket mint and a projects listing. */
@@ -105,8 +184,8 @@ function mockFetch(): typeof fetch {
 function makeClient(): VellumClient {
   return VellumClient.open(BASE, {
     fetch: mockFetch() as never,
-    eventSourceFactory: (url) => new FakeEventSource(url) as unknown as EventSource,
-    webSocketFactory: (url) => new FakeWebSocket(url) as unknown as WebSocket,
+    eventSourceFactory: (url) => new FakeEventSource(url),
+    webSocketFactory: (url) => new FakeWebSocket(url),
   });
 }
 

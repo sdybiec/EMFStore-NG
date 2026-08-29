@@ -1,7 +1,7 @@
 {
   "name": "@vellum/desktop",
   "version": "0.1.0",
-  "description": "Web-tech desktop host for Vellum (ADR 0015 phase 5, Option D) — supervises a bundled Vellum server as a loopback sidecar and points @vellum/client at it, with zero engine port.",
+  "description": "Web-tech desktop host for Vellum (ADR 0015 phase 5, Option D) \u2014 supervises a bundled Vellum server as a loopback sidecar and points @vellum/client at it, with zero engine port.",
   "type": "module",
   "license": "UNLICENSED",
   "sideEffects": false,
@@ -22,7 +22,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "stage-resources": "node scripts/stage-resources.mjs",

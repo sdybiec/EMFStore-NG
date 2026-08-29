@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Realtime, toWebSocketUrl } from "../src/realtime.js";
 import { VellumTransport } from "../src/transport.js";
 import { fixedCorrelation, mockFetch } from "./support.js";
+import { FakeEventSource, FakeWebSocket } from "./channels.js";
 
 const BASE = "https://vellum.example";
 
@@ -9,13 +10,16 @@ function transport(mf: ReturnType<typeof mockFetch>): VellumTransport {
   return new VellumTransport({ baseUrl: BASE, fetch: mf.fetch, correlationId: fixedCorrelation });
 }
 
-/** A stand-in for EventSource/WebSocket that just records the URL it was opened with. */
-class FakeStream {
-  static opened: string[] = [];
-  constructor(readonly url: string) {
-    FakeStream.opened.push(url);
-  }
-}
+/**
+ * These two tests only assert the URL a channel was opened with, so a bare recorder was enough — and being enough
+ * for the assertion is exactly how a fake ends up unable to fail anything else. The shared checked fakes cost
+ * nothing here and cannot drift from the platform.
+ */
+const opened: string[] = [];
+const record = <T extends { url: string }>(channel: T): T => {
+  opened.push(channel.url);
+  return channel;
+};
 
 describe("Realtime", () => {
   it("mints a ticket bound to the project", async () => {
@@ -34,20 +38,20 @@ describe("Realtime", () => {
   });
 
   it("opens the SSE stream with a freshly-minted ticket in the query, not the session in the path", async () => {
-    FakeStream.opened = [];
+    opened.length = 0;
     const mf = mockFetch({ json: { ticket: "tkt-es", expiresInSeconds: 60 } });
-    const rt = new Realtime(transport(mf), { eventSourceFactory: (u) => new FakeStream(u) as unknown as EventSource });
+    const rt = new Realtime(transport(mf), { eventSourceFactory: (u) => record(new FakeEventSource(u)) });
     await rt.openVersionEvents("proj");
     expect(mf.last().url).toBe(`${BASE}/stream-tickets`);
-    expect(FakeStream.opened).toEqual([`${BASE}/projects/proj/events?ticket=tkt-es`]);
+    expect(opened).toEqual([`${BASE}/projects/proj/events?ticket=tkt-es`]);
   });
 
   it("opens the presence WebSocket on the ws scheme with the ticket", async () => {
-    FakeStream.opened = [];
+    opened.length = 0;
     const mf = mockFetch({ json: { ticket: "tkt-ws", expiresInSeconds: 60 } });
-    const rt = new Realtime(transport(mf), { webSocketFactory: (u) => new FakeStream(u) as unknown as WebSocket });
+    const rt = new Realtime(transport(mf), { webSocketFactory: (u) => record(new FakeWebSocket(u)) });
     await rt.openPresence("proj");
-    expect(FakeStream.opened).toEqual([`wss://vellum.example/presence/proj?ticket=tkt-ws`]);
+    expect(opened).toEqual([`wss://vellum.example/presence/proj?ticket=tkt-ws`]);
   });
 
   it("throws a helpful error when no EventSource is available and none is injected", async () => {

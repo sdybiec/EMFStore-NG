@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PresenceSession, Realtime, VellumTransport, VersionEventStream } from "@vellum/client";
-import type { Peer, VersionEvent } from "@vellum/client";
+import type { BackoffOptions, ConnectionStatus, Peer, PresenceSessionOptions, VersionEvent } from "@vellum/client";
 import { REALTIME_CONTRACT, type ContractCheck } from "../src/contract.js";
 import type { EventsHandle, PresenceHandle, RealtimeSubject } from "../src/realtime-checks.js";
 import { MemoryRealtimeServer } from "../src/realtime.js";
@@ -38,7 +38,7 @@ function subjectOver(channels: MemoryRealtimeServer): RealtimeSubject {
   const realtimeFor = (user: string) => new Realtime(ticketingTransport(), channels.factoriesFor(user));
   const mine = realtimeFor("testkit");
   const theirs = realtimeFor("someone-else");
-  const nudge = { baseMillis: 1, maxMillis: 1, maxAttempts: 1 };
+  const nudge: BackoffOptions = { baseMillis: 1, maxMillis: 1, maxAttempts: 1 };
 
   return {
     async freshProject() {
@@ -225,14 +225,15 @@ describe("the realtime contract fails a channel that deserves to fail it", () =>
   }, 20000);
 });
 
-async function join(realtime: Realtime, projectId: string, backoff: object): Promise<PresenceHandle> {
+async function join(realtime: Realtime, projectId: string, backoff: BackoffOptions): Promise<PresenceHandle> {
   let latest: Peer[] = [];
-  const statuses: string[] = [];
-  const session = PresenceSession.open(realtime, projectId, {
-    onPeers: (peers) => (latest = peers),
-    onStatus: (status) => statuses.push(status),
-    ...backoff ? { backoff } : {},
-  } as never);
+  const statuses: ConnectionStatus[] = [];
+  const options: PresenceSessionOptions = {
+    onPeers: (peers: Peer[]) => (latest = peers),
+    onStatus: (status: ConnectionStatus) => statuses.push(status),
+    backoff,
+  };
+  const session = PresenceSession.open(realtime, projectId, options);
   await until(() => statuses.includes("open"), `a presence session on ${projectId}`);
   return { peers: () => latest, announce: (node) => session.announce(node), close: () => session.close() };
 }

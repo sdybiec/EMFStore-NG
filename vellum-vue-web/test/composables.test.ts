@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { effectScope, nextTick, ref } from "vue";
+import { effectScope, nextTick, ref, shallowRef } from "vue";
 import { VellumClient } from "@vellum/client";
 import { useProjects } from "../src/useProjects.js";
 import { useVersionEvents } from "../src/useVersionEvents.js";
@@ -280,7 +280,13 @@ describe("useWorkspace", () => {
   });
 
   it("reloads when a reactive facade ref changes", async () => {
-    const facadeRef = ref<WorkspaceFacade | null>(null);
+    // `shallowRef`, not `ref`, and the compiler is the reason. `WorkspaceFacade` holds its transport and its
+    // registry context in `private readonly` fields, so `ref<WorkspaceFacade | null>()` is typed
+    // `Ref<UnwrapRef<WorkspaceFacade> | null, ...>` — and `UnwrapRef` walks the class into a structural type with
+    // the private members gone, which is then not a `WorkspaceFacade` and not accepted here. `shallowRef` is
+    // `Ref<T, T>`, so the type survives; it is also what this ought to be regardless, since deep-proxying a worker
+    // handle is nothing anyone wants. This surfaced the first time these tests were typechecked at all.
+    const facadeRef = shallowRef<WorkspaceFacade | null>(null);
     const { result } = inScope(() => useWorkspace(facadeRef));
     await tick();
     expect(result.baseVersion.value).toBeNull(); // inert while null

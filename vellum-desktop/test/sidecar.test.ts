@@ -24,6 +24,18 @@ function deps(overrides: Partial<SidecarDeps> = {}): { deps: SidecarDeps; launch
   };
 }
 
+/**
+ * Builds a config with `key` **absent**, rather than present and set to `undefined`.
+ *
+ * Under `exactOptionalPropertyTypes` those are two different types, and only the first one is what "no port was
+ * configured" means: an object literal carrying `port: undefined` has the key, so a `"port" in config` test or a
+ * spread onto a defaulted base behaves differently from a config that simply never mentioned it. These tests said
+ * the second and meant the first, and nothing noticed until they were typechecked.
+ */
+function without<T extends object, K extends keyof T>(config: T, key: K): Omit<T, K> {
+  return Object.fromEntries(Object.entries(config).filter(([k]) => k !== key)) as Omit<T, K>;
+}
+
 describe("LocalVellumServer", () => {
   it("starts, becomes ready, and reports the loopback base URL", async () => {
     const { deps: d, launcher } = deps();
@@ -44,7 +56,7 @@ describe("LocalVellumServer", () => {
 
   it("allocates a free port when none is configured", async () => {
     const { deps: d } = deps();
-    const server = new LocalVellumServer({ ...CONFIG, port: undefined }, d);
+    const server = new LocalVellumServer(without(CONFIG, "port"), d);
 
     const running = await server.start();
     expect(running.port).toBe(47999);
@@ -63,9 +75,9 @@ describe("LocalVellumServer", () => {
     await new LocalVellumServer({ ...CONFIG, parentPid: 4242 }, withPid.deps).start();
     expect(withPid.launcher.launched[0]!.env.VELLUM_PARENT_PID).toBe("4242");
 
-    const without = deps();
-    await new LocalVellumServer({ ...CONFIG, parentPid: undefined }, without.deps).start();
-    expect(without.launcher.launched[0]!.env.VELLUM_PARENT_PID).toBeUndefined();
+    const noPid = deps();
+    await new LocalVellumServer(without(CONFIG, "parentPid"), noPid.deps).start();
+    expect(noPid.launcher.launched[0]!.env.VELLUM_PARENT_PID).toBeUndefined();
   });
 
   it("rejects with ServerExitedError when the process crashes before it is ready", async () => {

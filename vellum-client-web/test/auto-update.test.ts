@@ -7,6 +7,9 @@ import type { UpdateOutcome } from "../src/runtime/workspace-host.js";
 import type { VersionEvent } from "../src/realtime/events.js";
 import { DEFAULT_BRANCH } from "../src/branches.js";
 import { mockFetch } from "./support.js";
+// The shared, compiler-checked stand-in — see channels.ts. The copy that lived here modelled only
+// the members this file happened to call, which is the shape that hid the named-frame defect.
+import { FakeEventSource } from "./channels.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const ev = (over: Partial<VersionEvent> = {}): VersionEvent => ({
@@ -179,23 +182,6 @@ describe("workspaceClientTarget", () => {
 
 // --- integration with a real VersionEventStream over a fake EventSource -------------------------------------------
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  closed = false;
-  constructor(readonly url: string) {
-    FakeEventSource.instances.push(this);
-  }
-  close(): void {
-    this.closed = true;
-  }
-  emit(data: string): void {
-    this.onmessage?.({ data });
-  }
-}
-
 describe("startAutoUpdate", () => {
   beforeEach(() => (FakeEventSource.instances = []));
   afterEach(() => (FakeEventSource.instances = []));
@@ -204,7 +190,7 @@ describe("startAutoUpdate", () => {
     const mf = mockFetch(() => ({ json: { ticket: "tkt-0", expiresInSeconds: 60 } }));
     const transport = new VellumTransport({ baseUrl: "https://vellum.example", fetch: mf.fetch });
     const realtime = new Realtime(transport, {
-      eventSourceFactory: (url) => new FakeEventSource(url) as unknown as EventSource,
+      eventSourceFactory: (url) => new FakeEventSource(url),
     });
 
     const target = new ControllableTarget();

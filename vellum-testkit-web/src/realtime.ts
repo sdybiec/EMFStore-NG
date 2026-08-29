@@ -33,78 +33,131 @@ export interface MemoryPeer {
   since: string;
 }
 
-type Listener = (event: unknown) => void;
-
 /**
- * A fake `EventSource` with **real named-event dispatch**.
+ * A fake `EventSource` — declared `implements EventSource`, and built on the **real** `EventTarget`.
  *
- * The distinction this exists for: in the SSE specification an `event: revoked` frame is delivered to listeners
- * registered for `"revoked"`, and *not* to `onmessage`. `onmessage` receives only frames with no `event:` name. A
- * double that dispatches everything to `onmessage` makes a client that ignores named events look correct.
+ * <p>Both halves of that are deliberate, and both are the direct consequence of what this double was written to
+ * catch.
+ *
+ * <p><b>`implements EventSource`</b> makes the compiler the judge of whether this fake is a complete stand-in.
+ * TypeScript's DOM library is the specification, written by someone outside this repository, so it can require a
+ * member nobody here thought of — which is exactly the failure that hid the named-frame defect. A double reached
+ * through `as unknown as EventSource` is checked against nothing at all.
+ *
+ * <p><b>Extending `EventTarget`</b> means the platform routes named events rather than an imitation of it written
+ * here. Since the whole finding is about named-event dispatch semantics — `event: revoked` reaches
+ * `addEventListener("revoked")` and never `onmessage` — a hand-rolled listener map would have put the thing under
+ * test and the thing testing it in the same hands.
  */
-class MemorySource {
-  onopen: Listener | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onerror: Listener | null = null;
+class MemorySource extends EventTarget implements EventSource {
+  readonly CONNECTING = 0 as const;
+  readonly OPEN = 1 as const;
+  readonly CLOSED = 2 as const;
+  readonly withCredentials = false;
+  readyState: number = 0;
   closed = false;
-  private readonly listeners = new Map<string, Set<Listener>>();
+
+  /** The `on*` properties. Kept as plain fields, and dispatched to alongside listeners, as a browser does. */
+  onopen: ((this: EventSource, ev: Event) => unknown) | null = null;
+  onmessage: ((this: EventSource, ev: MessageEvent) => unknown) | null = null;
+  onerror: ((this: EventSource, ev: Event) => unknown) | null = null;
 
   constructor(
     readonly url: string,
     readonly projectId: string,
     private readonly onClose: (source: MemorySource) => void,
-  ) {}
-
-  addEventListener(type: string, handler: Listener): void {
-    let held = this.listeners.get(type);
-    if (!held) this.listeners.set(type, (held = new Set()));
-    held.add(handler);
+  ) {
+    super();
   }
 
-  removeEventListener(type: string, handler: Listener): void {
-    this.listeners.get(type)?.delete(handler);
+  /**
+   * `EventSource` narrows these beyond what `EventTarget` declares — its listener parameter is a `MessageEvent`,
+   * not an `Event` — so a subclass has to restate them even though the inherited behaviour is exactly right. They
+   * delegate straight to `EventTarget`, which is the point: the dispatch is the platform's.
+   */
+  addEventListener<K extends keyof EventSourceEventMap>(type: K,
+    listener: (this: EventSource, ev: EventSourceEventMap[K]) => unknown,
+    options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: (this: EventSource, event: MessageEvent) => unknown,
+    options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: unknown, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener as EventListenerOrEventListenerObject, options);
+  }
+
+  removeEventListener<K extends keyof EventSourceEventMap>(type: K,
+    listener: (this: EventSource, ev: EventSourceEventMap[K]) => unknown,
+    options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, listener: (this: EventSource, event: MessageEvent) => unknown,
+    options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, listener: unknown, options?: boolean | EventListenerOptions): void {
+    super.removeEventListener(type, listener as EventListenerOrEventListenerObject, options);
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.readyState = this.CLOSED;
     this.onClose(this);
   }
 
   /** Delivers an unnamed `data:` frame — `onmessage`, plus anything listening for `"message"`. */
   deliverMessage(data: string): void {
     if (this.closed) return;
-    this.onmessage?.({ data });
-    for (const handler of this.listeners.get("message") ?? []) handler({ data });
+    const event = new MessageEvent("message", { data });
+    this.onmessage?.call(this as EventSource, event);
+    this.dispatchEvent(event);
   }
 
-  /** Delivers a **named** frame. Reaches only its own listeners, exactly as the platform does. */
+  /**
+   * Delivers a **named** frame. Reaches only listeners registered for that name — never `onmessage` — because that
+   * is what `EventTarget` does, not because this class decided to.
+   */
   deliverNamed(type: string, data: string): void {
     if (this.closed) return;
-    for (const handler of this.listeners.get(type) ?? []) handler({ data, type });
+    this.dispatchEvent(new MessageEvent(type, { data }));
   }
 
   fail(): void {
     if (this.closed) return;
-    this.onerror?.({});
-    for (const handler of this.listeners.get("error") ?? []) handler({});
+    const event = new Event("error");
+    this.onerror?.call(this as EventSource, event);
+    this.dispatchEvent(event);
   }
 
   opened(): void {
-    this.onopen?.({});
+    this.readyState = this.OPEN;
+    const event = new Event("open");
+    this.onopen?.call(this as EventSource, event);
+    this.dispatchEvent(event);
   }
 }
 
 const OPEN = 1;
 const CLOSED = 3;
 
-/** A fake `WebSocket` carrying the presence frames. */
-class MemorySocket {
+/**
+ * A fake `WebSocket` carrying the presence frames — declared `implements WebSocket` and built on the real
+ * `EventTarget`, for the same reason {@link MemorySource} is. See that class for the argument.
+ */
+class MemorySocket extends EventTarget implements WebSocket {
+  readonly CONNECTING = 0 as const;
+  readonly OPEN = 1 as const;
+  readonly CLOSING = 2 as const;
+  readonly CLOSED = 3 as const;
+  readonly extensions = "";
+  readonly protocol = "";
+  readonly bufferedAmount = 0;
+  binaryType: BinaryType = "blob";
   readyState = 0;
-  onopen: Listener | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onerror: Listener | null = null;
-  onclose: ((event: { code?: number; reason?: string }) => void) | null = null;
+
+  onopen: ((this: WebSocket, ev: Event) => unknown) | null = null;
+  onmessage: ((this: WebSocket, ev: MessageEvent) => unknown) | null = null;
+  onerror: ((this: WebSocket, ev: Event) => unknown) | null = null;
+  onclose: ((this: WebSocket, ev: CloseEvent) => unknown) | null = null;
   readonly sent: string[] = [];
 
   constructor(
@@ -112,38 +165,69 @@ class MemorySocket {
     readonly projectId: string,
     readonly user: string,
     private readonly onSend: (socket: MemorySocket, frame: string) => void,
-    private readonly onClose: (socket: MemorySocket) => void,
-  ) {}
+    private readonly onClosed: (socket: MemorySocket) => void,
+  ) {
+    super();
+  }
 
-  send(frame: string): void {
-    if (this.readyState !== OPEN) return; // the platform throws; a dropped advisory frame is the client's model
+  /** As with {@link MemorySource}, `WebSocket` narrows these past `EventTarget`, so they are restated verbatim. */
+  addEventListener<K extends keyof WebSocketEventMap>(type: K,
+    listener: (this: WebSocket, ev: WebSocketEventMap[K]) => unknown,
+    options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: unknown, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener as EventListenerOrEventListenerObject, options);
+  }
+
+  removeEventListener<K extends keyof WebSocketEventMap>(type: K,
+    listener: (this: WebSocket, ev: WebSocketEventMap[K]) => unknown,
+    options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, listener: unknown, options?: boolean | EventListenerOptions): void {
+    super.removeEventListener(type, listener as EventListenerOrEventListenerObject, options);
+  }
+
+  send(frame: string | ArrayBufferLike | Blob | ArrayBufferView): void {
+    // The platform throws when a socket is not open. The presence session models a send-while-disconnected as a
+    // dropped advisory frame instead, and this double follows the client's model rather than the platform's — a
+    // difference worth naming, since it is the one place this fake is deliberately more forgiving.
+    if (this.readyState !== OPEN || typeof frame !== "string") return;
     this.sent.push(frame);
     this.onSend(this, frame);
   }
 
   close(code?: number, reason?: string): void {
-    if (this.readyState === CLOSED) return;
-    this.readyState = CLOSED;
-    this.onClose(this);
-    this.onclose?.({ code: code ?? 1000, reason: reason ?? "" });
+    this.hangUp(code ?? 1000, reason ?? "");
   }
 
   opened(): void {
     this.readyState = OPEN;
-    this.onopen?.({});
+    const event = new Event("open");
+    this.onopen?.call(this as WebSocket, event);
+    this.dispatchEvent(event);
   }
 
   deliver(frame: string): void {
     if (this.readyState !== OPEN) return;
-    this.onmessage?.({ data: frame });
+    const event = new MessageEvent("message", { data: frame });
+    this.onmessage?.call(this as WebSocket, event);
+    this.dispatchEvent(event);
   }
 
   /** The server hanging up on this socket — a drop the client should treat as transient. */
   drop(code = 1006): void {
+    this.hangUp(code, "");
+  }
+
+  private hangUp(code: number, reason: string): void {
     if (this.readyState === CLOSED) return;
     this.readyState = CLOSED;
-    this.onClose(this);
-    this.onclose?.({ code, reason: "" });
+    this.onClosed(this);
+    const event = closeEvent(code, reason);
+    this.onclose?.call(this as WebSocket, event);
+    this.dispatchEvent(event);
   }
 }
 
@@ -167,8 +251,11 @@ export class MemoryRealtimeServer {
     webSocketFactory: (url: string) => WebSocket;
   } {
     return {
-      eventSourceFactory: (url) => this.openStream(url) as unknown as EventSource,
-      webSocketFactory: (url) => this.openSocket(url, user) as unknown as WebSocket,
+      // No `as unknown as` here: `MemorySource implements EventSource`, so the compiler checks that this double is
+      // a complete stand-in every time it is built. That check is the guard the named-frame defect got past — a
+      // double reached through a double cast is compared to nothing at all.
+      eventSourceFactory: (url) => this.openStream(url),
+      webSocketFactory: (url) => this.openSocket(url, user),
     };
   }
 
@@ -310,6 +397,21 @@ export class MemoryRealtimeServer {
     }
     return peers;
   }
+}
+
+/**
+ * A `close` event carrying its code and reason.
+ *
+ * `CloseEvent` is a browser global and is *not* one in every Node runtime this testkit runs under, while `Event` and
+ * `MessageEvent` are — so the constructor is used where it exists and an `Event` carrying the same two fields
+ * stands in where it does not. The consumer reads `code` and `reason` and nothing else, so the substitute is
+ * indistinguishable to it; naming the difference here is cheaper than a fake that only works in one host.
+ */
+function closeEvent(code: number, reason: string): CloseEvent {
+  const Ctor = (globalThis as { CloseEvent?: new (type: string, init: { code: number; reason: string }) => CloseEvent })
+    .CloseEvent;
+  if (Ctor) return new Ctor("close", { code, reason });
+  return Object.assign(new Event("close"), { code, reason, wasClean: code === 1000 }) as unknown as CloseEvent;
 }
 
 /**

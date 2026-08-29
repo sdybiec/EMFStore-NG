@@ -46,6 +46,26 @@ class FakeEndpoint implements SyncEndpoint {
   async getChanges(): Promise<unknown> {
     return this.incoming;
   }
+
+  /**
+   * The three read verbs this "scriptable in-memory server" was missing.
+   *
+   * `implements SyncEndpoint` has always been on this class; nothing checked it, so a fake that could not check out
+   * or share stood in for a server that must. They throw rather than returning something plausible: this file's
+   * tests drive the sync loop and never read, and a fake that answered a verb nobody meant to call would be a
+   * silent stub, which is the failure mode this whole exercise is about.
+   */
+  async checkout(): Promise<{ project: unknown; version: string }> {
+    throw new Error("this fake serves the worker's sync loop; no test here checks out");
+  }
+
+  async checkoutVersion(): Promise<{ project: unknown; version: string }> {
+    throw new Error("this fake serves the worker's sync loop; no test here checks out a version");
+  }
+
+  async share(): Promise<{ version: string }> {
+    throw new Error("this fake serves the worker's sync loop; no test here shares");
+  }
   async commit(_p: string, branch: string, expectedBase: string, changePackage: ChangePackageBody, log: WireLog) {
     this.committed = { base: expectedBase, body: changePackage, log };
     return { version: "v2", branch, sequence: 1 };
