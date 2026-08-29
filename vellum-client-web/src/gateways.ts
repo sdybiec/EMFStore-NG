@@ -111,7 +111,14 @@ export class AclGateway {
 export class HistoryGateway {
   constructor(private readonly transport: VellumTransport) {}
 
-  /** The version rows on `branch`, newest-first as the server orders them (`GET /projects/{id}/history`). */
+  /**
+   * The version rows on `branch`, **oldest first**, as the server orders them (`GET /projects/{id}/history`) — the
+   * project's root is `[0]` and its head is the last row.
+   *
+   * This comment said *newest*-first until the gateway conformance contract asked a live server. Nothing acted on
+   * it (the example SPA renders the whole list and takes "latest" from the version-event stream), but a caller that
+   * read `[0]` as the current version would have rendered the project's first commit as its present state.
+   */
   async history(projectId: string, branch: string = DEFAULT_BRANCH): Promise<VersionSummary[]> {
     const resp = await this.transport.request<{ versions: HistoryRow[] }>(
       "GET",

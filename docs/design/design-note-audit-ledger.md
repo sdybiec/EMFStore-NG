@@ -1915,3 +1915,69 @@ One difference is kept deliberately: an unknown project stays a bare `Error` in 
 *authorization* outcome, and a double with no access control asserting one would be cargo-culting a status it cannot
 model. The case is excluded from the contract and the reason recorded in both files, rather than papered over with a
 disjunction that would accept either answer.
+
+## The gateway contract: the double was the thing that was wrong
+
+`ClientRouteParityTest` established that the browser package has **two** HTTP surfaces — `RepositoryEndpoint` for the
+offline-sync loop, `gateways.ts` for project administration — and that neither is authoritative over the other. The
+endpoint half now has a contract bound twice. The administration half had `gateways.test.ts`: the real
+`RepositoryGateway` / `AclGateway` / `HistoryGateway` driven against `mockFetch`, which answers with canned replies.
+
+A canned reply agrees with whoever wrote it. That is the whole failure mode, and the shared in-memory double showed
+it plainly. `vellumServerFetch` answered `branches` with a hardcoded `["trunk"]` for every project, `contentType` and
+`metamodel` with `null` whatever `share` had recorded, ignored the branch a head lookup named, and had no route at
+all for ACL, tags or delete. Each one is a way for an app's own tests to pass against a server that never existed.
+
+### The axis is different, and saying so is half the design
+
+`ENDPOINT_CONTRACT` binds **two implementations** of one seam. There is only one browser implementation of the
+gateways, so `GATEWAY_CONTRACT` binds **one client to two servers**: the in-memory double, and a live server. What
+the pair pins is therefore the *double*, against the thing it doubles. Written down in the contract's own header,
+because a reader who assumed the other arrangement would draw the wrong conclusion from a green run.
+
+Making that work meant teaching `MemoryVellumServer` what the gateways read — share metadata, role grants with the
+last-admin invariant, tags, delete-with-confirmation, and history rows — and replacing the canned routes with reads
+of that state. The double is now something an app author can test against and be right.
+
+### Two checks that could not fail, found by trying to break them
+
+The first draft asserted `branches` returns `["trunk"]` and `headOf` returns the head. Both pass perfectly against a
+gateway that answers from a literal and one that ignores the branch it was given — which is to say, against the two
+faults that were actually there. A project with one branch cannot distinguish "reads the project" from "says trunk".
+
+So the subject gained a `branch()` hook, and both checks now fork a second branch and park it: `branches` must list
+both, and `headOf` must report the fork's version while the default branch has moved on. The drift self-test injects
+those exact historical faults and both are caught. **A check written against a fixture with one of everything cannot
+tell reading from guessing.**
+
+### The doc comment was wrong, in the direction that matters
+
+`HistoryGateway.history` described its result as "newest-first as the server orders them". The server returns
+**oldest**-first — verified against a running one, and consistent with `RepositoryEndpoint.history`, which the
+endpoint contract already pins that way. Nothing acted on the wrong comment (the example SPA renders the whole list
+and takes "latest" from the version-event stream), but a caller reading `[0]` as the current version would have
+rendered the project's first commit as its present state. Comment fixed; the order is now a check.
+
+### Two more checks that were wrong, this time about the client rather than the server
+
+The first live run failed twice, and both were mine:
+
+- **Grants compared as JSON text.** The live server returns its grants sorted, the double returns them in insertion
+  order, and they are the same map. `assertEqual` stringifies, so it pinned an ordering neither side promises.
+  Replaced with a key-order-insensitive comparison.
+- **A check that revoked the caller's own ADMIN grant**, then tried to read the ACL to confirm it — which is 403,
+  because reading grants requires ADMIN. The invariant worth testing is "an admin who is not the last may be
+  removed", and that is reachable by revoking the *second* admin instead. The original phrasing asked the caller to
+  give up the access its own assertion needed.
+
+Both are the same species as the probe that misreported 422 earlier in this session: **a check can fail because it
+asked the wrong question, and that reads exactly like a finding until you look.**
+
+### The faults in this drift test were not invented
+
+`gateway-drift.test.ts` runs eight faults, and six are things the double actually did before this work: branches from
+a literal, a head lookup ignoring its branch, metadata always null, history reversed, tags absent from their row, a
+delete that accepts any confirmation. The seventh — an ACL that reports a revoke it did not perform — is injected as
+a *route* rather than as server state, because the server's own mutators enforce the invariant and reaching around
+them from outside would take more contrivance than the fault is worth; from the client's side a server with no guard
+and one that lies about the outcome are indistinguishable anyway.

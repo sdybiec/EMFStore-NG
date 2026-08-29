@@ -1,6 +1,7 @@
 import type { FetchLike } from "@vellum/client";
 import type { MemoryVellumServer } from "./memory-server.js";
 import { DEFAULT_BRANCH } from "@vellum/client";
+import type { RemoteRole } from "@vellum/client";
 
 /** One captured HTTP call — what the transport actually put on the wire. */
 export interface CapturedRequest {
@@ -60,24 +61,129 @@ export function mockFetch(reply: MockReply | ((call: CapturedRequest, index: num
 }
 
 /** The routes {@link vellumServerFetch} answers, in the order it tries them. */
-type Route = (call: CapturedRequest, server: MemoryVellumServer) => MockReply | undefined;
+export type Route = (call: CapturedRequest, server: MemoryVellumServer) => MockReply | undefined;
 
+/** The project id in a `/projects/{id}/...` path, decoded, or undefined when the path is not one. */
+const projectIn = (path: string, tail: string): string | undefined => {
+  const match = new RegExp(`^/projects/([^/]+)/${tail}$`).exec(path);
+  return match ? decodeURIComponent(match[1]!) : undefined;
+};
+
+/** The value of one query parameter of a captured request's URL. */
+const queryOf = (call: CapturedRequest, name: string): string | undefined => {
+  const query = call.url.split("?")[1];
+  if (query === undefined) return undefined;
+  const found = new URLSearchParams(query).get(name);
+  return found === null ? undefined : found;
+};
+
+/** Turns a refusal the server models into the status the transport maps back to a typed error. */
+function refusal(run: () => MockReply): MockReply {
+  try {
+    return run();
+  } catch (err) {
+    const status = (err as { status?: unknown }).status;
+    const message = err instanceof Error ? err.message : String(err);
+    return { status: typeof status === "number" ? status : 400, json: { error: message } };
+  }
+}
+
+/**
+ * The routes {@link vellumServerFetch} answers, in the order it tries them.
+ *
+ * Every one is served out of {@link MemoryVellumServer}'s real state. They used to be partly canned — `branches`
+ * answered `["trunk"]` whatever the project had, `contentType` and `metamodel` answered `null` whatever `share`
+ * recorded, `head` ignored the branch, and ACL, tags and delete were not routed at all — which meant a unit test
+ * written against this double agreed with a fixture rather than with a server. `GATEWAY_CONTRACT` runs the real
+ * gateways against this and against a live server, so a canned answer now fails.
+ */
 const ROUTES: Route[] = [
   (call) => (call.method === "POST" && call.path === "/login" ? { json: { sessionId: "testkit-session" } } : undefined),
   (call) => (call.method === "POST" && call.path === "/logout" ? { json: {} } : undefined),
   (call) => (call.method === "GET" && call.path === "/readyz" ? { json: { status: "UP" } } : undefined),
   (call, server) => (call.method === "GET" && call.path === "/projects" ? { json: { projects: server.projectIds() } } : undefined),
   (call, server) => {
-    const match = /^\/projects\/([^/]+)\/head$/.exec(call.path);
-    return match && call.method === "GET" ? { json: { version: server.head(decodeURIComponent(match[1]!)) } } : undefined;
+    const id = projectIn(call.path, "head");
+    return id !== undefined && call.method === "GET"
+      ? refusal(() => ({ json: { version: server.head(id, queryOf(call, "branch") ?? DEFAULT_BRANCH) } }))
+      : undefined;
   },
-  (call) => {
-    const match = /^\/projects\/([^/]+)\/branches$/.exec(call.path);
-    return match && call.method === "GET" ? { json: { branches: [DEFAULT_BRANCH] } } : undefined;
+  (call, server) => {
+    const id = projectIn(call.path, "branches");
+    if (id === undefined || call.method !== "GET") return undefined;
+    return refusal(() => {
+      const heads = server.branchList(id);
+      return { json: { branches: heads.map((b) => b.name), heads } };
+    });
   },
-  (call) => {
-    const match = /^\/projects\/([^/]+)\/(contentType|metamodel)$/.exec(call.path);
-    return match && call.method === "GET" ? { json: {} } : undefined;
+  (call, server) => {
+    const id = projectIn(call.path, "contentType");
+    return id !== undefined && call.method === "GET"
+      ? refusal(() => ({ json: { contentType: server.contentTypeOf(id) } }))
+      : undefined;
+  },
+  (call, server) => {
+    const id = projectIn(call.path, "metamodel");
+    return id !== undefined && call.method === "GET"
+      ? refusal(() => ({ json: { metamodel: server.metamodelOf(id) } }))
+      : undefined;
+  },
+  (call, server) => {
+    const id = projectIn(call.path, "history");
+    return id !== undefined && call.method === "GET"
+      ? refusal(() => ({ json: { versions: server.historyRows(id, queryOf(call, "branch") ?? DEFAULT_BRANCH) } }))
+      : undefined;
+  },
+  (call, server) => {
+    const id = projectIn(call.path, "tags");
+    if (id === undefined) return undefined;
+    if (call.method === "GET") return refusal(() => ({ json: { tags: server.tagsOf(id) } }));
+    if (call.method === "POST") {
+      const body = call.body as { name?: string; version?: string } | undefined;
+      return refusal(() => {
+        server.tag(id, String(body?.version), String(body?.name));
+        return { json: { tagged: true } };
+      });
+    }
+    if (call.method === "DELETE") {
+      return refusal(() => ({ json: { removed: server.removeTag(id, queryOf(call, "name") ?? "") } }));
+    }
+    return undefined;
+  },
+  (call, server) => {
+    const id = projectIn(call.path, "acl");
+    return id !== undefined && call.method === "GET"
+      ? refusal(() => ({ json: { grants: server.grantsOf(id) } }))
+      : undefined;
+  },
+  (call, server) => {
+    const match = /^\/projects\/([^/]+)\/acl\/([^/]+)$/.exec(call.path);
+    if (!match) return undefined;
+    const id = decodeURIComponent(match[1]!);
+    const user = decodeURIComponent(match[2]!);
+    if (call.method === "PUT") {
+      const role = (call.body as { role?: RemoteRole } | undefined)?.role;
+      return refusal(() => {
+        server.grantTo(id, user, role as RemoteRole);
+        return { json: { granted: true } };
+      });
+    }
+    if (call.method === "DELETE") {
+      return refusal(() => {
+        server.revokeFrom(id, user);
+        return { json: { revoked: true } };
+      });
+    }
+    return undefined;
+  },
+  (call, server) => {
+    const id = projectIn(call.path, "delete");
+    if (id === undefined || call.method !== "POST") return undefined;
+    const confirm = (call.body as { confirm?: string } | undefined)?.confirm;
+    return refusal(() => {
+      server.deleteProject(id, confirm ?? "");
+      return { json: { deleted: true } };
+    });
   },
 ];
 

@@ -19,8 +19,9 @@ Chromium), in three families:
   ([below](#framework-adapters-run-adapters-livemjs)).
 - **Client-over-HTTP** — no engine and no UI, just `@vellum/client` against the live server:
   `run-endpoint-contract.mjs` (the sync-endpoint conformance contract, the live half of a TCK the in-memory server
-  runs too — see [below](#endpoint-conformance-contract-run-endpoint-contractmjs)) and `run-tags.mjs` (the tag write
-  path).
+  runs too — see [below](#endpoint-conformance-contract-run-endpoint-contractmjs)),
+  `run-gateway-contract.mjs` (the same for the project-administration gateways — see
+  [below](#gateway-conformance-contract-run-gateway-contractmjs)), and `run-tags.mjs` (the tag write path).
 
 Every runner has a named npm script (see [Run](#run)).
 
@@ -70,6 +71,7 @@ npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-
 npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
 npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "29/29 ✓"
+npm run test:gateway-contract   # the gateway TCK (catalog / ACL / history) against a live server → "18/18 ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"
 npm run test:spa:two-client # two clients, live auto-update over SSE → "two-client live auto-update exercise: 5/5 ✓"
@@ -154,6 +156,46 @@ npm run test:endpoint-contract   # → "endpoint contract (live RepositoryEndpoi
 that the second parent was *recorded* — `history` deliberately lifts only `id` and `previous` (the whole of
 `VersionLink`, and all a fork-point computation reads), so `mergedFrom` is not observable through this seam. The Java
 side pins it instead.
+
+## Gateway conformance contract (`run-gateway-contract.mjs`)
+
+`GATEWAY_CONTRACT` covers the browser's **other** HTTP surface — `RepositoryGateway`, `AclGateway` and
+`HistoryGateway`: the project catalog, per-project metadata, role grants, version history and tags. (That the browser
+has two HTTP surfaces is itself a recorded finding: `RepositoryEndpoint` serves the offline-sync loop, `gateways.ts`
+serves project administration, and neither is authoritative over the other.)
+
+**The axis differs from the endpoint contract, on purpose.** That one binds two *implementations* of the sync seam to
+one list. There is only one browser implementation of these gateways, so this one binds one client to two *servers* —
+the testkit's in-memory `vellumServerFetch` double, and a live Vellum server. What the pair pins is therefore the
+**double**, against the thing it doubles.
+
+That was the gap. `gateways.test.ts` exercises these same three classes against `mockFetch` — canned replies, written
+by hand, never compared to a server — and the shared double was demonstrably fictional: `branches` answered a
+hardcoded `["trunk"]` whatever the project had, `contentTypeOf` and `metamodelOf` answered `null` whatever `share`
+recorded, a head lookup ignored the branch it was given, and ACL, tags and delete were not routed at all. Each is a
+way for an app's own tests to be green against a server that never existed. A double nobody compares to the real
+thing is a fixture with a network API.
+
+The 18 checks: the catalog after a share and after a delete; `headOf` following a commit *and* resolving a named
+branch; `branches` listing a fork; `contentType` / `metamodel` reading back what `share` recorded (and null when it
+recorded nothing); `details` composing exactly what the individual reads report; delete requiring the project id as
+confirmation and leaving the project alone when it does not match; the sharer becoming ADMIN; grant, re-grant and
+revoke; the **last-admin invariant** in both its forms (revoke and demote), with the anti-vacuity pair that a
+non-last ADMIN *can* be revoked; history oldest-first with parent links, authors, messages and operation counts;
+and tags — the `name → version` map and the `tags` array on each history row, which are two projections of one fact
+and must agree.
+
+Every status and ordering was read off a running server before the check was written. Doing that found that
+`HistoryGateway.history`'s own doc comment claimed *newest*-first when the server returns oldest-first; nothing acted
+on it, but a caller reading `[0]` as the current version would have rendered the project's first commit as its
+present state. The comment is fixed and the order is now pinned.
+
+`vellum-testkit-web/test/gateway-drift.test.ts` keeps the list honest with eight faults — six of which are things
+the double actually used to do.
+
+```bash
+npm run test:gateway-contract   # → "gateway contract (live server): 18/18 checks pass ✓"
+```
 
 ## Tier WB — multi-actor real-browser torture
 

@@ -1,4 +1,5 @@
 import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, VellumError, type CommitReceipt } from "@vellum/client";
+import type { Grants, RemoteRole, VersionSummary } from "@vellum/client";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "@vellum/client";
 import { MemoryBlobStore } from "./blobs.js";
 import { applyAll, copy, project as buildProject, type TestProject } from "./model.js";
@@ -15,6 +16,12 @@ export interface MemoryVersion {
   previous: string | null;
   /** The second parent when this is a merge commit: the tip of the branch that was merged in (spec §6). */
   mergedFrom: string | null;
+}
+
+/** What `share` records about a project besides its content: its metamodel id and content-type. */
+export interface ShareMetadata {
+  metamodel?: string;
+  contentType?: string;
 }
 
 export interface MemoryServerOptions {
@@ -89,6 +96,12 @@ export class MemoryVellumServer implements SyncEndpoint {
   private readonly receipts = new Map<string, CommitReceipt>();
   /** project → the held `sync` lease: who holds it, and the token they must present to release it (spec §7.3). */
   private readonly locks = new Map<string, { owner: string; token: string }>();
+  /** project → the metadata `share` recorded: its metamodel id (ADR 0008) and content-type (ADR 0014). */
+  private readonly metadata = new Map<string, { metamodel: string | null; contentType: string | null }>();
+  /** project → user → role. A share makes its sharer the project's first ADMIN, as the real server does. */
+  private readonly grants = new Map<string, Map<string, RemoteRole>>();
+  /** project → tag name → the version it points at. Keyed by name, the direction the server stores. */
+  private readonly tags = new Map<string, Map<string, string>>();
   private lockCounter = 0;
   private readonly versionFor: (sequence: number) => string;
   /** The identity this handle acts under. See {@link MemoryServerOptions.identity}. */
@@ -127,13 +140,16 @@ export class MemoryVellumServer implements SyncEndpoint {
   }
 
   /** Seeds a project at its first version from an explicit state. Returns that version. */
-  seedProject(projectId: string, state: TestProject): string {
+  seedProject(projectId: string, state: TestProject, options: ShareMetadata = {}): string {
     if (this.projects.has(projectId)) throw new ConflictError(`project already shared: ${projectId}`, 409);
     const version = this.versionFor(1);
     this.projects.set(projectId, [
       { version, state: copy(state), operations: [], log: log("seed"), branch: DEFAULT_BRANCH, previous: null, mergedFrom: null },
     ]);
     this.branchHeads.set(projectId, new Map([[DEFAULT_BRANCH, version]]));
+    this.metadata.set(projectId, { metamodel: options.metamodel ?? null, contentType: options.contentType ?? null });
+    this.grants.set(projectId, new Map([[this.identity, "ADMIN"]]));
+    this.tags.set(projectId, new Map());
     return version;
   }
 
@@ -245,6 +261,134 @@ export class MemoryVellumServer implements SyncEndpoint {
     return [...this.projects.keys()];
   }
 
+  // --- project administration (what the three gateways read) -------------------------------------------------------
+  //
+  // These are not part of `SyncEndpoint`; they are the surface `RepositoryGateway`, `AclGateway` and `HistoryGateway`
+  // call over HTTP, served here so `vellumServerFetch` can answer those routes out of real state instead of a canned
+  // literal. Before this, the double answered `branches` with a hardcoded `["trunk"]`, `contentType` and `metamodel`
+  // with `null` whatever `share` recorded, and 404'd on ACL, tags and delete — so every unit test written against it
+  // agreed with a fixture rather than with a server. `GATEWAY_CONTRACT` is what keeps these honest.
+
+  /** The metamodel id `share` recorded (ADR 0008), or null. */
+  metamodelOf(projectId: string): string | null {
+    return this.metadataOf(projectId).metamodel;
+  }
+
+  /** The content-type `share` recorded (ADR 0014), or null. */
+  contentTypeOf(projectId: string): string | null {
+    return this.metadataOf(projectId).contentType;
+  }
+
+  /** The project's role grants, user → role. A freshly shared project has exactly one: its sharer, as ADMIN. */
+  grantsOf(projectId: string): Grants {
+    return Object.fromEntries([...this.grantsMapOf(projectId)]) as Grants;
+  }
+
+  /**
+   * Grants or changes `username`'s role, enforcing the **last-admin invariant**: a project may never be left without
+   * an ADMIN, so demoting the only one is refused rather than silently locking everybody out of its permissions.
+   */
+  grantTo(projectId: string, username: string, role: RemoteRole): void {
+    const grants = this.grantsMapOf(projectId);
+    if (role !== "ADMIN" && this.isLastAdmin(grants, username)) {
+      throw new ConflictError(`cannot demote the last ADMIN of project '${projectId}'`, 409);
+    }
+    grants.set(username, role);
+  }
+
+  /** Revokes `username`'s grant, under the same last-admin invariant. */
+  revokeFrom(projectId: string, username: string): void {
+    const grants = this.grantsMapOf(projectId);
+    if (this.isLastAdmin(grants, username)) {
+      throw new ConflictError(`cannot revoke the last ADMIN of project '${projectId}'`, 409);
+    }
+    grants.delete(username);
+  }
+
+  private isLastAdmin(grants: Map<string, RemoteRole>, username: string): boolean {
+    return grants.get(username) === "ADMIN" && [...grants.values()].filter((r) => r === "ADMIN").length === 1;
+  }
+
+  /** The project's tags, name → the version it points at. */
+  tagsOf(projectId: string): Record<string, string> {
+    return Object.fromEntries([...this.tagsMapOf(projectId)]);
+  }
+
+  /** Attaches `name` to `version`. Re-tagging an existing name **moves** it, as the server's map assignment does. */
+  tag(projectId: string, version: string, name: string): void {
+    this.version(projectId, version); // refuses an unknown version, the way the server does
+    this.tagsMapOf(projectId).set(name, version);
+  }
+
+  /** Removes `name`; returns whether it existed. */
+  removeTag(projectId: string, name: string): boolean {
+    return this.tagsMapOf(projectId).delete(name);
+  }
+
+  /**
+   * A branch's history rows, **oldest first** — the order the live server returns, verified against it rather than
+   * assumed. (`HistoryGateway`'s own doc comment said newest-first; it was wrong, and a caller reading `[0]` as the
+   * latest version would have rendered the root commit.)
+   */
+  historyRows(projectId: string, branch = DEFAULT_BRANCH): VersionSummary[] {
+    const tags = this.tagsMapOf(projectId);
+    const rows: VersionSummary[] = [];
+    for (let cursor: string | null = this.head(projectId, branch); cursor !== null; ) {
+      const entry = this.version(projectId, cursor);
+      const row: VersionSummary = {
+        id: entry.version,
+        branch: entry.branch,
+        operations: entry.operations.length,
+        hasSnapshot: entry.previous === null,
+        tags: [...tags].filter(([, v]) => v === entry.version).map(([name]) => name),
+      };
+      const message = (entry.log as { message?: unknown } | null)?.message;
+      const author = (entry.log as { author?: unknown } | null)?.author;
+      if (typeof author === "string") row.author = author;
+      if (typeof message === "string") row.message = message;
+      if (entry.previous !== null) row.previous = entry.previous;
+      if (entry.mergedFrom !== null) row.mergedFrom = entry.mergedFrom;
+      rows.unshift(row);
+      cursor = entry.previous;
+    }
+    return rows;
+  }
+
+  /**
+   * Removes a project entirely. `confirmation` must equal the project id — the same typed guard the real server
+   * applies, so a mis-click cannot destroy a project and a client cannot discover that only in production.
+   */
+  deleteProject(projectId: string, confirmation: string): void {
+    if (confirmation !== projectId) {
+      throw new VellumError("delete confirmation must equal the project id", 400);
+    }
+    this.versionsOf(projectId); // refuses an unknown project
+    this.projects.delete(projectId);
+    this.branchHeads.delete(projectId);
+    this.metadata.delete(projectId);
+    this.grants.delete(projectId);
+    this.tags.delete(projectId);
+    this.locks.delete(projectId);
+  }
+
+  private metadataOf(projectId: string): { metamodel: string | null; contentType: string | null } {
+    const found = this.metadata.get(projectId);
+    if (!found) throw new Error(`no such project: ${projectId}`);
+    return found;
+  }
+
+  private grantsMapOf(projectId: string): Map<string, RemoteRole> {
+    const found = this.grants.get(projectId);
+    if (!found) throw new Error(`no such project: ${projectId}`);
+    return found;
+  }
+
+  private tagsMapOf(projectId: string): Map<string, string> {
+    const found = this.tags.get(projectId);
+    if (!found) throw new Error(`no such project: ${projectId}`);
+    return found;
+  }
+
   // --- SyncEndpoint ------------------------------------------------------------------------------------------------
 
   async headOf(projectId: string, branch: string): Promise<string> {
@@ -287,8 +431,13 @@ export class MemoryVellumServer implements SyncEndpoint {
     return { project: this.state(projectId, version), version };
   }
 
-  async share(projectId: string, initial: unknown, _log: WireLog): Promise<{ version: string }> {
-    return { version: this.seedProject(projectId, initial as TestProject) };
+  async share(
+    projectId: string,
+    initial: unknown,
+    _log: WireLog,
+    options: ShareMetadata = {},
+  ): Promise<{ version: string }> {
+    return { version: this.seedProject(projectId, initial as TestProject, options) };
   }
 
   async commit(

@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 import { WORKSPACE_CONTRACT, type ContractSubject } from "./contract-checks.js";
 import { ENDPOINT_CONTRACT, type EndpointSubject } from "./endpoint-checks.js";
+import { GATEWAY_CONTRACT, type GatewaySubject } from "./gateway-checks.js";
 
 /**
  * Runs the workspace conformance contract as a vitest suite.
@@ -75,7 +76,30 @@ export function endpointContract(name: string, open: () => Promise<EndpointSubje
   });
 }
 
+/**
+ * Runs the **gateway** conformance contract as a vitest suite — the project-administration surface.
+ *
+ * Unlike the other two, this binds one client to two *servers*: here the in-memory `vellumServerFetch` double, and
+ * in the e2e tier a live Vellum server. It is the double that is under test.
+ *
+ * ```ts
+ * gatewayContract("vellumServerFetch", async () => ({ projects, acl, versions, share, commit, self, otherUser }));
+ * ```
+ */
+export function gatewayContract(name: string, open: () => Promise<GatewaySubject>): void {
+  describe(`gateway contract: ${name}`, () => {
+    for (const check of GATEWAY_CONTRACT) {
+      it(check.name, async () => {
+        const subject = await open();
+        await check.run(subject as unknown as Parameters<typeof check.run>[0]);
+      });
+    }
+  });
+}
+
 export { WORKSPACE_CONTRACT, assertEqual, assertTrue, assertThrows } from "./contract-checks.js";
 export type { ContractSubject, ContractCheck } from "./contract-checks.js";
 export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
 export type { EndpointSubject } from "./endpoint-checks.js";
+export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js";
+export type { GatewaySubject } from "./gateway-checks.js";

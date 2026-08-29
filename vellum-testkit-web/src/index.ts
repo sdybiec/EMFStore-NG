@@ -17,6 +17,7 @@ export { MemoryBlobStore } from "./blobs.js";
 export type { MemoryVersion, MemoryServerOptions } from "./memory-server.js";
 export { MemoryMergeCoreBundle, MemoryWorkspaceSession } from "./memory-engine.js";
 export { mockFetch, vellumServerFetch } from "./http.js";
+export type { Route } from "./http.js";
 export type { CapturedRequest, MockReply, MockFetch } from "./http.js";
 export {
   project,
@@ -41,4 +42,6 @@ export type {
 
 // The endpoint contract's checks, framework-free, for a runner that is not vitest (the e2e tier).
 export { ENDPOINT_CONTRACT, REQUIRED_ENDPOINT_MEMBERS, REQUIRED_CONTENDER_MEMBERS } from "./endpoint-checks.js";
+export { GATEWAY_CONTRACT, REQUIRED_GATEWAY_MEMBERS } from "./gateway-checks.js";
+export type { GatewaySubject } from "./gateway-checks.js";
 export type { EndpointSubject } from "./endpoint-checks.js";
