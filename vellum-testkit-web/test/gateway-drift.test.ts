@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RepositoryGateway, AclGateway, HistoryGateway, VellumTransport, DEFAULT_BRANCH } from "@vellum/client";
+import { RepositoryGateway, AclGateway, HistoryGateway, MetamodelGateway, VellumTransport, DEFAULT_BRANCH } from "@vellum/client";
 import type { VersionSummary } from "@vellum/client";
 import { GATEWAY_CONTRACT, type ContractCheck } from "../src/contract.js";
 import { MemoryVellumServer, type ShareMetadata } from "../src/memory-server.js";
@@ -33,8 +33,10 @@ async function runCheck(name: string, server: MemoryVellumServer, faultyRoutes: 
     projects: loosely(new RepositoryGateway(transport)),
     acl: loosely(new AclGateway(transport)),
     versions: loosely(new HistoryGateway(transport)),
+    schemas: loosely(new MetamodelGateway(transport)),
     self: "testkit",
     otherUser: "someone-else",
+    freshNsUri: () => `http://example.org/drift-${projects++}`,
     async share(options?: ShareMetadata) {
       const projectId = `gateway-drift-${projects++}`;
       const { version } = await server.share(projectId, CONTRACT_PROJECT(), log("init"), options ?? {});
@@ -189,8 +191,112 @@ describe("the gateway contract fails a double that deserves to fail it", () => {
     expect(failure!.message).toMatch(/revoking the only ADMIN must be refused: nothing was thrown/);
   });
 
+  it("catches a metamodel store that keeps the first upload", async () => {
+    // A schema is edited and re-uploaded constantly during development. A store that ignored the second write would
+    // report success and serve the old schema forever — and a check that only uploaded once would never see it.
+    class KeepsTheFirst extends MemoryVellumServer {
+      private written = new Set<string>();
+      override uploadMetamodelContent(projectId: string, ecore: Uint8Array): void {
+        if (this.written.has(projectId)) return; // "already have one"
+        this.written.add(projectId);
+        super.uploadMetamodelContent(projectId, ecore);
+      }
+    }
+
+    const failure = await runCheck("re-uploading a metamodel replaces it rather than appending", new KeepsTheFirst());
+
+    expect(failure, "a store that ignores a re-upload must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/the replaced metamodel: length/);
+  });
+
+  it("catches a metamodel route that corrupts high bytes", async () => {
+    // What a text-mode body or a UTF-8 round trip does to an .ecore: ASCII survives, everything above 0x7f does not.
+    // Invisible to any check written with a readable string fixture, which is why one sends all 256 values.
+    class SevenBitClean extends MemoryVellumServer {
+      override metamodelContentOf(projectId: string): Uint8Array | null {
+        const found = super.metamodelContentOf(projectId);
+        return found === null ? null : found.map((b) => (b > 0x7f ? 0x3f : b));
+      }
+    }
+
+    const failure = await runCheck("an uploaded metamodel reads back byte for byte", new SevenBitClean());
+
+    expect(failure, "byte corruption must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/the uploaded metamodel: byte 128 is 63, expected 128/);
+  });
+
+  it("catches an empty metamodel reported as no metamodel at all", async () => {
+    // Zero bytes and "never uploaded" are different states, and the wire distinguishes them as "" and null. A double
+    // that collapsed them would make a project look unschema'd forever, and would do it only in the empty case.
+    class EmptyIsAbsent extends MemoryVellumServer {
+      override metamodelContentOf(projectId: string): Uint8Array | null {
+        const found = super.metamodelContentOf(projectId);
+        return found !== null && found.length === 0 ? null : found;
+      }
+    }
+
+    const failure = await runCheck("an empty metamodel is content, not the absence of content", new EmptyIsAbsent());
+
+    expect(failure, "collapsing empty into absent must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/must not read back as null/);
+  });
+
+  it("catches a catalog that invents its own hash instead of addressing content", async () => {
+    // The strongest check in this group, and the one it would be easiest to write vacuously. A double returning any
+    // plausible token passes a check that merely compares publish's hash to the entry's — both come from the same
+    // double. Comparing to the browser's own `sha256Hex` is what makes it an agreement between two digests.
+    class InventsHashes extends MemoryVellumServer {
+      private next = 0;
+      override async putCatalogMetamodel(nsUri: string, ecore: Uint8Array): Promise<string> {
+        await super.putCatalogMetamodel(nsUri, ecore);
+        return `hash-${this.next++}`.padEnd(64, "0"); // right shape, wrong function
+      }
+    }
+
+    const failure = await runCheck(
+      "publishing to the catalog lists the nsURI and returns the content's own SHA-256", new InventsHashes());
+
+    expect(failure, "an invented content address must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/must be the lowercase-hex SHA-256 of the content/);
+  });
+
+  it("catches a catalog that keys everything the same way", async () => {
+    // Deduplication taken too far, one layer up from the blob contract's version of this fault: every publish lands
+    // on one entry, so a metamodel picker shows whatever was published last whichever schema you asked for. It
+    // passes every single-entry check above, which is why the coexistence check exists.
+    class OneEntry extends MemoryVellumServer {
+      override async putCatalogMetamodel(_nsUri: string, ecore: Uint8Array): Promise<string> {
+        return super.putCatalogMetamodel("the-only-key", ecore);
+      }
+      override async catalogEntry(_nsUri: string) {
+        return super.catalogEntry("the-only-key");
+      }
+    }
+
+    const failure = await runCheck(
+      "the catalog is server-wide: two nsURIs coexist and neither shadows the other", new OneEntry());
+
+    expect(failure, "a single-slot catalog must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/the catalog must list/);
+  });
+
+  it("catches an absent catalog entry raised as an error rather than returned as null", async () => {
+    // The seam's contract for "not in the catalog" is null. A binding that let a transport error through would make
+    // an app crash where it should show an empty picker — the one state it must handle and cannot reproduce locally.
+    const throwsForAbsent: Route[] = [(call) =>
+      call.path === "/metamodels" && call.method === "GET" && call.url.includes("nsUri=")
+        ? { status: 404, json: { error: "no such metamodel" } }
+        : undefined];
+
+    const failure = await runCheck("an nsURI the catalog does not hold reads as null, not as an error",
+      new MemoryVellumServer(), throwsForAbsent);
+
+    expect(failure, "a 404 for an absent entry must not pass").not.toBeNull();
+    expect(failure!.message).toMatch(/no such metamodel/);
+  });
+
   it("the unmodified double passes every check it was just shown to be able to fail", async () => {
-    expect(GATEWAY_CONTRACT.length, "the gateway contract has been shortened").toBeGreaterThanOrEqual(15);
+    expect(GATEWAY_CONTRACT.length, "the gateway contract has been shortened").toBeGreaterThanOrEqual(24);
     for (const check of GATEWAY_CONTRACT satisfies ContractCheck[]) {
       expect(await runCheck(check.name, new MemoryVellumServer()), `a correct double should pass "${check.name}"`)
         .toBeNull();

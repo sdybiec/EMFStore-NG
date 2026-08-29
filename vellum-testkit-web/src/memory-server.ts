@@ -1,4 +1,4 @@
-import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, VellumError, type CommitReceipt } from "@vellum/client";
+import { ConflictError, DEFAULT_BRANCH, LockUnavailableError, VellumError, sha256Hex, type CommitReceipt } from "@vellum/client";
 import type { Grants, RemoteRole, VersionSummary } from "@vellum/client";
 import type { ChangePackageBody, SyncEndpoint, WireLog } from "@vellum/client";
 import { MemoryBlobStore } from "./blobs.js";
@@ -102,6 +102,10 @@ export class MemoryVellumServer implements SyncEndpoint {
   private readonly grants = new Map<string, Map<string, RemoteRole>>();
   /** project → tag name → the version it points at. Keyed by name, the direction the server stores. */
   private readonly tags = new Map<string, Map<string, string>>();
+  /** project → its metamodel `.ecore` bytes (ADR 0008 Option B(i)); absent until uploaded. */
+  private readonly metamodelContent = new Map<string, Uint8Array>();
+  /** nsURI → catalog metamodel content (ADR 0008 Option B(ii)). Server-wide, so not keyed by project. */
+  private readonly catalog = new Map<string, Uint8Array>();
   private lockCounter = 0;
   private readonly versionFor: (sequence: number) => string;
   /** The identity this handle acts under. See {@link MemoryServerOptions.identity}. */
@@ -279,6 +283,47 @@ export class MemoryVellumServer implements SyncEndpoint {
     return this.metadataOf(projectId).contentType;
   }
 
+  /**
+   * This project's metamodel **content** — the `.ecore` bytes (ADR 0008 Option B(i)) — or null when none was
+   * uploaded. Distinct from {@link metamodelOf}, which is the schema's *identifier*: a project can name a metamodel
+   * it never uploaded, and the browser's whole reason for wanting this route is that the id alone cannot be rendered
+   * or validated against.
+   */
+  metamodelContentOf(projectId: string): Uint8Array | null {
+    this.metadataOf(projectId); // refuses an unknown project, as the server's READ check does
+    return this.metamodelContent.get(projectId) ?? null;
+  }
+
+  /** Stores this project's metamodel content, opaquely. The server never parses the bytes, and neither does this. */
+  uploadMetamodelContent(projectId: string, ecore: Uint8Array): void {
+    this.metadataOf(projectId);
+    this.metamodelContent.set(projectId, Uint8Array.from(ecore)); // copied: a caller must not be able to mutate it
+  }
+
+  /** Every nsURI in the server-wide catalog (ADR 0008 Option B(ii)), in insertion order. */
+  catalogNsUris(): string[] {
+    return [...this.catalog.keys()];
+  }
+
+  /** One catalog entry, or null when the nsURI is absent. The hash is the SHA-256 the server files it under. */
+  async catalogEntry(nsUri: string): Promise<{ content: Uint8Array; hash: string } | null> {
+    const found = this.catalog.get(nsUri);
+    return found === undefined ? null : { content: Uint8Array.from(found), hash: await sha256Hex(found) };
+  }
+
+  /**
+   * Puts a metamodel into the catalog and returns its content hash.
+   *
+   * <p>Computing the hash rather than inventing one is the point. The live server addresses catalog content by
+   * SHA-256, and a double that answered an arbitrary token would let a contract check on the hash pass against a
+   * fixture — so the fake runs the same digest the browser does, and the contract asserts both against `sha256Hex`.
+   */
+  async putCatalogMetamodel(nsUri: string, ecore: Uint8Array): Promise<string> {
+    const content = Uint8Array.from(ecore);
+    this.catalog.set(nsUri, content);
+    return sha256Hex(content);
+  }
+
   /** The project's role grants, user → role. A freshly shared project has exactly one: its sharer, as ADMIN. */
   grantsOf(projectId: string): Grants {
     return Object.fromEntries([...this.grantsMapOf(projectId)]) as Grants;
@@ -369,6 +414,9 @@ export class MemoryVellumServer implements SyncEndpoint {
     this.grants.delete(projectId);
     this.tags.delete(projectId);
     this.locks.delete(projectId);
+    this.metamodelContent.delete(projectId);
+    // The catalog is deliberately *not* touched: it is server-wide, and a metamodel outlives any one project that
+    // used it. Clearing it here would make deleting a project silently unpublish a schema others depend on.
   }
 
   private metadataOf(projectId: string): { metamodel: string | null; contentType: string | null } {

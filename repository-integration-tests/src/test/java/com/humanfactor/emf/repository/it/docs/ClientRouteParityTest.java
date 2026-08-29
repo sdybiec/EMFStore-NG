@@ -90,17 +90,19 @@ class ClientRouteParityTest {
                     "importHistory", "the ingest half of the bulk transfer above; same reasoning"));
 
     /**
-     * Routes a client ought to reach and does not. Each is a real gap in the SPA surface, found by the sweep
-     * this test was written from — listed rather than silently tolerated, and asserted to still be missing so
-     * the list cannot outlive the debt.
+     * Routes a client ought to reach and does not — listed rather than silently tolerated, and asserted to still
+     * be missing so the list cannot outlive the debt.
+     *
+     * <p><b>Currently empty, and that is a result rather than a default.</b> The sweep this test was written from
+     * found four on the browser client: the two streaming-checkout routes, and the two metamodel routes. Each was
+     * recorded here with its consequence, and each was closed by building the client verb, binding it in the
+     * conformance contract, and deleting the entry — which {@link #everyRecordedGapIsStillAGap()} forces, since a
+     * closed gap left on the list fails. An empty map means every route the server dispatches is either reached by
+     * both clients or explained in {@link #NOT_APPLICABLE}.
      */
     private static final Map<String, Map<String, String>> KNOWN_GAPS = Map.of(
             "Java client", Map.of(),
-            "browser client", Map.of(
-                    "metamodels", "the metamodel catalog; an SPA offering a choice of metamodel has no way to list them",
-                    "metamodelContent",
-                    "the browser fetches /metamodel (the identifier) but never /metamodelContent (the schema itself), so it "
-                            + "cannot render or validate against the model it is editing"));
+            "browser client", Map.of());
 
     private record Client(String label, List<Path> sources, int minimumReached) { }
 

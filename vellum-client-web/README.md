@@ -32,7 +32,11 @@ await vellum.login("alice", "s3cret");
 const ids = await vellum.projects.listProjects();
 const details = await vellum.projects.details(ids[0]); // head + branches + contentType + metamodel
 
-// Version history (newest-first)
+// The schema itself, not just its id
+const ecore = await vellum.metamodels.contentOf(ids[0]);           // Uint8Array | null
+const available = await vellum.metamodels.catalog();               // nsURIs in the server-wide catalog
+
+// Version history (oldest-first, ending at the head — the server's order)
 const history = await vellum.history.history(ids[0]);
 
 // ACL (requires ADMIN on the project)
@@ -273,6 +277,20 @@ form outright.
 
 Sync failures map to typed errors: `ConflictError` (409, stale base), `LockUnavailableError` (423, lock held),
 `ValidationError` (422, invalid model), `PayloadTooLargeError` (413).
+
+## Metamodels (`MetamodelGateway`)
+
+The schema surface (ADR 0008), on `client.metamodels`. Two endpoints with different scope: `contentOf` / `upload`
+read and write **this project's** `.ecore` bytes (`/projects/{id}/metamodelContent`; reading needs READ, writing
+needs ADMINISTER), while `catalog` / `catalogEntry` / `publish` work against the **server-wide** catalog keyed by
+nsURI (`/metamodels`; only a session is required, because a metamodel is a shared schema rather than a project's
+property).
+
+Content is `Uint8Array` in both directions. The wire carries it base64-encoded inside JSON — the same way
+`exportHistory` does, since it rides the ordinary request path rather than a binary one — and that encoding stops at
+the gateway: an `.ecore` is arbitrary bytes, and a caller that had to know about base64 is a caller that can get it
+wrong. The catalog is content-addressed by plain SHA-256, so `publish`'s hash equals `sha256Hex(ecore)` computed in
+the browser.
 
 ## Workspace storage (`WorkspaceStore`)
 

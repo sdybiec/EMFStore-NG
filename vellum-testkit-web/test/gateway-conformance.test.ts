@@ -1,4 +1,4 @@
-import { RepositoryGateway, AclGateway, HistoryGateway, VellumTransport } from "@vellum/client";
+import { RepositoryGateway, AclGateway, HistoryGateway, MetamodelGateway, VellumTransport } from "@vellum/client";
 import { gatewayContract } from "../src/contract.js";
 import { MemoryVellumServer } from "../src/memory-server.js";
 import { vellumServerFetch } from "../src/http.js";
@@ -24,8 +24,12 @@ gatewayContract("vellumServerFetch", async () => {
     projects: new RepositoryGateway(transport) as unknown as Record<string, (...a: never[]) => unknown>,
     acl: new AclGateway(transport) as unknown as Record<string, (...a: never[]) => unknown>,
     versions: new HistoryGateway(transport) as unknown as Record<string, (...a: never[]) => unknown>,
+    schemas: new MetamodelGateway(transport) as unknown as Record<string, (...a: never[]) => unknown>,
     self: "testkit",
     otherUser: "someone-else",
+    // Unique per call, because the catalog is server-wide: unlike a project, it is shared between checks, and two
+    // checks reusing one nsURI would see each other's content.
+    freshNsUri: () => `http://example.org/schema-${n++}`,
     async share(options) {
       const projectId = `gateway-contract-${n++}`;
       const { version } = await server.share(projectId, CONTRACT_PROJECT(), log("init"), options ?? {});

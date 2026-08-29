@@ -1,4 +1,5 @@
-import { VellumTransport, RepositoryEndpoint, RepositoryGateway, AclGateway, HistoryGateway } from "../dist/index.js";
+import { VellumTransport, RepositoryEndpoint, RepositoryGateway, AclGateway, HistoryGateway, MetamodelGateway }
+  from "../dist/index.js";
 import { GATEWAY_CONTRACT } from "../../vellum-testkit-web/dist/index.js";
 
 /**
@@ -59,8 +60,12 @@ const loosely = (o: object) => o as unknown as Record<string, (...args: never[])
         projects: loosely(new RepositoryGateway(transport)),
         acl: loosely(new AclGateway(transport)),
         versions: loosely(new HistoryGateway(transport)),
+        schemas: loosely(new MetamodelGateway(transport)),
         self: "e2e",
         otherUser: "ada",
+        // The catalog is server-wide, so unlike a project it survives between checks *and between runs* against a
+        // server that is not torn down. A timestamped nsURI is what keeps a re-run from reading its own leftovers.
+        freshNsUri: () => `http://example.org/contract/${Date.now()}-${n++}`,
         async share(options?: { metamodel?: string; contentType?: string }) {
           const projectId = `gateway-contract-${Date.now()}-${n++}`;
           const receipt = await endpoint.share(projectId, BASE, log("init"), options ?? {});

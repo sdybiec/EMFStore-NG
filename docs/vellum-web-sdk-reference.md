@@ -92,7 +92,7 @@ const client = VellumClient.open("https://vellum.example", options?);
 | `session` | `() => string \| null` | The current session id. |
 | `readyz` | `() => Promise<Readiness>` | `GET /readyz`; a 503 resolves to `{ ready: false }`. |
 | `transport` | `VellumTransport` | The HTTP transport (session + correlation headers, typed errors). |
-| `projects` / `acl` / `history` | gateways | See below. |
+| `projects` / `acl` / `history` / `metamodels` | gateways | See below. |
 | `endpoint` | `RepositoryEndpoint` | The sync transport. |
 | `realtime` | `Realtime` | The SSE/WebSocket openers. |
 
@@ -128,10 +128,29 @@ client you arrive from. Tagging requires WRITE; reading does not.
 
 | Method | Signature |
 | --- | --- |
-| `history` | `(projectId: string, branch?: string) => Promise<VersionSummary[]>` — newest-first; `{ id, branch, author?, message?, operations, hasSnapshot, previous?, mergedFrom?, tags }` |
+| `history` | `(projectId: string, branch?: string) => Promise<VersionSummary[]>` — **oldest-first**, ending at the head (the server's order; the gateway contract asserts it); `{ id, branch, author?, message?, operations, hasSnapshot, previous?, mergedFrom?, tags }` |
 | `tags` | `(projectId: string) => Promise<Record<string, string>>` — `name → version id`, the direction you ask in ("where does `v2.0` point"). A version's own names are on `VersionSummary.tags`. |
 | `tag` | `(projectId: string, version: string, name: string) => Promise<void>` — re-tagging an existing name **moves** it, as the server's map assignment does |
 | `removeTag` | `(projectId: string, name: string) => Promise<boolean>` — `false` when the name was never attached, which is not an error |
+
+## `client.metamodels` — the schema surface (✅ now)
+
+The `MetamodelGateway` (ADR 0008). Two endpoints with deliberately different scope: a project's own `.ecore`
+content, and a server-wide catalog of shared schemas. Content is `Uint8Array` in both directions — the wire carries
+it base64-encoded inside JSON, and that stops at this gateway.
+
+| Method | Signature |
+| --- | --- |
+| `contentOf` | `(projectId: string) => Promise<Uint8Array \| null>` — this project's `.ecore` bytes, or `null` when none was uploaded. Requires READ. Distinct from `projects.metamodelOf`, which is the schema's *identifier*: a project can name a metamodel it never uploaded |
+| `upload` | `(projectId: string, ecore: Uint8Array) => Promise<void>` — **requires ADMINISTER**; the server stores the bytes opaquely and never parses them |
+| `catalog` | `() => Promise<string[]>` — every nsURI the server-wide catalog holds; what a metamodel picker is populated from |
+| `catalogEntry` | `(nsUri: string) => Promise<{ content: Uint8Array; hash: string } \| null>` — one entry, content and hash in a single round trip; `null` when the nsURI is not in the catalog |
+| `publish` | `(nsUri: string, ecore: Uint8Array) => Promise<string>` — puts a metamodel into the catalog and returns its content hash. Needs only a session: the catalog is shared, not owned by a project |
+
+The catalog is **content-addressed by plain SHA-256**, so `publish`'s hash equals `sha256Hex(ecore)` computed in the
+browser — the conformance contract asserts exactly that rather than trusting the server's answer. Re-publishing an
+nsURI replaces its content and moves the hash with it. The catalog is server-wide, so it outlives any one project:
+deleting a project does not unpublish a schema others depend on.
 
 ## `client.endpoint` — sync transport (✅ now)
 

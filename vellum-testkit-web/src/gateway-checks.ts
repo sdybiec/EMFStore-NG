@@ -1,3 +1,4 @@
+import { sha256Hex } from "@vellum/client";
 import { assertEqual, assertThrows, assertTrue, type ContractCheck } from "./contract-checks.js";
 
 /**
@@ -27,6 +28,7 @@ export const REQUIRED_GATEWAY_MEMBERS = {
   projects: ["listProjects", "headOf", "branches", "contentTypeOf", "metamodelOf", "details", "deleteProject"],
   acl: ["grants", "grant", "revoke"],
   versions: ["history", "tags", "tag", "removeTag"],
+  schemas: ["contentOf", "upload", "catalog", "catalogEntry", "publish"],
 } as const;
 
 /** A version row as `HistoryGateway.history` reports it. Structural, so a binding need not import the client type. */
@@ -52,6 +54,14 @@ export interface GatewaySubject {
   acl: Verbs;
   /** `HistoryGateway`. Named for what it holds, since `history` is also one of its verbs. */
   versions: Verbs;
+  /** `MetamodelGateway` — the schema surface (ADR 0008): a project's `.ecore` content and the server-wide catalog. */
+  schemas: Verbs;
+  /**
+   * A name no catalog entry uses yet — the catalog is *server-wide*, so unlike every project in this contract it is
+   * shared between checks and between runs. A binding against a live server that reused one nsURI would have its
+   * checks pass or fail depending on what an earlier run left behind.
+   */
+  freshNsUri(): string;
   /**
    * Shares a fresh, empty project — through whatever seam the binding has — and returns its id and first version.
    * The gateways are read-mostly and cannot create a project, so a check cannot arrange its own subject without this.
@@ -96,6 +106,27 @@ function assertRefusal(err: unknown, kind: string, status: number, message: stri
   assertTrue(actual === status, `${message}: expected HTTP ${status}, got ${String(actual)} (${String(err)})`);
 }
 
+/** UTF-8 bytes of `text` — a readable stand-in for a real `.ecore` where the exact content does not matter. */
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+
+/** All 256 byte values, for the checks where the exact content is the whole point. */
+function everyByteValue(): Uint8Array {
+  const all = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) all[i] = i;
+  return all;
+}
+
+/** Compares byte sequences exactly, reporting the first divergence rather than dumping both. */
+function assertBytes(actual: Uint8Array | null | undefined, expected: Uint8Array, message: string): void {
+  assertTrue(actual !== null && actual !== undefined, `${message}: got ${String(actual)} rather than bytes`);
+  const bytes = actual as Uint8Array;
+  assertEqual(bytes.length, expected.length, `${message}: length`);
+  for (let i = 0; i < expected.length; i++) {
+    assertTrue(bytes[i] === expected[i],
+      `${message}: byte ${i} is ${String(bytes[i])}, expected ${String(expected[i])}`);
+  }
+}
+
 export const GATEWAY_CONTRACT: ContractCheck[] = [
   {
     name: "implements every gateway verb the contract exercises",
@@ -103,7 +134,7 @@ export const GATEWAY_CONTRACT: ContractCheck[] = [
       const s = subject as unknown as GatewaySubject;
       const missing: string[] = [];
       for (const [gateway, verbs] of Object.entries(REQUIRED_GATEWAY_MEMBERS)) {
-        const held = s[gateway as "projects" | "acl" | "versions"];
+        const held = s[gateway as keyof typeof REQUIRED_GATEWAY_MEMBERS];
         for (const verb of verbs) if (typeof held?.[verb] !== "function") missing.push(`${gateway}.${verb}`);
       }
       assertTrue(missing.length === 0, `this binding does not implement ${missing.join(", ")}`);
@@ -368,6 +399,148 @@ export const GATEWAY_CONTRACT: ContractCheck[] = [
       assertEqual(await call(s.versions, "removeTag", projectId, "rel-1"), false, "removing it a second time");
       assertEqual(await call(s.versions, "removeTag", projectId, "never-existed"), false, "removing an unknown tag");
       assertEqual(await call(s.versions, "tags", projectId), {}, "the tag is gone from the map");
+    },
+  },
+
+  // --- MetamodelGateway: the schema surface (ADR 0008) -----------------------------------------------------------
+  {
+    name: "a project with no metamodel uploaded answers null for its content",
+    // The state a check must not confuse with a failure. A project can be shared without a schema, and can even
+    // *name* one it never uploaded — `metamodelOf` non-null beside `contentOf` null is legitimate, which is why the
+    // two are separate routes and this check asserts them together.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const { projectId } = await s.share({ metamodel: "rubric:book" });
+      assertEqual(await call(s.projects, "metamodelOf", projectId), "rubric:book",
+        "share recorded a metamodel id, so the id route must report it");
+      assertEqual(await call(s.schemas, "contentOf", projectId), null,
+        "recording an id does not upload content: the content route must answer null, not the id and not an error");
+    },
+  },
+  {
+    name: "an uploaded metamodel reads back byte for byte",
+    // The bytes matter, not a string. An .ecore can be UTF-16, carry a BOM, or hold any byte at all, and the wire is
+    // JSON — so the base64 encoding is the only thing between the file and silent corruption. Client and double
+    // encode independently (see `http.ts`), so agreement here is agreement between two implementations.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const { projectId } = await s.share();
+      const ecore = everyByteValue();
+
+      await call(s.schemas, "upload", projectId, ecore);
+
+      assertBytes(await call(s.schemas, "contentOf", projectId), ecore, "the uploaded metamodel");
+    },
+  },
+  {
+    name: "re-uploading a metamodel replaces it rather than appending",
+    // A schema is edited and re-uploaded during development, and the failure a naive store has is to keep the first
+    // one or concatenate. Different lengths, so a store that answered either would fail on the length alone.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const { projectId } = await s.share();
+      await call(s.schemas, "upload", projectId, bytesOf("first schema, longer than the second"));
+
+      const second = bytesOf("second");
+      await call(s.schemas, "upload", projectId, second);
+
+      assertBytes(await call(s.schemas, "contentOf", projectId), second, "the replaced metamodel");
+    },
+  },
+  {
+    name: "an empty metamodel is content, not the absence of content",
+    // Zero bytes and "never uploaded" are different states and must not collapse: the wire distinguishes them as ""
+    // and null, and a binding that treated an empty string as absent would report a project as unschema'd forever.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const { projectId } = await s.share();
+      await call(s.schemas, "upload", projectId, new Uint8Array(0));
+
+      const content = await call<Uint8Array | null>(s.schemas, "contentOf", projectId);
+      assertTrue(content !== null, "an uploaded empty metamodel must not read back as null");
+      assertEqual(content!.length, 0, "an uploaded empty metamodel reads back as zero bytes");
+    },
+  },
+  {
+    name: "publishing to the catalog lists the nsURI and returns the content's own SHA-256",
+    // The catalog is content-addressed, and the hash is the plain SHA-256 of the bytes — verified here against the
+    // browser's own `sha256Hex` rather than taken on trust. That is what makes this an agreement between two
+    // independent digests (Web Crypto in the browser, the server's in Java) instead of a restatement: a server
+    // returning any other token, and a double returning an invented one, both fail.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const nsUri = s.freshNsUri();
+      const ecore = bytesOf(`<ecore:EPackage nsURI="${nsUri}"/>`);
+
+      const hash = await call<string>(s.schemas, "publish", nsUri, ecore);
+
+      assertEqual(hash, await sha256Hex(ecore),
+        "the catalog hash must be the lowercase-hex SHA-256 of the content the client sent");
+      const listed = await call<string[]>(s.schemas, "catalog");
+      assertTrue(listed.includes(nsUri), `the catalog must list ${nsUri}; it listed ${listed.join(", ") || "nothing"}`);
+    },
+  },
+  {
+    name: "a catalog entry reads back the content and the hash it was published under",
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const nsUri = s.freshNsUri();
+      const ecore = everyByteValue();
+      const published = await call<string>(s.schemas, "publish", nsUri, ecore);
+
+      const entry = await call<{ content: Uint8Array; hash: string } | null>(s.schemas, "catalogEntry", nsUri);
+
+      assertTrue(entry !== null, `the catalog must hold ${nsUri} straight after publishing it`);
+      assertBytes(entry!.content, ecore, "the catalog entry's content");
+      assertEqual(entry!.hash, published, "reading an entry must report the hash publishing it returned");
+    },
+  },
+  {
+    name: "an nsURI the catalog does not hold reads as null, not as an error",
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      assertEqual(await call(s.schemas, "catalogEntry", s.freshNsUri()), null,
+        "an unpublished nsURI is an absence the caller handles, not a failure it catches");
+    },
+  },
+  {
+    name: "re-publishing an nsURI replaces its content, and the hash follows",
+    // The catalog is keyed by nsURI and addressed by content, so a schema revision has to move both. A store that
+    // kept the first content would report the new hash beside the old bytes — the shape that makes a cache serve a
+    // stale schema forever.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const nsUri = s.freshNsUri();
+      const first = bytesOf("version one of the schema");
+      const second = bytesOf("version two");
+      const firstHash = await call<string>(s.schemas, "publish", nsUri, first);
+
+      const secondHash = await call<string>(s.schemas, "publish", nsUri, second);
+
+      assertTrue(firstHash !== secondHash, `distinct content must not share a hash (both were ${firstHash})`);
+      const entry = await call<{ content: Uint8Array; hash: string } | null>(s.schemas, "catalogEntry", nsUri);
+      assertTrue(entry !== null, "the entry must still exist after being replaced");
+      assertBytes(entry!.content, second, "the re-published content");
+      assertEqual(entry!.hash, secondHash, "the hash must follow the content it addresses");
+    },
+  },
+  {
+    name: "the catalog is server-wide: two nsURIs coexist and neither shadows the other",
+    // The anti-vacuity pair to publishing. A catalog that stored one entry, or keyed everything the same way, passes
+    // every check above on its own — and would make a metamodel picker show one schema whatever was published.
+    async run(subject) {
+      const s = subject as unknown as GatewaySubject;
+      const [alpha, beta] = [s.freshNsUri(), s.freshNsUri()];
+      await call(s.schemas, "publish", alpha, bytesOf("alpha schema"));
+      await call(s.schemas, "publish", beta, bytesOf("beta schema"));
+
+      const listed = await call<string[]>(s.schemas, "catalog");
+      assertTrue(listed.includes(alpha) && listed.includes(beta),
+        `the catalog must list both ${alpha} and ${beta}; it listed ${listed.join(", ")}`);
+      assertBytes((await call<{ content: Uint8Array } | null>(s.schemas, "catalogEntry", alpha))?.content ?? null,
+        bytesOf("alpha schema"), "the first entry is still itself");
+      assertBytes((await call<{ content: Uint8Array } | null>(s.schemas, "catalogEntry", beta))?.content ?? null,
+        bytesOf("beta schema"), "the second entry is still itself");
     },
   },
 ];
