@@ -931,6 +931,27 @@ for (const spec of specs) {
   console.log(`${ok ? "PASS" : "FAIL"}  mid-commit crash (bag add) → exactly-once via idempotency token  (${ok ? "no double-apply; converged" : result.problems.join("; ")})`);
 }
 
+/**
+ * Anti-vacuity floor on the scenario count.
+ *
+ * The suite-wide family assertion above already catches an *empty* spec list — no families committed, so it
+ * fails — but it cannot see a run that quietly stopped soaking: the 19 base specs cover all six families on
+ * their own, so a `--soak` that failed to take effect would report `19/19 scenarios converged ✓` and exit 0.
+ * Nobody reads the count on an unattended run.
+ *
+ * Keyed on the **command line**, not on `soak`: a floor written as `soak ? 59 : 19` reads the same flag the
+ * defect corrupts and moves down with it, which is how the equivalent guard in Tier WB failed its first
+ * falsification. Compare what was asked for against what was built.
+ */
+{
+  const minimum = process.argv.includes("--soak") ? 59 : 19;
+  if (specs.length < minimum) {
+    console.log(`FAIL  only ${specs.length} scenarios were built, expected at least ${minimum}`
+      + (process.argv.includes("--soak") ? " for a --soak run (the 40 soak specs may not have been added)" : ""));
+    failures++;
+  }
+}
+
 if (failures === 0) {
   console.log(
     `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +

@@ -1,0 +1,123 @@
+# The Node-only tiers over the J2CL-transpiled engine: the merge-parity gates and the Tier WA torture harness.
+#
+# Two different questions over one substrate — the transpiled engine running under Node, with no browser, no wire
+# and no server:
+#
+#   parity  — does it reproduce the Java goldens, byte for byte?
+#   Tier WA — does the offline sync loop converge under adversarial scheduling, crashes and a rejecting server?
+#
+# They share a workflow because they share their prerequisites exactly: a JDK to build the engine bundle, and
+# Node. No server dist, no Chromium, no npm install. One bundle build (21 s) serves both, and the whole job is
+# about a minute. (This file was `merge-parity.yml` when first added, before Tier WA joined it.)
+#
+# ## The parity gates
+#
+# Five Node runners replay the committed golden corpus (`vellum-client-web/parity/merge/`, 19 fixtures) through
+# the transpiled `MergeCoreBundle` and assert exact agreement with the bytes the Java `Merger` + `WireCodec`
+# produced:
+#
+#   run-parity            one-shot mergeJson                                        19 fixtures
+#   run-parity-worker     the same, behind the Web Worker RPC boundary + write lock  19
+#   run-parity-session    the stateful record → applyIncoming loop                   19
+#   run-parity-store      the offline client loop over async stores, incl. reload    19
+#   run-parity-conflicts  the conflict / resolve verbs                               18 checks
+#
+# Measured: ~2 s for all five runners. Why they belong in CI: this is the only thing standing between "the Java
+# engine is correct" (which the reactor gates) and "the engine users actually run in a browser is correct". A
+# transpile-level divergence is invisible to every Java test and to every vitest suite.
+#
+# ## Tier WA
+#
+# 59 seeded scenarios (19 base + 40 under `--soak`) of N `WorkspaceHost` actors over in-memory stores, diverging
+# and then contending against one shared in-memory server that validates every change package server-side. This
+# is where the *deep* oracles live — serial replay, reverse-cancellation, INV-1, the merge-algebra axiom, detector
+# self-agreement — plus adversarial delete-vs-reference, mid-edit crash with durable recovery, and mid-commit
+# ack-lost recovery proving exactly-once. Measured 36 s.
+#
+# It overlaps the Maven reactor's oracles by design, but not in substrate: the reactor proves those properties of
+# the *Java* engine, and this proves them of the transpiled one, over the browser client's own store and sync-loop
+# code. Neither subsumes the other.
+#
+# This is its own workflow rather than a job in `browser-e2e` because the prerequisite sets barely overlap, and
+# running separately means it runs in parallel — so it costs no wall-clock at all.
+
+name: transpiled-engine
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transpiled-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The one artifact these gates consume. `parity/freshness.mjs` FAILS (not skips) when the bundle is older
+      # than the engine sources it was built from, so building it here is what makes the run describe this commit.
+      - name: Build the transpiled J2CL engine bundle
+        run: mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+
+      # `loadFixtures()` throws unless the corpus is at least 19 fixtures AND still spans all six operation
+      # families. Every runner below prints `${fixtures.length}/${fixtures.length}`, so a corpus that was emptied
+      # or narrowed would not fail them — it would make them print a tick over nothing, which for a gate whose
+      # whole subject is the corpus is the worst available outcome. That guard lives in `load-bundle.mjs`, the one
+      # choke point all four fixture-driven runners share.
+      #
+      # `if: ${{ !cancelled() }}` per step: five gates in one job, and "which ones diverged" is the question a red
+      # run has to answer. Each still fails the job.
+      - name: 'Parity: one-shot merge (mergeJson)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity.mjs
+
+      - name: 'Parity: behind the Worker RPC boundary + write lock'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-worker.mjs
+
+      - name: 'Parity: stateful session loop (record → applyIncoming)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-session.mjs
+
+      - name: 'Parity: offline client loop over async stores (incl. reload)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-store.mjs
+
+      - name: 'Parity: conflict / resolve verbs'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
+
+      # Tier WA last: it is the long pole at 36 s, and a parity divergence is the more basic failure — if the
+      # transpiled engine does not reproduce the goldens, WA's convergence result is not the interesting news.
+      - name: 'Tier WA — torture harness (soak: 59 seeded scenarios)'
+        if: ${{ !cancelled() }}
+        run: node vellum-client-web/torture/wa-harness.mjs --soak
+
+      # WA's replay + delta-debug shrinker, exercised against a *planted* finding-#1 fault: the full plan must
+      # fail, the minimised plan must still fail, and two shrinks must agree. 1 s, and it is the only thing that
+      # holds the shrinker to its claim — a debugging aid with no passing self-test is a claim, not a tool, and
+      # this one is only ever reached when something has already gone wrong.
+      - name: 'Tier WA — replay + shrink self-test (planted fault)'
+        if: ${{ !cancelled() }}
+        run: node vellum-client-web/torture/wa-harness.mjs --selftest-shrink

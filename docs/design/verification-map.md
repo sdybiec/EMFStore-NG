@@ -17,7 +17,7 @@ Surefire never ran).
 | **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | The engine, server, transport, clientkit, integration scenarios — every `src/test/java` tree in the reactor. Roughly 2,500 tests; derive the exact figure rather than quoting one (see below). |
 | **Browser unit tier** — typecheck + vitest | `web-ci` workflow, on PR + push to default | 10 npm packages: `@vellum/client`, the React/Svelte/Vue adapters, `@vellum/desktop`, `@vellum/testkit`, three example SPAs, `create-vellum-app`. |
 | **Live browser tiers** — 145 checks | `browser-e2e` workflow, on PR + push to default | Six tiers against a real server in real Chromium. Torture: WB across isolated contexts (43 — OPFS, IndexedDB, Web Locks, two branches side by side) and WC across separate browser *processes* (22 — attachments, presence over real WebSockets, contention on a non-default branch). Conformance: the **live half** of each TCK — endpoint (33), gateway (27), blob (9), realtime (11) — held to the same lists the in-memory doubles are held to under vitest. |
-| **Merge-parity gates** — 5 runners | `merge-parity` workflow, on PR + push to default | That the J2CL-transpiled engine reproduces the Java goldens byte for byte: 19 committed fixtures through the one-shot merge, the Worker RPC boundary, the stateful session loop and the offline store loop, plus 18 conflict/resolve checks. The only thing between "the Java engine is correct" and "the engine users run in a browser is correct". |
+| **Transpiled-engine tiers** — 5 parity gates + Tier WA | `transpiled-engine` workflow, on PR + push to default | Node-only, over the J2CL engine. **Parity**: 19 golden fixtures through the one-shot merge, the Worker RPC boundary, the session loop and the offline store loop, plus 18 conflict/resolve checks — the only thing between "the Java engine is correct" and "the engine users run in a browser is correct". **Tier WA**: 59 seeded torture scenarios carrying the deep oracles (serial replay, reverse-cancellation, INV-1, the algebra axiom, detector self-agreement) plus adversarial delete-vs-reference, crash recovery and exactly-once. |
 | **RCP resolve** — Tycho compile + split-package lint | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle *resolves and compiles*. **Not its tests** — the job passes `-DskipTests`. |
 | **SBOM + vulnerability scan** | `supply-chain` workflow | Dependency CVEs, gating on high/critical; keyless signing on release. |
 
@@ -43,16 +43,16 @@ These are real, substantive checks that **no CI job invokes**. They are not brok
 phrase "CI is green" says nothing about any of them.
 
 The reason they are here has changed, and it is worth being exact. It used to read "they are expensive, and the
-cost was judged not worth paying per-PR" — a legitimate trade, except that no one had measured any of it. Six
-tiers have since been timed and moved into `browser-e2e`, none costing more than 15 s. What remains below is not
-"the expensive ones"; it is **the ones nobody has timed yet**, plus the RCP tier, which has now been measured at
-2 m 49 s and is a real trade-off. Treat every row without a number as a candidate, not a conclusion.
+cost was judged not worth paying per-PR" — a legitimate trade, except that no one had measured any of it. Twelve
+tiers have since been timed and moved into CI (`browser-e2e` and `transpiled-engine`); the most expensive is 36 s
+and most are under 10. What remains below is not "the expensive ones"; it is **the ones nobody has timed yet**,
+plus the RCP tier, which has now been measured at 2 m 49 s and is the one genuine trade-off in the list. Treat
+every row without a number as a candidate, not a conclusion.
 
 | Tier | Invocation | Why it is not automated |
 |---|---|---|
 | **RCP workbench tests** — 76 tests / 39 classes | `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` | SWTBot drives a real workbench in a forked product launch, so it needs a display — which `xvfb-run` supplies. `rcp-resolve` compiles the bundles but skips the tests, and its own header says a developer "already runs `mvn -Ptycho … verify` by hand". **Run and measured** — see below. |
 | **SPA-through-the-UI exercises** — 5 runs | `run-spa-live.mjs`, `run-spa-server-ui.mjs`, `run-spa-two-client.mjs`, `run-spa-conflict.mjs`, `run-spa-presence.mjs` | The only tiers that drive the example SPA's actual UI rather than the engine or the client directly. Same prerequisites as the six now gated, plus a Vite build of the SPA. Untimed — the remaining `e2e/` runners after `browser-e2e` took the other six. |
-| **Browser torture WA** — 59 scenarios | `node vellum-client-web/torture/wa-harness.mjs --soak` | Node-only, no browser and no wire. Its deep oracles overlap what the Maven reactor already gates, so it is the weakest candidate of the three for per-PR automation. **Tiers WB and WC are no longer here** — they run on every PR in `browser-e2e`, because the cost that kept them out turned out to be 8 s and 6 s. |
 | **Starter-template verification** — 12 checks | `npm --prefix vellum-create-app run verify` | Scaffolds all three templates, builds them, typechecks them, runs their starter tests. |
 
 ### What the browser tiers actually cover
@@ -203,6 +203,7 @@ had never been measured. It is wrong by one to two orders of magnitude:
 | Blob contract | `run-blob-contract.mjs` | 9 checks | **5 s** |
 | Realtime contract | `run-realtime-contract.mjs` | 11 checks | **5 s** |
 | Merge parity (all 5) | `parity/run-parity*.mjs` | 19 fixtures ×4 + 18 checks | **~2 s** |
+| WA soak | `torture/wa-harness.mjs --soak` | 59 scenarios | **28-36 s** |
 | RCP workbench | `xvfb-run mvn -Ptycho …` | 76 tests / 39 classes | **2 m 49 s** |
 
 All four browser-tier numbers were taken twice, on a warm machine with the prebuilt artifacts already present, and
@@ -251,9 +252,9 @@ indistinguishable from a defect the suite failed to catch.
 ## The asymmetry worth naming
 
 The Java tier, the browser unit tier and — since the costs above were measured — the two real-browser torture
-tiers, the four conformance bindings and the merge-parity gates are gated on every PR. **The RCP tier, Tier WA's
-soak, the SPA-through-the-UI exercises and the starter-template verification are still gated on a person choosing
-to run them.** A regression in the SWTBot workbench tests, or in the SPA's actual UI, reaches the default branch
+tiers, the four conformance bindings, the merge-parity gates and Tier WA are gated on every PR. **The RCP tier,
+the SPA-through-the-UI exercises and the starter-template verification are still gated on a person choosing to
+run them.** A regression in the SWTBot workbench tests, or in the SPA's actual UI, reaches the default branch
 with every check green.
 
 Whether to close the rest is a cost decision, not a technical one. It is worth noting how the closed part got

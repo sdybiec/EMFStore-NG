@@ -1,5 +1,9 @@
 # Tier-WA offline torture harness (browser client)
 
+> **Runs in CI on every pull request** (`.github/workflows/transpiled-engine.yml`), alongside the
+> merge-parity gates it shares a substrate with: the `--soak` run (59 seeded scenarios, 36 s) and the
+> `--selftest-shrink` self-test (1 s). It was gated on a person remembering until the cost was measured.
+
 The browser analog of the Java offline torture harness's **Tier A**, run in Node. It is the first tier of the plan in
 [`docs/design/spa-offline-torture-test-harness.md`](../../docs/design/spa-offline-torture-test-harness.md): the
 deterministic, shrinkable correctness tier that tortures the **browser host loop and the real transpiled merge engine**
@@ -10,7 +14,7 @@ under concurrent divergence + rebase — without a browser, OPFS, IndexedDB, or 
 mvn -q -Pweb-engine-mergecore -pl vellum-engine-mergecore package -DskipTests
 
 node vellum-client-web/torture/wa-harness.mjs          # default seeds + specs (fast)
-node vellum-client-web/torture/wa-harness.mjs --soak   # + a 30-seed soak
+node vellum-client-web/torture/wa-harness.mjs --soak   # + a 40-spec soak (19 base + 40 = 59 scenarios)
 node vellum-client-web/torture/wa-harness.mjs --selftest-shrink   # replay + delta-debug self-test
 WA_DEBUG=1 node vellum-client-web/torture/wa-harness.mjs   # on a divergence, dump the differing element
 ```

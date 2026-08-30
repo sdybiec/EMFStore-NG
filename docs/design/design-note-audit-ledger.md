@@ -144,6 +144,10 @@ entry it came from carries the case that produced it, which is usually the part 
 - Guard the corpus, not just the run over it. A data-driven gate checks that the run agrees with the data and
   almost never that the data is still worth agreeing with; assert the property the fixtures were assembled to
   cover, since a count is satisfied by padding.
+- A guard on what the run contained outranks a guard on how much it ran. Content-shaped assertions subsume the
+  count they imply and survive padding; prefer them when you can only have one.
+- A debugging aid with no passing self-test is a claim, not a tool — and it is reached only when something has
+  already gone wrong, which is the worst moment to find out.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4642,3 +4646,48 @@ alike: the run disagrees with the data, which every such gate checks, and the da
 with, which is usually checked by nobody. Ask what the fixtures are *for* — the property they were assembled to
 cover — and assert that property of the corpus itself. A count is the weakest form of it and is satisfied by
 padding.
+
+## Tier WA, and the guard its own family assertion already was
+
+Tier WA now runs per-PR in `transpiled-engine` — the `--soak` run (59 seeded scenarios, ~30 s) and the replay +
+shrink self-test (1 s). It joined the merge-parity gates rather than getting a workflow of its own because the
+prerequisites are identical: a JDK to build the engine bundle, and Node. No server, no browser, no npm install.
+
+Its case for gating is the one the verification map had been recording *against* it. The map said WA's deep
+oracles "overlap what the Maven reactor already gates", and they do — but not in substrate. The reactor proves
+serial replay, reverse-cancellation, INV-1, the algebra axiom and detector self-agreement of the **Java** engine.
+WA proves them of the **transpiled** one, over the browser client's own store and sync-loop code. Neither
+subsumes the other, and the overlap was being read as redundancy.
+
+### One gap, and one guard that was already there
+
+The `--soak` hazard was Tier WB's exactly: 19 base specs run without the flag, so a `--soak` that failed to take
+effect would report `19/19 scenarios converged ✓` and exit 0. Same fix, keyed on argv rather than on the parsed
+`soak` variable, for the reason WB's first attempt failed.
+
+The more interesting half is what did **not** need fixing. Everywhere else this session an empty corpus or an
+empty check list was a silent green; here it is not, because WA already asserts *every op family reached the
+oracles* across the suite, and an empty spec list commits no families at all. Falsifying it — stubbing
+`specs.push` to a no-op — the family assertion fires on its own:
+
+```
+FAIL  every op family reached the oracles  (never committed: attribute, createDelete, featureMap, …)
+```
+
+That assertion was not written as an anti-vacuity guard. It was written because the generator had quietly been
+emitting four families of six while the oracles claimed no such qualifier. It happens to be immune to the empty
+case as a side effect of asserting something true about the *content* of the run rather than its size.
+
+### The rule
+
+**A guard on what the run contained outranks a guard on how much it ran.** Content-shaped assertions — every
+family reached the oracles, every seam has a contract, the corpus spans all six — subsume the count they imply,
+and stay meaningful when someone pads the count. Where both are cheap, keep both; where you can only have one,
+take the one that names what had to be true.
+
+### The shrinker, too
+
+`--selftest-shrink` is now gated as well, at 1 s. It plants a known finding-#1 fault, confirms the full plan
+fails, shrinks it, and requires the minimal plan to still fail and two shrinks to agree. It is worth the second:
+the shrinker is reached only when something has already gone wrong, which is the worst moment to discover the
+tool is broken. A debugging aid with no passing self-test is a claim, not a tool.
