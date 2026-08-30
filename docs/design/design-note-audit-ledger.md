@@ -127,6 +127,9 @@ entry it came from carries the case that produced it, which is usually the part 
 - A falsification has to change behaviour, not source. Confirm the injected defect altered what the system did
   before believing "not caught", and that the failure is the clause speaking rather than an unrelated guard
   tripping first before believing "caught" — the two mistakes read identically in a summary line.
+- An environmental blocker is a claim about the environment, and decays like any other. "Needs a display / a
+  server / credentials" states a requirement; whether it is unmet *here* is a separate fact, usually recorded
+  once and never rechecked. Try running the tier before carrying it as unrunnable — the costs are asymmetric.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4437,3 +4440,35 @@ run doing exactly what it did before — a commit with nothing to commit, a list
 nobody writes to. Before believing "not caught", confirm the injected defect actually altered what the system
 did; and before believing "caught", confirm the failure is the clause speaking rather than an unrelated guard
 tripping first. Both mistakes read identically in a summary line.
+
+## "Needs a display" was never tested
+
+The RCP workbench tests — 76 tests across 39 classes, the largest single block in the tree — sat in the
+verification map as the tier nobody here had run, because SWTBot drives a real workbench and needs a display. That
+is a true fact about the tests and it was silently doing duty as a false one about this environment. `xvfb-run`
+has been on the PATH the whole time. The tier came up green on the first attempt, in under three minutes.
+
+Tallied both ways, as the map requires: three test modules reporting 6 + 67 + 3 = 76, and per-class `-- in` lines
+summing to 76 across 39 distinct classes. Zero skipped anywhere — worth checking specifically, because a suite
+full of `assumeTrue` guards standing themselves down is the way this kind of green goes hollow.
+
+Then the part that makes it a measurement rather than a hopeful anecdote. One menu label in
+`com.vellum.workbench.ui/plugin.xml` was renamed `Update…` → `Refresh…`, and the tier went red — two independent
+tests in two classes, failing on a real SWT widget lookup (`WidgetNotFound … mnemonic 'Update?'`) after a real
+30-second product launch. It is not a suite that passes because nothing reaches the workbench.
+
+### The near-miss
+
+The first falsification attempt asserted the patched string appeared **twice** in `plugin.xml`. It appears once.
+The patch aborted, and the build that ran afterwards was an unmodified tree reporting `BUILD SUCCESS` — which is
+character-for-character what a suite that missed the defect would have printed. The `assert` in the patch script
+is the only reason that was caught, and it was there because a rule about exactly this had been written into this
+ledger an hour earlier. The rule got a chance to earn its keep faster than expected.
+
+### The rule
+
+**An environmental blocker is a claim about the environment, and decays like any other.** "Needs a display",
+"needs a server", "needs credentials" describe a *requirement*; whether it is unmet here is a separate fact,
+usually recorded once and never rechecked, and often cheap to test — one command. Before carrying a tier as
+unrunnable, try running it. The cost of being wrong is asymmetric: an unnecessary attempt costs minutes, while a
+mistaken blocker retires a whole tier from verification indefinitely and looks like diligence while doing it.

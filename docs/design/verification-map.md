@@ -43,7 +43,7 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 
 | Tier | Invocation | Why it is not automated |
 |---|---|---|
-| **RCP workbench tests** — 76 tests / 39 classes | `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` | SWTBot drives a real workbench in a forked product launch; needs a display. `rcp-resolve` compiles the bundles but skips the tests, and its own header says a developer "already runs `mvn -Ptycho … verify` by hand". |
+| **RCP workbench tests** — 76 tests / 39 classes | `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` | SWTBot drives a real workbench in a forked product launch, so it needs a display — which `xvfb-run` supplies. `rcp-resolve` compiles the bundles but skips the tests, and its own header says a developer "already runs `mvn -Ptycho … verify` by hand". **Run and measured** — see below. |
 | **Live-server browser E2E** — 13 runs | `node vellum-client-web/e2e/run-*.mjs` | Needs a JDK, the built server dist, the transpiled J2CL engine, and real Chromium. `web-ci`'s header states plainly that it does not run these. |
 | **Conformance contract bindings** — 80 checks | `run-endpoint-contract.mjs` (33), `run-gateway-contract.mjs` (27), `run-blob-contract.mjs` (9), `run-realtime-contract.mjs` (11) | Same reason. These are the live half of each contract; the fake half *does* run under vitest in `@vellum/testkit`. |
 | **Merge-parity gates** — 5 runs | `node vellum-engine-mergecore/parity/run-parity*.mjs` | Needs the transpiled bundle. Proves the J2CL engine reproduces the Java goldens. |
@@ -181,6 +181,35 @@ default.
 A clean result here is worth recording precisely because it is unremarkable: it establishes that the gates are
 holding working checks rather than hiding broken ones, which is the only thing that makes "skipped" an acceptable
 thing to see in a build log.
+
+## The RCP tier, measured
+
+For a long time this was the largest block of tests nobody here had run: "needs a display" reads like a hard
+environment limit, and it was never tested. It is not one. `xvfb-run` has been on the PATH the whole time, and the
+tier came up green on the first attempt:
+
+```
+xvfb-run -a mvn -Ptycho -pl repository-rcp -amd clean verify   →  BUILD SUCCESS, 02:49
+```
+
+Tallied both ways, and the two agree: the three test modules report **6 + 67 + 3 = 76**, and the per-class
+`-- in` lines sum to **76 across 39 distinct classes** — matching the count this document already claimed. Zero
+skipped, so no JUnit assumption quietly stood the suite down, which is the failure mode that would make a green
+here worthless. Real timings back that up (`WorkbenchMenusTest` 25s, `ContextMenuScopingLiveTest` 14s): these are
+genuine forked product launches, not a no-op.
+
+**And it can fail.** One menu label was renamed in `com.vellum.workbench.ui/plugin.xml` (`Update…` → `Refresh…`)
+and the tier went red — two independent tests, in two classes, with a real widget lookup against the running
+workbench:
+
+```
+WorkbenchMenusTest.vellumMenuHasTheSyncActions:46 ? WidgetNotFound  menu item with mnemonic 'Update?'
+DisconnectedActionsTest.updateIsDisabledWithoutAConnection:25 ? WidgetNotFound  … 'Update?'
+```
+
+The first attempt at that falsification patched nothing — its guard assert caught a wrong occurrence count, and
+the run that followed was a clean tree reporting `BUILD SUCCESS`. Worth recording because that output is
+indistinguishable from a defect the suite failed to catch.
 
 ## The asymmetry worth naming
 
