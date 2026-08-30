@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** **all 50 notes in `docs/design/` are audited** (44 in the table below, plus
+what is still owed · **Coverage:** **all 50 design notes in `docs/design/` are audited** — that is every `.md` there except three that are not design notes and are named here so the count stays checkable: `README.md` (the index), this ledger, and `verification-map.md` (a reference table, added while auditing the build). 53 files minus those three is 50. (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
