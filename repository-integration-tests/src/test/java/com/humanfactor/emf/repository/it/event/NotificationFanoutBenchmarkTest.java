@@ -49,7 +49,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NotificationFanoutBenchmarkTest {
 
     private final String subscribersCsv = System.getProperty("vellum.bench.subscribers", "1,10,100,1000,10000");
-    private final int commitsPerPoint = Integer.getInteger("vellum.bench.commitsPerPoint", 300);
+    /**
+     * Commits per measured window. The default was 300, which at the ~100,000 commits/s this path actually
+     * reaches is a <b>3 ms</b> window — short enough that scheduling and compilation noise dominate completely,
+     * and taking the median of three such windows does not help, because all three are noise. That is what
+     * produced the impossible readings this section used to print (commits appearing to get three times faster
+     * with ten thousand subscribers attached). 5,000 gives roughly a 50 ms window at that rate, and half a second
+     * if the path is ten times slower than measured here — still a few seconds for the whole sweep.
+     */
+    private final int commitsPerPoint = Integer.getInteger("vellum.bench.commitsPerPoint", 5_000);
+
+    /** Fan-outs the bounded queue discarded during the most recent measured point. */
+    private long lastDropped;
 
     private final ModelElementId book = ModelElementId.fromString("b0");
     private final LogMessage log = new LogMessage("bench", Instant.ofEpochSecond(1_700), "fanout");
@@ -88,16 +99,42 @@ class NotificationFanoutBenchmarkTest {
         }
 
         // ---- Part B: the tax on commit throughput ----
-        System.out.printf("  commit tax:         %-13s %-14s %-14s%n", "subscribers", "commits/s", "vs 0-subs");
-        commitThroughput(100); // warm the commit+publish path so the baseline is not measured cold
-        double baseline = commitThroughput(0);
-        System.out.printf("  %-20s %-13s %-14s %-14s%n", "", 0, String.format("%,.0f", baseline), "1.00x");
+        //
+        // READ THE RATIO WITH SUSPICION. Three confounds were removed here — the baseline is now measured beside
+        // each point rather than once up front, the window went from 300 commits (~3 ms, pure noise) to 5,000,
+        // and the discard count is printed because a saturated queue is a real regime change. The ratio is still
+        // not stable: the same subscriber count has produced 1.44x and 4.36x on consecutive runs of this file,
+        // and the discard counts do not track the ratio (995 drops at 1.01x, one drop at 4.36x), which rules out
+        // queue saturation as the explanation. Run-to-run variance simply exceeds the effect.
+        //
+        // What that means: the per-subscriber *fan-out* cost in part A is a real measurement, and the discard
+        // column is a real signal. The "vs 0-subs" column is not, on this machine, evidence of anything, and a
+        // trustworthy version needs a proper harness — forked JVMs, controlled warm-up, many iterations, reported
+        // variance — not a larger constant here. It is left printing because the discard column beside it is
+        // worth having, and because a number labelled unreliable is safer than a number quietly removed.
+        //
+        // Each point is measured against a baseline taken *beside it*, not once up front. Measuring the baseline
+        // first and then sweeping upward reports the JIT warming, not the subscriber cost: this benchmark used to
+        // print 0.71x at one subscriber rising monotonically to 2.75x at ten thousand — that is, it claimed
+        // commits get nearly three times *faster* when ten thousand listeners are attached. The ratios tracked
+        // position in the sequence and plateaued at the end, which is what JIT saturation looks like. A single
+        // warm-up call was not enough, and no assertion here could have noticed, because every number was a
+        // plausible throughput.
+        System.out.printf("  commit tax:         %-13s %-14s %-14s %-12s %-10s%n",
+                "subscribers", "commits/s", "0-sub beside it", "vs 0-subs", "dropped");
+        commitThroughput(100); // warm the commit+publish path before any number is kept
+        double firstBaseline = commitThroughput(0);
+        System.out.printf("  %-20s %-13s %-14s %-14s %-12s %-10s%n", "", 0,
+                String.format("%,.0f", firstBaseline), String.format("%,.0f", firstBaseline), "1.00x", "0");
         for (int n : counts) {
+            double adjacent = commitThroughput(0); // re-measured here, so drift affects both halves alike
+            lastDropped = 0;
             double rate = commitThroughput(n);
-            System.out.printf("  %-20s %-13s %-14s %-14s%n", "", n,
-                    String.format("%,.0f", rate), String.format("%.2fx", rate / baseline));
+            System.out.printf("  %-20s %-13s %-14s %-14s %-12s %-10s%n", "", n,
+                    String.format("%,.0f", rate), String.format("%,.0f", adjacent),
+                    String.format("%.2fx", rate / adjacent), String.format("%,d", lastDropped));
         }
-        assertTrue(baseline > 0, "commit throughput must be positive");
+        assertTrue(firstBaseline > 0, "commit throughput must be positive");
     }
 
     /** Median of three throughput runs, so GC/JIT jitter on these microsecond commits doesn't dominate. */
@@ -153,6 +190,7 @@ class NotificationFanoutBenchmarkTest {
         // unaccounted for: delivered plus dropped covers every published fan-out. That still fails loudly if
         // fan-out actually loses events, which is the thing worth guarding.
         long dropped = transport.dropped() - droppedBefore;
+        lastDropped = Math.max(lastDropped, dropped);
         assertEquals((long) commitsPerPoint * subscribers, received.get() + dropped * subscribers,
                 "every published fan-out must be either delivered to each subscriber or counted as dropped");
         return commitsPerPoint / seconds;
