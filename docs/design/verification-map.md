@@ -70,9 +70,8 @@ serial replay, reverse-cancellation, INV-1, the algebra axiom and detector self-
 over two thirds of the operation set while claiming no such qualifier.
 
 WA now asserts that about itself. Each of those oracles is a statement about the operations a seeded run actually
-committed, so the suite additionally checks **which families those were** and prints the distribution. Coverage is
-asserted across
-the suite rather than per scenario — two of the nineteen fixed seeds legitimately do not reach every family, and
+committed, so the suite additionally checks **which families those were** and prints the distribution. Coverage
+is asserted across the suite rather than per scenario — two of the nineteen fixed seeds do not reach every family, and
 tuning the generator until they did would fit the workload to the seed list. Each scenario line names any family
 it missed, so a silently narrowing generator cannot pass as a full-coverage run.
 
@@ -86,6 +85,17 @@ last-write-wins on a scalar is idempotent under repetition.
 Every gated tier above was enabled and run when this document was written, because a gated check that has rotted
 behind its gate is indistinguishable from one that is merely waiting — both print "skipped". Two gates were
 holding working checks. **The third was not.**
+
+> **Re-checked since**, which is the point of saying a gate needs a schedule rather than an invocation. Both
+> runnable gates are healthy, and each one's documented size is confirmed by arithmetic rather than trust: the
+> ungated reactor skips 30, opening `-Dvellum.torture=true` leaves **19** (30 − 11) and opening
+> `-Dvellum.bench=true` leaves **16** (30 − 14). Torture: `TierATortureTest` 10/10, `HttpTortureTest` 4/4,
+> `JdbcTortureTest` 5/5, `TortureContentionTest` 5/5, `TortureShrinkerTest` 4/4, no skips. Bench: 2,527 run, 0
+> failures, including the three that this gate was once hiding.
+>
+> The **Postgres gate was not runnable** on that occasion — the environment has the `psql` client but no server
+> binary and nothing listening — so its 5 tests are unverified there rather than passing. Saying which is the
+> whole reason this table exists.
 
 | Gate | Result |
 |---|---|

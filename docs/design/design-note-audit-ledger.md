@@ -153,6 +153,10 @@ entry it came from carries the case that produced it, which is usually the part 
   log level, is a different shape.
 - Do not append `; echo "EXIT=$?"` to a command whose exit code matters: the shell then reports the echo's status,
   which is always 0. Let the command's own code propagate.
+- A quantity worth pinning is one that reconciles. Before writing a number down, ask what would disagree with it:
+  "nothing" means documentation debt with a countdown, "these three runs" means a guard.
+- "Unverified" and "low risk" are different claims. A tier that could not be run is not a tier that passed, and
+  the judgement about exposure must never be recorded in the slot reserved for the fact about coverage.
 
 **On staleness**
 
@@ -3379,3 +3383,45 @@ instrument was lying and only the redundancy caught it. Dropping the trailing `e
 that comes back empty is not evidence of absence until the extraction has been shown to work on output of that
 shape. The two-way derivation caught this only because zero was implausible; a pattern that undercounted by ten
 would have passed both ways and been recorded.
+
+## The gates, on a schedule rather than an invocation
+
+Today's changes touched `Merger`, so the tier most directly downstream of them was one that had been skipped in
+every run of the day: the **torture gate**, whose 11 tests are convergence soaks over exactly that path. The bench
+gate had also gone unopened. Both were run.
+
+Both are healthy — torture 0 skips across `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5,
+`TortureContentionTest` 5/5, `TortureShrinkerTest` 4/4; bench 2,527 run / 0 failures, including the three
+benchmarks this gate was once found to be hiding. The merge-scrub change survives the soaks.
+
+### The skip count paid for itself the same day
+
+Two commits ago the verification map stopped quoting a test total and deliberately *kept* the skip count, on the
+argument that it is not free-running: it is exactly the three gates' sizes, 14 + 11 + 5 = 30, so it is a tripwire
+rather than a decaying copy. That reasoning was theoretical when written. It became a measurement within hours:
+
+| Run | Skipped | Reconciles as |
+| --- | --- | --- |
+| ungated reactor | 30 | 14 + 11 + 5 |
+| `-Dvellum.torture=true` | 19 | 30 − 11 |
+| `-Dvellum.bench=true` | 16 | 30 − 14 |
+
+Each gate's documented size is therefore confirmed by arithmetic across three independent runs, not taken on
+trust from the table that states it. A gate that had quietly grown or shrunk would show up as a mismatch here
+without anyone counting its tests. That is the difference between a number worth writing down and one that is
+merely true today.
+
+### What was not run, said plainly
+
+The **Postgres gate could not be opened** in this environment: the `psql` client is present, but there is no
+server binary and nothing listening on 5432. Its 5 tests are therefore **unverified here, not passing**. None of
+today's changes touch the JDBC store, so the exposure is small — but "small" is a judgement about risk and
+"unverified" is a fact about coverage, and this ledger's whole method depends on not letting the first quietly
+stand in for the second.
+
+### The rule
+
+**A quantity worth pinning is one that reconciles.** The test total was dropped because nothing checks it; the
+skip count was kept because three separate runs must agree about it, and the agreement is itself a check on the
+document. Before writing a number down, ask what would disagree with it — if the answer is "nothing", it is
+documentation debt with a countdown, and if the answer is "these three runs", it is a guard.
