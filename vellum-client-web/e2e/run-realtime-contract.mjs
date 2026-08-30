@@ -22,10 +22,18 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
-import { resolveHeadlessShell, startServer } from "./harness.mjs";
+import { requirePrereqs, resolveHeadlessShell, startServer } from "./harness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TESTKIT = resolve(HERE, "../../vellum-testkit-web");
+
+// This tier deliberately does not go through `runHarness` (see the WebSocket note below), and for a long time
+// that also meant it skipped `requirePrereqs` — the prerequisite and **freshness** check every other live tier
+// gets for free by calling `runHarness`. The effect was visible the first time the three sibling contract
+// bindings refused to run against a stale server dist and this one cheerfully reported 11/11 against the same
+// artifact: a confident, precise result about a tree that was not the one in front of you. Calling it explicitly
+// is the whole fix; the guard was always exported.
+requirePrereqs();
 
 // The one artifact this tier consumes that the harness does not build: the contract itself. A stale copy would run
 // an old list and report a green that describes nothing in the working tree.

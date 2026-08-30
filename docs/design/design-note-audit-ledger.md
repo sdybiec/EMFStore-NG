@@ -144,6 +144,10 @@ entry it came from carries the case that produced it, which is usually the part 
 - Distinguish a free-running quantity from a tripwire before writing either down. A number that moves whenever
   anyone does ordinary work is a decaying copy — state how to derive it. A number that moves only when something
   structural changes is worth pinning, because the pin is what reports the change.
+- When a tier opts out of shared scaffolding, enumerate what else that scaffolding was doing. The reason for
+  opting out is usually sound; what gets dropped alongside it is unrelated to that reason.
+- Running sibling checks together is itself an oracle: several tiers over one tree should agree about it, and the
+  one that disagrees is either finding something or missing something.
 
 **On staleness**
 
@@ -3249,3 +3253,58 @@ Two numbers were deliberately *kept*, and the distinction is the point:
 anyone does ordinary work is a decaying copy: state how to derive it. A number that changes only when something
 structural moves is worth pinning, because the pin is what tells you it moved. The same figure written for the
 wrong reason is documentation debt with a countdown on it.
+
+## The tier that reported 11/11 against an artifact its siblings refused
+
+Today's production changes touched `ApiChangeRecorder` and `Merger` — both transpiled into the browser bundle,
+both reachable from a live server. The browser torture tiers and the parity gates had been run; the four
+**conformance contract bindings** had not. Running them was routine verification, and it produced a finding.
+
+Three of the four refused to start:
+
+```
+STALE: the transpiled engine bundle is older than its sources
+       newer: repository-core/src/main/java/com/humanfactor/emf/repository/model/ModelElement.java
+```
+
+The fourth, `run-realtime-contract`, ran to completion and reported **11/11 checks pass** — against the same
+bundle, in the same working tree, in the same minute.
+
+### Why one of four was unguarded
+
+The freshness and prerequisite check lives in `harness.mjs`'s `requirePrereqs()`, and every live tier gets it for
+free by calling `runHarness()`. The realtime binding deliberately does **not** use `runHarness`: the presence
+channel is a WebSocket and the harness's reverse proxy silently drops upgrades, so this tier has the server serve
+its own page. That decision is sound and its reasoning is documented in the file.
+
+What travelled with it, unnoticed, was the loss of everything else `runHarness` does first. Opting out of a
+composite helper opted out of a guarantee that had nothing to do with the reason for opting out. The guard was
+exported the whole time; the tier simply never called it.
+
+### What made it visible
+
+Nothing about the code changed to reveal this. It surfaced because four sibling tiers were run **in the same
+minute against the same tree**, and one disagreed with the other three. A tier that is only ever run alone cannot
+produce that signal — its green looks exactly like everyone else's green. The differential was free here only
+because the four are conventionally run together.
+
+The staleness itself was benign in origin and worth noting for its own sake: falsifying the previous commit's
+canary meant editing `ModelElement.java` and restoring it. The content was identical afterwards; the **mtime** was
+not. A freshness guard comparing timestamps cannot tell a restored file from a changed one, and should not try —
+it correctly refused, and rebuilding is cheap. Falsifying one guard can trip another, which is a property of both
+working.
+
+The fix is one line: call `requirePrereqs()` explicitly. It falsified itself with no planting required — the tier
+that had just reported 11/11 refused to run on the identical artifact.
+
+Afterwards, with the bundle rebuilt: 33 + 27 + 9 + 11 = 80 contract checks, and the nine remaining live runners
+(`run-live-loop` 19, `run-spa-*` 20 across five, `run-adapters-*` 16, `run-tags` 7) all green.
+
+### The rules
+
+**When a tier opts out of shared scaffolding, enumerate what else that scaffolding was doing.** The reason for
+opting out is usually specific and sound; the things silently dropped alongside it are neither.
+
+**Running sibling checks together is itself an oracle.** Four tiers over one tree should agree about that tree.
+The one that disagrees is either finding something or missing something, and both are worth knowing — a signal
+unavailable to any of them run alone.
