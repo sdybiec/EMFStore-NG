@@ -148,7 +148,16 @@ class TransientHeapConcurrencyBenchmarkTest {
         start.countDown();
         done.await();            // all N models materialized and held
 
-        long peakUsed = peakHeap(heapPools);
+        // Sampled on the same basis as `retained`, which is the whole point.
+        //
+        // This used to be the sum of MemoryPoolMXBean.getPeakUsage() deltas, while `retained` below is
+        // Runtime.totalMemory() - freeMemory(). Those are different quantities, so the sanity check at the end
+        // (peak >= retained) was comparing a pool-sum against a Runtime total and could fail on numbers that
+        // were both correct: at concurrency 1 it reported a 1.8 KB "peak" beside a 1.5 MB "retained". Reading
+        // Runtime here, at the barrier — every model materialised and held, before the forced GC — makes the two
+        // columns commensurable, and makes their difference mean what the table says it means: the transient
+        // garbage still uncollected while all N checkouts are live.
+        long peakUsed = usedHeapNow();
         long retainedUsed = usedHeapAfterGc(); // GC drops transient garbage; the N held models remain
         for (Project p : held) { // correctness: each thread got its own full, materialized model
             assertNotNull(p, "every concurrent checkout must materialize a model");
@@ -193,6 +202,12 @@ class TransientHeapConcurrencyBenchmarkTest {
             }
         }
         return total;
+    }
+
+    /** Instantaneous used heap, on the same basis as {@link #usedHeapAfterGc()} but without collecting first. */
+    private static long usedHeapNow() {
+        Runtime rt = Runtime.getRuntime();
+        return rt.totalMemory() - rt.freeMemory();
     }
 
     private static long usedHeapAfterGc() {

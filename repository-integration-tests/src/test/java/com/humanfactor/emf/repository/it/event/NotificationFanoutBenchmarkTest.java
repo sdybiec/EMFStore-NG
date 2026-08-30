@@ -19,6 +19,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,7 +63,13 @@ class NotificationFanoutBenchmarkTest {
         System.out.printf("  transport fan-out:  %-13s %-14s %-14s %-14s%n",
                 "subscribers", "fan-out", "per-sub", "deliveries/s");
         for (int n : counts) {
-            InMemoryNotificationTransport transport = new InMemoryNotificationTransport();
+            // direct(), not the async default. Two things broke when publish moved off the committing thread
+            // (4754b3b) and this gated benchmark was not run again: the assertion below became a race, and —
+            // worse, because it fails silently — meanNs() started timing a bounded-queue offer rather than the
+            // fan-out this section claims to measure, which would have reported a flat per-subscriber cost no
+            // matter how many subscribers there were. direct() is what the transport's own javadoc prescribes
+            // for "a test that publishes and then asserts immediately".
+            InMemoryNotificationTransport transport = InMemoryNotificationTransport.direct();
             AtomicLong received = new AtomicLong();
             for (int i = 0; i < n; i++) {
                 transport.subscribe("p", e -> received.incrementAndGet());
@@ -101,7 +108,14 @@ class NotificationFanoutBenchmarkTest {
         return runs[1];
     }
 
-    /** One sequential commit-throughput run (commits/s) with {@code subscribers} listeners synchronously notified. */
+    /**
+     * One sequential commit-throughput run (commits/s) with {@code subscribers} listeners attached.
+     *
+     * <p>Deliberately the <b>asynchronous</b> transport, because that is what a server runs: since 4754b3b the
+     * committing thread pays one bounded-queue offer and fan-out happens on a dispatcher thread. So a commit tax
+     * that stays near flat as subscribers grow is not a broken measurement here — it is the redesign working, and
+     * it is the number this section exists to show.
+     */
     private double commitThroughputOnce(int subscribers) {
         InMemoryNotificationTransport transport = new InMemoryNotificationTransport();
         AtomicLong received = new AtomicLong();
@@ -116,18 +130,45 @@ class NotificationFanoutBenchmarkTest {
         for (int i = 0; i < warm; i++) {
             base = service.commit("t", Branch.DEFAULT, base, ops(i), log, "o").id();
         }
+        // Drain the warm-up before zeroing the counter. Its last fan-outs are still queued on the dispatcher,
+        // and an asynchronous publish does not stop being in flight because the caller reset a counter — the
+        // first version of this fix over-counted by exactly one warm-up event times the subscriber count.
+        drain(transport);
         received.set(0);
+        long droppedBefore = transport.dropped();
         long t0 = System.nanoTime();
         for (int i = 0; i < commitsPerPoint; i++) {
             base = service.commit("t", Branch.DEFAULT, base, ops(i), log, "o").id();
         }
         double seconds = (System.nanoTime() - t0) / 1e9;
-        assertEquals((long) commitsPerPoint * subscribers, received.get(),
-                "each committed version must fan out to every subscriber");
+
+        // Drain before counting: publish is asynchronous, so reading the counter here without waiting would
+        // race the dispatcher — which is what this assertion used to do, and why it failed the first time this
+        // gated benchmark was run after 4754b3b.
+        drain(transport);
+
+        // And assert what the transport actually promises. It is documented best-effort / at-most-once over a
+        // bounded queue that discards the oldest when full, and it counts what it discarded — so "every commit
+        // reached every subscriber" is not a property it has. What must hold is that nothing vanished
+        // unaccounted for: delivered plus dropped covers every published fan-out. That still fails loudly if
+        // fan-out actually loses events, which is the thing worth guarding.
+        long dropped = transport.dropped() - droppedBefore;
+        assertEquals((long) commitsPerPoint * subscribers, received.get() + dropped * subscribers,
+                "every published fan-out must be either delivered to each subscriber or counted as dropped");
         return commitsPerPoint / seconds;
     }
 
     // ---- helpers --------------------------------------------------------------
+
+    /** Waits for the dispatcher to deliver everything published so far. */
+    private static void drain(InMemoryNotificationTransport transport) {
+        try {
+            assertTrue(transport.awaitDelivered(Duration.ofSeconds(30)), "dispatcher must drain");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted while draining the dispatcher", e);
+        }
+    }
 
     private ChangePackage ops(int iteration) {
         List<AbstractOperation> list = new ArrayList<>(1);
