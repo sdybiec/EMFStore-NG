@@ -63,6 +63,20 @@ class EverySeamHasAContractTest {
                 "an exemption names a seam that no longer exists: " + EXEMPT.keySet() + " vs " + seams);
     }
 
+    @Test
+    void noExemptionSurvivesTheContractItSaidWasImpossible() throws IOException {
+        // Borrowed from ClientRouteParityTest, which fails when a recorded gap has been closed: a debt list that
+        // lists paid debts stops being read. An exemption is an argument that a seam cannot be conformed over, so
+        // the moment its contract exists the argument is refuted and the entry must go — otherwise it sits there
+        // excusing a seam that is already covered, and the next reader trusts it.
+        Set<String> contracts = contractNames();
+        Set<String> refuted = new TreeSet<>(EXEMPT.keySet());
+        refuted.removeIf(seam -> !contracts.contains(seam + "Contract"));
+
+        assertEquals(Set.of(), refuted,
+                "these seams are exempt but now have a contract — delete the exemption: " + refuted);
+    }
+
     /** Interfaces in repository-clientkit whose name marks them a remote seam. */
     private static Set<String> remoteSeams() throws IOException {
         Set<String> seams = new TreeSet<>();

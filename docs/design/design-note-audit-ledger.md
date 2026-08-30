@@ -108,6 +108,9 @@ entry it came from carries the case that produced it, which is usually the part 
 - A shared-file guard is only as strong as its exclusion list, and the exclusion list is invisible.
 - An exemption is a hypothesis about a seam, not a fact about it. It is argued once, by someone deciding not to
   do the work, and reads as settled because it is written down — re-derive it from the subject, not the note.
+- Check an exclusion list in both directions: every waiver is about a real thing, AND every waiver is still
+  needed. Only the second catches the entry that quietly became false while still excusing what it names.
+- An exclusion paired with the rule that covers what it excludes is a decomposition, not a hole.
 - Expect the check to fire on the text that explains the check, and never fix that by exempting it.
 - When a guard is hard to state, that is usually a fact about the code's factoring, not about the guard.
 - A gated tier needs a schedule, not just an invocation. A gate turns "expensive" into "unobserved", and both
@@ -4135,3 +4138,40 @@ argued once, by someone who has just decided not to do the work, and then it is 
 settled precisely because it is written down. This one survived exactly as long as it took to read the interface
 it excused. Where a guard carries exclusions, treat each as a claim with an owner and an expiry, and re-derive it
 from the subject rather than re-reading the justification.
+
+## Sweeping for the other exemptions, and finding the pattern already solved
+
+Having just been wrong about one exemption, the rule was worth spending: which other guards in this repository
+carry exclusion lists, and is each entry still true? Grepped for the shapes — `EXEMPT`, `EXCLUDE`, `IGNORE`,
+`SKIP`, `KNOWN_`, allowlists — across every test tree. Seven files, four of them real.
+
+Two turned out not to be exclusions at all: `EveryTestClassIsRunTest`'s `SKIP_SUBTREE` is file-walk control, and
+`AdrIndexTest`'s `KNOWN_STATUSES` is a vocabulary, not a waiver.
+
+`ModuleBoundaryTest`'s `EXCLUDE_CLIENTKIT` is real and is sound, for a reason worth naming: the excluded scope is
+not unchecked, it is checked *elsewhere in the same file*. The client-kit is kept out of the SDK-cut scan because
+its `clientkit.server` sub-package would false-positive a `..server..` matcher, and its own boundary is asserted by
+`theClientKitDependsOnTheClientTierNotTheServerTier`. An exclusion paired with the rule that covers what it
+excludes is not a hole; it is a decomposition.
+
+### The pattern this repository had already worked out
+
+`ClientRouteParityTest` is the one to copy. It splits its list in two — `NOT_APPLICABLE` (a decision) and
+`KNOWN_GAPS` (a debt) — asserts both directions, and fails when a recorded gap has been **closed**, with the
+reason stated in the failure text: *a debt list that lists paid debts stops being read.*
+
+That is the check the seam canary shipped without. It verified that every exemption names a seam that still
+exists, and not that every exemption is still needed — so a seam could gain a contract and keep its waiver, which
+is precisely the state that makes the next reader trust a stale note. Added
+`noExemptionSurvivesTheContractItSaidWasImpossible`, falsified by exempting `SyncGateway` (which now has a
+contract) and watching it go red.
+
+The list is empty today, so the new case asserts nothing yet. That is the moment to add it: a guard written while
+the list is empty costs nothing and is written by someone with no entry to defend.
+
+### The rule
+
+**Check an exclusion list in both directions.** "Is every waiver still about a real thing?" and "is every waiver
+still needed?" are different questions, and only the second one catches the failure that matters — the entry that
+has quietly become false while continuing to excuse the thing it names. A list only checked in the first direction
+decays into documentation of a state that no longer holds.
