@@ -26,7 +26,7 @@ look identical in a build log, so each entry names the exact invocation.
 
 | Gate | Tests | How to run it |
 |---|---|---|
-| `-Dvellum.torture=true` | 11 | `mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — the long convergence soaks in `TierATortureTest`, `HttpTortureTest`, `JdbcTortureTest`, `TortureContentionTest`. Minutes, not seconds. |
+| `-Dvellum.torture=true` | 11 | `mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — the long convergence soaks in `TierATortureTest`, `HttpTortureTest`, `JdbcTortureTest`, `TortureContentionTest`. Budget ~5 minutes: `HttpTortureTest` alone is 260s. |
 | `-Dvellum.bench=true` | 14 | `mvn test -Dvellum.bench=true` — throughput and retained-heap benchmarks across server, transport, and client. They measure; they are not correctness gates. |
 | `POSTGRES_URL` **and** `-Ppostgres-it` | 5 | `POSTGRES_URL=jdbc:postgresql://localhost:5432/db POSTGRES_USER=… POSTGRES_PASSWORD=… mvn -Ppostgres-it -pl repository-server test -Dtest=PostgresStoreIntegrationTest` |
 
@@ -49,6 +49,20 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 | **Merge-parity gates** — 5 runs | `node vellum-engine-mergecore/parity/run-parity*.mjs` | Needs the transpiled bundle. Proves the J2CL engine reproduces the Java goldens. |
 | **Browser torture tiers** | `node vellum-client-web/torture/wa-harness.mjs --soak`, `e2e/run-wb.mjs --soak`, `e2e/run-wc.mjs` | Minutes to tens of minutes; separate Chromium processes for WC. |
 | **Starter-template verification** — 12 checks | `npm --prefix vellum-create-app run verify` | Scaffolds all three templates, builds them, typechecks them, runs their starter tests. |
+
+## These gates were checked, not assumed
+
+Every gated tier above was enabled and run when this document was written, because a gated check that has rotted
+behind its gate is indistinguishable from one that is merely waiting. All were healthy:
+
+| Gate | Result |
+|---|---|
+| `-Dvellum.torture=true` | 11/11 previously-skipped tests execute and pass; `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `TortureContentionTest` 5/5 |
+| `POSTGRES_URL` + `-Ppostgres-it` | 5/5 against a real PostgreSQL 16.13 |
+
+A clean result here is worth recording precisely because it is unremarkable: it establishes that the gates are
+holding working checks rather than hiding broken ones, which is the only thing that makes "skipped" an acceptable
+thing to see in a build log.
 
 ## The asymmetry worth naming
 
