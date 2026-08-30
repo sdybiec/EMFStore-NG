@@ -79,6 +79,16 @@ entry it came from carries the case that produced it, which is usually the part 
   including a one-line docs edit made while writing the run up.
 - Assertions guard claims; nothing guards measurements. When a measured path is redesigned, the benchmarks over
   it are stale until re-read, not until they fail, because they may never fail.
+- Distinguish a free-running quantity from a tripwire before writing either down. A number that moves whenever
+  anyone does ordinary work is a decaying copy — state how to derive it. A number that moves only when something
+  structural changes is worth pinning, because the pin is what reports the change.
+- A derivation is an instrument, and reads zero when pointed at the wrong thing. An empty count is not evidence
+  of absence until the extraction is known to work on output of that shape — a different runner, or a different
+  log level, is a different shape.
+- Do not append `; echo "EXIT=$?"` to a command whose exit code matters: the shell then reports the echo's status,
+  which is always 0. Let the command's own code propagate.
+- A quantity worth pinning is one that reconciles. Before writing a number down, ask what would disagree with it:
+  "nothing" means documentation debt with a countdown, "these three runs" means a guard.
 
 **On guards**
 
@@ -94,8 +104,18 @@ entry it came from carries the case that produced it, which is usually the part 
 - When a guard is hard to state, that is usually a fact about the code's factoring, not about the guard.
 - A gated tier needs a schedule, not just an invocation. A gate turns "expensive" into "unobserved", and both
   states print the same word: skipped.
+- Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
+  nothing, which is indistinguishable from a pass.
+- A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
+  immune by construction to the whole class of bug that reachability by edge-following invites.
+- When the same defect appears three or four times, stop fixing instances and guard the event that produces them.
+  Fixes leave the next instance equally likely; a guard on the originating event does not.
+- A guard should watch the event it can see precisely, not the consequence it would have to enumerate. Encoding a
+  list of every affected call site is the same rot one level up.
+- When a tier opts out of shared scaffolding, enumerate what else that scaffolding was doing. The reason for
+  opting out is usually sound; what gets dropped alongside it is unrelated to that reason.
 
-**On doubles and tests**
+**On oracles and tests**
 
 - A double is only evidence about a client if it was built from the protocol, not from the client.
 - A double built to match the client cannot report that the client does too little — only that it does something
@@ -122,47 +142,11 @@ entry it came from carries the case that produced it, which is usually the part 
 - Two checks that share a blind spot are one check. A writer and a validator are worth having as a pair only if
   they were derived independently; when both encode the same mental model of the data, their agreement is not
   evidence.
-- When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
-  Grep for the contracts that say *every*, not for the feature just added.
-- Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
-  nothing, which is indistinguishable from a pass.
-- A rule derived from a finding should be spent immediately, while the finding is still concrete. The sweep that
-  found the worst instance of this session's defect cost one grep, and had never been run because nobody had yet
-  phrased the property as something greppable.
 - A stricter-than-production simulation is only stricter along the axes someone thought of. The torture harness's
   validating server was the one component positioned to catch this defect years early, and it inherited the
   identical blind spot from the same mental model.
-- A report is a claim, and decays like any other. Code computing "what changed" for a human or an audit log to
-  read later is held to the same completeness standard as code computing what to write — and is far less likely
-  to be caught when wrong, because nothing downstream fails.
-- A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
-  immune by construction to the whole class of bug that reachability by edge-following invites.
-- When the same defect appears three or four times, stop fixing instances and guard the event that produces them.
-  Fixes leave the next instance equally likely; a guard on the originating event does not.
-- A guard should watch the event it can see precisely, not the consequence it would have to enumerate. Encoding a
-  list of every affected call site is the same rot one level up.
-- Distinguish a free-running quantity from a tripwire before writing either down. A number that moves whenever
-  anyone does ordinary work is a decaying copy — state how to derive it. A number that moves only when something
-  structural changes is worth pinning, because the pin is what reports the change.
-- When a tier opts out of shared scaffolding, enumerate what else that scaffolding was doing. The reason for
-  opting out is usually sound; what gets dropped alongside it is unrelated to that reason.
 - Running sibling checks together is itself an oracle: several tiers over one tree should agree about it, and the
   one that disagrees is either finding something or missing something.
-- A derivation is an instrument, and reads zero when pointed at the wrong thing. An empty count is not evidence
-  of absence until the extraction is known to work on output of that shape — a different runner, or a different
-  log level, is a different shape.
-- Do not append `; echo "EXIT=$?"` to a command whose exit code matters: the shell then reports the echo's status,
-  which is always 0. Let the command's own code propagate.
-- A quantity worth pinning is one that reconciles. Before writing a number down, ask what would disagree with it:
-  "nothing" means documentation debt with a countdown, "these three runs" means a guard.
-- "Unverified" and "low risk" are different claims. A tier that could not be run is not a tier that passed, and
-  the judgement about exposure must never be recorded in the slot reserved for the fact about coverage.
-- "Cannot be run here" is a statement about a moment, not a law. Recording it honestly is right; leaving it
-  standing when the apparatus is a few minutes away is not.
-- A documented failure mode is a test nobody runs. Prose naming an error string or a misleading symptom makes the
-  same claim an assertion does, decays the same way, and has nothing watching it.
-- Read a day's work as one diff, not as the sum of its commits. Symmetry between two changes is visible only side
-  by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
 - A test of an ordering property needs a fixture where order changes the answer. Ask what arrangement lets the
   wrong implementation produce the right result, and make sure that is not the one being tested.
 - Count the copies before believing the coverage. Where logic exists in more than one place, establish how many by
@@ -170,8 +154,15 @@ entry it came from carries the case that produced it, which is usually the part 
 - A deep oracle earns its cost on faults with no local symptom. An integrity check sees a broken end state; an
   algebraic one (does the history still invert to genesis?) sees a wrong operation that left a plausible state.
 
-**On staleness**
+**On staleness and drift**
 
+- When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
+  Grep for the contracts that say *every*, not for the feature just added.
+- A report is a claim, and decays like any other. Code computing "what changed" for a human or an audit log to
+  read later is held to the same completeness standard as code computing what to write — and is far less likely
+  to be caught when wrong, because nothing downstream fails.
+- A documented failure mode is a test nobody runs. Prose naming an error string or a misleading symptom makes the
+  same claim an assertion does, decays the same way, and has nothing watching it.
 - Ask what the artifact under test was built from, not just what the test reported. A correct check over a stale
   subject gives a confident, precise, wrong answer — far worse than a vacuous one.
 - A guard should name the newer file, the rebuild command, and its own bypass with the cost attached. One that
@@ -179,6 +170,15 @@ entry it came from carries the case that produced it, which is usually the part 
 
 **On audits themselves**
 
+- A rule derived from a finding should be spent immediately, while the finding is still concrete. The sweep that
+  found the worst instance of this session's defect cost one grep, and had never been run because nobody had yet
+  phrased the property as something greppable.
+- "Unverified" and "low risk" are different claims. A tier that could not be run is not a tier that passed, and
+  the judgement about exposure must never be recorded in the slot reserved for the fact about coverage.
+- "Cannot be run here" is a statement about a moment, not a law. Recording it honestly is right; leaving it
+  standing when the apparatus is a few minutes away is not.
+- Read a day's work as one diff, not as the sum of its commits. Symmetry between two changes is visible only side
+  by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
 - A diagnosis is not finished until you have run the experiment that would falsify it. Patching on an unconfirmed
   mechanism is the same error as trusting a green run: acting on a story rather than a measurement.
 - An audit is a measurement too, and an unvalidated detector is worth exactly what an unvalidated test is. Read
@@ -187,6 +187,8 @@ entry it came from carries the case that produced it, which is usually the part 
   cannot find a missing one.
 - The claim a corpus makes about itself is a testable artefact, and the first place to look when a corpus has
   been audited by hand.
+- An index degrades by insertion, not by error. Every append is individually reasonable and the aggregate stops
+  being organised by subject; re-derive a growing index's structure periodically.
 
 ## Method
 
@@ -3571,3 +3573,36 @@ shape a result can have. Rebuilding the bundle first produced the real answer.
 question is not whether each is correct but whether each is *demonstrated* — and the count is a fact to establish
 by searching, not a number to recall. Two of these three had tests; only after asking "how many are there?" did
 the third appear.
+
+## Auditing this ledger against its own rules
+
+Two of the rules collected above are tests this document can be made to sit for, and it has been edited more
+heavily today than on any previous day. So: applied to itself.
+
+**"The claim a corpus makes about itself is a testable artefact."** The header asserts that all 50 design notes
+in `docs/design/` are audited, deriving 50 as 53 files minus three named non-notes. Checked: 53 `.md` files
+present, the three named ones still the only non-notes, and today's work modified two existing documents and
+added none. The claim holds.
+
+**"Where a document is meant to be exhaustive, enumerate and subtract."** The rules index is meant to be the
+lookup surface — its own preamble says the chronological body is "the right shape for recording what was found
+and the wrong shape for looking something up". Enumerated: **54 rules across five groupings, 35 of them in one**.
+Every rule added today had landed in *On doubles and tests*, regardless of subject, because each was appended
+next to whichever existing rule I happened to anchor the edit on. Rules about deriving counts, about guards
+firing, about documents rotting — all filed under tests, because of how they were inserted rather than what they
+say.
+
+That is not a small blemish in a section whose only purpose is retrieval. A reader looking for "how do I know
+this count is trustworthy?" would find it under a heading about test doubles.
+
+Re-filed by subject, with the count checked on both sides of the change: 54 in, 54 out, all distinct. *On
+staleness* becomes *On staleness and drift* and grows from 2 to 5; *On doubles and tests* becomes *On oracles and
+tests* and drops from 35 to 19; measurements 5 → 9, guards 8 → 13, audits 4 → 8.
+
+### The rule
+
+**An index degrades by insertion, not by error.** Every append here was individually reasonable — placed beside a
+related rule, in a section that plausibly fit — and the aggregate was a lookup surface where two thirds of the
+content sat under one heading. Nothing was ever wrong; the structure simply stopped being about the subject and
+started being about the edit history. Re-derive the organisation of a growing index periodically, because the
+thing that erodes it is exactly the act of keeping it up to date.
