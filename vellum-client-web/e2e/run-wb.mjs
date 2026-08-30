@@ -494,6 +494,28 @@ for (const [name, ok] of checks) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
   if (!ok) exitCode = 1;
 }
+
+/**
+ * Anti-vacuity floor. This tier reports `${checks.length}/${checks.length}`, so a list that got shorter still
+ * prints a green — and the two ways it can get shorter are both silent. A truncated build or an early return
+ * drops clauses; and `--soak` failing to take effect drops the nine SOAK clauses while the run still says
+ * "43/43"-shaped success at 34. Neither is hypothetical now that this runs unattended in CI: nobody reads the
+ * count.
+ *
+ * A floor rather than an exact match, so adding checks never breaks the guard — removing them has to be
+ * deliberate enough to edit this line.
+ *
+ * The floor is keyed on the **command line**, deliberately not on `SOAK`. Writing `SOAK ? 43 : 34` was the first
+ * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the nine clauses *and*
+ * lowers the floor to 34, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
+ * defect. Read the request, and compare it against what actually ran.
+ */
+const MINIMUM = process.argv.includes("--soak") ? 43 : 34;
+if (checks.length < MINIMUM) {
+  console.log(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`
+    + (SOAK ? " for a --soak run (the 9 SOAK clauses may not have been added)" : ""));
+  exitCode = 1;
+}
 if (exitCode !== 0) {
   // Name what differs, not just that something does: on a replica-equality failure the interesting distinction is
   // a genuine divergence versus the same value in a different representation, and that is the one "not equal" hides.

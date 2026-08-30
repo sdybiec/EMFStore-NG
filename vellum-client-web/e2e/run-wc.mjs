@@ -333,6 +333,27 @@ for (const [name, ok] of checks) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
   if (!ok) exitCode = 1;
 }
+
+/**
+ * Anti-vacuity floor, as in Tier WB. This tier reports `${checks.length}/${checks.length}`, so a shorter list
+ * still prints a green, and nobody reads the count once this runs unattended in CI.
+ *
+ * The soak guard here is on the *actor count* rather than the check count, because `--soak` widens this tier by
+ * adding browser processes, not clauses: a run whose `--soak` silently did not take effect would do two users'
+ * work and report the same 22/22 as a real soak. A floor, not an exact match, so adding checks never trips it.
+ *
+ * Both guards read the **command line** rather than `SOAK`, for the reason spelled out in Tier WB: a guard
+ * written as `SOAK && …` is skipped entirely by the very defect it exists to catch.
+ */
+const MINIMUM = 22;
+if (checks.length < MINIMUM) {
+  console.log(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`);
+  exitCode = 1;
+}
+if (process.argv.includes("--soak") && users < 3) {
+  console.log(`\nFAILED: --soak ran only ${users} browser processes; a soak must exceed the 2-process fast path`);
+  exitCode = 1;
+}
 if (exitCode !== 0) {
   for (let i = 1; i < users; i++) {
     for (const d of divergences(projects[0], projects[i])) console.log(`  [replica 0 vs ${i}] ${d}`);

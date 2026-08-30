@@ -16,6 +16,7 @@ Surefire never ran).
 |---|---|---|
 | **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | The engine, server, transport, clientkit, integration scenarios — every `src/test/java` tree in the reactor. Roughly 2,500 tests; derive the exact figure rather than quoting one (see below). |
 | **Browser unit tier** — typecheck + vitest | `web-ci` workflow, on PR + push to default | 10 npm packages: `@vellum/client`, the React/Svelte/Vue adapters, `@vellum/desktop`, `@vellum/testkit`, three example SPAs, `create-vellum-app`. |
+| **Browser torture WB + WC** — 43 + 22 checks | `browser-torture` workflow, on PR + push to default | The transpiled J2CL engine in real Chromium against a real Vellum server: WB across isolated contexts (OPFS, IndexedDB, Web Locks, two branches side by side), WC across separate browser processes (attachments, presence over real WebSockets, contention on a non-default branch). |
 | **RCP resolve** — Tycho compile + split-package lint | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle *resolves and compiles*. **Not its tests** — the job passes `-DskipTests`. |
 | **SBOM + vulnerability scan** | `supply-chain` workflow | Dependency CVEs, gating on high/critical; keyless signing on release. |
 
@@ -47,7 +48,7 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 | **Live-server browser E2E** — 13 runs | `node vellum-client-web/e2e/run-*.mjs` | Needs a JDK, the built server dist, the transpiled J2CL engine, and real Chromium. `web-ci`'s header states plainly that it does not run these. |
 | **Conformance contract bindings** — 80 checks | `run-endpoint-contract.mjs` (33), `run-gateway-contract.mjs` (27), `run-blob-contract.mjs` (9), `run-realtime-contract.mjs` (11) | Same reason. These are the live half of each contract; the fake half *does* run under vitest in `@vellum/testkit`. |
 | **Merge-parity gates** — 5 runs | `node vellum-engine-mergecore/parity/run-parity*.mjs` | Needs the transpiled bundle. Proves the J2CL engine reproduces the Java goldens. |
-| **Browser torture tiers** | `node vellum-client-web/torture/wa-harness.mjs --soak`, `e2e/run-wb.mjs --soak`, `e2e/run-wc.mjs --soak` | Needs the prebuilt server dist, the transpiled engine and Chromium; WC forks separate browser processes. **Not slow** — see the measured costs below; the "minutes to tens of minutes" this row used to claim was never measured. |
+| **Browser torture WA** — 59 scenarios | `node vellum-client-web/torture/wa-harness.mjs --soak` | Node-only, no browser and no wire. Its deep oracles overlap what the Maven reactor already gates, so it is the weakest candidate of the three for per-PR automation. **Tiers WB and WC are no longer here** — they run on every PR in `browser-torture`, because the cost that kept them out turned out to be 8 s and 6 s. |
 | **Starter-template verification** — 12 checks | `npm --prefix vellum-create-app run verify` | Scaffolds all three templates, builds them, typechecks them, runs their starter tests. |
 
 ### What the browser tiers actually cover
@@ -237,14 +238,20 @@ indistinguishable from a defect the suite failed to catch.
 
 ## The asymmetry worth naming
 
-The Java tier and the browser unit tier are gated on every PR. **The RCP tier and every live browser tier are gated
-on a person choosing to run them.** A regression in the SWTBot workbench tests, the live endpoint contract, or the
-merge-parity corpus reaches the default branch with every check green.
+The Java tier, the browser unit tier and — since the costs above were measured — the two real-browser torture
+tiers are gated on every PR. **The RCP tier, the live conformance bindings, the merge-parity corpus and the SPA
+exercises are still gated on a person choosing to run them.** A regression in the SWTBot workbench tests, the live
+endpoint contract, or the parity goldens reaches the default branch with every check green.
 
-Whether to close that is a cost decision, not a technical one, and it is not made here. What this document fixes is
-narrower and worth having regardless: until now, that asymmetry was not written down anywhere, so "the build is
-green" and "the system is verified" were easy to confuse — including by people who had run every tier by hand an
-hour earlier and could not have told you which ones a fresh PR would exercise.
+Whether to close the rest is a cost decision, not a technical one. It is worth noting how the first part of it got
+made, because the reasoning was not "we decided to pay": WB and WC were never a trade-off in the first place. The
+cost that kept them out was an estimate — "minutes to tens of minutes" — that turned out to be 8 s and 6 s the
+first time anyone timed it. Nothing was weighed and accepted; a number was assumed and repeated. The remaining
+entries above deserve the same treatment before they are called expensive: measure first, then decide.
+
+What this document fixes is narrower and worth having regardless: until recently the asymmetry was not written
+down anywhere, so "the build is green" and "the system is verified" were easy to confuse — including by people who
+had run every tier by hand an hour earlier and could not have told you which ones a fresh PR would exercise.
 
 ## Deriving a tally, rather than trusting one
 

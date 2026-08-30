@@ -137,6 +137,10 @@ entry it came from carries the case that produced it, which is usually the part 
   that never happened into a confident wrong number.
 - A harness that waits on a pattern must not match itself. A self-matching `pgrep` waits forever and looks
   exactly like patience.
+- A guard must not read the state it is guarding. Compare what was asked for against what was done, from
+  independent places; a floor derived from the same flag as the behaviour moves with the defect.
+- Putting a hand-run tier under CI changes what its output has to prove. A count nobody reads needs a floor;
+  a self-skip that was a courtesy becomes a failure, and should.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4538,3 +4542,50 @@ command whose output you are about to count, an mtime you never look at, an exit
 turns a failed measurement into a confident wrong number rather than an error. And when a harness waits on a
 pattern, make sure the pattern cannot match the waiter — a self-matching `pgrep` waits forever while looking
 exactly like patience.
+
+## Ungating WB and WC, and a guard that could not see its own defect
+
+With the cost measured, Tiers WB and WC now run on every pull request (`.github/workflows/browser-torture.yml`).
+The decision was easy once the premise was checked — 8 s and 6 s against an estimate of "minutes to tens of
+minutes" — but putting a tier under CI is not the same as running it by hand, and the difference produced the
+work worth recording.
+
+### What changes when nobody is watching the output
+
+Run by hand, `43/43 checks pass` is read by a person who knows roughly what the number should be. Run in CI, the
+number is read by nobody; only the exit code matters. Both runners printed `${checks.length}/${checks.length}`
+and exited 0 — so a truncated list, or a `--soak` that silently failed to take effect, would report a *shorter*
+green and pass. The sibling contract runners have had an anti-vacuity floor for exactly this reason; these two
+did not, and it had never mattered because a human was always looking.
+
+The prerequisites work in the opposite direction and needed no change: both tiers self-skip with exit code 2 when
+an artifact is missing, and in CI a non-zero exit is a failure. That is the right behaviour here — the workflow
+builds those artifacts two steps earlier, so a skip means the build did not produce them, which is precisely the
+state a green must not describe.
+
+### The guard I wrote first was worthless
+
+```js
+const MINIMUM = SOAK ? 43 : 34;   // the first attempt
+```
+
+Falsified by forcing `SOAK` false: the run dropped the nine soak clauses **and** lowered the floor to 34, and
+passed. The guard read the same flag the defect corrupts, so the defect moved the goalposts with it. The fix is to
+key the floor on the *request* rather than on the parsed state:
+
+```js
+const MINIMUM = process.argv.includes("--soak") ? 43 : 34;
+```
+
+which fails with `only 34 checks ran, expected at least 43`. Tier WC's soak guard had the identical flaw —
+`if (SOAK && users < 3)` is skipped entirely by a false `SOAK` — and the identical fix. Note that the two defects
+this now catches are indistinguishable at the point of measurement: `SOAK` computed wrongly, and the soak block
+failing to add its clauses, both yield 34 checks with `--soak` on the command line. One guard, both defects.
+
+### The rule
+
+**A guard must not read the state it is guarding.** Compare what was *asked for* against what was *done*, taking
+the two from independent places — argv against the assembled check list, the requested actor count against the
+actors that reported. A guard derived from the same variable as the behaviour under test is a tautology that
+looks like a check, and it fails exactly when it is needed: the defect that corrupts the variable corrupts the
+guard in the same motion.

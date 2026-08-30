@@ -5,6 +5,12 @@ JS engine**, over **real browser storage** (an OPFS sync-access pending log + an
 full loop against a **real Vellum server** — including a commit the server actually accepts. This is the end-to-end proof
 that closes ADR 0015 phase 2.
 
+> **Tiers WB and WC run in CI on every pull request** (`.github/workflows/browser-torture.yml`); everything
+> else here is still run by hand. That split is recent and it is not a judgement about which exercises
+> matter — it is simply where the measuring got to. The two torture tiers were assumed to cost "minutes to
+> tens of minutes" and turned out to cost 8 s and 6 s, at which point there was no argument left for
+> leaving them out. The remaining runners have not been timed.
+
 All the runners share the {@link ./harness.mjs} scaffolding (build assets → launch the real server → serve one origin →
 Chromium), in three families:
 
@@ -67,13 +73,13 @@ mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package        # the tran
 cd vellum-client-web/e2e && npm install                               # playwright + esbuild (reuses a pre-installed Chromium)
 
 npm test                    # single-actor loop → "real-browser live-server exercise: 19/19 checks pass ✓"
-npm run test:wb             # Tier WB fast path → "Tier-WB real-browser torture: 25/25 checks pass ✓"
-npm run test:wb:soak        # + the gated N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 19/19
-npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 4/4 checks pass ✓"
-npm run test:wc:soak        # + WC_USERS browser processes (default 3), gated
+npm run test:wb             # Tier WB fast path → "Tier-WB real-browser torture: 34/34 checks pass ✓"
+npm run test:wb:soak        # + the N-user soak (WB_SOAK_USERS=4, WB_SOAK_ROUNDS=3 by default) → 43/43
+npm run test:wc             # Tier WC (2 separate Chromium processes) → "Tier-WC multi-browser torture: 22/22 checks pass ✓"
+npm run test:wc:soak        # + WC_USERS browser processes (default 3) → 22/22
 npm run test:tags           # tag write path against a live server → "7/7 checks pass ✓"
-npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "31/31 ✓"
-npm run test:gateway-contract   # the gateway TCK (catalog / ACL / history) against a live server → "18/18 ✓"
+npm run test:endpoint-contract  # the sync-endpoint TCK against live RepositoryEndpoint → "33/33 ✓"
+npm run test:gateway-contract   # the gateway TCK (catalog / ACL / history) against a live server → "27/27 ✓"
 npm run test:blob-contract      # the blob-transport TCK (attachments) against a live server → "9/9 ✓"
 npm run test:spa            # SPA offline editor through its UI (proxy) → "example-SPA offline-editor exercise: 2/2 ✓"
 npm run test:spa:server-ui  # the server-serves-UI / packaged-desktop model → "server-serves-UI exercise: 4/4 ✓"

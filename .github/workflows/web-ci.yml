@@ -6,10 +6,16 @@
 # typechecks and runs the vitest suites for every web package on a PR (and on a push to the default branch),
 # so a regression in the browser tier fails a check instead of only a developer's local run.
 #
-# What it does NOT run: the opt-in real-browser + live-server E2E exercises under `vellum-client-web/e2e`
-# (they need a JDK, the server dist, the transpiled J2CL engine bundle, and a real Chromium — minutes per run,
-# see that directory's README) and the native installer build (`desktop-installers`, manual dispatch). This
-# job is the fast unit-level gate: Node + vitest only, no Java, no browser download.
+# What it does NOT run: the real-browser + live-server E2E exercises under `vellum-client-web/e2e`, and the native
+# installer build (`desktop-installers`, manual dispatch). This job is the fast unit-level gate: Node + vitest
+# only, no Java, no browser download.
+#
+# Two of those E2E tiers ARE gated per-PR now, in the `browser-torture` workflow — Tier WB and Tier WC, which run
+# the transpiled engine in real Chromium against a real server. They live in their own workflow rather than here
+# because they need a JDK, two Maven-built artifacts and a Chromium download, which is a different shape of job
+# from this one; keeping them separate is what lets this stay the fast gate. The rest of `e2e/` (the SPA
+# exercises and the four live conformance-contract bindings) is still run by hand — see
+# docs/design/verification-map.md.
 
 name: web-ci
 
