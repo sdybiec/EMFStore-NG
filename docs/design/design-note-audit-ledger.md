@@ -106,6 +106,8 @@ entry it came from carries the case that produced it, which is usually the part 
 - "It compiles" is a claim about a file list. Name what was in the include before repeating a green typecheck.
 - A guard that rejects a valid input fails identically to a finding.
 - A shared-file guard is only as strong as its exclusion list, and the exclusion list is invisible.
+- An exemption is a hypothesis about a seam, not a fact about it. It is argued once, by someone deciding not to
+  do the work, and reads as settled because it is written down — re-derive it from the subject, not the note.
 - Expect the check to fire on the text that explains the check, and never fix that by exempting it.
 - When a guard is hard to state, that is usually a fact about the code's factoring, not about the guard.
 - A gated tier needs a schedule, not just an invocation. A gate turns "expensive" into "unobserved", and both
@@ -4096,3 +4098,40 @@ system follows.
 proved `cp -p` preserves mtime was correct and useless: the claim worth testing was never "does mtime survive"
 but "does the next build do the right thing afterwards". A confirmation narrower than the use is how a wrong
 recipe gets written down with evidence attached.
+
+## The exemption was a hypothesis, and it was wrong
+
+The seam canary shipped with one exemption. `PresenceTransport` had no conformance contract, and the reason
+recorded beside it was that presence is ephemeral and best-effort — "no durable state to conform over", and a
+contract would need a delivery model the seam deliberately does not promise.
+
+Asked to write the contract anyway, the first thing to do was read the seam instead of the exemption. Its javadoc
+makes four precise promises, none of them about delivery:
+
+- a snapshot is a **full, authoritative peer list**, not a delta;
+- `announce` is **idempotent per node** — re-announcing keeps the original `since` (a heartbeat), a different node
+  restamps it (a move);
+- `withdraw` removes the local presence and **leaves the channel usable**;
+- `close` withdraws and is **idempotent**, and the announcing identity comes from the transport's session, never
+  from the caller.
+
+Every one of those is state, not delivery. The exemption had conflated "makes no delivery guarantee" with
+"guarantees nothing" — which is close enough to sound right, and wrong. `PresenceTransportContract` now pins all
+four against the in-memory hub *and* the real `WebSocketPresenceTransport` over a Jetty endpoint, eight cases each,
+with every observation made through a peer's subscription under a bounded wait so neither binding is privileged.
+The exemption list is now empty.
+
+The two defects worth naming are the ones the drift self-test injects first, because both leave presence looking
+like it works. A transport that publishes **deltas** rather than snapshots breaks every caller doing the
+recommended `registry.replace(project, snapshot)` — silently erasing every peer absent from the latest frame. A
+transport that **restamps on a heartbeat** turns "ana has been here twenty minutes" into "ana just arrived", every
+few seconds, forever. Neither throws; neither shows up as an empty view; both are invisible until someone reads
+the timestamps.
+
+### The rule
+
+**An exemption is a hypothesis about a seam, not a fact about it.** The reason written beside a skipped check is
+argued once, by someone who has just decided not to do the work, and then it is never revisited — it reads as
+settled precisely because it is written down. This one survived exactly as long as it took to read the interface
+it excused. Where a guard carries exclusions, treat each as a claim with an owner and an expiry, and re-derive it
+from the subject rather than re-reading the justification.

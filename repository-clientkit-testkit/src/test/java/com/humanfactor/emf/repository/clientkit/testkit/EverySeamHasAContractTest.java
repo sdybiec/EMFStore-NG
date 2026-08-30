@@ -33,11 +33,11 @@ class EverySeamHasAContractTest {
      * it is small, it is named in the failure message, and every entry says what would close it — an exemption
      * whose justification is invisible is indistinguishable from an oversight.
      */
-    private static final Map<String, String> EXEMPT = new TreeMap<>(Map.of(
-            "PresenceTransport",
-            "ephemeral, lossy and fire-and-forget: presence frames carry no durable state to conform over, and the "
-                    + "WebSocket binding is pinned by its own cross-module integration tests. A contract here would "
-                    + "need a delivery/ordering model this seam deliberately does not promise."));
+    private static final Map<String, String> EXEMPT = new TreeMap<>();
+    // Empty, and worth keeping empty. PresenceTransport sat here with a reasoned exemption — ephemeral,
+    // best-effort, "no durable state to conform over" — which was wrong: the seam's lifecycle and its
+    // announce-idempotence rules are exactly conformable, and PresenceTransportContract now pins them against
+    // both the in-memory hub and the real WebSocket. An exemption is a hypothesis about a seam, not a fact.
 
     @Test
     void everyRemoteSeamInTheKitHasAConformanceContract() throws IOException {
