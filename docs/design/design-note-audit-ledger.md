@@ -2568,3 +2568,30 @@ keeps "skipped" a statement about cost rather than a place things go to die.
 **Assertions guard claims; nothing guards measurements.** When a benchmark's subject changes shape, its numbers
 can quietly start describing something else while every assertion in it still passes. Whenever a measured path is
 redesigned, the benchmarks over it are stale until re-read — not until they fail, because they may never fail.
+
+## An audit that found nothing, and why it is not being mechanised
+
+The last member of this family is the purest case: a test that *runs* and asserts nothing. It executes, reports
+pass, and verifies nothing — permanently green, and unlike an unrun test it even shows up in the tally.
+
+Swept every `@Test` in the repository for methods with no assertion. The first pass flagged 45; teaching it to
+follow same-file helper calls dropped that to 22; reading those found **no vacuous tests at all**. Every one was
+an artifact of the detector, in three distinct ways:
+
+- `ModuleBoundaryTest` asserts through ArchUnit's `rule.check(PRODUCTION)`, which throws on violation. An
+  assertion that is not spelled `assert`.
+- The torture tests call `BarrierRunner.run(...)`, which asserts in a different file. Cross-file resolution.
+- `EveryTestClassIsRunTest::y` was matched inside a **javadoc code sample** in this repository's own orphan
+  guard — a guard that strips comments before matching for exactly this reason. The ad-hoc script did not, and
+  was caught by the hazard its subject already handles.
+
+**The negative result is worth recording, and so is the decision not to build on it.** A sound version needs
+cross-file call resolution plus a model of every assertion idiom a codebase uses — throwing helpers, framework
+`check()` calls, exception-expecting wrappers. That is real work, and unlike the orphan guard (whose detector is a
+filename pattern, and cheap to get right) its payoff here is a category that turned up empty.
+
+The sharper point is about the audit itself. It produced a confident-looking list of 22 findings that were almost
+entirely noise. Reporting that list unread would have manufactured the *appearance* of rigour — a page of
+plausible defects, none real — which is the same failure this ledger keeps recording, wearing the opposite
+costume. **An audit is a measurement too, and an unvalidated detector is worth exactly what an unvalidated test
+is.** The way to tell them apart is unchanged: read the individual results before believing the aggregate.
