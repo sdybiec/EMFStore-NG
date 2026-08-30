@@ -40,14 +40,16 @@ requirePrereqs();
 console.log("building the testkit (the contract this tier runs)…");
 execSync("npx tsc -p tsconfig.json", { cwd: TESTKIT, stdio: "inherit" });
 
-// **The server serves the page itself** (`VELLUM_UI_DIR`), rather than the shared harness's reverse proxy.
+// **The server serves the page itself** (`VELLUM_UI_DIR`), rather than the shared harness's reverse proxy, so this
+// tier runs the *same-origin* deployment: the browser's `Origin` on the presence upgrade is the server's own, which
+// is the packaged-desktop shape and the one shape that needs no cross-origin allowlist.
 //
-// This is not a preference. The presence channel is a WebSocket, and the harness proxy — a plain
-// `http.createServer` that forwards requests — silently drops upgrades: the page's socket sits in "connecting"
-// forever, with no error, which from the browser is indistinguishable from a server with presence switched off.
-// Teaching the proxy to relay upgrades got the handshake through from a Node client and still not from Chromium.
-// Serving same-origin removes the proxy from the path entirely, which is also how the two-user presence exercise
-// has always worked — and it is closer to the packaged-desktop deployment besides.
+// It is worth being precise about why, because the earlier answer here was wrong. This was long believed to be a
+// forced choice — that the harness proxy drops WebSocket upgrades, "works from Node but not from Chromium". It does
+// not: the proxy relays upgrades correctly, and the Chromium/Node asymmetry was the server's anti-CSWSH `Origin`
+// check, which a Node client never trips because it sends no `Origin` at all. A Chromium socket aimed straight at
+// the server, with no proxy in the path, was refused exactly the same way. Tier WC now runs presence through the
+// proxy on a real `VELLUM_ALLOWED_ORIGINS` entry, so the two tiers cover the two deployments between them.
 const ui = mkdtempSync(join(tmpdir(), "vellum-realtime-contract-"));
 await build({
   entryPoints: [join(HERE, "realtime-contract.browser.ts")],

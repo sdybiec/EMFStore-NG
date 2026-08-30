@@ -115,9 +115,6 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  *
  * Exported because a tier may need to launch its own browser rather than go through {@link runHarness} — the
  * realtime contract does, and has the server serve its page directly (`VELLUM_UI_DIR`) so nothing is proxied.
- * That is not because the proxy refuses upgrades — `startProxy` forwards them — but because no tier has yet got a
- * presence socket through it: Tier WC tried and the channel loops connecting → reconnecting. Until that is
- * understood, a tier needing presence should serve its own page rather than assume the proxy carries it.
  */
 export function resolveHeadlessShell() {
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
@@ -188,8 +185,14 @@ export async function startServer(extraEnv = {}) {
   return { serverUrl, kill: () => server.kill("SIGKILL"), logTail: () => log.slice(-1500) };
 }
 
-/** Serves `files` and reverse-proxies everything else to `serverUrl` from a single origin; returns the origin + close. */
-export async function startProxy({ files, serverUrl }) {
+/**
+ * Serves `files` and reverse-proxies everything else to `serverUrl` from a single origin; returns the origin + close.
+ *
+ * `port` pre-assigns the listening port. A caller needs that when the *server* has to be told this origin ahead of
+ * time — the presence upgrade is Origin-checked, so the proxy's origin must be in `VELLUM_ALLOWED_ORIGINS`, which is
+ * read at server start. See {@link runHarness}.
+ */
+export async function startProxy({ files, serverUrl, port }) {
   const proxy = http.createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (req.method === "GET" && files.has(path)) {
@@ -213,6 +216,11 @@ export async function startProxy({ files, serverUrl }) {
   // because it has the server serve the SPA directly (VELLUM_UI_DIR) and so has no proxy in the path at all; the
   // realtime contract tier does, and every presence check failed on it.
   proxy.on("upgrade", (req, socket, head) => {
+    // `host` is rewritten to the upstream so the server routes the request; `Origin` is deliberately NOT — it stays
+    // the browser's real origin (this proxy), which is what the server's anti-CSWSH check is entitled to see. That
+    // makes the upgrade genuinely cross-origin, so it is admitted only by a real `VELLUM_ALLOWED_ORIGINS` entry
+    // (runHarness supplies one). Rewriting `Origin` to fake same-origin would get the socket open while quietly
+    // making the harness unable to observe that check at all.
     const upstream = http.request(serverUrl + req.url, {
       method: req.method,
       headers: { ...req.headers, host: serverUrl.replace(/^https?:\/\//, "") },
@@ -242,7 +250,7 @@ export async function startProxy({ files, serverUrl }) {
     upstream.end();
   });
 
-  const proxyPort = await freePort();
+  const proxyPort = port ?? (await freePort());
   await new Promise((r) => proxy.listen(proxyPort, "127.0.0.1", r));
   return { origin: `http://127.0.0.1:${proxyPort}`, close: () => proxy.close() };
 }
@@ -257,8 +265,22 @@ export async function startProxy({ files, serverUrl }) {
 export async function runHarness({ pages, drive, serverEnv = {} }) {
   requirePrereqs();
   const { files, bundleNames } = await buildAssets({ pages });
-  const server = await startServer(serverEnv);
-  const proxy = await startProxy({ files, serverUrl: server.serverUrl });
+  // The proxy's port is claimed *before* the server starts, because the server must be told to accept upgrades from
+  // this origin and reads that allowlist once, at startup. See the note on VELLUM_ALLOWED_ORIGINS below.
+  const proxyPort = await freePort();
+  const proxyOrigin = `http://127.0.0.1:${proxyPort}`;
+  const server = await startServer({
+    // The page is served by the proxy and the API is upstream, so from the server's point of view every browser here
+    // is *cross-origin*. That is invisible for XHR (the proxy makes it same-origin for the browser) but decisive for
+    // the presence WebSocket: `PresenceWebSocketServlet` refuses an upgrade whose `Origin` is neither same-origin nor
+    // allow-listed — anti-CSWSH — so without this a browser's presence socket 403s on the handshake and the client
+    // loops connecting → reconnecting. A Node client sends no `Origin` at all and is unaffected, which is exactly why
+    // this looked for a long time like a proxy defect that "works from Node and not from Chromium". It is not: a
+    // Chromium socket straight at the server, bypassing the proxy entirely, is refused the same way.
+    VELLUM_ALLOWED_ORIGINS: proxyOrigin,
+    ...serverEnv,
+  });
+  const proxy = await startProxy({ files, serverUrl: server.serverUrl, port: proxyPort });
   console.log(`origin ${proxy.origin}  → server ${server.serverUrl}\nserver ready`);
   const shell = resolveHeadlessShell();
   const launch = () => chromium.launch({ executablePath: shell, args: ["--no-sandbox"] });

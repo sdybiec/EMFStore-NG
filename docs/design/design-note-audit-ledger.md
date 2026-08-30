@@ -119,6 +119,11 @@ entry it came from carries the case that produced it, which is usually the part 
   states print the same word: skipped.
 - A capability with no passing caller is a claim, not a feature. Ask what currently exercises it; "implemented"
   and "known to work" are different, especially when the motivating case routed around the fix.
+- When two clients disagree about the same server, suspect the clients before what sits between them. An
+  asymmetry is evidence about the endpoints that differ; aim the failing client straight at the target and
+  delete the middle from the question.
+- A test harness must not paper over a check it wants to pass. Satisfying a guard legitimately is a test;
+  disabling it in the harness leaves a hole shaped exactly like the guard.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4316,3 +4321,72 @@ justified by a real failure — and every tier that needed it routed around it i
 works. Code added to fix a problem, in a path the fix's own motivating case then avoided, is exactly as unverified
 as code nobody wrote. Ask what currently exercises a capability before relying on it; "it is implemented" and "it
 is known to work" are different claims.
+
+## The presence blocker was not where anyone looked, including me
+
+The previous entry located the WC presence failure at the harness proxy and filed a rule about it. The location
+was wrong. The rule survives — for a different reason than the one given.
+
+### What it actually was
+
+Three measurements, ten minutes, no reading of proxy internals:
+
+| path | result |
+| --- | --- |
+| Node client → proxy → server | **OPEN** |
+| Chromium → **server directly**, no proxy at all | 403 on the handshake |
+| Chromium → proxy → server | 403 on the handshake |
+
+The middle row settles it. A Chromium socket with nothing between it and the server is refused exactly like one
+through the proxy, so whatever differs, it is not the proxy. What differs is the *client*: a browser always sends
+`Origin` on a WebSocket upgrade, and `PresenceWebSocketServlet` refuses an upgrade whose `Origin` is neither
+same-origin nor in `VELLUM_ALLOWED_ORIGINS` — anti-CSWSH, deliberate, documented, and correct. A Node client sends
+no `Origin` and sails through. The harness proxy serves the page on its own origin and forwards the API upstream,
+so from the server's point of view every browser in every proxied tier is cross-origin; no tier had ever set the
+allowlist, because nothing but a WebSocket upgrade cares.
+
+The fix is one line of environment, and it is the *production* mechanism rather than a test-only accommodation:
+`runHarness` claims the proxy's port before starting the server (the allowlist is read once, at startup) and passes
+that origin as `VELLUM_ALLOWED_ORIGINS`. The proxy deliberately does **not** rewrite `Origin` to fake same-origin,
+which would also have opened the socket — and would have left the harness permanently unable to observe that check.
+Tier WC is now the first passing caller of the cross-origin allowlist as well as of upgrade forwarding.
+
+### The misdiagnosis is the interesting part
+
+Everything in the previous entry was *true*: upgrade forwarding really had no passing caller, the realtime contract
+really does route around the proxy, the symptom really was a connect/reconnect loop. From those true facts I
+concluded the proxy was "the one thing between them and a working scenario". It was not between them at all.
+
+The specific error: I had the asymmetry — works from Node, fails from Chromium — and read it as a fact about the
+thing in the middle. It is a fact about the two clients. When one client succeeds and another fails against the
+same server, the difference is in what the clients send; the component they share is the least likely suspect,
+not the most. And the decisive experiment was cheaper than the reasoning: aim the failing client straight at the
+server. If it still fails, everything downstream of that client is exonerated in one measurement.
+
+### What Tier WC now covers
+
+Five presence clauses, each falsified by breaking one thing and confirming that clause and no other went red:
+
+| falsification | clause that caught it |
+| --- | --- |
+| allowlist entry replaced with a bogus origin | every process sees all N peers |
+| one process never announces | every process sees all N peers |
+| every process announces the *same* node | each peer is attributed to its own announcer, at its own node |
+| `withdraw` never sent | a withdrawing process disappears from the others' views |
+| the leaver never rejoins before the kill | the rejoin (anti-vacuity) clause |
+| the browser process is never killed | a killed process disappears from the others' views |
+
+The last is the one only this tier can stage: a Chromium process is closed outright, so its presence socket dies
+with no withdraw frame, and the peer is dropped only if the server reacts to the socket closing rather than to a
+message. The rejoin clause exists because without it the kill check would pass against a peer that was already
+gone — the withdraw two steps earlier had removed it.
+
+### The rules
+
+**When two clients disagree about the same server, suspect the clients before what sits between them.** An
+asymmetry is evidence about the endpoints that differ, not about the shared path. Aim the failing client directly
+at the target and delete the middle from the question.
+
+**A test harness must not paper over a check it wants to pass.** Rewriting `Origin` would have got the socket
+open in one line, and made every future run blind to the origin check. Satisfying a guard legitimately is a test;
+disabling it in the harness is a hole shaped exactly like the guard.

@@ -10,6 +10,11 @@
  * their commits against the live server (first-wins, rest rebase), then drain. The converged head must carry every
  * user's edit and all N replicas — in N different browser processes — must be value-equal.
  *
+ * <p>Beyond convergence it covers the cross-cutting state the model oracle cannot see: **attachments** (bytes in a
+ * content-addressed store beside the model) and **presence** (live connection state). Presence is the one this tier
+ * is uniquely placed to test — each peer is a different account holding its own WebSocket in its own OS process, so
+ * a peer leaving can be staged as a real process death rather than a polite close.
+ *
  * <p>Each user's divergence spans **all six operation families** — attribute, singleRef, multiRef, multiAttr,
  * featureMap and createDelete — not just an attribute. The narrower version of this scenario passed for months while
  * exercising one family in six through the browser stack: cross-process convergence was proven for scalar attribute
@@ -141,17 +146,54 @@ const result = await runHarness({
     // An address nobody filed resolves to null rather than throwing or inventing bytes.
     attach.missing = await wb[USERS - 1]("readAttachment", "0".repeat(64));
 
-    // Presence is NOT exercised here yet: the harness proxy does not carry the presence WebSocket, so the
-    // channel loops connecting → reconnecting and every process sees an empty peer list. See the ledger entry
-    // "Presence in WC, blocked on the harness proxy" — the per-actor primitives are in place in wb.browser.ts
-    // and this is the one thing between them and a working scenario.
-    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach,
+    // ---- presence across separate browser processes ---------------------------------------------------------------
+    // The other cross-cutting state the convergence oracle cannot see, and the one this tier is uniquely placed to
+    // test: presence is *live connection* state, so N sessions of one account in one process prove nothing about it.
+    // Here each peer is a different account in a different OS process holding its own WebSocket.
+    const presence = {};
+    for (let i = 0; i < USERS; i++) await wb[i]("presenceOpen", PC);
+    for (let i = 0; i < USERS; i++) await wb[i]("presenceAnnounce", `node-u${i}`);
+
+    /** Polls every live process's peer view until `holds`, or gives up and returns the last views seen. */
+    const views = async (holds, live = USERS, ms = 20000) => {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        const seen = [];
+        for (let i = 0; i < live; i++) seen.push(await wb[i]("presencePeers"));
+        if (holds(seen) || Date.now() > deadline) return seen;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+
+    const named = (view) => view.map((p) => p.user).sort();
+    const everyone = IDENTITIES.slice(0, USERS).map(([u]) => u).sort();
+    presence.all = await views((seen) => seen.every((v) => named(v).join() === everyone.join()));
+
+    // A graceful withdraw from the LAST process must remove exactly that peer from every other process's view.
+    const leaver = IDENTITIES[USERS - 1][0];
+    await wb[USERS - 1]("presenceAnnounce", `node-u${USERS - 1}`); // (already announced; re-announce is a heartbeat)
+    await wb[USERS - 1]("presenceClose");
+    presence.afterWithdraw = await views((seen) => seen.every((v) => !named(v).includes(leaver)), USERS - 1);
+    presence.leaver = leaver;
+
+    // And an ABRUPT departure — the browser process itself dying, not a polite close — must do the same. Only this
+    // tier can stage that: killing a Chromium process takes its presence socket down with no withdraw frame, so the
+    // peer is dropped only if the server reacts to the socket *closing* rather than to a message. The leaver rejoins
+    // first (and is confirmed visible again, so the kill has something to remove and the check cannot pass vacuously
+    // on a peer that was already gone), then its whole browser is closed.
+    await wb[USERS - 1]("presenceOpen", PC);
+    await wb[USERS - 1]("presenceAnnounce", `node-u${USERS - 1}`);
+    presence.rejoined = await views((seen) => seen.every((v) => named(v).includes(leaver)), USERS - 1);
+    await browsers[USERS - 1].close(); // never browsers[0]: that is the harness's own, and USERS >= 2
+    presence.afterKill = await views((seen) => seen.every((v) => !named(v).includes(leaver)), USERS - 1);
+
+    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach, presence,
              identities: IDENTITIES.slice(0, USERS).map(([u]) => u) };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { users, baseVersion, bases, projects, heads, serverHead, attach, identities } = result;
+const { users, baseVersion, bases, projects, heads, serverHead, attach, presence, identities } = result;
 // id-based, not positional: the base now has more than one element, and elements[0] would break silently the
 // first time anything is added ahead of `doc`.
 /**
@@ -192,6 +234,21 @@ const checks = [
   ["an address nobody filed reads as null, not an error or invented bytes", attach.missing === null],
   ["each browser process authenticated as its own account",
     Array.isArray(identities) && new Set(identities).size === users],
+  [`every browser process sees all ${users} peers over its own presence WebSocket`,
+    presence.all?.length === users
+      && presence.all.every((v) => new Set(v.map((p) => p.user)).size === users)],
+  ["each peer is attributed to the process that announced it, at the node that process announced",
+    presence.all?.every((v) => identities.every((u, i) => v.some((p) => p.user === u && p.node === `node-u${i}`)))],
+  [`a withdrawing process (${presence.leaver}) disappears from every other process's view`,
+    presence.afterWithdraw?.length === users - 1
+      && presence.afterWithdraw.every((v) => !v.some((p) => p.user === presence.leaver))
+      // and only that peer: the remaining processes must still see each other
+      && presence.afterWithdraw.every((v) => v.length === users - 1)],
+  ["a rejoining process becomes visible again before it is killed (so the kill check is not vacuous)",
+    presence.rejoined?.every((v) => v.some((p) => p.user === presence.leaver))],
+  [`a browser process KILLED outright (no withdraw frame) also disappears from every other view`,
+    presence.afterKill?.length === users - 1
+      && presence.afterKill.every((v) => !v.some((p) => p.user === presence.leaver))],
 ];
 
 console.log("\n=== assertions ===");
@@ -210,7 +267,9 @@ console.log(
   exitCode === 0
     ? `\nTier-WC multi-browser torture: ${checks.length}/${checks.length} checks pass — ${users} users in ${users} separate\n` +
         "Chromium processes (each its own OPFS + IndexedDB + event loop) diverged offline and contended commits against\n" +
-        "one live Vellum server, then converged to a single head carrying every user's edit, value-equal across processes ✓"
+        "one live Vellum server, then converged to a single head carrying every user's edit, value-equal across processes;\n" +
+        "attachments round-trip byte-identically between processes, and each process's presence WebSocket carries the\n" +
+        "others — including dropping a peer whose whole browser was killed without a withdraw ✓"
     : "\nFAILED",
 );
 process.exit(exitCode);

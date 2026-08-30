@@ -80,6 +80,34 @@ the same user's package repeatedly, and the additive families accumulate, so a r
 round shows up as an off-by-one in a count. An attribute-only soak could not have seen that at any scale —
 last-write-wins on a scalar is idempotent under repetition.
 
+### The state the convergence oracle cannot see
+
+Convergence is checked over the model, so anything living *beside* the model is invisible to it: every
+convergence check passes whether or not attachments and presence work at all. Tier WC covers both, because it is
+the tier with the substrate to do it — one real account per Chromium process, each with its own storage and its
+own sockets.
+
+**Attachments.** Each process derives the same bytes from the same seed independently and uploads them; identical
+bytes must land on one address, that address must round-trip byte-identically into every other process, distinct
+content must land elsewhere, and an address nobody filed must read as `null`. The expected bytes are re-derived
+in the runner rather than taken from what came back — the first version compared each process's download against
+process 0's, which stayed green under a deliberate uniform corruption.
+
+**Presence.** Each process opens its own WebSocket and announces its own node. Every process must see all N peers,
+each attributed to the process that announced it at the node that process announced; a withdrawing process must
+disappear from the others' views and no one else with it; and — the case only this tier can stage — a browser
+process **killed outright** must disappear too, since its socket dies with no withdraw frame and the peer is
+dropped only if the server reacts to the close rather than to a message. A rejoin clause sits in front of the kill
+so it cannot pass against a peer that was already gone.
+
+> **Running presence through a proxy needs `VELLUM_ALLOWED_ORIGINS`.** The shared harness serves the page from its
+> own origin and forwards the API upstream, so from the server's side every proxied browser is cross-origin. XHR
+> does not care (the browser sees one origin); the presence upgrade does — `PresenceWebSocketServlet` refuses an
+> `Origin` that is neither same-origin nor allow-listed. `runHarness` therefore claims the proxy port *before*
+> starting the server and passes that origin in. A Node WebSocket client sends no `Origin` and never trips this,
+> which is what made it look for a long time like a proxy defect. The proxy deliberately does not rewrite `Origin`
+> to fake same-origin: that would open the socket and make the harness blind to the check.
+
 ## These gates were checked, not assumed
 
 Every gated tier above was enabled and run when this document was written, because a gated check that has rotted
