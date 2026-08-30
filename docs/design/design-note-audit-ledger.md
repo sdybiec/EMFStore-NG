@@ -124,6 +124,9 @@ entry it came from carries the case that produced it, which is usually the part 
   delete the middle from the question.
 - A test harness must not paper over a check it wants to pass. Satisfying a guard legitimately is a test;
   disabling it in the harness leaves a hole shaped exactly like the guard.
+- A falsification has to change behaviour, not source. Confirm the injected defect altered what the system did
+  before believing "not caught", and that the failure is the clause speaking rather than an unrelated guard
+  tripping first before believing "caught" — the two mistakes read identically in a summary line.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4390,3 +4393,47 @@ at the target and delete the middle from the question.
 **A test harness must not paper over a check it wants to pass.** Rewriting `Origin` would have got the socket
 open in one line, and made every future run blind to the origin check. Satisfying a guard legitimately is a test;
 disabling it in the harness is a hole shaped exactly like the guard.
+
+## Every convergence check in the project ran on trunk
+
+Tier WC now also contends on a branch. The gap was easy to miss because nothing was missing: WA's oracles, WB's
+soak, WC's cross-process convergence and the whole live E2E all exercise checkout → diverge → contend → drain
+properly. All of them do it on `trunk`. A rebase path that assumed the default branch had nowhere to fail.
+
+WC is the right tier for the missing half, and it is worth being precise about why it is **not** a port of WB's
+check D. That check is about a project's OPFS pending log, IndexedDB snapshot slot and Web Lock all being named
+from the branch as well as the project; it needs two branches inside *one* browser, because that is where the
+names collide. In WC every process has its own storage, so there is nothing to collide and a port would test
+strictly less. What WC adds is the other half: branch isolation on the *server*, under genuinely concurrent
+clients — N processes open a second workspace on `feature`, diverge across all six families, contend, drain, and
+must converge on the branch while trunk's head and every process's still-open trunk workspace stay untouched.
+
+### Two falsifications that did not work, and what each taught
+
+Seven clauses, seven injected defects. Five went red immediately. The other two are the useful ones.
+
+**A defect caught by somebody else's guard.** To break "none of the branch traffic moved trunk's head" I opened
+the second workspace on `trunk` instead of `feature` — same project, same process. The run aborted before any
+clause could speak:
+
+```
+WorkspaceBusyError: workspace "vellum-pending-wc-proj" is already open in another tab or worker
+  (its durable log is single-writer)
+```
+
+That is WB's check-D property firing unprompted, in a different tier, against a defect nobody aimed at it. Pleasant,
+and it does not falsify the clause I was aiming at — a defect intercepted upstream leaves the downstream check
+exactly as unproven as before.
+
+**A defect that changed no behaviour.** The second attempt moved the branch *commit* to the trunk workspace but
+left the *edit* on the branch workspace. Trunk's head did not move, so the clause passed — correctly. With an
+empty pending log `commitWithRebase` is a no-op; the patch changed the source and not the system. Moving the edit
+as well moved trunk's head and turned the clause red.
+
+### The rule
+
+**A falsification has to change behaviour, not source.** A patch that edits the right line can still leave the
+run doing exactly what it did before — a commit with nothing to commit, a listener nothing notifies, a branch
+nobody writes to. Before believing "not caught", confirm the injected defect actually altered what the system
+did; and before believing "caught", confirm the failure is the clause speaking rather than an unrelated guard
+tripping first. Both mistakes read identically in a summary line.

@@ -71,6 +71,20 @@ const mixedFamilyEdit = (i) => [
   { op: "featureMap", element: "doc", feature: `content${i}`, isAdd: true, index: 0, entryFeature: "borrowed", entryValue: { ref: "anchor" } },
 ];
 
+/**
+ * The same six families again, on the `feature` branch. Distinct features and values throughout, so a check can
+ * tell a branch edit from a trunk one — which is what "the branch did not leak into trunk" needs to mean anything.
+ * The attribute's `oldValue` is the *converged trunk value* (`i + 1`), because that head is the branch's base.
+ */
+const featureEdit = (i) => [
+  attrN(`a${i}`, 100 + i, i + 1),
+  { op: "singleRef", element: "doc", feature: `fref${i}`, bidirectional: false, opposite: null, oldValue: null, newValue: "anchor" },
+  { op: "multiAttr", element: "doc", feature: "tags", isAdd: true, index: 0, values: [{ k: "s", v: `f${i}-tag` }], unique: true },
+  { op: "createDelete", isDelete: false, elements: [el(`fnote${i}`, "Note")] },
+  { op: "multiRef", element: "doc", feature: `flinks${i}`, bidirectional: false, opposite: null, isAdd: true, index: 0, values: ["anchor"], unique: true },
+  { op: "featureMap", element: "doc", feature: `fcontent${i}`, isAdd: true, index: 0, entryFeature: "borrowed", entryValue: { ref: "anchor" } },
+];
+
 const result = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }], // reuse the WB per-actor primitives
   // Attachments are routed only when a blob store is wired: without VELLUM_BLOB_DIR the server answers
@@ -146,6 +160,45 @@ const result = await runHarness({
     // An address nobody filed resolves to null rather than throwing or inventing bytes.
     attach.missing = await wb[USERS - 1]("readAttachment", "0".repeat(64));
 
+    // ---- convergence on a NON-DEFAULT branch ----------------------------------------------------------------------
+    // Every convergence check in this project — WA's oracles, WB's soak, and everything above — runs on `trunk`. A
+    // rebase path that quietly assumed the default branch would pass all of them. So the whole contention exercise
+    // is run again on a branch: each process opens a *second* workspace on `feature`, diverges across all six
+    // families, and contends against the live server.
+    //
+    // This is deliberately NOT a port of WB's check D. That one is about a project's OPFS slot, IndexedDB slot and
+    // Web Lock all being named from the branch as well as the project, and it needs two branches inside ONE browser
+    // to mean anything — here each process has its own storage, so there is nothing to collide. What WC adds is the
+    // other half: branch isolation across genuinely concurrent clients on the *server*, and rebase-on-a-branch.
+    const branch = {};
+    branch.created = await wb[0]("createBranch", `u0`, "feature");
+    for (let i = 0; i < USERS; i++) {
+      await wb[i]("open", `f${i}`, { workerUrl: "/worker.bundle.js", workerCfg: { ...workerCfg(PC, sids[i]), branch: "feature" } });
+      await wb[i]("checkout", `f${i}`);
+    }
+    // (That the two workspaces sit on different OPFS/IndexedDB/lock slots is WB's check D — it needs two branches
+    // inside ONE browser to mean anything, and is a pure function of the names besides. Not repeated here.)
+    branch.bases = [];
+    for (let i = 0; i < USERS; i++) branch.bases.push(await wb[i]("baseVersion", `f${i}`));
+
+    for (let i = 0; i < USERS; i++) await wb[i]("edit", `f${i}`, featureEdit(i));
+    for (let i = 0; i < USERS; i++) await wb[i]("commitWithRebase", `f${i}`, `user ${i} on feature`);
+    for (let i = 0; i < USERS; i++) await wb[i]("drain", `f${i}`);
+
+    branch.projects = [];
+    branch.heads = [];
+    for (let i = 0; i < USERS; i++) {
+      branch.projects.push(await wb[i]("project", `f${i}`));
+      branch.heads.push(await wb[i]("baseVersion", `f${i}`));
+    }
+    const headOf = async (b) =>
+      (await (await fetch(origin + `/projects/${PC}/head?branch=${b}`, { headers: { "X-Session-Id": sids[0] } })).json());
+    branch.featureHead = await headOf("feature");
+    branch.trunkHeadAfter = await headOf("trunk");
+    // And the branch's commits must not have leaked back into each process's still-open TRUNK workspace.
+    branch.trunkProjectsAfter = [];
+    for (let i = 0; i < USERS; i++) branch.trunkProjectsAfter.push(await wb[i]("project", `u${i}`));
+
     // ---- presence across separate browser processes ---------------------------------------------------------------
     // The other cross-cutting state the convergence oracle cannot see, and the one this tier is uniquely placed to
     // test: presence is *live connection* state, so N sessions of one account in one process prove nothing about it.
@@ -187,13 +240,13 @@ const result = await runHarness({
     await browsers[USERS - 1].close(); // never browsers[0]: that is the harness's own, and USERS >= 2
     presence.afterKill = await views((seen) => seen.every((v) => !named(v).includes(leaver)), USERS - 1);
 
-    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach, presence,
+    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach, branch, presence,
              identities: IDENTITIES.slice(0, USERS).map(([u]) => u) };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { users, baseVersion, bases, projects, heads, serverHead, attach, presence, identities } = result;
+const { users, baseVersion, bases, projects, heads, serverHead, attach, branch, presence, identities } = result;
 // id-based, not positional: the base now has more than one element, and elements[0] would break silently the
 // first time anything is added ahead of `doc`.
 /**
@@ -218,6 +271,15 @@ const userSurvived = (p, i) =>
   && asList(refs(p)[`links${i}`]).includes("anchor")
   && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? []).length === 1;
 
+/** The same question on the `feature` branch: did user i's whole branch package survive the branch merge? */
+const featureSurvived = (p, i) =>
+  attrs(p)[`a${i}`]?.v === 100 + i
+  && asList(refs(p)[`fref${i}`]).includes("anchor")
+  && (byId(p, "doc")?.multiAttributes?.tags ?? []).some((t) => (t?.v ?? t) === `f${i}-tag`)
+  && byId(p, `fnote${i}`) !== undefined
+  && asList(refs(p)[`flinks${i}`]).includes("anchor")
+  && (byId(p, "doc")?.featureMaps?.[`fcontent${i}`] ?? []).length === 1;
+
 const checks = [
   [`all ${users} users (separate browser processes) checked out the shared base`, bases.every((b) => b === baseVersion)],
   [`all ${users} users drained to the same server head`, heads.every((h) => h === serverHead?.version)],
@@ -234,6 +296,20 @@ const checks = [
   ["an address nobody filed reads as null, not an error or invented bytes", attach.missing === null],
   ["each browser process authenticated as its own account",
     Array.isArray(identities) && new Set(identities).size === users],
+  ["the feature branch was cut from the converged trunk head",
+    branch.created?.name === "feature" && branch.created?.head === serverHead?.version],
+  ["each process opened a SECOND workspace, based on the branch head",
+    branch.bases?.length === users && branch.bases.every((b) => b === branch.created?.head)],
+  [`all ${users} processes contended and drained on a NON-DEFAULT branch`,
+    branch.heads?.every((h) => h === branch.featureHead?.version)],
+  ["the branch head carries every process's edit in all six families",
+    Array.from({ length: users }, (_, i) => i).every((i) => featureSurvived(branch.projects?.[0], i))],
+  [`all ${users} cross-process replicas of the branch are value-equal`,
+    branch.projects?.every((p) => norm(p) === norm(branch.projects[0]))],
+  ["none of the branch traffic moved trunk's head", branch.trunkHeadAfter?.version === serverHead?.version],
+  ["and no process's trunk workspace picked up the branch's commits",
+    branch.trunkProjectsAfter?.length === users
+      && branch.trunkProjectsAfter.every((p, i) => norm(p) === norm(projects[i]))],
   [`every browser process sees all ${users} peers over its own presence WebSocket`,
     presence.all?.length === users
       && presence.all.every((v) => new Set(v.map((p) => p.user)).size === users)],
@@ -268,8 +344,9 @@ console.log(
     ? `\nTier-WC multi-browser torture: ${checks.length}/${checks.length} checks pass — ${users} users in ${users} separate\n` +
         "Chromium processes (each its own OPFS + IndexedDB + event loop) diverged offline and contended commits against\n" +
         "one live Vellum server, then converged to a single head carrying every user's edit, value-equal across processes;\n" +
-        "attachments round-trip byte-identically between processes, and each process's presence WebSocket carries the\n" +
-        "others — including dropping a peer whose whole browser was killed without a withdraw ✓"
+        "did the whole contention again on a NON-DEFAULT branch without moving trunk; round-tripped attachments\n" +
+        "byte-identically between processes; and carried presence over each process's own WebSocket — including\n" +
+        "dropping a peer whose whole browser was killed without a withdraw ✓"
     : "\nFAILED",
 );
 process.exit(exitCode);
