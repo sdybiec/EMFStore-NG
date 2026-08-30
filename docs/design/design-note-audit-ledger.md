@@ -85,6 +85,8 @@ entry it came from carries the case that produced it, which is usually the part 
 - A derivation is an instrument, and reads zero when pointed at the wrong thing. An empty count is not evidence
   of absence until the extraction is known to work on output of that shape — a different runner, or a different
   log level, is a different shape.
+- State the fallback when a filter finds nothing. A pipeline printing only matches cannot tell "passed" from
+  "never ran"; print the exit code and a tail on no-match.
 - Do not append `; echo "EXIT=$?"` to a command whose exit code matters: the shell then reports the echo's status,
   which is always 0. Let the command's own code propagate.
 - A quantity worth pinning is one that reconciles. Before writing a number down, ask what would disagree with it:
@@ -148,6 +150,8 @@ entry it came from carries the case that produced it, which is usually the part 
 - A falsification whose fixture cannot exhibit the fault is not a falsification. It looks exactly like diligence
   and proves exactly as much as a green run.
 - A check whose deadline meets its runner's reports the runner's opinion, not its own.
+- A cross-replica agreement check is not a fidelity check. A defect applied uniformly keeps every replica in
+  agreement while breaking the value; compare against an independent derivation, not against the subject.
 - An oracle that compares serialisations compares more than the value, and fails in the most expensive way
   available: as a confident report of the exact defect the tier was built to find.
 - When an oracle is too strict, the repair must be exactly as narrow as the thing that was wrong with it.
@@ -4216,3 +4220,51 @@ TCK to X" is a question about X's identity before it is a question about coverag
 mistaken for an implementation. Building the extension would have produced a second contract over the same class,
 passing for the same reasons, and looking exactly like progress. The cheapest step is almost always to find where
 the subject is constructed and see what it actually is.
+
+## Attachments in Tier WC, and an oracle that only pinned consistency
+
+Asked where WB/WC scenario coverage should widen, and steered toward features with real cross-cutting state.
+Measured first: `branch` appears 30 times in the WB runner and twice in WC (both `branch: "trunk"` config);
+`blob`, `attach` and `presence` appear **zero times in either tier**. Two whole features with genuine
+cross-cutting state, exercised by neither browser torture tier.
+
+Attachments are the clearer of the two, and the reason is worth stating: blob bytes live in a content-addressed
+store *beside* the model, not inside it, so every existing WC assertion — convergence, value-equality across
+processes, all six operation families — passes exactly the same whether attachments work or not. The tier could
+not have noticed them being broken.
+
+Four clauses added to WC, each observed across separate Chromium processes: identical bytes uploaded from two
+processes land on one address; the attachment round-trips byte-identically; different content lands on a different
+address; and an address nobody filed reads as `null` rather than throwing or inventing bytes. The bytes are
+derived from a seed in each browser independently rather than passed between them, so the address they agree on is
+a property of the addressing function and not of a value one process handed the other.
+
+### One of the four was vacuous, and the falsification found it
+
+The round-trip clause first read: every process's download equals process 0's download. Corrupting a byte on
+every read left it **green**, because all processes then corrupted identically and still agreed with each other.
+It asserted consistency between replicas and called it fidelity to the uploaded bytes.
+
+Fixed by deriving the expected bytes a second time, in the Node runner, from the same seed — an independent
+derivation rather than a comparison against the subject. The corruption then fails it. Three of the four clauses
+falsified on the first attempt; this is the one that did not, and nothing in how it read gave that away.
+
+### And the falsification harness lied twice before it worked
+
+The first falsification sweep printed four blank results. Every run had exited immediately: the script `cd`-ed
+into `e2e/` and then invoked `node vellum-client-web/e2e/run-wc.mjs`, a repo-relative path that does not exist
+from there — and the `grep` filtering for PASS/FAIL swallowed the error. Four "no failures found" results that
+were four crashed processes.
+
+That is the third time this session a filtered command has reported an absence that was really a misfire, so the
+grep now falls back to printing the exit code and the last line whenever no assertion lines match.
+
+### The rules
+
+**A cross-replica agreement check is not a fidelity check.** "All replicas hold the same value" and "the value is
+the one that was written" are different claims, and a defect applied uniformly satisfies the first while breaking
+the second. Compare against something derived independently of the subject — recomputed, not read back.
+
+**State the fallback when a filter finds nothing.** A pipeline that prints only matching lines cannot distinguish
+"the run passed" from "the run never happened", and the second is far more common while a harness is new. Print
+the exit code and a tail on no-match, always.

@@ -3,6 +3,7 @@ import {
   workspaceFacade,
   VellumTransport,
   RepositoryEndpoint,
+  transportBlobs,
   workspaceWriteLockName,
   branchSlot,
 } from "../dist/index.js";
@@ -32,6 +33,7 @@ interface OpenCfg {
 const actors = new Map<string, { ws: any; worker: Worker }>();
 let endpoint: RepositoryEndpoint | null = null;
 let sessionId = "";
+let serverUrl_ = "";
 
 const W = window as unknown as { wb: Record<string, (...args: any[]) => unknown> };
 
@@ -45,7 +47,8 @@ W.wb = {
     });
     if (!r.ok) throw new Error(`login → ${r.status}`);
     sessionId = (await r.json()).sessionId;
-    const t = new VellumTransport({ baseUrl: serverUrl });
+    serverUrl_ = serverUrl;
+    const t = new VellumTransport({ baseUrl: serverUrl_ });
     t.setSession(sessionId);
     endpoint = new RepositoryEndpoint(t);
     return sessionId;
@@ -55,6 +58,28 @@ W.wb = {
   async share(projectId: string, branch: string, base: unknown) {
     const s = await endpoint!.share(projectId, base, { author: "wb", timestamp: null, message: "init" });
     return s.version;
+  },
+
+  /**
+   * Upload bytes as a content-addressed attachment, returning the address the server filed them under. The bytes
+   * are derived from `seed` so two browser processes can produce byte-identical content independently — which is
+   * what makes "the same content lands on one address" a claim about the addressing function rather than about a
+   * value one process handed the other.
+   */
+  async attach(seed: string, size: number) {
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i++) bytes[i] = (seed.charCodeAt(i % seed.length) + i) % 256;
+    const t = new VellumTransport({ baseUrl: serverUrl_ });
+    t.setSession(sessionId);
+    return await transportBlobs(t).putBlob(bytes);
+  },
+
+  /** Fetch an attachment by address; returns its bytes as a plain array, or null when the server has no such blob. */
+  async readAttachment(hash: string) {
+    const t = new VellumTransport({ baseUrl: serverUrl_ });
+    t.setSession(sessionId);
+    const bytes = await transportBlobs(t).getBlob(hash);
+    return bytes === null ? null : Array.from(bytes);
   },
 
   /** Open an actor: a real Web Worker running the transpiled engine over the real OPFS + IndexedDB stores + fetch. */

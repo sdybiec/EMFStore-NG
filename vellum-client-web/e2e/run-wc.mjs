@@ -24,6 +24,8 @@
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { runHarness } from "./harness.mjs";
 import { divergences, normalise as norm } from "./model-oracle.mjs";
 
@@ -62,6 +64,9 @@ const mixedFamilyEdit = (i) => [
 
 const result = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }], // reuse the WB per-actor primitives
+  // Attachments are routed only when a blob store is wired: without VELLUM_BLOB_DIR the server answers
+  // "no route: POST /blobs", which is how the first run of the attachment scenario failed.
+  serverEnv: { VELLUM_BLOB_DIR: mkdtempSync(join(tmpdir(), "vellum-wc-blob-")) },
   async drive({ browser, launchBrowser, origin, bundleNames }) {
     const workerCfg = (projectId, sessionId) => ({ bundleScripts: bundleNames, projectId, baseUrl: origin, sessionId, branch: "trunk" });
     const on = (page) => (method, ...args) => page.evaluate(({ m, a }) => window.wb[m](...a), { m: method, a: args });
@@ -106,14 +111,39 @@ const result = await runHarness({
       heads.push(await wb[i]("baseVersion", `u${i}`));
     }
     const serverHead = await (await fetch(origin + `/projects/${PC}/head?branch=trunk`, { headers: { "X-Session-Id": sids[0] } })).json();
-    return { users: USERS, baseVersion, bases, projects, heads, serverHead };
+
+    // ---- attachments across separate browser processes ----------------------------------------------------------
+    // Cross-cutting state the convergence oracle cannot see: bytes live in a content-addressed store beside the
+    // model, not inside it, so every check above passes whether or not attachments work at all. Each browser
+    // derives the SAME bytes from the same seed independently — nothing is handed between processes — so the
+    // address they agree on is a property of the addressing function, not of a value that was copied.
+    const attach = {};
+    attach.hashes = [];
+    for (let i = 0; i < USERS; i++) attach.hashes.push(await wb[i]("attach", "shared-seed", 4096));
+    // Process 0 uploaded; every OTHER process fetches by address and must get byte-identical content back.
+    attach.roundTrips = [];
+    for (let i = 0; i < USERS; i++) attach.roundTrips.push(await wb[i]("readAttachment", attach.hashes[0]));
+    // A distinct payload must land on a distinct address, or "content-addressed" is just "addressed".
+    attach.otherHash = await wb[0]("attach", "different-seed", 4096);
+    // An address nobody filed resolves to null rather than throwing or inventing bytes.
+    attach.missing = await wb[USERS - 1]("readAttachment", "0".repeat(64));
+
+    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { users, baseVersion, bases, projects, heads, serverHead } = result;
+const { users, baseVersion, bases, projects, heads, serverHead, attach } = result;
 // id-based, not positional: the base now has more than one element, and elements[0] would break silently the
 // first time anything is added ahead of `doc`.
+/**
+ * The bytes the browsers should have uploaded, derived here rather than taken from what came back. The first
+ * version of this check compared each process's download against process 0's, which is a check that the processes
+ * agree with each other — it stayed green when a deliberate one-byte corruption was applied to every read. An
+ * oracle has to compare against something derived independently, or it only pins consistency.
+ */
+const EXPECTED = Array.from({ length: 4096 }, (_, i) => ("shared-seed".charCodeAt(i % "shared-seed".length) + i) % 256);
+
 const byId = (p, id) => p?.elements?.find((e) => e.id === id);
 const attrs = (p) => byId(p, "doc")?.attributes ?? {};
 const refs = (p) => byId(p, "doc")?.references ?? {};
@@ -135,6 +165,13 @@ const checks = [
   ["converged head carries every user's edit in ALL SIX families, not just the attribute",
     Array.from({ length: users }, (_, i) => i).every((i) => userSurvived(projects[0], i))],
   [`all ${users} cross-process replicas are value-equal`, projects.every((p) => norm(p) === norm(projects[0]))],
+  ["identical bytes uploaded from separate browser processes land on ONE address",
+    attach.hashes.every((h) => typeof h === "string" && h.length > 0 && h === attach.hashes[0])],
+  [`the attachment round-trips byte-identically into all ${users} processes`,
+    attach.roundTrips.every((b) => Array.isArray(b) && b.length === EXPECTED.length
+      && b.every((v, k) => v === EXPECTED[k]))],
+  ["different content lands on a different address", attach.otherHash !== attach.hashes[0]],
+  ["an address nobody filed reads as null, not an error or invented bytes", attach.missing === null],
 ];
 
 console.log("\n=== assertions ===");
