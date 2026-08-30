@@ -52,14 +52,27 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 
 ### What the browser tiers actually cover
 
-Worth stating explicitly, because it was silently untrue until recently: the browser torture tiers now exercise
-**all six operation families** — `attribute`, `singleRef`, `multiRef`, `multiAttr`, `featureMap`, `createDelete`
-— through the real substrate (OPFS pending log, IndexedDB snapshot, worker boundary, live server). They used to
-push `attribute` operations only, in every scenario, while reporting convergence in general terms. The engine
-itself was never in doubt — the merge-parity corpus covers all six byte-for-byte — but the *browser* path had
-carried one family in six, and nothing said so. Each family's assertion was falsified by removing its operation
-and confirming the corresponding check, and only that check, goes red. See
+Worth stating explicitly, because it was silently untrue until recently: all three torture tiers — WA, WB and WC —
+now exercise **all six operation families**: `attribute`, `singleRef`, `multiRef`, `multiAttr`, `featureMap`,
+`createDelete`.
+
+WB and WC drive those families through the real browser substrate — the OPFS pending log, the IndexedDB snapshot
+slot, the worker boundary, a live server. They used to push `attribute` operations only, in every scenario, while
+reporting convergence in general terms. The engine itself was never in doubt (the merge-parity corpus covers all
+six byte-for-byte), but the *browser* path had carried one family in six and nothing said so. Each family's
+assertion was falsified by removing its operation and confirming the corresponding check, and only that check,
+goes red. See
 [the audit ledger](design-note-audit-ledger.md#the-oracle-that-compared-the-rendering-not-the-model).
+
+Tier WA is a different substrate — Node, in-memory stores, no browser and no wire — but it had the same gap, and
+worse consequences, because it is where the deep oracles live. Its generator emitted four families of six.
+
+Tier WA asserts this about itself: its deep oracles (serial replay, reverse-cancellation, INV-1, the algebra
+axiom, detector self-agreement) are all statements about the operations a seeded run actually committed, so the
+suite additionally checks **which families those were** and prints the distribution. Coverage is asserted across
+the suite rather than per scenario — two of the nineteen fixed seeds legitimately do not reach every family, and
+tuning the generator until they did would fit the workload to the seed list. Each scenario line names any family
+it missed, so a silently narrowing generator cannot pass as a full-coverage run.
 
 WB's gated soak is mixed-family for a reason the one-shot checks cannot cover: it is the only path that rebases
 the same user's package repeatedly, and the additive families accumulate, so a rebase that dropped or replayed a

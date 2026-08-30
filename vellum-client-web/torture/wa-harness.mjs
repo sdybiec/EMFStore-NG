@@ -255,15 +255,19 @@ function genIntent(rng, spec, counters) {
     const roll = rng();
     if (roll < 0.25) return { kind: "refVictim", element, target: pick(rng, victimIds(spec)) };
     if (roll < 0.45) return { kind: "deleteVictim", target: pick(rng, victimIds(spec)) };
-    if (roll < 0.7) return { kind: "title", element, value: `t${counters.title++}` };
-    if (roll < 0.85) return { kind: "count", element, value: Math.floor(rng() * 1000) };
-    return { kind: "link", element, target: pick(rng, ids) };
+    if (roll < 0.6) return { kind: "title", element, value: `t${counters.title++}` };
+    if (roll < 0.72) return { kind: "count", element, value: Math.floor(rng() * 1000) };
+    if (roll < 0.85) return { kind: "link", element, target: pick(rng, ids) };
+    if (roll < 0.93) return { kind: "tag", element, value: `g${counters.tag++}` };
+    return { kind: "content", element, value: `c${counters.content++}` };
   }
   const roll = rng();
-  if (roll < 0.4) return { kind: "title", element, value: `t${counters.title++}` };
-  if (roll < 0.7) return { kind: "count", element, value: Math.floor(rng() * 1000) };
-  if (roll < 0.85) return { kind: "link", element, target: pick(rng, ids) };
-  return { kind: "addRef", element, target: pick(rng, ids) };
+  if (roll < 0.3) return { kind: "title", element, value: `t${counters.title++}` };
+  if (roll < 0.5) return { kind: "count", element, value: Math.floor(rng() * 1000) };
+  if (roll < 0.65) return { kind: "link", element, target: pick(rng, ids) };
+  if (roll < 0.8) return { kind: "addRef", element, target: pick(rng, ids) };
+  if (roll < 0.9) return { kind: "tag", element, value: `g${counters.tag++}` };
+  return { kind: "content", element, value: `c${counters.content++}` };
 }
 
 /** Realize an intent as a neutral wire op **list** against the actor's *current* state (so oldValue / index / the
@@ -295,6 +299,23 @@ function realize(host, intent, faultMode) {
     if (refs.includes(intent.target)) return [];
     if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
     return [{ op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true, index: refs.length, values: [intent.target], unique: true }];
+  }
+  if (intent.kind === "tag") {
+    // Multi-valued attribute add, appended at the end. Each value is generated fresh, so `unique` never has to
+    // arbitrate here -- what this exercises is the indexed add surviving rebase, not set semantics.
+    const tags = el.multiAttributes?.tags ?? [];
+    return [{ op: "multiAttr", element: el.id, feature: "tags", isAdd: true, index: tags.length, values: [{ k: "s", v: intent.value }], unique: true }];
+  }
+  if (intent.kind === "content") {
+    // Feature-map add, appended at the end, holding a **datatype** entry rather than a reference.
+    //
+    // The reference-valued variant is deliberately not generated here. `deleteVictim` below scrubs inbound edges by
+    // walking `references` only, so a feature-map entry pointing at a victim would outlive it and trip the
+    // referential-integrity oracle -- which would be a finding about the delete scrub, not about feature-map
+    // convergence, and mixing the two would make whichever failed impossible to attribute. Datatype entries keep
+    // this widening about the family; the ref-valued interaction is a separate question, recorded in the ledger.
+    const content = el.featureMaps?.content ?? [];
+    return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "note", entryValue: { dat: { k: "s", v: intent.value } } }];
   }
   if (intent.kind === "deleteVictim") {
     const victim = project.elements.find((e) => e.id === intent.target);
@@ -414,6 +435,25 @@ function inv1(history) {
   return null;
 }
 
+/**
+ * The six operation families the engine defines. Every oracle in this harness is a statement about the ops a run
+ * actually produced, so each is exactly as broad as the generator feeding it — and a generator that never emits a
+ * family makes all of them narrower without making any of them fail.
+ *
+ * <p>That is not hypothetical. This harness ran for its whole life emitting four families of six: `featureMap` was
+ * never generated at all and `multiAttr` only inside one hand-written scenario, while the summary line claimed the
+ * accepted history was "serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound" without
+ * qualification. All five claims were true, and all five were about two thirds of the operation set.
+ *
+ * <p>Coverage is asserted **across the suite** rather than per scenario, and the distinction is deliberate. Which
+ * families a single seeded run emits is a property of that interleaving: two of the nineteen fixed seeds genuinely
+ * do not reach every family, and raising the generator's probabilities until they happened to would be fitting the
+ * workload to the seed list rather than verifying anything. The suite-wide union is deterministic given fixed
+ * seeds, so this is a real assertion and not a softened one — and the per-scenario counts printed beside it keep a
+ * future narrowing visible instead of silent.
+ */
+const OP_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];
+
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */
 function algebraAxiom(bundle, allOps) {
   for (let i = 0; i < allOps.length; i++) {
@@ -447,7 +487,7 @@ function detectorSelfAgreement(bundle, allOps) {
  */
 async function runScenario(bundle, spec, stepsOverride) {
   const rng = rngFor(spec.seed);
-  const counters = { title: 0 };
+  const counters = { title: 0, tag: 0, content: 0 };
   const seedModel = genesis(spec);
   const server = makeServer(bundle, seedModel);
   const endpoint = {
@@ -458,6 +498,7 @@ async function runScenario(bundle, spec, stepsOverride) {
   const problems = [];
   const steps = stepsOverride ?? plan(spec, rng, counters);
   let headElements = 0;
+  let families = [];
 
   // An actor keeps its durable stores so its host can be rebuilt (a crash) from them; `.host` is the live host.
   const actors = [];
@@ -528,6 +569,7 @@ async function runScenario(bundle, spec, stepsOverride) {
       ["algebra axiom (o⁻¹)⁻¹=o", algebraAxiom(bundle, allOps)],
       ["detector self-agreement", detectorSelfAgreement(bundle, allOps)],
     ];
+    families = [...new Set(allOps.map((o) => o.op))].sort();
     for (const [name, problem] of checks) if (problem) problems.push(`${name}: ${problem}`);
 
     if (problems.length && process.env.WA_DEBUG) {
@@ -548,7 +590,7 @@ async function runScenario(bundle, spec, stepsOverride) {
     // problem rather than throwing, so the run stays inspectable and the shrinker can minimize toward it.
     problems.push(`threw: ${e && e.message ? e.message : e}`);
   }
-  return { problems, versions: server.versionCount(), elements: headElements, steps };
+  return { problems, versions: server.versionCount(), elements: headElements, steps, families };
 }
 
 // ---- mid-commit crash recovery: idempotent re-commit ---------------------------------------------------------------
@@ -784,6 +826,8 @@ if (soak) {
 }
 
 let failures = 0;
+/** How many seeded scenarios actually committed each op family — the subject the oracles above ran over. */
+const familyScenarios = new Map(OP_FAMILIES.map((f) => [f, 0]));
 for (const spec of specs) {
   let result;
   try {
@@ -795,8 +839,24 @@ for (const spec of specs) {
   }
   const ok = result.problems.length === 0;
   if (!ok) failures++;
-  const detail = ok ? `${result.versions} versions, ${result.elements} elements converged` : result.problems.join("; ");
+  for (const f of result.families ?? []) familyScenarios.set(f, (familyScenarios.get(f) ?? 0) + 1);
+  // A scenario that missed a family is not a failure — see OP_FAMILIES — but it is named, so a workload quietly
+  // narrowing to a subset cannot pass as a full-coverage run.
+  const missed = OP_FAMILIES.filter((f) => !(result.families ?? []).includes(f) && !(f === "createDelete" && !spec.victims));
+  const detail = ok
+    ? `${result.versions} versions, ${result.elements} elements converged${missed.length ? `; no ${missed.join("/")}` : ""}`
+    : result.problems.join("; ");
   console.log(`${ok ? "PASS" : "FAIL"}  ${spec.name}  (${detail})`);
+}
+
+// Suite-wide op-family coverage: every oracle above is only as broad as the ops it ran over, so assert what those
+// ops actually were. Deterministic given the fixed seed list.
+{
+  const uncovered = OP_FAMILIES.filter((f) => familyScenarios.get(f) === 0);
+  const ok = uncovered.length === 0;
+  if (!ok) failures++;
+  const counts = OP_FAMILIES.map((f) => `${f}=${familyScenarios.get(f)}`).join(" ");
+  console.log(`${ok ? "PASS" : "FAIL"}  every op family reached the oracles  (${ok ? counts : `never committed: ${uncovered.join(", ")}; ${counts}`})`);
 }
 
 // Mid-commit crash recovery (deterministic, no seed): the server accepts the commit but the ack is lost, then the
@@ -834,7 +894,8 @@ if (failures === 0) {
       "delete-vs-reference / double-delete, mid-edit crash + durable recovery, and mid-commit (ack-lost) idempotent\n" +
       "recovery — drained to a single head, every\n" +
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
-      "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound ✓",
+      "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
+      `over a committed workload spanning all ${OP_FAMILIES.length} operation families (asserted, not assumed) ✓`,
   );
 } else {
   console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);

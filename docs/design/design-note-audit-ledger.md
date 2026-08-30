@@ -115,6 +115,10 @@ entry it came from carries the case that produced it, which is usually the part 
   coverage only over an operation whose repetition is observable.
 - A check that reports only "not equal" is a check you cannot act on: it hides the distinction between a real
   divergence and the same value in a different representation.
+- An oracle is only as broad as the workload it ran over, and nothing in a green run says how broad that was.
+  Where a check's subject is generated, the generator is part of the check — assert what it produced.
+- When a coverage check fails on real data, ask whether the workload or the expectation is wrong before tuning
+  either. Tuning a workload until a probabilistic check passes on a fixed input list makes the green a coincidence.
 
 **On staleness**
 
@@ -2842,3 +2846,62 @@ confirm it.
 **A scenario that repeats an idempotent operation is not testing repetition.** Rounds, retries and rebases only
 constitute coverage over an operation whose repetition is observable; over a last-write-wins scalar, R rounds
 prove exactly what one round proves.
+
+## The same gap one tier over, and the oracle that was measuring the generator
+
+Closing the browser tiers' family gap raised an obvious question the previous entry did not ask: **was the gap
+specific to WB and WC, or had it merely been found there first?** Enumerating every JS runner by the op families
+it constructs answers it in one table, and the answer was the second one.
+
+Tier WA — the Node torture harness — emitted **four families of six**. Its randomized generator produced
+`attribute`, `singleRef`, `multiRef` and `createDelete`; `multiAttr` appeared only inside one hand-written
+exactly-once scenario, and `featureMap` was never generated anywhere.
+
+That matters more in WA than it did in WB, because WA is where the deep oracles live. Serial replay,
+reverse-cancellation, INV-1, the algebra axiom `(o⁻¹)⁻¹ = o`, and detector self-agreement are all statements about
+`allOps` — *the operations the run actually produced*. Each is therefore exactly as broad as the generator feeding
+it. The harness's summary line claimed the accepted history was "serial-replay- / reverse-cancellation- / INV-1- /
+algebra- / detector-sound" with no qualifier. Every one of those claims was true. Every one of them was about two
+thirds of the operation set, and the involution axiom in particular had never once been evaluated on a feature-map
+operation.
+
+### An oracle whose subject nothing was checking
+
+The fix is not just to widen the generator — a generator can narrow again, silently, and every oracle above it
+would go on passing while quietly proving less. So the widening comes with a check on the **subject** rather than
+the verdict: assert which families the committed history actually contained.
+
+That check went red on its **first run, with nothing planted**. Two of the nineteen fixed seeds do not reach every
+family — `convergence seed=5` commits no `featureMap`, `adversarial seed=4` commits no `multiRef` — because which
+families a seeded interleaving emits is a property of that interleaving, not a bug.
+
+The tempting response was to raise the generator's probabilities until all nineteen seeds happened to pass. That
+is fitting the workload to the seed list: it would produce a green per-scenario assertion that verifies nothing
+and breaks the day someone adds a seed. So coverage is asserted **across the suite** — deterministic given fixed
+seeds, therefore a real assertion rather than a softened one — while each scenario line still names the families
+it missed (`; no featureMap`), so a workload narrowing to a subset cannot pass itself off as a full-coverage run.
+The suite prints the distribution it actually achieved: `attribute=19 createDelete=7 featureMap=18 multiAttr=19
+multiRef=18 singleRef=19`, with `createDelete=7` because only the seven victim-bearing specs delete anything.
+
+Falsified by removing each new intent kind and confirming the guard goes red and the process exits 1. Removing the
+feature-map intent reproduces `featureMap=0` — which is exactly the state this harness was in beforehand, so the
+guard demonstrably catches the very gap that motivated it.
+
+### One thing deliberately not done
+
+The generator's feature-map entries hold **datatype** values, not references. `deleteVictim` scrubs inbound edges
+by walking `references` only, so a reference-valued feature-map entry pointing at a victim would outlive the
+delete and trip the referential-integrity oracle. That may well be a real defect in the delete scrub — but folding
+it into a coverage widening would mean a red run attributable to either cause, and the first thing to go would be
+the ability to say which. It is recorded here as its own question rather than smuggled in as part of this one.
+
+### The rule
+
+**An oracle is only as broad as the workload it ran over, and nothing in a green run says how broad that was.**
+Where a check's subject is generated rather than fixed, the generator is part of the check — so assert what it
+produced, not just that the assertions over it held. A suite whose generator silently narrows reports exactly the
+same green as one whose generator is complete.
+
+**When a coverage check fails on real data, first ask whether the workload or the expectation is wrong.** Tuning
+the workload until a probabilistic check passes on a fixed input list converts a measurement into a coincidence,
+and the resulting green is indistinguishable from the one you wanted.
