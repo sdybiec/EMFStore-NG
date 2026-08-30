@@ -2519,3 +2519,52 @@ scopes it to notes that "take one decision, record the options considered, and s
 card for this ledger, which sits in the same section the new bullet joined, and the new document is the same kind
 of artifact. The faithful rendering of the change is therefore no new card, and the row was re-locked on that
 stated basis. A guard that tells you how it can be cheated is worth reading before you clear it.
+
+## The gate was the only thing between a rotted check and a waiting one
+
+The verification map records what each gated tier does and how to run it. Writing it required actually opening
+the gates, because "skipped" is printed identically by a check that is waiting for an expensive prerequisite and
+by one that stopped working months ago. Two gates were holding working checks. The third, `-Dvellum.bench=true`,
+was holding three failures — one of them a production defect.
+
+**A real data race, found by a benchmark.** `HessianRpcClient` builds one Hessian proxy and shares it. Hessian
+4.0.66's `HessianProxyFactory.getConnectionFactory()` is an unsynchronized lazy initialisation over a non-volatile
+field that publishes the connection factory *before* wiring it — visible plainly in the bytecode, `_connFactory`
+stored at offset 12 and `setHessianProxyFactory` invoked at offset 20. Two threads making their first calls
+concurrently can race that window; the second reads a factory whose back-reference is still null and dies. This is
+reachable by any concurrent user of the RPC client, not only by a benchmark. It surfaced once under full-reactor
+load and does not reproduce in isolation, which is worth stating plainly: **the fix rests on a mechanism confirmed
+in the bytecode, not on a green re-run**, because re-running cannot demonstrate the absence of an intermittent
+race.
+
+**A benchmark whose numbers rotted while its assertions stayed quiet.** `NotificationFanoutBenchmarkTest` was
+written against a synchronous `publish`. Commit `4754b3b` moved dispatch off the committing thread — correctly,
+for a documented capacity reason — on 2026-08-27; the benchmark last changed on 2026-08-09, for an unrelated
+reason. Its assertion became a race and failed, which is the visible half. The invisible half is worse: its
+timing loop began measuring a bounded-queue offer while still labelling the column "fan-out", so the
+per-subscriber cost would have read flat at 1 subscriber and at 10,000 — silently contradicting the scaling
+conclusion the benchmark exists to support. An assertion guards a correctness claim. **Nothing was guarding what
+the measurement measured.**
+
+**A check comparing quantities that were never comparable.** `TransientHeapConcurrencyBenchmarkTest` asserted
+"peak heap is at least the retained heap" while computing peak as a sum of `MemoryPoolMXBean` deltas and retained
+as `Runtime.totalMemory() - freeMemory()`. Different bases, so the invariant could fail on two individually
+correct numbers — it printed a 1.8 KB peak beside 1.5 MB retained.
+
+### And a wrong turn worth recording
+
+The heap failure was first "fixed" on a theory: that `getPeakUsage()` is only refreshed at collection points, so a
+window without a GC under-reports. Plausible, unconfirmed, and wrong — the patch changed nothing and the test kept
+failing. Only then were *both sides* of the comparison read, which showed the mismatched bases immediately.
+Patching on an unverified mechanism is the same error as trusting a green run: acting on a story rather than a
+measurement. The story was even a good one. It was still a story.
+
+### The rules
+
+**A gated tier needs a schedule, not just an invocation.** A gate converts "expensive" into "unobserved", and
+breakage accumulates there at exactly the rate the rest of the tree changes. Even a manual, quarterly opening
+keeps "skipped" a statement about cost rather than a place things go to die.
+
+**Assertions guard claims; nothing guards measurements.** When a benchmark's subject changes shape, its numbers
+can quietly start describing something else while every assertion in it still passes. Whenever a measured path is
+redesigned, the benchmarks over it are stale until re-read — not until they fail, because they may never fail.

@@ -53,12 +53,40 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 ## These gates were checked, not assumed
 
 Every gated tier above was enabled and run when this document was written, because a gated check that has rotted
-behind its gate is indistinguishable from one that is merely waiting. All were healthy:
+behind its gate is indistinguishable from one that is merely waiting — both print "skipped". Two gates were
+holding working checks. **The third was not.**
 
 | Gate | Result |
 |---|---|
-| `-Dvellum.torture=true` | 11/11 previously-skipped tests execute and pass; `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `TortureContentionTest` 5/5 |
-| `POSTGRES_URL` + `-Ppostgres-it` | 5/5 against a real PostgreSQL 16.13 |
+| `-Dvellum.torture=true` | Healthy. 11/11 previously-skipped tests execute and pass; `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `TortureContentionTest` 5/5 |
+| `POSTGRES_URL` + `-Ppostgres-it` | Healthy. 5/5 against a real PostgreSQL 16.13 |
+| `-Dvellum.bench=true` | **Three failures.** Fixed; see below |
+
+### What the bench gate was hiding
+
+Opening it found one production defect and two benchmarks that a deliberate change had left behind:
+
+- **A data race in `HessianRpcClient`.** Hessian 4.0.66's `HessianProxyFactory.getConnectionFactory()` is an
+  unsynchronized lazy init over a non-volatile field that publishes the connection factory *before* wiring it
+  (`_connFactory` stored at bytecode offset 12, `setHessianProxyFactory` at 20). The client builds one proxy and
+  shares it, so two threads making their first calls can race that window and the second NPEs. This is not a test
+  problem — it is reachable by any concurrent user of the RPC client. It appeared once under full-reactor load and
+  does not reproduce in isolation, so the fix rests on the confirmed mechanism, not on a green re-run.
+- **`NotificationFanoutBenchmarkTest`, stale for three days and counting.** Commit `4754b3b` moved `publish` off
+  the committing thread on 2026-08-27; the benchmark last changed on 2026-08-09 for an unrelated reason. Its
+  assertion became a race — but the quieter damage was that it began timing a bounded-queue offer while labelling
+  the column "fan-out", so its per-subscriber cost would have read flat at every subscriber count, contradicting
+  the very scaling claim the benchmark exists to support. **A benchmark's numbers can rot without its assertions
+  noticing.**
+- **`TransientHeapConcurrencyBenchmarkTest` comparing incommensurable quantities.** Its "peak heap is at least the
+  retained heap" check summed `MemoryPoolMXBean` deltas on one side and read
+  `Runtime.totalMemory() - freeMemory()` on the other, so it could fail on two correct numbers — a 1.8 KB "peak"
+  printed beside 1.5 MB "retained".
+
+The lesson is not that these three were broken. It is that **nothing would ever have said so.** The gate is the
+only thing between a rotted check and a check that is merely waiting, and the gate does not know the difference.
+A gated tier needs a schedule, not just an invocation — even a manual one, even quarterly, so that "skipped" stays
+a statement about cost rather than a place where breakage accumulates unobserved.
 
 The browser suites carry no skips at all — no `it.skip`, `.todo` or `.only` anywhere. The last of those is worth a
 note, because it is the vitest analogue of a test class a runner cannot see: a stray `.only` silently disables every
