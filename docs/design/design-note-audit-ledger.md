@@ -119,6 +119,13 @@ entry it came from carries the case that produced it, which is usually the part 
   Where a check's subject is generated, the generator is part of the check — assert what it produced.
 - When a coverage check fails on real data, ask whether the workload or the expectation is wrong before tuning
   either. Tuning a workload until a probabilistic check passes on a fixed input list makes the green a coincidence.
+- Two checks that share a blind spot are one check. A writer and a validator are worth having as a pair only if
+  they were derived independently; when both encode the same mental model of the data, their agreement is not
+  evidence.
+- When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
+  Grep for the contracts that say *every*, not for the feature just added.
+- Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
+  nothing, which is indistinguishable from a pass.
 
 **On staleness**
 
@@ -2905,3 +2912,97 @@ same green as one whose generator is complete.
 **When a coverage check fails on real data, first ask whether the workload or the expectation is wrong.** Tuning
 the workload until a probabilistic check passes on a fixed input list converts a measurement into a coincidence,
 and the resulting green is indistinguishable from the one you wanted.
+
+## The delete that dangled, and the two blind spots that hid each other
+
+The previous entry deferred a question rather than folding it into a coverage change: WA's delete scrub walks
+`references` only, so what happens to an element referenced from a **feature map**? Asking it properly turned up a
+production defect, and the first thing the investigation did was overturn the guess that motivated it.
+
+### The claim that was wrong, and wrong in the safe direction
+
+The deferral said a ref-valued feature-map entry pointing at a deleted victim "would trip the referential-integrity
+oracle". It would not. `referentialIntegrity` — in the harness *and* in production's
+`ReferentialIntegrityConstraint` — walks `allReferences()` and nothing else. The dangling edge does not fail
+loudly; it passes silently. The deferral had described a noisy failure when the real behaviour was a quiet one,
+which is the more dangerous of the two and the reason the question was worth asking at all.
+
+### Four paths, one checked
+
+An element can be referenced through four structures in this model:
+
+| Path | Checked before? |
+|---|---|
+| `allReferences()` | yes |
+| `allFeatureMaps()` — a `FeatureMapEntry` whose value is a reference | **no** |
+| `allMaps()` values — a `MapValue` that is a reference | **no** |
+| `allMaps()` **keys** — a map keyed by `ModelElementId` (EMF `EObject` keys) | **no** |
+
+Measured, not read: a probe that wires exactly one edge of each kind, deletes the target, and runs the constraint
+reported `1, 0, 0, 0`. The constraint's own javadoc promised "every reference target must exist in the project —
+no dangling links (spec §8.5)". It delivered a quarter of that.
+
+The map-**key** case is the one most easily missed, because a key does not read as a reference until you recall
+that this model permits element-valued keys at all — a capability added deliberately, and then not propagated to
+the code whose job is to find every edge.
+
+### The same blind spot on the writing side
+
+`ApiChangeRecorder.delete` scrubs inbound edges via `inboundReferences`, whose comment read "**Every** reference
+edge in the model that points at `target`". It walked `allReferences()` too. So:
+
+```
+element present after delete : false
+featureMap still points at it: true
+map value still points at it : true
+integrity violations reported: 0
+recorded ops                 : [Delete(doomed)]
+```
+
+That is a **single-user, non-concurrent, entirely well-behaved delete**. No merge, no rebase, no contention. It
+produces a dangling reference, records a bare `Delete` with no scrub, reports zero violations, and — since
+`RepositoryService` runs no integrity check on commit, and the server's `IntegrityVerifier` is about the version
+*graph*, not model references — ships to the server and on to every replica.
+
+**Neither gap could reveal the other.** A scrub that misses an edge is caught by a checker that looks for it; a
+checker that misses an edge is caught by a scrub that leaves one. Here both walked the same one-quarter of the
+model, so the writer never created evidence the reader was blind to anyway. Two defects, mutually masking, each
+individually easy to spot.
+
+### What was changed
+
+Both halves, together, because fixing only the detector would make `ConflictSurface` start reporting violations
+that our own recorder creates. `ReferentialIntegrityConstraint` now checks all four paths and names which kind
+dangled; `delete` now scrubs feature-map entries and keyed-map entries (by key and by value) inside the same
+reversible composite. Feature-map entries are removed **highest index first**, since a `FeatureMapOperation`
+records the index it removed at and taking a lower index first invalidates every index after it.
+
+Falsified by reverting each production file to its pre-fix state and confirming the new tests go red on exactly
+the paths that were broken: 3 of 5 constraint tests, 4 of 6 scrub tests, with the plain-reference cases and the
+"unreferenced delete stays a single op" case still passing.
+
+### A guard that earned its keep, and a trap next to it
+
+`ApiChangeRecorder` is inside the J2CL transpile set (`repository/client/*.java`), so changing it made the shipped
+browser bundle stale — the browser tiers would have gone on testing the *old* recorder while reporting a real
+result. The freshness guard caught it precisely, naming the newer file and the rebuild command.
+
+Worth recording how nearly it was missed: running `node parity/freshness.mjs` directly exits 0 and prints
+nothing, because the file is a module with no top-level call. Exit 0 there means **the guard never ran**, not
+"the bundle is fresh" — the same shape as every other finding in this ledger, one level down. (And the first
+attempt read `$?` after piping to `head`, which reports `head`'s status. That mistake is already recorded here;
+making it again is evidence the note was worth writing and that reading it is not the same as internalising it.)
+
+### The rules
+
+**Two checks that share a blind spot are one check.** Independence is the property that makes a writer and a
+validator worth having as a pair; when both were derived from the same mental model of the data, they fail
+together and their agreement is not evidence.
+
+**When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.**
+Element-valued map keys, feature-map entries — each was added deliberately, and each left behind a scrub and a
+constraint still enumerating the older, smaller world while claiming to cover everything. Grep for the contracts
+that say *every*, not for the feature you just added.
+
+**Running a guard's file is not running the guard.** A module with no top-level invocation exits 0 having done
+nothing, which is indistinguishable from a pass.

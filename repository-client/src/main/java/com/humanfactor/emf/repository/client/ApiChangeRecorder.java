@@ -1,18 +1,23 @@
 package com.humanfactor.emf.repository.client;
 
+import com.humanfactor.emf.repository.editsession.SessionEditor;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
-import com.humanfactor.emf.repository.editsession.SessionEditor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Default, metamodel-agnostic {@link ChangeRecorder}: edits go through this API, which
@@ -64,8 +69,15 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
      * Deletes an element and records the delete (embedding the removed state). Following EMF's
      * {@code EcoreUtil.delete} contract, every reference elsewhere in the model that names the deleted element is
      * scrubbed first, so the delete never strands a dangling reference — the same operation sequence the EMF
-     * {@code NotificationChangeRecorder} produces for a delete. When inbound references exist the whole thing is one
+     * {@code NotificationChangeRecorder} produces for a delete. When inbound edges exist the whole thing is one
      * reversible {@link CompositeOperation} (scrubs, then the delete); with none, it stays a single delete op.
+     *
+     * <p><b>"Every reference" means all three kinds this model has.</b> This scrub previously walked
+     * {@code allReferences()} only, so deleting an element held by a feature map or a keyed map recorded a bare
+     * delete and left the holder pointing at something no longer there. Nothing reported it: the constraint that
+     * exists to catch dangling edges was blind to the same three paths, so the two gaps masked each other and a
+     * single-user, non-concurrent, perfectly well-behaved delete produced a dangling reference that the system
+     * declared clean, then shipped to the server (which does not check) and on to every replica.
      */
     public void delete(ModelElementId id) {
         Project p = project();
@@ -74,7 +86,9 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
             return;
         }
         List<InboundReference> inbound = inboundReferences(p, id);
-        if (inbound.isEmpty()) {
+        List<InboundFeatureMap> inboundMapEntries = inboundFeatureMaps(p, id);
+        List<InboundMapEntry> inboundKeyed = inboundMapEntries(p, id);
+        if (inbound.isEmpty() && inboundMapEntries.isEmpty() && inboundKeyed.isEmpty()) {
             removeAndRecordDelete(p, element, id);
             return;
         }
@@ -84,8 +98,36 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
                 removeFromReference(ref.owner(), ref.feature(), id); // one occurrence per call; loop clears duplicates
             }
         }
+        // Highest index first: removing at an index shifts everything after it, so descending order keeps the
+        // indices recorded in each operation valid against the state that operation is applied to.
+        for (InboundFeatureMap fm : inboundMapEntries) {
+            removeFromFeatureMap(fm.owner(), fm.feature(), fm.index(), fm.entry());
+        }
+        for (InboundMapEntry me : inboundKeyed) {
+            removeFromMap(me.owner(), me.feature(), me.key(), me.oldValue());
+        }
         removeAndRecordDelete(p, element, id);
         endComposite();
+    }
+
+    /** Removes one feature-map entry at a known index and records the reversible remove. */
+    private void removeFromFeatureMap(ModelElementId owner, String feature, int index, FeatureMapEntry entry) {
+        List<FeatureMapEntry> entries = require(owner).featureMap(feature);
+        if (index < 0 || index >= entries.size() || !entries.get(index).equals(entry)) {
+            return;
+        }
+        entries.remove(index);
+        record(new FeatureMapOperation(owner, feature, false, index, entry));
+    }
+
+    /** Removes one keyed-map entry and records the reversible remove (new value {@code null} ⇒ key absent after). */
+    private void removeFromMap(ModelElementId owner, String feature, Object key, MapValue oldValue) {
+        Map<Object, MapValue> values = require(owner).mapValues(feature);
+        if (!values.containsKey(key)) {
+            return;
+        }
+        values.remove(key);
+        record(new MapOperation(owner, feature, key, oldValue, null));
     }
 
     private void removeAndRecordDelete(Project p, ModelElement element, ModelElementId id) {
@@ -97,7 +139,18 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     /** An (owner, feature) pair whose reference list names some target — a single inbound edge to scrub. */
     private record InboundReference(ModelElementId owner, String feature) {}
 
-    /** Every reference edge in the model that points at {@code target} (excluding {@code target}'s own outgoing refs). */
+    /** A feature-map entry, at its index, whose value references the target. */
+    private record InboundFeatureMap(ModelElementId owner, String feature, int index, FeatureMapEntry entry) {}
+
+    /** A keyed-map entry whose key *or* value references the target. */
+    private record InboundMapEntry(ModelElementId owner, String feature, Object key, MapValue oldValue) {}
+
+    /**
+     * Every plain reference edge that points at {@code target} (excluding {@code target}'s own outgoing refs).
+     *
+     * <p>This used to be the whole scrub, under a comment claiming it found "every reference edge in the model".
+     * It found one of the three kinds this model has. See {@link #inboundFeatureMaps} and {@link #inboundMapEntries}.
+     */
     private List<InboundReference> inboundReferences(Project p, ModelElementId target) {
         List<InboundReference> edges = new ArrayList<>();
         for (ModelElementId ownerId : p.elementIds()) {
@@ -108,6 +161,57 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
             for (var entry : owner.allReferences().entrySet()) {
                 if (entry.getValue().contains(target)) {
                     edges.add(new InboundReference(ownerId, entry.getKey()));
+                }
+            }
+        }
+        return edges;
+    }
+
+    /**
+     * Feature-map entries pointing at {@code target}, **highest index first** so that removing them in order keeps
+     * every recorded index valid: a `FeatureMapOperation` names the index it removed at, and removing a lower index
+     * first would shift the ones after it.
+     */
+    private List<InboundFeatureMap> inboundFeatureMaps(Project p, ModelElementId target) {
+        List<InboundFeatureMap> edges = new ArrayList<>();
+        for (ModelElementId ownerId : p.elementIds()) {
+            if (ownerId.equals(target)) {
+                continue;
+            }
+            ModelElement owner = p.element(ownerId);
+            for (var feature : owner.allFeatureMaps().entrySet()) {
+                List<FeatureMapEntry> entries = feature.getValue();
+                for (int i = entries.size() - 1; i >= 0; i--) {
+                    FeatureMapEntry entry = entries.get(i);
+                    if (entry.isReference() && target.equals(entry.value().reference())) {
+                        edges.add(new InboundFeatureMap(ownerId, feature.getKey(), i, entry));
+                    }
+                }
+            }
+        }
+        return edges;
+    }
+
+    /**
+     * Keyed-map entries pointing at {@code target} — through the value, or through the **key** itself, since this
+     * model permits {@code ModelElementId} keys (EMF {@code EObject} keys). The key case is the one that does not
+     * look like a reference at a glance, and it dangles exactly as readily as the others.
+     */
+    private List<InboundMapEntry> inboundMapEntries(Project p, ModelElementId target) {
+        List<InboundMapEntry> edges = new ArrayList<>();
+        for (ModelElementId ownerId : p.elementIds()) {
+            if (ownerId.equals(target)) {
+                continue;
+            }
+            ModelElement owner = p.element(ownerId);
+            for (var feature : owner.allMaps().entrySet()) {
+                for (var entry : feature.getValue().entrySet()) {
+                    boolean viaKey = target.equals(entry.getKey());
+                    boolean viaValue = entry.getValue() != null && entry.getValue().isReference()
+                            && target.equals(entry.getValue().reference());
+                    if (viaKey || viaValue) {
+                        edges.add(new InboundMapEntry(ownerId, feature.getKey(), entry.getKey(), entry.getValue()));
+                    }
                 }
             }
         }
