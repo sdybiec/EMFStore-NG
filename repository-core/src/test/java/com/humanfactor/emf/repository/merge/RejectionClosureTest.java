@@ -27,7 +27,9 @@ import org.junit.jupiter.api.Test;
  *       element requires that element's create", but a {@code create} conflicts with <em>nothing</em> in the
  *       severity tables — not a concurrent create, not a delete, not an edit of the same element. An operation
  *       that never conflicts is never in a decision and so is never the rejected side, which leaves this half of
- *       the relation with no way to reach the closure.</li>
+ *       the relation with no way to reach the closure. That premise is not left as prose here: it is asserted
+ *       over every operation kind, with a canary for new ones, by
+ *       {@code com.humanfactor.emf.repository.conflict.ACreateConflictsWithNothingTest}.</li>
  *   <li><b>The add rule is usually masked.</b> The other half — a remove requires an add with overlapping values
  *       — does reach it, but rejecting the add normally leaves the removed value absent from the rebased state,
  *       and Phase 2's normalizer then drops the remove as a no-op of an absent value. The merge lands in the same

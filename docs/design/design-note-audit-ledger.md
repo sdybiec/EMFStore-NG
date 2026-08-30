@@ -125,6 +125,8 @@ entry it came from carries the case that produced it, which is usually the part 
   flip, judged one at a time; the percentage invites closing branches to move a number.
 - When a guard has never fired, ask why before making it fire. The reason is a fact about the system and is
   usually worth more than the test it leads to.
+- Assert the premise, not just the conclusion. A finding inherits the decay of the measured fact it rests on,
+  and that fact is the half nothing is watching — the conclusion got a test, the premise got a sentence.
 **On oracles and tests**
 
 - A double is only evidence about a client if it was built from the protocol, not from the client.
@@ -3931,3 +3933,38 @@ the test fail; nothing about how the test reads will tell you.
 **When a guard has never fired, ask why before making it fire.** The reason is a fact about the system, and it is
 usually worth more than the test. Here it was that creates conflict with nothing — which no test asserts, which
 makes half of a spec rule unreachable, and which no amount of adding coverage would have surfaced.
+
+## Pinning the premise a finding rests on
+
+The previous entry's conclusion — that half of spec §8.4's `requires` relation is unreachable — rests entirely on
+one measured fact: **a create conflicts with nothing**. That fact appeared in the ledger, in a test's Javadoc, and
+in a commit message. It appeared in no assertion.
+
+So the reasoning had the shape this ledger keeps warning about. If someone later decides that two concurrent
+creates of the same id should contend — a change that looks local and reasonable — then a create can be rejected,
+the create half of `requires` becomes reachable, and three documents plus a test comment quietly become wrong,
+with nothing failing. The finding would rot faster than the code it describes.
+
+`ACreateConflictsWithNothingTest` asserts it: every concrete operation kind, graded against a create of the same
+element in both directions, plus the concurrent create of the same id. Falsified by making create-vs-create HARD
+in the strategy, which turns it red.
+
+### "Nothing" is a claim about a set, so the set is enumerated
+
+An assertion over the eleven operation kinds that exist today decays the moment a twelfth is added: the new kind
+is simply not in the list, the test still passes, and "conflicts with nothing" silently narrows to "conflicts with
+none of the ones we thought of in 2026". The enumerate-and-subtract discipline applies to an operation package as
+much as to a document corpus — so the test lists the concrete operation classes from the source tree and requires
+that set to equal the set it graded.
+
+Falsified both ways, because a set comparison can fail for two different reasons and only one of them is the
+interesting one: dropping a kind from the grading fails it (the assertion is real), and adding a new concrete
+operation class to the package fails it too (the canary is armed). The second is the one that matters — it is the
+future change this exists to catch, and it is the direction that a plain enumeration would have missed.
+
+### The rule
+
+**Assert the premise, not just the conclusion.** A finding that rests on a measured fact inherits that fact's
+decay. The conclusion usually gets a test because it is what changed; the premise gets a sentence, because at the
+time of writing it was simply true. Ask what would have to stop being true for the finding to become wrong, and
+put *that* under an assertion — it is the half that nothing else is watching.
