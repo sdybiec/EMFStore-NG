@@ -60,6 +60,14 @@ behind its gate is indistinguishable from one that is merely waiting. All were h
 | `-Dvellum.torture=true` | 11/11 previously-skipped tests execute and pass; `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `TortureContentionTest` 5/5 |
 | `POSTGRES_URL` + `-Ppostgres-it` | 5/5 against a real PostgreSQL 16.13 |
 
+The browser suites carry no skips at all — no `it.skip`, `.todo` or `.only` anywhere. The last of those is worth a
+note, because it is the vitest analogue of a test class a runner cannot see: a stray `.only` silently disables every
+other test **in its file** while the run still reports a green tick. Measured on a 16-test package: with a single
+`.only`, 14 tests are skipped and the summary still says `Test Files 2 passed`. Vitest rejects it when `CI` is set
+(`Unexpected .only modifier`), which GitHub Actions sets, so `web-ci` is a real guard against one reaching the
+default branch — verified by planting a `.only` and watching both behaviours, rather than inferred from the
+default.
+
 A clean result here is worth recording precisely because it is unremarkable: it establishes that the gates are
 holding working checks rather than hiding broken ones, which is the only thing that makes "skipped" an acceptable
 thing to see in a build log.
