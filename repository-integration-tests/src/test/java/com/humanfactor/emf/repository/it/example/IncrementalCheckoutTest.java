@@ -207,6 +207,40 @@ class IncrementalCheckoutTest {
     }
 
     @Test
+    void theSyncLoopReportsTheStaleFileWhenAPulledRenameMovesAModel() throws Exception {
+        Version shared = shareWorkspace();
+
+        ResourceSet workspace = catalogResourceSet();
+        EPackage structurePkg = structurePkg(workspace);
+        Checkout co = repo.checkout(service, "library", workspace, structurePkg, URI.createURI("vellum:/ws"));
+        Project local = perModel.read(workspace, co.layout());
+        ProjectSpace space = new ProjectSpace("library", local, shared.id());
+        SynchronizationController controller = new SynchronizationController(service, space);
+
+        // Another client renames the Grimm model — pulling that moves B's file, it does not merely rewrite it.
+        service.commit("library", Branch.DEFAULT, new ChangePackage(List.of(
+                new AttributeOperation(id(GRIMM), "name", "Grimm", "Brothers Grimm")), log), log);
+
+        StructuredSync sync = repo.update(
+                controller, workspace, structurePkg, URI.createURI("vellum:/ws"), co.layout(), new PreferLocalPolicy());
+
+        URI structureUri = URI.createURI("vellum:/ws/project.structure");
+        URI oldGrimmUri = URI.createURI("vellum:/ws/Fiction/Grimm.xmi");
+        URI newGrimmUri = URI.createURI("vellum:/ws/Fiction/Brothers-Grimm.xmi");
+        URI andersenUri = URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi");
+
+        assertEquals(UpdateResult.Status.UPDATED, sync.result().status());
+        // The layout moved, so the sync path is conservative in the same way incrementalCheckout is...
+        assertEquals(Set.of(structureUri, newGrimmUri, andersenUri), sync.rewritten());
+        assertTrue(sync.reused().isEmpty());
+        // ...and it must report the file the model vacated, or the client leaves a stale resource behind.
+        assertEquals(Set.of(oldGrimmUri), sync.removed());
+
+        assertEquals("Brothers Grimm",
+                perModel.read(workspace, sync.layout()).element(id(GRIMM)).getAttribute("name"));
+    }
+
+    @Test
     void aMergeInTheSyncLoopReMaterializesBothTheLocalAndRemoteModels() throws Exception {
         Version shared = shareWorkspace();
 

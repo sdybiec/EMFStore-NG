@@ -154,6 +154,11 @@ entry it came from carries the case that produced it, which is usually the part 
 - A deep oracle earns its cost on faults with no local symptom. An integrity check sees a broken end state; an
   algebraic one (does the history still invert to genesis?) sees a wrong operation that left a plausible state.
 
+- An `isEmpty()` assertion is evidence about a path, not about the value. It passes unchanged against an
+  implementation that can never fill the collection; coverage needs a case where the set is non-empty.
+- A fixture built for clarity selects which branches exist. Distinct names and uniform kinds make a test
+  readable and make the collision and mixture guards unreachable. For each guard, ask what the fixture would
+  need to contain for it to matter.
 **On staleness and drift**
 
 - When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
@@ -168,6 +173,8 @@ entry it came from carries the case that produced it, which is usually the part 
 - A guard should name the newer file, the rebuild command, and its own bypass with the cost attached. One that
   documents how it can be cheated is much harder to defeat by accident.
 
+- A comment can keep a dependency alive after its reason has moved out. When code moves between modules the
+  declarations that served it do not follow, and the comment justifying them makes them look intentional.
 **On audits themselves**
 
 - A rule derived from a finding should be spent immediately, while the finding is still concrete. The sweep that
@@ -3606,3 +3613,80 @@ related rule, in a section that plausibly fit — and the aggregate was a lookup
 content sat under one heading. Nothing was ever wrong; the structure simply stopped being about the subject and
 started being about the edit history. Re-derive the organisation of a growing index periodically, because the
 thing that erodes it is exactly the act of keeping it up to date.
+
+## "repository-emf has no tests at all"
+
+A claim about a module, put to me as a flat statement. Two readings, and they disagree: the module's *test
+directory* was empty until today, and the module's *classes* were thoroughly exercised the whole time. Measured
+before answering — 5 classes, 675 lines; every class and every public entry point of `StructuredEmfRepository`
+reached by name from `repository-integration-tests`, which drives them through real share/checkout/sync flows.
+So the literal reading is right about the directory and wrong about the coverage.
+
+That is the comfortable answer, and it is the one worth distrusting, so I looked for what the arrangement could
+hide. Coverage from a distance is coverage of the paths the distant suite happens to walk. Two entry points,
+`update` and `resolve`, were reached by exactly one file each — and `update` is where today's `diff` defect had
+lived.
+
+### An assertion that a set is empty is not coverage of what fills it
+
+`StructuredSync.removed()` reports the files a pulled change vacated: rename a model, its resource moves, and the
+old path must be reported or the client leaves a stale file on disk. Searching for what asserts it:
+`removed()` was asserted **non-empty** only on the `incrementalCheckout` path, and on the `update` path asserted
+**empty** three times and non-empty never.
+
+Three `assertTrue(sync.removed().isEmpty())` calls read, at a glance, like coverage of `removed()`. They are the
+opposite: they are the assertions that a *broken* `removed()` passes. I replaced the sync path's
+`delta.removed()` with `Set.of()` and ran the file: ten tests, one failure — the new one. The three existing
+assertions were entirely content with a `removed()` that could never return anything.
+
+Added `theSyncLoopReportsTheStaleFileWhenAPulledRenameMovesAModel`: pull a rename through
+`repo.update(...)` and assert the vacated URI comes back, mirroring the `incrementalCheckout` test that already
+made this assertion on the other path.
+
+### A dependency block outliving the tests that justified it
+
+With the module's test tree in view, its POM read oddly: test-scoped H2, `jakarta.servlet`, four Jetty artifacts
+and Hessian, under a comment explaining that "the cross-cutting example/harvest suites drive the real
+Jetty/Hessian servers and an H2 datasource at runtime". Those suites left for `repository-integration-tests` when
+it was carved out. The comment is a precise description of a fact that stopped being true, and it was the comment
+that made the dependencies look deliberate. Nothing in `repository-emf/src/` mentions any of them; seven
+declarations removed. The module description carried the same fossil — "they live here until
+repository-integration-tests is carved out" — of a module that exists.
+
+### The fixture that made three branches unreachable
+
+`TesseraPartitioningStrategy` scans a metamodel and collapses per-`EReference` fragmentation decisions into the
+per-*feature-name* sets the metamodel-agnostic core consumes. Three guards do that collapsing: skip non-`EClass`
+classifiers, skip non-containment references, and `containment.removeAll(fragmenting)` — "a name that ever
+fragments wins".
+
+The existing test drives this with `Book.chapters` and `Chapter.sections`. Every reference name distinct, every
+reference containment, every classifier a class. So all three guards are no-ops in all three of its tests, in a
+fixture that is otherwise a good one: it is clear precisely *because* nothing in it collides.
+
+The last guard is the load-bearing one. A name in both sets is traversed as containment, so a fragment target
+gets pulled into its parent's partition as well and the partitions overlap — the strategy's disjointness
+guarantee, gone. Added `TesseraMetamodelScanTest` in the module: `Book.parts` and `Chapter.parts` sharing a name
+with a policy that fragments only one of them, a cross-reference, and an `EEnum` in the package. Each guard
+removed in turn: the collapse rule fails on partition size, the containment guard fails on both the offered-
+reference list and the partition roots, the classifier guard throws `ClassCastException` in all three.
+
+Nine tests now run in `repository-emf` — but the number is not the point. The point is that "which module holds
+the test" and "which behaviours are asserted" are independent questions, and the statement I was given conflated
+them in the direction that happened to be productive.
+
+### The rules
+
+**An `isEmpty()` assertion is evidence about a path, not about the value.** A test asserting a collection is empty
+passes unchanged against an implementation that can never fill it. Where a set is the report of something having
+happened, coverage requires a case where it is non-empty; count those, not the assertions mentioning it.
+
+**A fixture built for clarity selects which branches exist.** Distinct names, uniform kinds and well-formed inputs
+make a test readable and make whole guards unreachable — the guards handling collision, mixture and malformation,
+which is most of the code that is not the happy path. For each guard, ask what the fixture would need to contain
+for the guard to matter, and check whether it contains it.
+
+**A comment can keep a dependency alive after its reason has moved out.** The stale test-scoped block here was not
+sloppiness; it was a precise justification that nobody re-read against the tree once the suites it described had
+been carved into another module. When code moves between modules, the declarations that served it do not follow —
+and their comments make them look intentional to the next reader.

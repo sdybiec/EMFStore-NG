@@ -17,9 +17,9 @@
   <description>The EMF binding (ADR 0001's repository-emf leaf): the emf/ adapter that maps EObject graphs to
     the repository's neutral model, plus the EMF-bound tessera (partitioning) and cambium (model migration)
     strategies. Depends on the core model only; EMF is 'provided', so a deployer opts into EMF exactly as the
-    Eclipse-free core intends. Its test tree also hosts the cross-cutting example/harvest suites and the
-    Gutenberg benchmarks, which build their fixtures via EMF — they live here until repository-integration-tests
-    is carved out.</description>
+    Eclipse-free core intends. The cross-cutting example/harvest suites and the Gutenberg benchmarks that once
+    lived in this module's test tree now live in repository-integration-tests; what remains here are unit tests
+    of this module's own classes, which need no server runtime.</description>
 
   <dependencies>
     <!-- emf maps the neutral model (core). -->
@@ -67,47 +67,11 @@
       <scope>provided</scope>
     </dependency>
 
-    <!-- Test-scoped. The cross-cutting example/harvest suites drive the real Jetty/Hessian servers and an H2
-         datasource at runtime; app exposes those bindings as 'provided' (non-transitive), so this module
-         supplies them for its own test classpath. -->
+    <!-- Test-scoped. This module's tests are unit tests over its own adapter classes, so JUnit is all they
+         need; the Jetty/Hessian/H2 bindings the old example suites required left with those suites. -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.h2database</groupId>
-      <artifactId>h2</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>jakarta.servlet</groupId>
-      <artifactId>jakarta.servlet-api</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty.ee10</groupId>
-      <artifactId>jetty-ee10-servlet</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty.http2</groupId>
-      <artifactId>jetty-http2-server</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-alpn-server</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-alpn-java-server</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.caucho</groupId>
-      <artifactId>hessian</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
