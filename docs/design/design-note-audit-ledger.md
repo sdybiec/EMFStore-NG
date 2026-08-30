@@ -90,6 +90,10 @@ entry it came from carries the case that produced it, which is usually the part 
 - A quantity worth pinning is one that reconciles. Before writing a number down, ask what would disagree with it:
   "nothing" means documentation debt with a countdown, "these three runs" means a guard.
 
+- Point the instrument, then check it is pointed. An empty result reads identically as "nothing there" and
+  "not looking", and on a first run the second is far more likely.
+- Scope a measurement by where a defect would be expensive. A long list of technically-uncovered things is not
+  a work queue; rank by the invariants the project depends on and read that part.
 **On guards**
 
 - A guard is not in service until it has failed on purpose. Green means nothing until you have seen the same
@@ -117,6 +121,8 @@ entry it came from carries the case that produced it, which is usually the part 
 
 - A line-oriented reading of a statement-oriented language fails toward false findings. Join wrapped lines
   before matching, and treat a sweep's most alarming first hit as the likeliest instrument error.
+- Coverage is worth reading and not worth ratcheting. The artefact is the list of guards that execute and never
+  flip, judged one at a time; the percentage invites closing branches to move a number.
 **On oracles and tests**
 
 - A double is only evidence about a client if it was built from the protocol, not from the client.
@@ -3786,3 +3792,74 @@ clear a false positive, which converts a noisy sweep into a lying one.
 thoroughly covered while the line connecting them is exercised by nothing. Look for it wherever a class builds a
 collaborator and passes its own listener in: that argument is the untested part, and its symptom is a diagnostic
 surface that stays empty in production.
+
+## Measuring the fixture-shaped gap instead of grepping for it
+
+The third rule from the `repository-emf` entry — *a fixture built for clarity selects which branches exist* — is
+the one that resists grep. But it does not resist measurement: a guard whose other side no fixture produces is
+exactly a branch that never flips, and that is what branch coverage reports.
+
+JaCoCo is not in the build and was fetched and run ad hoc. Two things about the invocation had to be got right,
+and the first one produced a confident zero:
+
+**`prepare-agent` listed after `install` prepares the agent after the tests have run.** Maven executes lifecycle
+phases and standalone goals in the order given, so `mvn clean install jacoco:prepare-agent` instruments nothing
+and writes no exec file. The result was an absent file and seven "MISSING" reports — which, read carelessly, says
+"coverage cannot be measured here". It says nothing of the sort; it says the instrument was pointed backwards.
+Same rule as the derivation that read zero on a green RCP build, arriving through a different door.
+
+**A per-module exec file understates by design.** Most of `repository-core`'s logic is exercised from
+`repository-integration-tests`, so measuring a module against its own tests reports a module far less covered than
+it is — the same mistake as reading `repository-emf`'s empty test directory as absent coverage, one entry earlier.
+One shared exec file with `append=true` across the whole reactor, then per-module reports against it.
+
+### What the measurement was asked for
+
+Not the percentage. The question was: which lines **execute on every run and have never once taken one of their
+branches**? That is the signature of a guard that runs constantly and has never been true — 1,398 of them across
+the reactor, most of which are error paths worth leaving alone.
+
+Ranked within the merge/model/operation/partition packages, `MergeRerecord` stood out: twelve such lines in the
+Phase-2 operation normalizer, which is the code that makes a committed merge package cleanly invertible. Three of
+them were the rule's exact shape:
+
+- A composite **all** of whose sub-operations normalize away is itself dropped. The comment says so
+  ("instead of leaving them to re-commit as a redundant empty version"); nothing produced one.
+- A unique multi-**reference** add carrying the same target twice is deduped *within the operation*. Every existing
+  test deduped against **existing state** — `!ref.contains(v)` — so the second half of the condition,
+  `!absent.contains(v)`, had never been false.
+- The same, for a unique multi-**attribute**.
+
+None of these is exotic. They are what a merge synthesizes or a client records when something upstream is
+slightly wrong, which is precisely when a normalizer earns its keep — and no fixture written to demonstrate
+set-union produces a value list with a duplicate in it, because that would make the fixture harder to read.
+
+Five tests added, driving `MergeRerecord.normalizeAndApply` directly rather than through a merge: the three cases
+above, a bag counterpart proving the dedupe is a property of uniqueness rather than of the normalizer, and the
+boundary case where a composite keeps its one live sub-operation instead of being dropped whole. Each of the three
+guards was removed in turn and fails a different assertion. Re-measured with the same instrument afterwards:
+`MergeRerecord` goes 94→97 of 106 branches and lines 70, 131 and 167 leave the partially-branched list.
+
+### What was not done with it
+
+JaCoCo was not added to the build. A coverage percentage in CI becomes a target, and the number that matters here
+was never the percentage — it was a list of nine remaining lines that a person has to read and judge. The
+invocation is written into the verification map so the audit is repeatable; the ratchet is not.
+
+Nor were the other 1,395 lines chased. Most are error paths, and closing branches for the sake of the number is
+the failure mode this whole exercise is supposed to avoid.
+
+### The rules
+
+**Point the instrument, then check it is pointed.** An empty result from a measuring tool has two readings —
+"nothing there" and "not looking" — and the second is far more common on a first run. Both times this has happened
+here (a derivation reading zero tests, a coverage run writing no exec file) the tool was configured wrongly and
+the output was indistinguishable from a real answer.
+
+**Coverage is worth reading and not worth ratcheting.** The valuable artefact is the list of guards that execute
+and never flip, which a person judges one at a time; the percentage is a summary of that list which invites
+closing branches to move a number. Run it as an audit, record the invocation, and do not wire it to a threshold.
+
+**Scope a measurement by where a defect would be expensive.** 1,398 unflipped branches is not a work queue. Rank
+them by the package whose invariants the project actually depends on — here, the merge algebra's invertibility —
+and read that one; error paths in a renderer are not the same finding as an unexercised guard in a normalizer.

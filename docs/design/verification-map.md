@@ -205,6 +205,29 @@ Two habits this repository has been burned into, both recorded in the ledger:
 > one watching. The ledger's own rule is to state a quantity once or point at what enumerates it; this points.
 > The skip count is quoted, because it is *not* a free-running number: it is the sum of the three gates above
 > (14 + 11 + 5 = 30), and a change to it means a gate moved, which is worth noticing.
+### Finding branches no fixture reaches
+
+Counting tests says nothing about which *branches* they take, and a fixture written for clarity — distinct names,
+uniform kinds, well-formed inputs — silently makes the collision, mixture and malformation guards unreachable.
+JaCoCo is deliberately **not** wired into the build (a coverage number in CI becomes a target, and this repository
+already has enough numbers that decay); it is run on demand as an audit:
+
+```bash
+J=org.jacoco:jacoco-maven-plugin:0.8.12
+mvn -o clean $J:prepare-agent install -Djacoco.destFile=$PWD/jacoco.exec -Djacoco.append=true
+mvn -o -pl <module> $J:report -Djacoco.dataFile=$PWD/jacoco.exec
+```
+
+Two things about that invocation are load-bearing. **`prepare-agent` must come before `install`** — goals run in
+the order given, so listing it last prepares the agent after the tests have already run and writes no exec file at
+all. And **the exec file must be shared across the reactor with `append=true`**, because most of the core's logic
+is exercised from `repository-integration-tests`; a per-module run reports a module as far less covered than it is.
+
+The useful reading is not the percentage. It is the list of lines that **executed but never took one of their
+branches** — a guard that runs on every test and has never once been true. Extract those from the report XML
+(`line` elements with `ci > 0` and `mb > 0`) and judge each by hand: many are error paths worth leaving, and the
+interesting ones are the semantic guards whose other side no fixture happens to produce.
+
 - **A guard is not in service until it has failed on purpose.** Before trusting any check added here, break the
   thing it watches and confirm it goes red. `EveryTestClassIsRunTest` exists because two checks in this repository
   had never once executed, and it needed three fixes of its own — each found only by pointing it at a known break.

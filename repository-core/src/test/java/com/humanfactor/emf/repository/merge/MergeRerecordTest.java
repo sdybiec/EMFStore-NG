@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.merge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -8,6 +9,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 
@@ -149,5 +151,96 @@ class MergeRerecordTest {
         assertTrue(r.mergedPending().isEmpty(),
                 "the redundant local remove is dropped — keeping it would re-add author on reverse");
         assertTrue(ws.element(book).references("tags").isEmpty());
+    }
+
+    // ---- Normalizing a single operation ---------------------------------------------------------------------------
+    //
+    // The cases above reach the normalizer through a merge, which is the realistic route but only ever hands it
+    // operations whose values are distinct and whose composites keep at least one live sub-op. These drive
+    // MergeRerecord directly with the shapes a merge fixture does not produce: an operation carrying the same value
+    // twice, and a composite every sub-op of which normalizes away.
+
+    @Test
+    void aUniqueReferenceAddCarryingTheSameTargetTwiceIsDedupedWithinTheOperation() {
+        // Distinct from the redundant-add case above: the reference does NOT already hold author, so trimming against
+        // current state removes nothing. The duplicate is inside the operation's own value list, and a unique
+        // reference cannot hold a target twice — keeping both would make the reverse remove an occurrence that the
+        // apply never added.
+        InMemoryProject ws = base();
+        AbstractOperation op = new MultiReferenceOperation(book, "tags", true, 0, List.of(author, author));
+
+        AbstractOperation normalized = MergeRerecord.normalizeAndApply(op, ws);
+
+        assertEquals(new MultiReferenceOperation(book, "tags", true, 0, List.of(author)), normalized);
+        assertEquals(List.of(author), ws.element(book).references("tags"), "one occurrence, not two");
+        assertReverses(normalized, ws);
+    }
+
+    @Test
+    void aUniqueAttributeAddCarryingTheSameValueTwiceIsDedupedWithinTheOperation() {
+        InMemoryProject ws = base();
+        AbstractOperation op = new MultiAttributeOperation(book, "keywords", true, 0, List.of("emf", "emf"), true);
+
+        AbstractOperation normalized = MergeRerecord.normalizeAndApply(op, ws);
+
+        assertEquals(new MultiAttributeOperation(book, "keywords", true, 0, List.of("emf"), true), normalized);
+        assertEquals(List.of("emf"), ws.element(book).attributeValues("keywords"), "a set holds one occurrence");
+        assertReverses(normalized, ws);
+    }
+
+    @Test
+    void aBagAttributeAddKeepsAValueCarriedTwice() {
+        // The same operation shape on a NON-unique attribute: a bag is allowed to hold the value twice, so nothing is
+        // trimmed. This is what makes the dedupe above a property of uniqueness rather than of the normalizer.
+        InMemoryProject ws = base();
+        AbstractOperation op = new MultiAttributeOperation(book, "notes", true, 0, List.of("tag", "tag"));
+
+        AbstractOperation normalized = MergeRerecord.normalizeAndApply(op, ws);
+
+        assertEquals(op, normalized);
+        assertEquals(List.of("tag", "tag"), ws.element(book).attributeValues("notes"));
+    }
+
+    @Test
+    void aCompositeWhoseEverySubOperationDropsIsItselfDropped() {
+        // Base already holds both values, so each sub-op is a redundant add on a unique feature and normalizes to
+        // null. The composite is then empty, and an empty composite must be dropped rather than committed — it would
+        // re-commit as a redundant empty version.
+        InMemoryProject ws = base();
+        ws.element(book).references("tags").add(author);
+        ws.element(book).attributeValues("keywords").add("emf");
+
+        AbstractOperation composite = new CompositeOperation(List.of(
+                new MultiReferenceOperation(book, "tags", true, 0, List.of(author)),
+                new MultiAttributeOperation(book, "keywords", true, 0, List.of("emf"), true)));
+
+        assertNull(MergeRerecord.normalizeAndApply(composite, ws), "an empty composite is dropped, not committed");
+        assertEquals(List.of(author), ws.element(book).references("tags"), "and nothing was applied");
+        assertEquals(List.of("emf"), ws.element(book).attributeValues("keywords"));
+    }
+
+    @Test
+    void aCompositeKeepingOneLiveSubOperationSurvivesWithOnlyThatOne() {
+        // The boundary of the case above: one sub-op is redundant and drops, the other is real. The composite must
+        // survive carrying only the live sub-op — dropping the whole composite would lose a real edit.
+        InMemoryProject ws = base();
+        ws.element(book).references("tags").add(author);
+
+        AbstractOperation composite = new CompositeOperation(List.of(
+                new MultiReferenceOperation(book, "tags", true, 0, List.of(author)),   // redundant → drops
+                new AttributeOperation(book, "title", "orig", "renamed")));            // real → kept
+
+        AbstractOperation normalized = MergeRerecord.normalizeAndApply(composite, ws);
+
+        assertEquals(new CompositeOperation(List.of(new AttributeOperation(book, "title", "orig", "renamed"))),
+                normalized);
+        assertEquals("renamed", ws.element(book).getAttribute("title"));
+    }
+
+    /** A normalized operation must invert exactly on the state it was applied to. */
+    private void assertReverses(AbstractOperation normalized, InMemoryProject after) {
+        InMemoryProject expected = base();
+        normalized.reverse().apply(after);
+        assertEquals(expected, after, "reversing the normalized operation did not restore the state before it");
     }
 }
