@@ -62,6 +62,63 @@ in each note was documentation debt left by the previous change to the code it d
 This ledger exists so that auditing is a schedule rather than a suspicion, and so a half-finished sweep is
 resumable.
 
+## The rules, collected
+
+This ledger is chronological: each entry is an audit, in the order it happened, and the rule it produced sits at
+the end of its own narrative. That is the right shape for recording what was found and the wrong shape for
+looking something up, so the rules are gathered here. Each is stated as a test you can apply to a claim; the
+entry it came from carries the case that produced it, which is usually the part that makes it stick.
+
+**On measurements**
+
+- A number nobody re-derives is not a measurement.
+- A build verdict is not a measurement, and `BUILD SUCCESS` is the easiest false green there is.
+- Read the verdict *and* the tally, and require them to agree. A green class list under a red build means the
+  failure is somewhere you did not look.
+- A verification result is about a tree state, not about a session. Every edit after the run invalidates it —
+  including a one-line docs edit made while writing the run up.
+- Assertions guard claims; nothing guards measurements. When a measured path is redesigned, the benchmarks over
+  it are stale until re-read, not until they fail, because they may never fail.
+
+**On guards**
+
+- A guard is not in service until it has failed on purpose. Green means nothing until you have seen the same
+  check go red for a known cause.
+- A check that can be pointed at nothing needs a second check that it is pointed at something. Filename
+  selection, include globs, profile activation, tag filters — anywhere a runner selects work by pattern, derive
+  the count independently and compare.
+- "It compiles" is a claim about a file list. Name what was in the include before repeating a green typecheck.
+- A guard that rejects a valid input fails identically to a finding.
+- A shared-file guard is only as strong as its exclusion list, and the exclusion list is invisible.
+- Expect the check to fire on the text that explains the check, and never fix that by exempting it.
+- When a guard is hard to state, that is usually a fact about the code's factoring, not about the guard.
+- A gated tier needs a schedule, not just an invocation. A gate turns "expensive" into "unobserved", and both
+  states print the same word: skipped.
+
+**On doubles and tests**
+
+- A double is only evidence about a client if it was built from the protocol, not from the client.
+- A double built to match the client cannot report that the client does too little — only that it does something
+  wrong. Omission is the defect that has cost this project the most.
+- Two implementations agreeing is evidence; one implementation agreeing with itself is not. A frozen copy of one
+  implementation counts as itself, so whatever keeps the copy fresh is load-bearing.
+- A passing test with a wrong explanation is a worse artifact than a failing one.
+- A check written against a fixture with one of everything cannot tell reading from guessing.
+- A falsification whose fixture cannot exhibit the fault is not a falsification. It looks exactly like diligence
+  and proves exactly as much as a green run.
+- A check whose deadline meets its runner's reports the runner's opinion, not its own.
+
+**On audits themselves**
+
+- A diagnosis is not finished until you have run the experiment that would falsify it. Patching on an unconfirmed
+  mechanism is the same error as trusting a green run: acting on a story rather than a measurement.
+- An audit is a measurement too, and an unvalidated detector is worth exactly what an unvalidated test is. Read
+  the individual results before believing the aggregate.
+- Where a document is meant to be exhaustive, enumerate the code and subtract — asking whether each claim is true
+  cannot find a missing one.
+- The claim a corpus makes about itself is a testable artefact, and the first place to look when a corpus has
+  been audited by hand.
+
 ## Method
 
 Each audit reads the note against `src/main` and asks, in order:
