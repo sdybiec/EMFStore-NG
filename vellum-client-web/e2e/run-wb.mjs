@@ -34,12 +34,33 @@ import { runHarness } from "./harness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+// The base carries enough structure for every operation family, not just attributes: `author` is a reference
+// target, and `lib` holds a multi-reference and a feature map. Checks B, C and D only ever touch `book`, so the
+// extra elements are inert for them.
+const el = (id, type, extra = {}) => ({
+  id, type, attributes: {}, references: {}, maps: {}, featureMaps: {}, multiAttributes: {}, ...extra,
+});
 const BASE = {
   elements: [
-    { id: "book", type: "Book", attributes: { title: { k: "s", v: "orig" }, pages: { k: "i", v: 0 } }, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} },
+    el("book", "Book", { attributes: { title: { k: "s", v: "orig" }, pages: { k: "i", v: 0 } } }),
+    el("author", "Author", { attributes: { name: { k: "s", v: "ada" } } }),
+    el("lib", "Library"),
   ],
 };
+
+// Operation constructors, one per family. The wire shapes are taken from the merge-parity corpus rather than
+// written from memory — that corpus is what proves the transpiled engine and the Java Merger agree byte for
+// byte, so it is the authority on what WireCodec accepts.
 const attrOp = (feature, k, v, oldV) => ({ op: "attribute", element: "book", feature, oldValue: { k, v: oldV }, newValue: { k, v } });
+const singleRefOp = (feature, to, from = null) =>
+  ({ op: "singleRef", element: "book", feature, bidirectional: false, opposite: null, oldValue: from, newValue: to });
+const multiAttrOp = (feature, values) =>
+  ({ op: "multiAttr", element: "book", feature, isAdd: true, index: 0, values, unique: true });
+const multiRefOp = (feature, values) =>
+  ({ op: "multiRef", element: "lib", feature, bidirectional: false, opposite: null, isAdd: true, index: 0, values, unique: true });
+const featureMapOp = (feature, entryFeature, ref) =>
+  ({ op: "featureMap", element: "lib", feature, isAdd: true, index: 0, entryFeature, entryValue: { ref } });
+const createOp = (id, type) => ({ op: "createDelete", isDelete: false, elements: [el(id, type)] });
 
 // Gated soak (the design note's analog of `-Dvellum.torture=true`): out of the always-on fast path.
 const SOAK = process.argv.includes("--soak");
@@ -80,8 +101,21 @@ const result = await runHarness({
     await wb2("checkout", "u2");
     const u1Base = await wb1("baseVersion", "u1");
     const u2Base = await wb2("baseVersion", "u2");
-    await wb1("edit", "u1", [attrOp("title", "s", "u1-title", "orig")]);
-    await wb2("edit", "u2", [attrOp("pages", "i", 42, 0)]);
+    // A mixed-family package on each side, touching DISJOINT features so the merge is clean and every edit must
+    // survive. Between them the two users exercise all six operation families — the browser tiers used to push
+    // nothing but `attribute` through OPFS, the worker boundary and the live server, so five families had never
+    // made that trip even though the parity corpus proves the engine encodes them all.
+    await wb1("edit", "u1", [
+      attrOp("title", "s", "u1-title", "orig"),          // attribute
+      singleRefOp("writtenBy", "author"),                 // singleRef
+      multiAttrOp("tags", [{ k: "s", v: "u1-tag" }]),     // multiAttr
+    ]);
+    await wb2("edit", "u2", [
+      attrOp("pages", "i", 42, 0),                        // attribute
+      createOp("note", "Note"),                           // createDelete (create)
+      multiRefOp("shelf", ["book"]),                      // multiRef
+      featureMapOp("content", "borrowed", "author"),      // featureMap
+    ]);
     // Contend: u1 wins the race; u2's first commit is stale → it rebases (update merges u1's title) → retries.
     const u1Commit = await wb1("commitWithRebase", "u1", "u1 edits title");
     const u2Commit = await wb2("commitWithRebase", "u2", "u2 edits pages");
@@ -271,9 +305,30 @@ const result = await runHarness({
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
 const { A, B, C, D, S } = result;
-const titleOf = (p) => p?.elements?.[0]?.attributes?.title?.v;
-const pagesOf = (p) => p?.elements?.[0]?.attributes?.pages?.v;
+const byId = (p, id) => p?.elements?.find((e) => e.id === id);
+const titleOf = (p) => byId(p, "book")?.attributes?.title?.v;
+const pagesOf = (p) => byId(p, "book")?.attributes?.pages?.v;
 const norm = (p) => JSON.stringify({ title: titleOf(p), pages: pagesOf(p) });
+
+// Per-family readers for check A. Positional access (elements[0]) would work today and break silently the first
+// time an element is added ahead of `book`, which is exactly what widening the base just did.
+/**
+ * A single reference reads back as a **one-element list**, in the same `references` map that holds multi-valued
+ * ones — `{ writtenBy: ["author"] }`, not `{ writtenBy: "author" }`. Worth pinning rather than smoothing over:
+ * the first version of this check asserted the scalar form and failed while the merge was perfectly correct, and
+ * the replica-equality oracle beside it passed throughout, which is what said the fault was in the reader.
+ */
+const refOf = (p, feature) => {
+  const v = byId(p, "book")?.references?.[feature];
+  return Array.isArray(v) ? v : v === undefined ? [] : [v];
+};
+const tagsOf = (p) => (byId(p, "book")?.multiAttributes?.tags ?? []).map((x) => x?.v ?? x);
+const shelfOf = (p) => byId(p, "lib")?.references?.shelf ?? [];
+const contentOf = (p) => byId(p, "lib")?.featureMaps?.content ?? [];
+/** Every family at once, canonically ordered — the replica-equality oracle for the mixed-family check. */
+const normFull = (p) => JSON.stringify((p?.elements ?? [])
+  .map((e) => [e.id, e.attributes, e.references, e.multiAttributes, e.featureMaps])
+  .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
 
 const checks = [
   // Check A — multi-user convergence over real, isolated browser stores.
@@ -282,7 +337,13 @@ const checks = [
   ["A: user-2 committed after rebasing onto user-1", A.u2Commit?.status === "COMMITTED" && A.u2Commit.version !== A.u1Commit?.version],
   ["A: both users converged to the same head", A.u1Head === A.u2Head && A.u1Head === A.headA?.version],
   ["A: converged head carries BOTH edits (u1 title + u2 pages)", titleOf(A.u1Project) === "u1-title" && pagesOf(A.u1Project) === 42],
-  ["A: both replicas equal at the converged head", norm(A.u1Project) === norm(A.u2Project)],
+  ["A: singleRef survived the merge (book.writtenBy -> author)", refOf(A.u1Project, "writtenBy").includes("author")],
+  ["A: a single reference reads back as a one-element list, not a scalar", refOf(A.u1Project, "writtenBy").length === 1],
+  ["A: multiAttr survived the merge (book.tags carries u1-tag)", tagsOf(A.u1Project).includes("u1-tag")],
+  ["A: createDelete survived the merge (element 'note' exists)", byId(A.u1Project, "note") !== undefined],
+  ["A: multiRef survived the merge (lib.shelf -> book)", JSON.stringify(shelfOf(A.u1Project)).includes("book")],
+  ["A: featureMap survived the merge (lib.content has one entry)", contentOf(A.u1Project).length === 1],
+  ["A: both replicas equal at the converged head, across every family", normFull(A.u1Project) === normFull(A.u2Project)],
   // Check B — cross-tab shared-store recovery + single-writer lock identity.
   ["B: tab-1 committed to the live server", B.t1Commit?.status === "COMMITTED"],
   ["B: tab-2 checkout RECOVERED tab-1's durable state from the shared stores (title=tab1)", titleOf(B.t2Recovered) === "tab1-title"],
