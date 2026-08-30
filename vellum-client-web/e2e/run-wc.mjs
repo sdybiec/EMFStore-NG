@@ -6,9 +6,15 @@
  * live Vellum server. This is the closest the harness gets to real independent clients: genuine OS-level concurrency and
  * process isolation, so a crash or a storage quirk in one browser cannot touch another's.
  *
- * The oracle is Tier WB check A's, scaled across processes: N users check out a shared base, diverge offline on distinct
- * attributes, contend their commits against the live server (first-wins, rest rebase), then drain. The converged head
- * must carry every user's edit and all N replicas — in N different browser processes — must be value-equal.
+ * The oracle is Tier WB check A's, scaled across processes: N users check out a shared base, diverge offline, contend
+ * their commits against the live server (first-wins, rest rebase), then drain. The converged head must carry every
+ * user's edit and all N replicas — in N different browser processes — must be value-equal.
+ *
+ * <p>Each user's divergence spans **all six operation families** — attribute, singleRef, multiRef, multiAttr,
+ * featureMap and createDelete — not just an attribute. The narrower version of this scenario passed for months while
+ * exercising one family in six through the browser stack: cross-process convergence was proven for scalar attribute
+ * writes and merely assumed for everything a real editor does. Each family's clause was falsified by dropping its
+ * operation and confirming this check, and only this check, goes red.
  *
  *   node vellum-client-web/e2e/run-wc.mjs            # 2 browsers (fast)
  *   node vellum-client-web/e2e/run-wc.mjs --soak     # WC_USERS browsers (default 3), gated heavier soak
@@ -19,18 +25,40 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runHarness } from "./harness.mjs";
+import { divergences, normalise as norm } from "./model-oracle.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const SOAK = process.argv.includes("--soak");
 const USERS = SOAK ? Number(process.env.WC_USERS ?? 3) : 2;
 
+const el = (id, type, extra = {}) => ({
+  id, type, attributes: {}, references: {}, maps: {}, featureMaps: {}, multiAttributes: {}, ...extra,
+});
 const BASE = {
   elements: [
-    { id: "doc", type: "Doc", attributes: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`a${i}`, { k: "i", v: 0 }])), references: {}, maps: {}, featureMaps: {}, multiAttributes: {} },
+    el("doc", "Doc", { attributes: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`a${i}`, { k: "i", v: 0 }])) }),
+    el("anchor", "Anchor"), // a reference target, so the reference families have somewhere to point
   ],
 };
+
+/**
+ * Every operation family, on targets private to user {@code i}.
+ *
+ * <p>Each user gets its own attribute, its own reference features, its own created element and its own tag value,
+ * so N users diverging in N browser processes still produce a clean merge and every edit must survive. Widening
+ * per-user rather than assigning one family per user matters because N is 2 by default: splitting families across
+ * users would cover two of six on an ordinary run.
+ */
 const attrN = (feature, v, oldV) => ({ op: "attribute", element: "doc", feature, oldValue: { k: "i", v: oldV }, newValue: { k: "i", v } });
+const mixedFamilyEdit = (i) => [
+  attrN(`a${i}`, i + 1, 0),
+  { op: "singleRef", element: "doc", feature: `ref${i}`, bidirectional: false, opposite: null, oldValue: null, newValue: "anchor" },
+  { op: "multiAttr", element: "doc", feature: "tags", isAdd: true, index: 0, values: [{ k: "s", v: `u${i}-tag` }], unique: true },
+  { op: "createDelete", isDelete: false, elements: [el(`note${i}`, "Note")] },
+  { op: "multiRef", element: "doc", feature: `links${i}`, bidirectional: false, opposite: null, isAdd: true, index: 0, values: ["anchor"], unique: true },
+  { op: "featureMap", element: "doc", feature: `content${i}`, isAdd: true, index: 0, entryFeature: "borrowed", entryValue: { ref: "anchor" } },
+];
 
 const result = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }], // reuse the WB per-actor primitives
@@ -67,7 +95,7 @@ const result = await runHarness({
     for (let i = 0; i < USERS; i++) bases.push(await wb[i]("baseVersion", `u${i}`));
 
     // Diverge offline: each user edits its own attribute (no hard conflict), then contend against the live server.
-    for (let i = 0; i < USERS; i++) await wb[i]("edit", `u${i}`, [attrN(`a${i}`, i + 1, 0)]);
+    for (let i = 0; i < USERS; i++) await wb[i]("edit", `u${i}`, mixedFamilyEdit(i));
     for (let i = 0; i < USERS; i++) await wb[i]("commitWithRebase", `u${i}`, `user ${i}`);
     for (let i = 0; i < USERS; i++) await wb[i]("drain", `u${i}`);
 
@@ -84,14 +112,28 @@ const result = await runHarness({
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
 const { users, baseVersion, bases, projects, heads, serverHead } = result;
-const attrs = (p) => p?.elements?.[0]?.attributes ?? {};
+// id-based, not positional: the base now has more than one element, and elements[0] would break silently the
+// first time anything is added ahead of `doc`.
+const byId = (p, id) => p?.elements?.find((e) => e.id === id);
+const attrs = (p) => byId(p, "doc")?.attributes ?? {};
+const refs = (p) => byId(p, "doc")?.references ?? {};
 const feats = Array.from({ length: users }, (_, i) => `a${i}`);
-const norm = (p) => JSON.stringify(feats.map((f) => attrs(p)[f]?.v));
+const asList = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
+/** Did user i's whole mixed-family package survive the merge? */
+const userSurvived = (p, i) =>
+  attrs(p)[`a${i}`]?.v === i + 1
+  && asList(refs(p)[`ref${i}`]).includes("anchor")
+  && (byId(p, "doc")?.multiAttributes?.tags ?? []).some((t) => (t?.v ?? t) === `u${i}-tag`)
+  && byId(p, `note${i}`) !== undefined
+  && asList(refs(p)[`links${i}`]).includes("anchor")
+  && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? []).length === 1;
 
 const checks = [
   [`all ${users} users (separate browser processes) checked out the shared base`, bases.every((b) => b === baseVersion)],
   [`all ${users} users drained to the same server head`, heads.every((h) => h === serverHead?.version)],
   ["converged head carries every user's edit", feats.every((f, i) => attrs(projects[0])[f]?.v === i + 1)],
+  ["converged head carries every user's edit in ALL SIX families, not just the attribute",
+    Array.from({ length: users }, (_, i) => i).every((i) => userSurvived(projects[0], i))],
   [`all ${users} cross-process replicas are value-equal`, projects.every((p) => norm(p) === norm(projects[0]))],
 ];
 
@@ -101,7 +143,12 @@ for (const [name, ok] of checks) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
   if (!ok) exitCode = 1;
 }
-if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
+if (exitCode !== 0) {
+  for (let i = 1; i < users; i++) {
+    for (const d of divergences(projects[0], projects[i])) console.log(`  [replica 0 vs ${i}] ${d}`);
+  }
+  console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2000));
+}
 console.log(
   exitCode === 0
     ? `\nTier-WC multi-browser torture: ${checks.length}/${checks.length} checks pass — ${users} users in ${users} separate\n` +

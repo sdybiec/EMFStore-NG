@@ -107,6 +107,14 @@ entry it came from carries the case that produced it, which is usually the part 
 - A falsification whose fixture cannot exhibit the fault is not a falsification. It looks exactly like diligence
   and proves exactly as much as a green run.
 - A check whose deadline meets its runner's reports the runner's opinion, not its own.
+- An oracle that compares serialisations compares more than the value, and fails in the most expensive way
+  available: as a confident report of the exact defect the tier was built to find.
+- When an oracle is too strict, the repair must be exactly as narrow as the thing that was wrong with it.
+  Loosening one notch further is free, invisible, and discards whatever guarantee shared the mechanism.
+- A scenario that repeats an idempotent operation is not testing repetition. Rounds, retries and rebases are
+  coverage only over an operation whose repetition is observable.
+- A check that reports only "not equal" is a check you cannot act on: it hides the distinction between a real
+  divergence and the same value in a different representation.
 
 **On staleness**
 
@@ -2730,3 +2738,107 @@ that is itself unrun is the worst of both families.
 bundle, a packaged dist, a generated golden or a hand-written rendering is a claim about the inputs those were
 produced from, which may not be the tree you are standing in. Where a derived artifact has no freshness guard, a
 green result over it is only as current as the last time someone happened to rebuild.
+
+## The oracle that compared the rendering, not the model
+
+The browser torture tiers (WB, WC) had a coverage gap that was invisible because nothing in them was wrong: every
+scenario they ran pushed **`attribute` operations only**. The engine defines six operation families —
+`attribute`, `singleRef`, `multiRef`, `multiAttr`, `featureMap`, `createDelete` — and the merge-parity corpus
+proves the transpiled engine encodes all six byte-for-byte against the Java goldens. But the *browser substrate*
+is a different subject from the engine: the OPFS pending log, the IndexedDB snapshot slot, the worker boundary,
+the live server round-trip. Five families in six had never made that trip. The tiers reported convergence, and
+they were reporting it about one sixth of what the system does.
+
+Widening them found nothing broken in the engine — every family converged correctly on the first run. What it
+found was wrong with **the checks**.
+
+### The failure that looked like a divergence
+
+WC's cross-process replica check went red immediately on the widened scenario:
+
+```
+FAIL  all 2 cross-process replicas are value-equal
+```
+
+Two independent Chromium processes, disagreeing about a converged model, is exactly the finding that tier exists
+to produce. It was not one. The oracle was `JSON.stringify` over each replica's elements, and what actually
+differed was **object key insertion order**:
+
+```
+doc.references:
+  replica0 = {"ref0":[…],"links0":[…],"ref1":[…],"links1":[…]}
+  replicaI = {"ref1":[…],"links1":[…],"ref0":[…],"links0":[…]}
+```
+
+Each browser applied its own offline edits first and rebased the other's on top, so each inserted its own feature
+keys first. Same features, same values, same model — different serialisation. The oracle was asking about the
+rendering and reporting the answer as if it were about the value.
+
+Worth noting how the diagnosis nearly went wrong: the first fragment visible in the truncated failure output was a
+`tags` array holding `[u1-tag, u0-tag]`, and the obvious story — a multi-valued attribute settling in different
+orders per replica — is plausible, is the kind of thing that really happens, and was **false**. `multiAttributes`
+was not among the differing facets at all. The story survived only until the failure was made to print both sides,
+which is the entire distance between a guess and a measurement.
+
+### Why the obvious fix would have been the worse bug
+
+The one-line repair is to canonicalise recursively — sort keys *and* array elements — and it produces a green
+run. It also silently deletes a guarantee. Multi-valued attributes and references are **indexed** features: their
+converged order is a merge property, and these replica checks are among the very few things in the repository
+positioned to notice two replicas settling on different orders. Sorting the arrays would have discarded that
+check while appearing to strengthen the oracle.
+
+The measured fact settles it: both replicas held `tags` as `[u1-tag, u0-tag]` — the *same* non-obvious order, the
+opposite of the order they were added in. Order was converging, and a blanket canonicalisation would have thrown
+away the only evidence of it. So the fix sorts object keys and leaves arrays exactly as they are, and says why in
+the code, because the next person to see this oracle fail will reach for the same one-liner.
+
+The narrow fix was then falsified directly, as four pure-function cases: key order is *not* a divergence; array
+order *still is*; differing values still are; a differing element set still is. Two of those four exist only to
+prove the repair did not overreach.
+
+### The soak: repetition needs a non-idempotent subject
+
+WB's gated soak (N users × R rounds) was the last attribute-only scenario, and it is the only path that rebases
+the *same* user's package repeatedly. An attribute-only soak cannot test that, and not for want of scale:
+last-write-wins on a scalar is **idempotent under repetition**, so a rebase that dropped, replayed or reordered a
+round produces a result indistinguishable from a correct one. The scenario had R rounds and an oracle that could
+not count.
+
+Widening it to mixed-family edits makes the additive families accumulate: after R rounds each user must hold
+exactly R tags, R created elements, R links and R feature-map entries, in round order. Now a dropped rebase
+undercounts and a replayed one overcounts. Each round's `multiRef` also points at the element that round's own
+`createDelete` just made — a reference to something that does not exist until the package is applied, which is
+the case a rebase is most likely to get wrong. All of it converged: 4 users × 3 rounds, 43/43.
+
+Falsification here had two levels, and the second is the one that mattered. Dropping each family in turn reddens
+exactly its own check — but absence is the easy case. The real target is a **miscount**, so the last falsification
+made every round re-add round 1's tag value: the package still spans six families, the anti-vacuity check stays
+green, replica equality stays green, and only the count-and-order oracle goes red. That is the fault these checks
+were added for, and it is the one a family-presence check could never have seen.
+
+### Also fixed, quietly
+
+Two positional reads — `elements[0].attributes` — were correct only because the base had one element. Widening
+the bases put reference anchors ahead of the subject, and both would have gone on "passing" against the wrong
+element. They are keyed by id now. And the two tiers had grown **two copies of the same oracle**, already
+drifted (WB compared two attributes, WC compared whole elements, neither canonicalised anything); they now share
+one `e2e/model-oracle.mjs`, so a weakness found in one tier cannot survive in the other.
+
+Both tiers also now *report* their divergences — element and facet, both sides — instead of only asserting
+inequality. The distinction the old message hid is precisely the one that took a re-run to recover.
+
+### The rules
+
+**An oracle that compares serialisations compares more than the value.** Equality over a rendered form fails on
+differences the model does not have, and it fails in the most expensive way available: as a confident report of
+the exact defect the tier was built to find.
+
+**When an oracle is too strict, the repair must be exactly as narrow as the thing that was wrong with it.**
+Loosening it one notch further is free, invisible, and discards whatever guarantee shared the mechanism — here,
+list-order convergence would have gone out with key order, in the same one-line change, with a green run to
+confirm it.
+
+**A scenario that repeats an idempotent operation is not testing repetition.** Rounds, retries and rebases only
+constitute coverage over an operation whose repetition is observable; over a last-write-wins scalar, R rounds
+prove exactly what one round proves.

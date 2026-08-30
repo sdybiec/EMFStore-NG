@@ -31,6 +31,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runHarness } from "./harness.mjs";
+import { ALL_FAMILIES, divergences, familiesIn, normalise as normFull } from "./model-oracle.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -61,6 +62,21 @@ const multiRefOp = (feature, values) =>
 const featureMapOp = (feature, entryFeature, ref) =>
   ({ op: "featureMap", element: "lib", feature, isAdd: true, index: 0, entryFeature, entryValue: { ref } });
 const createOp = (id, type) => ({ op: "createDelete", isDelete: false, elements: [el(id, type)] });
+
+/**
+ * One edit touching all six operation families, tagged so two scenarios can use it without colliding. Checks B and
+ * D use this for the same reason check A does: the browser substrate — the OPFS pending log, the IndexedDB
+ * snapshot slot, the worker boundary — is the part these tiers exist to exercise, and it had only ever carried
+ * `attribute` ops. Anything family-sensitive in serialising, parking or recovering a change package was invisible.
+ */
+const mixedFamilyEdit = (tag) => [
+  attrOp("title", "s", `${tag}-title`, "orig"),
+  singleRefOp("writtenBy", "author"),
+  multiAttrOp("tags", [{ k: "s", v: `${tag}-tag` }]),
+  createOp(`${tag}-note`, "Note"),
+  multiRefOp("shelf", ["book"]),
+  featureMapOp("content", "borrowed", "author"),
+];
 
 // Gated soak (the design note's analog of `-Dvellum.torture=true`): out of the always-on fast path.
 const SOAK = process.argv.includes("--soak");
@@ -139,7 +155,7 @@ const result = await runHarness({
     await wbT1("share", PB, "trunk", BASE);
     await wbT1("open", "t1", { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PB, sb1) });
     await wbT1("checkout", "t1");
-    await wbT1("edit", "t1", [attrOp("title", "s", "tab1-title", "orig")]);
+    await wbT1("edit", "t1", mixedFamilyEdit("tab1"));
     const t1Commit = await wbT1("commitWithRebase", "t1", "tab1 edits title");
     const t1Lock = await wbT1("lockName", PB);
     await wbT1("terminate", "t1"); // release the OPFS handle so the second tab can open the shared stores
@@ -208,7 +224,7 @@ const result = await runHarness({
     await wbD1("checkout", "dTrunk");
     const dBranch = await wbD1("createBranch", "dTrunk", "feature");
     // Park uncommitted work on trunk. This is what a shared slot would leak into the other branch.
-    await wbD1("edit", "dTrunk", [attrOp("title", "s", "trunk-parked", "orig")]);
+    await wbD1("edit", "dTrunk", mixedFamilyEdit("trunk-parked"));
     const dTrunkPendingBefore = await wbD1("pending", "dTrunk");
 
     // A second live worker on the SAME project but a DIFFERENT branch. Distinct workspace, so -- unlike Check C's
@@ -241,18 +257,57 @@ const result = await runHarness({
     await ctxD.close();
 
     // ---- Gated soak: N independent users (N isolated contexts) over R rounds converge over real stores -------------
-    // Each user owns one attribute of a shared element (aN), so their concurrent commits never hard-conflict; every
-    // round each user bumps its own attribute offline then contends, first-wins-rest-rebase, against the live server.
-    // The converged head must carry every user's latest value, and all N real-browser replicas must be value-equal.
+    // Each user owns its own features of a shared element, so concurrent commits never hard-conflict; every round each
+    // user makes a mixed-family edit offline then contends, first-wins-rest-rebase, against the live server. The
+    // converged head must carry every user's whole accumulated history, and all N replicas must be value-equal.
+    //
+    // The soak's edit is mixed-family for a reason the one-shot checks cannot cover: this is the only path that
+    // rebases the SAME user's package repeatedly. The additive families accumulate — after R rounds user i must hold
+    // exactly R tags, R notes, R links and R feature-map entries — so a rebase that dropped, duplicated or reordered
+    // an add shows up as an off-by-one in a count, not as a value that happens to look plausible. An attribute-only
+    // soak cannot see any of that: last-write-wins on a scalar is idempotent under repetition, which is precisely the
+    // property that makes it a weak oracle for repeated merges.
     let S = null;
     if (SOAK) {
       const users = SOAK_USERS;
       const rounds = SOAK_ROUNDS;
       const feats = Array.from({ length: users }, (_, i) => `a${i}`);
       const soakBase = {
-        elements: [{ id: "n", type: "N", attributes: Object.fromEntries(feats.map((f) => [f, { k: "i", v: 0 }])), references: {}, maps: {}, featureMaps: {}, multiAttributes: {} }],
+        elements: [
+          el("n", "N", { attributes: Object.fromEntries(feats.map((f) => [f, { k: "i", v: 0 }])) }),
+          el("anchor", "Anchor"),   // singleRef alternates between these two, so every round is a real change
+          el("anchor2", "Anchor"),
+        ],
       };
+      // Same wire shapes as the checks above, retargeted at the soak's element.
       const attrN = (feature, v, oldV) => ({ op: "attribute", element: "n", feature, oldValue: { k: "i", v: oldV }, newValue: { k: "i", v } });
+      const sSingleRef = (feature, to, from) =>
+        ({ op: "singleRef", element: "n", feature, bidirectional: false, opposite: null, oldValue: from, newValue: to });
+      const sMultiAttr = (feature, v, index) =>
+        ({ op: "multiAttr", element: "n", feature, isAdd: true, index, values: [{ k: "s", v }], unique: true });
+      const sCreate = (id) => ({ op: "createDelete", isDelete: false, elements: [el(id, "Note")] });
+      const sMultiRef = (feature, values, index) =>
+        ({ op: "multiRef", element: "n", feature, bidirectional: false, opposite: null, isAdd: true, index, values, unique: true });
+      const sFeatureMap = (feature, ref, index) =>
+        ({ op: "featureMap", element: "n", feature, isAdd: true, index, entryFeature: "borrowed", entryValue: { ref } });
+      /** The anchor user {@code i} points at in round {@code r} — alternating, so no round is a no-op re-set. */
+      const anchorFor = (r) => (r % 2 === 1 ? "anchor" : "anchor2");
+      /**
+       * User {@code i}'s round-{@code r} package: every family, on user-private features, appending at the end of
+       * each indexed list so the expected order after R rounds is round order.
+       *
+       * <p>The round's multiRef points at the element the round's own createDelete just made — so each package also
+       * carries a reference to something that does not exist until that package is applied, which is the case a
+       * rebase is most likely to get wrong.
+       */
+      const soakEdit = (i, r, nv, prevAttr) => [
+        attrN(feats[i], nv, prevAttr),
+        sSingleRef(`ref${i}`, anchorFor(r), r === 1 ? null : anchorFor(r - 1)),
+        sMultiAttr(`tags${i}`, `u${i}-r${r}`, r - 1),
+        sCreate(`note-${i}-${r}`),
+        sMultiRef(`links${i}`, [`note-${i}-${r}`], r - 1),
+        sFeatureMap(`content${i}`, anchorFor(r), r - 1),
+      ];
       const PS = "wb-soak";
       const ctxs = [];
       const wbs = [];
@@ -270,11 +325,15 @@ const result = await runHarness({
         await wbs[i]("checkout", `s${i}`);
       }
       const prev = feats.map(() => 0);
+      const pendingFamilies = [];
       for (let r = 1; r <= rounds; r++) {
         for (let i = 0; i < users; i++) {
           const nv = r * 100 + i + 1;
-          await wbs[i]("edit", `s${i}`, [attrN(feats[i], nv, prev[i])]);
+          await wbs[i]("edit", `s${i}`, soakEdit(i, r, nv, prev[i]));
           prev[i] = nv;
+          // Sampled once: proof the package actually parked in OPFS is the broad one, so the counts below are a
+          // statement about six families rather than about whatever the edit verb chose to keep.
+          if (r === 1 && i === 0) pendingFamilies.push(...familiesIn(await wbs[i]("pending", `s${i}`)));
         }
         for (let i = 0; i < users; i++) await wbs[i]("commitWithRebase", `s${i}`, `round ${r} user ${i}`);
       }
@@ -287,7 +346,7 @@ const result = await runHarness({
       }
       const serverHead = await (await fetch(origin + `/projects/${PS}/head?branch=trunk`, { headers: { "X-Session-Id": sids[0] } })).json();
       for (const c of ctxs) await c.close();
-      S = { users, rounds, feats, expected: prev, projects, heads, serverHead };
+      S = { users, rounds, feats, expected: prev, pendingFamilies, projects, heads, serverHead };
     }
 
     return {
@@ -325,10 +384,6 @@ const refOf = (p, feature) => {
 const tagsOf = (p) => (byId(p, "book")?.multiAttributes?.tags ?? []).map((x) => x?.v ?? x);
 const shelfOf = (p) => byId(p, "lib")?.references?.shelf ?? [];
 const contentOf = (p) => byId(p, "lib")?.featureMaps?.content ?? [];
-/** Every family at once, canonically ordered — the replica-equality oracle for the mixed-family check. */
-const normFull = (p) => JSON.stringify((p?.elements ?? [])
-  .map((e) => [e.id, e.attributes, e.references, e.multiAttributes, e.featureMaps])
-  .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
 
 const checks = [
   // Check A — multi-user convergence over real, isolated browser stores.
@@ -347,6 +402,12 @@ const checks = [
   // Check B — cross-tab shared-store recovery + single-writer lock identity.
   ["B: tab-1 committed to the live server", B.t1Commit?.status === "COMMITTED"],
   ["B: tab-2 checkout RECOVERED tab-1's durable state from the shared stores (title=tab1)", titleOf(B.t2Recovered) === "tab1-title"],
+  ["B: the recovered state carries every family, not just the attribute",
+    refOf(B.t2Recovered, "writtenBy").includes("author")
+      && tagsOf(B.t2Recovered).includes("tab1-tag")
+      && byId(B.t2Recovered, "tab1-note") !== undefined
+      && JSON.stringify(shelfOf(B.t2Recovered)).includes("book")
+      && contentOf(B.t2Recovered).length === 1],
   ["B: recovered base == tab-1's committed head", B.t2BaseAfterRecover === B.t1Commit?.version],
   ["B: tab-2 committed on top (COMMITTED)", B.t2Commit?.status === "COMMITTED" && B.t2Commit.version !== B.t1Commit?.version],
   ["B: both tabs' edits reached the server head", titleOf(B.t2Project) === "tab1-title" && pagesOf(B.t2Project) === 99 && B.headB?.version === B.t2Commit?.version],
@@ -368,21 +429,62 @@ const checks = [
   ["D: the feature workspace is based on the branch head", D.dFeatureBase === D.dBranch?.head],
   ["D: the feature commit landed (COMMITTED)", D.dFeatureCommit?.status === "COMMITTED"],
   ["D: the commit advanced ONLY the feature head", D.headDFeature?.version === D.dFeatureCommit?.version && D.headDTrunk?.version === D.dBranch?.head],
-  ["D: trunk's parked work survived the branch's whole lifecycle", JSON.stringify(D.dTrunkPendingAfter) === JSON.stringify(D.dTrunkPendingBefore) && titleOf(D.dTrunkProject) === "trunk-parked"],
+  ["D: trunk's parked work survived the branch's whole lifecycle", JSON.stringify(D.dTrunkPendingAfter) === JSON.stringify(D.dTrunkPendingBefore) && titleOf(D.dTrunkProject) === "trunk-parked-title"],
+  // The equality above is only worth something if the log it compares is actually broad: two empty logs are also
+  // equal. This is that anti-vacuity floor, and it is the specific claim the browser tiers could not make before —
+  // an UNCOMMITTED change package of every family, serialised into OPFS, surviving another workspace's entire
+  // lifecycle beside it, and read back unchanged.
+  ["D: the parked log spans all six families, so its survival means something",
+    JSON.stringify(familiesIn(D.dTrunkPendingBefore)) === JSON.stringify(ALL_FAMILIES)],
+  ["D: the feature branch adopted none of trunk's parked families, not just none of its title",
+    refOf(D.dFeatureProject, "writtenBy").length === 0
+      && tagsOf(D.dFeatureProject).length === 0
+      && byId(D.dFeatureProject, "trunk-parked-note") === undefined
+      && contentOf(D.dFeatureProject).length === 0],
 ];
 
 // Gated soak assertions (only when --soak): N users × R rounds must all converge to one head carrying every user's
 // latest value, with all N real-browser replicas value-equal.
 if (S) {
-  const attrs = (p) => p?.elements?.[0]?.attributes ?? {};
-  const soakNorm = (p) => JSON.stringify(S.feats.map((f) => attrs(p)[f]?.v));
-  const headCarriesAll = S.feats.every((f, i) => attrs(S.projects[0])[f]?.v === S.expected[i]);
-  const allEqual = S.projects.every((p) => soakNorm(p) === soakNorm(S.projects[0]));
+  const head = S.projects[0];
+  // By id, not `elements[0]`: the soak base grew reference anchors, and a positional read would have gone on
+  // "passing" against whichever element happened to sort first. This is the same trap check A's readers hit.
+  const n = (p) => byId(p, "n");
+  const attrs = (p) => n(p)?.attributes ?? {};
+  const listOf = (p, kind, feature) => n(p)?.[kind]?.[feature] ?? [];
+  const R = S.rounds;
+  const lastAnchor = R % 2 === 1 ? "anchor" : "anchor2";
+
   const allAtHead = S.heads.every((h) => h === S.serverHead?.version);
+  const headCarriesAll = S.feats.every((f, i) => attrs(head)[f]?.v === S.expected[i]);
+  const allEqual = S.projects.every((p) => normFull(p) === normFull(head));
+  const users = Array.from({ length: S.users }, (_, i) => i);
+
+  // Last-write-wins families: the surviving value must be the LAST round's, not merely one of them.
+  const refsSettled = users.every((i) => JSON.stringify(listOf(head, "references", `ref${i}`)) === JSON.stringify([lastAnchor]));
+  // Additive families: exactly R, in round order. A dropped rebase undercounts; a replayed one overcounts.
+  const tagsAccumulated = users.every((i) =>
+    JSON.stringify(listOf(head, "multiAttributes", `tags${i}`).map((x) => x?.v ?? x))
+      === JSON.stringify(Array.from({ length: R }, (_, r) => `u${i}-r${r + 1}`)));
+  const notesAccumulated = users.every((i) =>
+    Array.from({ length: R }, (_, r) => `note-${i}-${r + 1}`).every((id) => byId(head, id) !== undefined));
+  const linksAccumulated = users.every((i) =>
+    JSON.stringify(listOf(head, "references", `links${i}`))
+      === JSON.stringify(Array.from({ length: R }, (_, r) => `note-${i}-${r + 1}`)));
+  const mapsAccumulated = users.every((i) => listOf(head, "featureMaps", `content${i}`).length === R);
+
   checks.push(
     [`SOAK: all ${S.users} users drained to the server head (${S.rounds} rounds)`, allAtHead],
     ["SOAK: converged head carries every user's latest value", headCarriesAll],
-    [`SOAK: all ${S.users} real-browser replicas are value-equal`, allEqual],
+    [`SOAK: all ${S.users} real-browser replicas are value-equal, across every family`, allEqual],
+    // Anti-vacuity: the counts below only mean something if the package that was parked and rebased was broad.
+    ["SOAK: the parked round-1 package spanned all six families",
+      JSON.stringify(S.pendingFamilies) === JSON.stringify(ALL_FAMILIES)],
+    [`SOAK: singleRef settled on the LAST round's target for every user (${lastAnchor})`, refsSettled],
+    [`SOAK: multiAttr accumulated exactly ${R} tags per user, in round order`, tagsAccumulated],
+    [`SOAK: createDelete accumulated all ${R} created elements per user`, notesAccumulated],
+    [`SOAK: multiRef accumulated exactly ${R} links per user, in round order`, linksAccumulated],
+    [`SOAK: featureMap accumulated exactly ${R} entries per user`, mapsAccumulated],
   );
 }
 
@@ -392,7 +494,15 @@ for (const [name, ok] of checks) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
   if (!ok) exitCode = 1;
 }
-if (exitCode !== 0) console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2600));
+if (exitCode !== 0) {
+  // Name what differs, not just that something does: on a replica-equality failure the interesting distinction is
+  // a genuine divergence versus the same value in a different representation, and that is the one "not equal" hides.
+  for (const [label, a, b] of [["A: u1 vs u2", A.u1Project, A.u2Project],
+    ...(S ? S.projects.slice(1).map((p, i) => [`SOAK: replica 0 vs ${i + 1}`, S.projects[0], p]) : [])]) {
+    for (const d of divergences(a, b)) console.log(`  [${label}] ${d}`);
+  }
+  console.log("\nresult:\n" + JSON.stringify(result, null, 2).slice(0, 2600));
+}
 console.log(
   exitCode === 0
     ? `\nTier-WB real-browser torture: ${checks.length}/${checks.length} checks pass — the transpiled offline loop ran at\n` +

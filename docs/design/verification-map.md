@@ -50,6 +50,22 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 | **Browser torture tiers** | `node vellum-client-web/torture/wa-harness.mjs --soak`, `e2e/run-wb.mjs --soak`, `e2e/run-wc.mjs` | Minutes to tens of minutes; separate Chromium processes for WC. |
 | **Starter-template verification** — 12 checks | `npm --prefix vellum-create-app run verify` | Scaffolds all three templates, builds them, typechecks them, runs their starter tests. |
 
+### What the browser tiers actually cover
+
+Worth stating explicitly, because it was silently untrue until recently: the browser torture tiers now exercise
+**all six operation families** — `attribute`, `singleRef`, `multiRef`, `multiAttr`, `featureMap`, `createDelete`
+— through the real substrate (OPFS pending log, IndexedDB snapshot, worker boundary, live server). They used to
+push `attribute` operations only, in every scenario, while reporting convergence in general terms. The engine
+itself was never in doubt — the merge-parity corpus covers all six byte-for-byte — but the *browser* path had
+carried one family in six, and nothing said so. Each family's assertion was falsified by removing its operation
+and confirming the corresponding check, and only that check, goes red. See
+[the audit ledger](design-note-audit-ledger.md#the-oracle-that-compared-the-rendering-not-the-model).
+
+WB's gated soak is mixed-family for a reason the one-shot checks cannot cover: it is the only path that rebases
+the same user's package repeatedly, and the additive families accumulate, so a rebase that dropped or replayed a
+round shows up as an off-by-one in a count. An attribute-only soak could not have seen that at any scale —
+last-write-wins on a scalar is idempotent under repetition.
+
 ## These gates were checked, not assumed
 
 Every gated tier above was enabled and run when this document was written, because a gated check that has rotted
