@@ -132,6 +132,11 @@ entry it came from carries the case that produced it, which is usually the part 
 - A stricter-than-production simulation is only stricter along the axes someone thought of. The torture harness's
   validating server was the one component positioned to catch this defect years early, and it inherited the
   identical blind spot from the same mental model.
+- A report is a claim, and decays like any other. Code computing "what changed" for a human or an audit log to
+  read later is held to the same completeness standard as code computing what to write — and is far less likely
+  to be caught when wrong, because nothing downstream fails.
+- A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
+  immune by construction to the whole class of bug that reachability by edge-following invites.
 
 **On staleness**
 
@@ -3091,3 +3096,64 @@ mode this ledger documents one level up, reached while checking a freshness guar
 applied within minutes of being written and found an instance more serious than the one that produced it. The
 cost of the sweep was a single grep; the reason it had never been run is that nobody had yet phrased the property
 as something greppable.
+
+## Spending the rule: two more callers, one defect, one clean negative
+
+The rule from the previous entry — *grep for the contracts that say "every", not for the feature just added* —
+is worth spending immediately while the finding is still concrete. One grep over `allReferences()` callers in
+`src/main` returned twenty-odd sites. Most are legitimately reference-specific: the wire codec encodes each
+structure in its own block, the JSON-LD mappers handle them separately, `SiblingUniquenessConstraint` looks at one
+named containment feature. Three were worth opening.
+
+### The clean negative: blob GC does not traverse edges at all
+
+Blob garbage collection was the first thing checked, because a reachability computation that under-counts deletes
+live data — much worse than anything found so far. `FileNodes.reachableBlobHashes` turns out to enumerate **every
+element in every retained version** and read a `blobHash` attribute off the file nodes. It never follows a
+reference. A file node held only by a feature map is still in `elementIds()`, so it is still scanned.
+
+Reachability by *element presence* rather than by *edge traversal* is immune to this entire class of bug by
+construction, which is worth recording as a design property rather than a lucky escape: the traversal that cannot
+miss an edge is the one that does not walk edges.
+
+### The defect: a sync report that under-states what changed
+
+`StructuredEmfRepository.diff` decides which resources the EMF sync loop reports as rewritten. It compared type,
+single-valued attributes and references — so an element whose only change was a **multi-valued attribute**, a
+feature map or a keyed map compared equal to its old self.
+
+The consequence needs stating precisely, because the obvious reading is worse than the truth. The integrated
+project is re-materialized **unconditionally**, so the file on disk was always correct; there is no data loss
+here. What was wrong is the *report*: such a resource landed in `reused()` instead of `rewritten()`. That report
+is not decoration — it is what a consumer refreshes from, and it is written into the **merge audit log**, a
+record whose entire purpose is to be trusted later by someone who cannot re-derive it. An audit trail that
+under-states which files a merge touched is a quiet failure of exactly the kind this ledger exists to catch.
+
+A multi-valued `EAttribute` is entirely ordinary in EMF, so this is not an exotic shape. Only the `update` path
+consults this diff; the incremental-checkout path derives its changed set from the operations themselves and was
+never affected. The diff is used in `update` precisely because a merge also transforms local pending operations,
+which the server-side delta alone would not show — the right call, made against an incomplete comparison.
+
+### A test that required a visibility trade, named rather than hidden
+
+The fixture metamodel this class is exercised through (`catalog.ecore`) has no multi-valued `EAttribute`, and it
+is shared by several tests whose expectations include file contents; widening it to force the case would have
+perturbed unrelated assertions for the convenience of one new test. So `diff` was relaxed from `private` to
+package-private with a comment saying why, and tested directly on two `Project`s.
+
+That is a real trade — production visibility widened for testability — and it is recorded here rather than left
+for a reader to discover. The alternative (an untested one-line fix, or a shared fixture bent to fit) was worse in
+both directions. Falsified: reverting the three added comparisons fails exactly three of the six tests, leaving
+the attribute, reference and identical-content cases green.
+
+Incidentally, `repository-emf` had **no test directory at all** before this. That is not a defect on its own —
+its behaviour is covered from `repository-integration-tests` — but it is the kind of fact worth noticing, since a
+module with no unit tests is a module where every check must be paid for at integration cost, which is exactly
+the pressure that produces "test it through the fixture, or not at all".
+
+### The rule
+
+**A report is a claim, and it decays like any other.** Code that computes "what changed" for a human or a log to
+read later is held to the same completeness standard as code that computes what to write — and it is far less
+likely to be noticed when wrong, because nothing downstream fails. The write path has a user who complains; the
+report path has a reader who believes it.

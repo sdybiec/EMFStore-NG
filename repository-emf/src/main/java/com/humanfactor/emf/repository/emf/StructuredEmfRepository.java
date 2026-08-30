@@ -324,8 +324,26 @@ public final class StructuredEmfRepository {
         return ids;
     }
 
-    /** Element ids whose presence, type, attributes, or references differ between two projects. */
-    private static Set<ModelElementId> diff(Project before, Project after) {
+    /**
+     * Element ids whose content differs between two projects — across <b>every</b> feature kind the model has.
+     *
+     * <p>This compared type, single-valued attributes and references only, so an element whose sole change was to a
+     * multi-valued attribute, a feature map or a keyed map compared equal. The consequence is narrower than it
+     * looks and worth stating precisely: the integrated project is re-materialized unconditionally, so the file on
+     * disk was always correct. What was wrong was the <i>report</i> — such a resource landed in
+     * {@link StructuredSync#reused()} rather than {@code rewritten()}. That report is not decoration: it is what a
+     * consumer refreshes from, and it is recorded in the merge audit log, which exists precisely to be trusted
+     * afterwards by someone who cannot re-derive it.
+     *
+     * <p>A multi-valued {@code EAttribute} is ordinary in EMF, so this was not an exotic case. Only the
+     * {@code update} path consults this diff (the checkout path derives its changed set from the operations
+     * themselves); the diff is used there because a merge also transforms local pending operations, which the
+     * server-side {@code getChanges} delta alone would not show.
+     */
+    // Package-private rather than private so the completeness contract above can be tested directly. The
+    // fixture metamodel this class is exercised through has no multi-valued EAttribute, and widening a
+    // shared .ecore to force one would perturb unrelated tests' expectations about file contents.
+    static Set<ModelElementId> diff(Project before, Project after) {
         Set<ModelElementId> changed = new LinkedHashSet<>();
         Set<ModelElementId> ids = new LinkedHashSet<>();
         before.elementIds().forEach(ids::add);
@@ -339,7 +357,10 @@ public final class StructuredEmfRepository {
             ModelElement b = after.element(id);
             if (!java.util.Objects.equals(a.type(), b.type())
                     || !a.attributes().equals(b.attributes())
-                    || !a.allReferences().equals(b.allReferences())) {
+                    || !a.allReferences().equals(b.allReferences())
+                    || !a.allMultiAttributes().equals(b.allMultiAttributes())
+                    || !a.allFeatureMaps().equals(b.allFeatureMaps())
+                    || !a.allMaps().equals(b.allMaps())) {
                 changed.add(id);
             }
         }
