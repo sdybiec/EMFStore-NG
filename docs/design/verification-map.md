@@ -231,3 +231,18 @@ interesting ones are the semantic guards whose other side no fixture happens to 
 - **A guard is not in service until it has failed on purpose.** Before trusting any check added here, break the
   thing it watches and confirm it goes red. `EveryTestClassIsRunTest` exists because two checks in this repository
   had never once executed, and it needed three fixes of its own — each found only by pointing it at a known break.
+
+  **Restore the file, not just its contents.** `git checkout <file>` puts the bytes back and stamps the mtime to
+  *now*, which is a change the freshness guards can see and the diff cannot. Break a transpiled source that way and
+  the merge-parity gates then refuse to run — correctly, since from their side the bundle really is older than the
+  file. Back the file up with its timestamp instead, so a falsification leaves nothing at all behind:
+
+  ```bash
+  cp -p Subject.java Subject.java.bak   # -p carries the mtime into the backup
+  #  …break it, run the check, watch it go red…
+  mv Subject.java.bak Subject.java      # restores the bytes AND the mtime
+  ```
+
+  When a falsification has already touched a transpiled source, the repair is the rebuild the guard names
+  (`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests`), never `VELLUM_SKIP_FRESHNESS=1`.
+  A reactor build does not rebuild that bundle, so nothing else will notice on your behalf.

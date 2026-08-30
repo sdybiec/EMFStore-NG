@@ -94,6 +94,8 @@ entry it came from carries the case that produced it, which is usually the part 
   "not looking", and on a first run the second is far more likely.
 - Scope a measurement by where a defect would be expensive. A long list of technically-uncovered things is not
   a work queue; rank by the invariants the project depends on and read that part.
+- A green result names a tier, not a system. Either run the tiers the claim implies or say which one the number
+  is about; the ambiguity always resolves in the flattering direction.
 **On guards**
 
 - A guard is not in service until it has failed on purpose. Green means nothing until you have seen the same
@@ -127,6 +129,8 @@ entry it came from carries the case that produced it, which is usually the part 
   usually worth more than the test it leads to.
 - Assert the premise, not just the conclusion. A finding inherits the decay of the measured fact it rests on,
   and that fact is the half nothing is watching — the conclusion got a test, the premise got a sentence.
+- A falsification should leave nothing behind, including timestamps. `git checkout` restores bytes and stamps
+  the mtime to now, which downstream freshness guards read as a real change; back the file up with `cp -p`.
 **On oracles and tests**
 
 - A double is only evidence about a client if it was built from the protocol, not from the client.
@@ -178,6 +182,8 @@ entry it came from carries the case that produced it, which is usually the part 
   never write a test purely to clear a false positive, which turns a noisy sweep into a lying one.
 - A test that agrees with a second mechanism is not testing the first. Where two independent pieces of code
   reach the same state, only removing the subject and watching the test fail can tell them apart.
+- A test file named after a gate is not the gate. Find what a check is actually pointed at before believing it
+  covers what its name suggests.
 **On staleness and drift**
 
 - When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
@@ -3968,3 +3974,62 @@ future change this exists to catch, and it is the direction that a plain enumera
 decay. The conclusion usually gets a test because it is what changed; the premise gets a sentence, because at the
 time of writing it was simply true. Ask what would have to stop being true for the finding to become wrong, and
 put *that* under an assertion — it is the half that nothing else is watching.
+
+## What "green" was covering, and what it was not
+
+Several commits in a row closed with a line reporting the reactor: tests run, failures, errors, skips, modules,
+classes, derived two ways and agreeing. Each of those was true. None of them was the claim a reader would take
+from it, because the reactor is one tier of a surface with several, and a bare "green" reads as all of them.
+
+So the other tiers were run against this tree rather than assumed:
+
+- **Browser suites** — 726 tests over 69 files across ten packages, no skips, no `.todo`, no `.only`.
+- **Typechecks** — nine packages, all clean.
+- **Merge-parity gates** — five runs against the transpiled J2CL engine: 19/19 direct, 19/19 through the worker
+  runtime (every merge under the write lock), 19/19 through the session sync loop (38/38 mutations locked), 19/19
+  through the async store loop, and 18/18 conflict/resolve.
+
+The parity gates are the ones that matter here, and the reason is a distinction easy to lose: the vitest suite has
+a file named `parity.test.ts`, it passes, and it does **not** prove the transpiled engine agrees with Java. It
+checks the corpus is well-formed and drives the harness against a *fake* engine. The agreement between the real
+J2CL bundle and the Java goldens is proven only by the five gates under `vellum-engine-mergecore/parity/`, which
+no reactor build runs.
+
+### The freshness guard fired, for something I did
+
+The first attempt at those five gates refused:
+
+```
+Error: STALE: the transpiled engine bundle is older than its sources
+       newer: repository-core/.../conflict/FineGrainedConflictStrategy.java
+       rebuild: mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+```
+
+Nothing was actually stale: `git status` was clean and that file's contents matched HEAD exactly. Its *mtime* had
+moved, because falsifying the create-conflicts-with-nothing assertion meant editing it and putting it back with
+`git checkout` — which restores the bytes and stamps the timestamp to now. The guard cannot see contents; it sees
+a source newer than the bundle, and from its side the bundle really is out of date. It was right to refuse. The
+repair was the rebuild it named, not the bypass it also named.
+
+This has now happened more than once in this project, and it is a standing cost of a discipline this repository
+applies constantly — every guard here is supposed to be broken on purpose before it is trusted. So the cost is
+worth removing rather than re-paying: `cp -p` the file, break it, and `mv` the backup back, which restores the
+mtime along with the bytes. Verified both halves rather than assumed them — `git checkout` moves the timestamp to
+now, `cp -p`/`mv` leaves it untouched — and the recipe is now in the verification map beside the rule that creates
+the need for it.
+
+### The rules
+
+**A green result names a tier, not a system.** Reporting one suite's tally is honest about that suite and
+misleading about everything the reader thinks it includes. Either run the tiers the claim implies, or say which
+one the number is about — the sentence costs nothing and the ambiguity always resolves in the flattering
+direction.
+
+**A test file named after a gate is not the gate.** `parity.test.ts` passing says the corpus is well-formed and
+the harness works; it drives a fake. The expensive half — the real transpiled engine against the Java goldens —
+lives elsewhere and runs on no schedule the build knows about. Before believing a check covers something, find
+what it is actually pointed at.
+
+**A falsification should leave nothing behind, including timestamps.** Restoring contents is not restoring the
+file: the mtime is state that other guards read, and a tool that puts the bytes back while moving the clock
+forward creates work that shows up much later, somewhere else, looking like a real defect.
