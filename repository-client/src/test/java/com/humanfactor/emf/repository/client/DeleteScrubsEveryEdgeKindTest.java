@@ -72,10 +72,13 @@ class DeleteScrubsEveryEdgeKindTest {
      * index first; recording them in ascending order would embed indices that are wrong by the time they apply.
      */
     @Test void multipleFeatureMapEntriesAreScrubbedWithValidIndices() {
+        // ADJACENT dangling entries, deliberately: ascending removal takes index i, the next entry shifts down
+        // into i, and i++ steps over it. A pair separated by a surviving entry passes under either order and so
+        // proves nothing about the ordering this scrub depends on.
         library.featureMap("content").add(FeatureMapEntry.datatype("note", "keep-me"));
         library.featureMap("content").add(FeatureMapEntry.ref("held", doomed));
-        library.featureMap("content").add(FeatureMapEntry.datatype("note", "keep-me-too"));
         library.featureMap("content").add(FeatureMapEntry.ref("held", doomed));
+        library.featureMap("content").add(FeatureMapEntry.datatype("note", "keep-me-too"));
 
         rec.delete(doomed);
 

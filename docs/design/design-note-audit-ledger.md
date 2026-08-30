@@ -161,6 +161,10 @@ entry it came from carries the case that produced it, which is usually the part 
   standing when the apparatus is a few minutes away is not.
 - A documented failure mode is a test nobody runs. Prose naming an error string or a misleading symptom makes the
   same claim an assertion does, decays the same way, and has nothing watching it.
+- Read a day's work as one diff, not as the sum of its commits. Symmetry between two changes is visible only side
+  by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
+- A test of an ordering property needs a fixture where order changes the answer. Ask what arrangement lets the
+  wrong implementation produce the right result, and make sure that is not the one being tested.
 
 **On staleness**
 
@@ -3466,3 +3470,50 @@ precisely the reader it was written to rescue.
 exit code, a misleading symptom — makes exactly the same kind of claim as an assertion, decays exactly the same
 way, and has none of the machinery that would notice. When the apparatus to check one is briefly at hand, check
 it; the cost is minutes and the alternative is a warning that outlives the behaviour it warns about.
+
+## Reviewing the day's diff as one change, and finding a vacuous test of my own
+
+Every production change today was falsified as it was written. None had been read as a single diff — four files,
+231 added lines, across eleven commits. Reading them together is a different act from reviewing each in turn, and
+it found something none of the individual reviews could.
+
+The client delete scrub and the merge-time scrub share a hazard exactly: both remove feature-map entries by index,
+and a `FeatureMapOperation` records the index it removed at, so both must remove **highest index first** or the
+operations they emit carry indices that no longer address what they were recorded against. The client scrub had a
+multi-entry ordering test. The merge scrub did not — one test each for a single dangling entry, which cannot
+distinguish ascending from descending at all.
+
+So I added the missing test. It passed. Then I flipped the merge scrub's loop to ascending to falsify it, and
+**it still passed.**
+
+### The fixture could not exhibit the fault
+
+The reason was written in my own test comment: the dangling entries were arranged *non-adjacent*, separated by
+surviving datatype entries. Ascending removal only loses an entry when two dangling ones are adjacent — remove at
+`i`, the next shifts down into `i`, and `i++` steps over it. With a survivor in between, the shift lands harmlessly
+and both orders produce identical results.
+
+The ledger already contains this rule, from an earlier session: *a falsification whose fixture cannot exhibit the
+fault is not a falsification; it looks exactly like diligence and proves exactly as much as a green run.* I wrote
+a test for an ordering property, chose the one arrangement under which ordering does not matter, and would have
+recorded it as coverage.
+
+Worse, the client-side test — written hours earlier, and the one whose existence prompted this — had the identical
+arrangement. Both were rearranged to place two dangling entries **adjacent**, and both now falsify: flipping
+either scrub to ascending reddens exactly one test in its own suite.
+
+### What the review was worth
+
+Nothing here was a production defect; both scrubs were correct. What the whole-diff read found was that **the
+evidence for one of them did not exist, and the evidence for the other did not test what it claimed.** Two
+symmetric pieces of code invite exactly this: the second is written from the first, the test is written from the
+first's test, and a weakness in the original propagates as confidently as the design does.
+
+### The rules
+
+**Read a day's work as one diff, not as the sum of its commits.** Symmetry between two changes is visible only
+side by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
+
+**When a test guards an ordering property, the fixture must be one where order changes the answer.** Ask what
+arrangement makes the wrong implementation produce the right result, then make sure that is not the arrangement
+being tested — an ordering test over independent elements is a green with no content.

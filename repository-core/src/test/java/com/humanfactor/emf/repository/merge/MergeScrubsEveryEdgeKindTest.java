@@ -93,6 +93,54 @@ class MergeScrubsEveryEdgeKindTest {
         assertTrue(ws.element(book).mapValues("byOwner").isEmpty(), "the dangling map key is scrubbed");
     }
 
+    /**
+     * Several dangling feature-map entries in one merge, at non-adjacent indices with datatype entries between
+     * them. The scrub removes highest index first, because a {@code FeatureMapOperation} records the index it
+     * removed at and taking a lower one first shifts every entry after it — so the operations in
+     * {@code mergedPending} would carry indices that no longer address what they were recorded against.
+     *
+     * <p>The client-side scrub has had this case since it was written; this one did not, and the two share the
+     * hazard exactly. A single-entry test cannot distinguish ascending from descending removal at all.
+     */
+    @Test void multipleDanglingFeatureMapEntriesAreScrubbedWithValidIndices() {
+        // ADJACENT dangling entries are the arrangement that matters. Ascending removal takes index i, the next
+        // entry shifts down into i, and i++ steps straight over it — so a pair separated by a surviving entry
+        // passes under either order and proves nothing. The first version of this test was arranged that way.
+        List<AbstractOperation> local = new ArrayList<>(List.of(
+            new FeatureMapOperation(book, "content", true, 0, FeatureMapEntry.datatype("note", "keep-0")),
+            new FeatureMapOperation(book, "content", true, 1, FeatureMapEntry.ref("held", author)),
+            new FeatureMapOperation(book, "content", true, 2, FeatureMapEntry.ref("held", author)),
+            new FeatureMapOperation(book, "content", true, 3, FeatureMapEntry.datatype("note", "keep-1")),
+            new FeatureMapOperation(book, "content", true, 4, FeatureMapEntry.ref("held", author)),
+            new FeatureMapOperation(book, "content", true, 5, FeatureMapEntry.datatype("note", "keep-2"))));
+        InMemoryProject ws = base();
+        for (AbstractOperation op : local) {
+            op.apply(ws);
+        }
+
+        MergeResult r = merger.merge(ws, local, deleteAuthor(), new PreferLocalPolicy());
+
+        assertTrue(r.isMerged());
+        assertFalse(ws.contains(author));
+        List<FeatureMapEntry> left = ws.element(book).featureMap("content");
+        assertEquals(3, left.size(), "all three dangling entries scrubbed, all three datatype entries kept");
+        assertEquals("keep-0", left.get(0).value().datatype(), "surviving order preserved");
+        assertEquals("keep-1", left.get(1).value().datatype());
+        assertEquals("keep-2", left.get(2).value().datatype());
+        assertTrue(new ReferentialIntegrityConstraint().check(ws).isEmpty());
+
+        // The load-bearing half: replaying mergedPending on head must reproduce this, which only holds if every
+        // recorded index still addresses the entry it was recorded against.
+        InMemoryProject replay = base();
+        for (AbstractOperation op : deleteAuthor()) {
+            op.apply(replay);
+        }
+        for (AbstractOperation op : r.mergedPending()) {
+            op.apply(replay);
+        }
+        assertEquals(ws, replay, "committing mergedPending onto head must reproduce the local workspace");
+    }
+
     /** Datatype entries are not edges and must survive a delete that removes the reference entries beside them. */
     @Test void datatypeEntriesSurviveTheScrub() {
         List<AbstractOperation> local = new ArrayList<>(List.of(
