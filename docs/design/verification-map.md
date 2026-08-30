@@ -241,7 +241,18 @@ interesting ones are the semantic guards whose other side no fixture happens to 
   cp -p Subject.java Subject.java.bak   # -p carries the mtime into the backup
   #  …break it, run the check, watch it go red…
   mv Subject.java.bak Subject.java      # restores the bytes AND the mtime
+  mvn -o -pl <module> clean test        # ← REQUIRED: see below
   ```
+
+  **That last line is not optional, and leaving it out is worse than the problem the recipe solves.** Restoring the
+  mtime puts it *backwards*: the `.class` compiled from the broken source is now newer than the restored `.java`,
+  so incremental compilation skips the file and the next run silently tests the break you just removed. Measured
+  here — source `19:30:03`, class `19:30:22`, and a restored file still failing — after this recipe was written and
+  before it was used in anger. A mtime-preserving restore therefore requires a `clean` of that module.
+
+  So the two workable restores are: `git checkout` (mtime forward, recompiles correctly, may trip a freshness
+  guard), or `cp -p`/`mv` plus a module `clean`. Neither is free; pick by which cost is cheaper for the module you
+  are breaking.
 
   When a falsification has already touched a transpiled source, the repair is the rebuild the guard names
   (`mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests`), never `VELLUM_SKIP_FRESHNESS=1`.

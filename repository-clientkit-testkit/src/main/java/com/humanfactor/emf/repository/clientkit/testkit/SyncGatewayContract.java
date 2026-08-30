@@ -219,13 +219,29 @@ public abstract class SyncGatewayContract {
     // ---- locked sync ---------------------------------------------------------------------------------------------
 
     @Test
-    void syncingADirtyStaleWorkspaceUpdatesAndCommitsAsOneUnit() {
-        SyncGateway gateway = gateway(Scenario.DIRTY_AND_STALE);
+    void syncingADirtyCurrentWorkspaceCommitsIt() {
+        SyncGateway gateway = gateway(Scenario.DIRTY);
         SyncResult result = gateway.sync(log());
 
-        assertTrue(result.isCommitted(), "an update-then-commit over compatible work lands");
+        assertTrue(result.isCommitted(), "nothing incoming to take, so the unit of work is just the commit");
         assertTrue(gateway.pendingCanonized().isEmpty(), "the local work was committed, not merely applied");
-        assertTrue(gateway.previewUpdate().isUpToDate(), "and the incoming span was taken in the same unit of work");
+    }
+
+    @Test
+    void aDirtyStaleWorkspaceMustMergeBeforeItCanUpdateOrSync() {
+        // The clause a fake is most likely to get wrong, and the one measurement settled. Local work plus ANY
+        // server divergence is not a fast-forward: the pending operations would have to be re-recorded against the
+        // new base, which is the merge path, not the update path. So the abort-only update and sync both report
+        // CONFLICT — even though the conflict inbox holds no decisions, because nothing actually contends.
+        SyncGateway gateway = gateway(Scenario.DIRTY_AND_STALE);
+        List<AbstractOperation> before = gateway.pendingCanonized();
+
+        assertTrue(gateway.conflicts().decisions().isEmpty(), "the two sides do not contend");
+        assertTrue(gateway.update().isConflict(), "but a dirty workspace still cannot simply take the incoming span");
+        assertEquals(before, gateway.pendingCanonized(), "and the refusal leaves the local work intact");
+
+        assertTrue(gateway.sync(log()).isConflict(), "the locked update-then-commit refuses for the same reason");
+        assertEquals(before, gateway.pendingCanonized());
     }
 
     @Test

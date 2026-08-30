@@ -72,7 +72,13 @@ public interface SyncGateway {
     /**
      * The current local-vs-incoming conflicts as a {@code ConflictInbox} a {@code MergeSession} resolves (M6). Built
      * from the project, the local pending operations, and the incoming span — call this after {@link #update()}
-     * returns {@code CONFLICT}. An inbox with no hard decisions means an ordinary {@link #update()} would apply.
+     * returns {@code CONFLICT}.
+     *
+     * <p>An empty inbox says the two sides do not <em>contend</em>; it does not say {@link #update()} will apply.
+     * On a workspace with pending local work, any server divergence still returns {@code CONFLICT}, because the
+     * pending operations would have to be re-recorded against the new base — which is the merge path
+     * ({@link #resolveWith}), not the update path. Only a <em>clean</em> workspace fast-forwards. Both halves of
+     * that distinction are pinned by {@code SyncGatewayContract}, which found this sentence overstated.
      */
     ConflictInbox conflicts();
 

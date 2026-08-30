@@ -184,6 +184,8 @@ entry it came from carries the case that produced it, which is usually the part 
   reach the same state, only removing the subject and watching the test fail can tell them apart.
 - A test file named after a gate is not the gate. Find what a check is actually pointed at before believing it
   covers what its name suggests.
+- A double built from the documentation inherits the documentation's errors. Prose is not a protocol; only a
+  second implementation reveals which of the two the system actually follows.
 **On staleness and drift**
 
 - When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
@@ -213,6 +215,8 @@ entry it came from carries the case that produced it, which is usually the part 
   by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
 - A diagnosis is not finished until you have run the experiment that would falsify it. Patching on an unconfirmed
   mechanism is the same error as trusting a green run: acting on a story rather than a measurement.
+- Verify a recipe in the workflow it is for, not in the smallest experiment that confirms it. A confirmation
+  narrower than the use is how a wrong recipe gets written down with evidence attached.
 - An audit is a measurement too, and an unvalidated detector is worth exactly what an unvalidated test is. Read
   the individual results before believing the aggregate.
 - Where a document is meant to be exhaustive, enumerate the code and subtract — asking whether each claim is true
@@ -4033,3 +4037,62 @@ what it is actually pointed at.
 **A falsification should leave nothing behind, including timestamps.** Restoring contents is not restoring the
 file: the mtime is state that other guards read, and a tool that puts the bytes back while moving the clock
 forward creates work that shows up much later, somewhere else, looking like a real defect.
+
+## Closing the last TCK seam, and being corrected twice while doing it
+
+Enumerating the conformance TCK against the kit's seams: four remote gateways had the full triple — contract,
+in-memory conformance, HTTP conformance — and `SyncGateway`, which carries more protocol than any of them, had
+none of it. Three private stub fakes stood in for it. None could be promoted: their `commit` did not drain and
+their `update` changed nothing, which is enough to satisfy any assertion about what a view-model *displays* and no
+assertion at all about the seam.
+
+So: a contract derived from the seam's own javadoc, a real in-memory implementation, both bindings, a drift
+self-test that injects four defects the contract must reject, and a canary requiring every remote seam to have a
+contract at all. Both bindings now pass the same twenty cases.
+
+### The production binding contradicted the javadoc the fake was built from
+
+The first run of the HTTP binding failed one case. Measured before touching anything:
+
+```
+preview incoming    = 1
+conflicts decisions = 0        ← nothing contends
+update status       = CONFLICT ← yet the update refuses
+```
+
+`SyncGateway.conflicts()` promised: *"An inbox with no hard decisions means an ordinary update() would apply."*
+The server disagrees, and the server is right. A workspace with pending local work cannot fast-forward: the
+pending operations would have to be re-recorded against the new base, which is the merge path, not the update
+path. Only a *clean* workspace fast-forwards. The sentence was written from the clean-workspace case and
+overstated.
+
+The fake had been built from that sentence, so the fake and the contract agreed with each other and both were
+wrong. Nothing in the fake's own suite could have found it — it was the second implementation that did. That is
+the entire argument for a TCK, arriving on the first day this one existed for this seam.
+
+### And the recipe from three commits ago was wrong
+
+Falsifying the canary used the mtime-preserving restore this ledger added earlier the same day: `cp -p` a backup,
+break the file, `mv` it back. The canary failed as designed. It then went on failing after the restore.
+
+Source `19:30:03`, class `19:30:22`. Preserving the mtime puts it *backwards*, so the `.class` compiled from the
+broken source is newer than the restored `.java`, incremental compilation skips the file, and the next run tests
+the break that was just removed. The recipe solved a freshness-guard annoyance by introducing a silent
+stale-class failure, which is strictly worse.
+
+It was verified, too — in a six-line `git init` sandbox that measured exactly the property being claimed and
+nothing about the workflow the recipe exists for. The map now carries the required `clean`, and the honest
+framing: `git checkout` moves the mtime forward and may trip a freshness guard; `cp -p`/`mv` moves it backward
+and requires a module `clean`. Neither is free.
+
+### The rules
+
+**A double built from the documentation inherits the documentation's errors.** "Built from the protocol, not from
+the client" is necessary and not sufficient — prose is not a protocol, and a fake written from a javadoc sentence
+agrees with that sentence rather than with the system. Only a second implementation can tell you which one the
+system follows.
+
+**Verify a recipe in the workflow it is for, not in the smallest experiment that confirms it.** The sandbox that
+proved `cp -p` preserves mtime was correct and useless: the claim worth testing was never "does mtime survive"
+but "does the next build do the right thing afterwards". A confirmation narrower than the use is how a wrong
+recipe gets written down with evidence attached.
