@@ -2615,6 +2615,25 @@ the measurement measured.**
 as `Runtime.totalMemory() - freeMemory()`. Different bases, so the invariant could fail on two individually
 correct numbers — it printed a 1.8 KB peak beside 1.5 MB retained.
 
+### The other thirteen benchmarks are fine, and the reason is worth copying
+
+Having found one benchmark measuring the wrong thing, the obvious question is how many others do. Surveying the
+remaining thirteen by what they *assert*: twelve assert only exact invariants — round-trip counts, commit
+statuses, element equality, discard counts — and leave every timing to the printed numbers. The two that do
+assert on a timing compare structurally different work with an order-of-magnitude margin (offline editing, which
+makes zero round-trips, against a commit at a simulated high RTT; group-commit's one round-trip against
+sync-each's N), never a threshold that a slow machine could cross.
+
+`HighLatencyTransportBenchmarkTest` states the principle outright: *"the round-trip counts are exact protocol
+invariants and are asserted; the RTT multiplier is in the numbers."* That is why it needs no warm-up — it never
+asserts a quantity that would require one. A first, cruder survey flagged it precisely *because* it had no
+warm-up, which was the wrong signal read the wrong way round.
+
+So the discipline here is already right, and that is what makes the fan-out case instructive rather than typical.
+Its assertions were not the problem; its **printed numbers** were, and no assertion anywhere was ever going to
+notice, because nothing checks printed numbers by construction. **Assert what is exact, print what is not** — and
+then remember that the printed half has no guardian and goes stale silently when its subject is redesigned.
+
 ### And a wrong turn worth recording
 
 The heap failure was first "fixed" on a theory: that `getPeakUsage()` is only refreshed at collection points, so a
