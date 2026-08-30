@@ -4545,7 +4545,8 @@ exactly like patience.
 
 ## Ungating WB and WC, and a guard that could not see its own defect
 
-With the cost measured, Tiers WB and WC now run on every pull request (`.github/workflows/browser-torture.yml`).
+With the cost measured, Tiers WB and WC now run on every pull request (`.github/workflows/browser-e2e.yml`, named
+`browser-torture.yml` when first added, before the conformance bindings joined it).
 The decision was easy once the premise was checked — 8 s and 6 s against an estimate of "minutes to tens of
 minutes" — but putting a tier under CI is not the same as running it by hand, and the difference produced the
 work worth recording.
@@ -4581,6 +4582,18 @@ which fails with `only 34 checks ran, expected at least 43`. Tier WC's soak guar
 `if (SOAK && users < 3)` is skipped entirely by a false `SOAK` — and the identical fix. Note that the two defects
 this now catches are indistinguishable at the point of measurement: `SOAK` computed wrongly, and the soak block
 failing to add its clauses, both yield 34 checks with `--soak` on the command line. One guard, both defects.
+
+### The four contract bindings followed, and needed nothing
+
+Ungating the conformance bindings a step later was a one-line-per-tier change, and the contrast with WB and WC is
+the point. Those four already had the apparatus: a `MINIMUM` floor *and* an equality between the number of checks
+the contract declares and the number that ran, so a testkit dist carrying a shorter list fails rather than
+reporting a smaller green. They were written that way because a stale testkit had once produced exactly that.
+
+So the tiers that had been run only by hand were the ones missing the guard that unattended running requires, and
+the tiers that already had it were the ones whose failure mode had bitten someone. Nothing about being a
+"contract" made the difference — being burned did. Measured while ungating: endpoint 15 s, gateway 6 s, blob 5 s,
+realtime 5 s, and all four still green through the workflow's exact `npm run` invocations.
 
 ### The rule
 

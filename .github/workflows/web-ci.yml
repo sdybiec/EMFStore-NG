@@ -10,11 +10,11 @@
 # installer build (`desktop-installers`, manual dispatch). This job is the fast unit-level gate: Node + vitest
 # only, no Java, no browser download.
 #
-# Two of those E2E tiers ARE gated per-PR now, in the `browser-torture` workflow — Tier WB and Tier WC, which run
-# the transpiled engine in real Chromium against a real server. They live in their own workflow rather than here
-# because they need a JDK, two Maven-built artifacts and a Chromium download, which is a different shape of job
-# from this one; keeping them separate is what lets this stay the fast gate. The rest of `e2e/` (the SPA
-# exercises and the four live conformance-contract bindings) is still run by hand — see
+# Six of those E2E tiers ARE gated per-PR now, in the `browser-e2e` workflow: Tiers WB and WC (the transpiled
+# engine in real Chromium against a real server) and the four live conformance-contract bindings. They live in
+# their own workflow rather than here because they need a JDK, two Maven-built artifacts and a Chromium download,
+# which is a different shape of job from this one; keeping them separate is what lets this stay the fast gate.
+# The rest of `e2e/` — the SPA-through-the-UI exercises — is still run by hand; see
 # docs/design/verification-map.md.
 
 name: web-ci

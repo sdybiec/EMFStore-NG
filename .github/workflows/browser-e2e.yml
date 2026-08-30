@@ -1,0 +1,127 @@
+# The live-server browser tiers, run on every PR: the two real-browser torture tiers and the four conformance
+# contract bindings (ADR 0015 phase 2; ADR 0004 for the TCK).
+#
+# All six were gated on a person choosing to run them, and the reason on record was cost. Nobody had measured it.
+# Timed on a warm tree: WB soak 8s, WC soak 6s, endpoint contract 15s, gateway 6s, blob 5s, realtime 5s — 45
+# seconds of tiers, behind ~34s of prerequisite artifact builds (server dist 13s, J2CL engine bundle 21s from a
+# clean module). That is cheaper than several of the vitest packages `web-ci` already gates on, so what kept these
+# out was a false premise rather than a trade-off. See docs/design/verification-map.md.
+#
+# What this covers that `web-ci` cannot — it is Node + vitest over fakes:
+#
+#   * Tiers WB and WC run the *transpiled* J2CL engine in real Chromium against a real Vellum server. WB across
+#     isolated browser contexts (OPFS pending log, IndexedDB snapshot slot, Web Locks single-writer, two branches
+#     side by side); WC across separate browser *processes* — genuine OS-level concurrency, attachments, presence
+#     over real WebSockets, and contention on a non-default branch.
+#   * The four contract bindings are the **live half** of each conformance TCK. The fake half runs under vitest in
+#     `@vellum/testkit`; a contract is only worth something when both halves are held to the same list, and until
+#     now only one half was gated. The realtime binding in particular is the only place the server's named SSE
+#     events and the presence WebSocket frames are exercised as real bytes — a frame the server sends and the
+#     client never reads reached nobody until that binding existed.
+#
+# Deliberately still not here: Tier WA (`torture/wa-harness.mjs --soak`, 36s — Node-only, and its deep oracles
+# overlap what the Maven reactor already gates), the SPA-through-the-UI exercises, and the merge-parity gates.
+# Each is the same shape of work; none has been timed.
+
+name: browser-e2e
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    # Generous against the measured ~2-4 minutes: a cold Maven cache pays for dependency downloads on the first
+    # run, and a hung browser tier should fail here rather than sit until the org-wide limit.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            vellum-client-web/package-lock.json
+            vellum-client-web/e2e/package-lock.json
+            vellum-testkit-web/package-lock.json
+
+      # The two Maven artifacts every tier below consumes. The harness has a freshness guard that FAILS (not skips)
+      # when an artifact is older than the sources it was built from, so building them here is not bootstrap
+      # bookkeeping — it is what makes the run describe this commit. Tests are skipped: the reactor's own suite is
+      # the `supply-chain` workflow's job, and duplicating it here would be the slow part.
+      - name: Build the server dist
+        run: mvn -B -ntp -DskipTests -pl repository-dist -am package
+
+      - name: Build the transpiled J2CL engine bundle
+        run: mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+
+      # @vellum/client must be BUILT, not just installed: the harness and the testkit both import its dist/.
+      - name: '@vellum/client — install + build'
+        run: |
+          npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web run build
+
+      # The testkit holds the contract lists themselves. Each contract runner rebuilds it (`tsc`) before running,
+      # deliberately — a stale testkit dist carrying a shorter list is one of the ways these tiers can report a
+      # smaller green — so this step only has to supply its node_modules.
+      - name: '@vellum/testkit — install'
+        run: npm --prefix vellum-testkit-web ci
+
+      - name: 'e2e harness — install + Chromium'
+        run: |
+          npm --prefix vellum-client-web/e2e ci
+          npm --prefix vellum-client-web/e2e exec -- playwright install --with-deps chromium
+
+      # Every tier below self-skips with exit code 2 when a prerequisite is missing, which in CI is a FAILURE and
+      # deliberately so: everything they need was built above, so a skip means the build did not produce it —
+      # precisely the state a green must not describe.
+      #
+      # `if: ${{ !cancelled() }}` on each: with six tiers in one job, stopping at the first failure would hide the
+      # other five results behind one red step, and "which tiers are broken" is the question a failed run has to
+      # answer. Each step still fails the job.
+      #
+      # Every runner enforces its own anti-vacuity floor — the torture tiers on their check count (keyed on the
+      # command line, not on the parsed --soak flag), the contract bindings on the contract's own declared length
+      # against the number that ran. An unattended run has nobody to notice a shorter green.
+      - name: Tier WB — real-browser multi-actor soak
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:wb:soak
+
+      - name: Tier WC — multi-browser-process soak
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:wc:soak
+
+      - name: 'Conformance: endpoint contract (live RepositoryEndpoint, two sessions)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:endpoint-contract
+
+      - name: 'Conformance: gateway contract (catalog / ACL / history)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:gateway-contract
+
+      - name: 'Conformance: blob contract (attachment transport)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:blob-contract
+
+      - name: 'Conformance: realtime contract (live EventSource + WebSocket)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:realtime-contract
