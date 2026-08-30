@@ -14,7 +14,7 @@ Surefire never ran).
 
 | Tier | Trigger | Covers |
 |---|---|---|
-| **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | 2,504 tests / 564 classes across 18 modules. The engine, server, transport, clientkit, integration scenarios. |
+| **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | The engine, server, transport, clientkit, integration scenarios — every `src/test/java` tree in the reactor. Roughly 2,500 tests; derive the exact figure rather than quoting one (see below). |
 | **Browser unit tier** — typecheck + vitest | `web-ci` workflow, on PR + push to default | 10 npm packages: `@vellum/client`, the React/Svelte/Vue adapters, `@vellum/desktop`, `@vellum/testkit`, three example SPAs, `create-vellum-app`. |
 | **RCP resolve** — Tycho compile + split-package lint | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle *resolves and compiles*. **Not its tests** — the job passes `-DskipTests`. |
 | **SBOM + vulnerability scan** | `supply-chain` workflow | Dependency CVEs, gating on high/critical; keyless signing on release. |
@@ -148,6 +148,40 @@ Two habits this repository has been burned into, both recorded in the ledger:
   success. Derive the count two ways — per-module `Tests run:` summaries against the per-class ` -- in ` lines —
   and require them to agree. `mvn -q` suppresses both, so a quiet build can only tell you nothing failed, never
   what ran.
+- **Match on both log levels.** Surefire prints a module's summary as `[WARNING]` rather than `[INFO]` when that
+  module has skipped tests. A derivation filtering on `^\[INFO\]` silently drops those modules and disagrees with
+  itself — which is the whole value of deriving twice, and how this was caught:
+
+  ```bash
+  mvn -B verify > run.log 2>&1
+  ALL='^\[(INFO|WARNING)\] Tests run:'
+  grep -E "$ALL" run.log | grep -v -- " -- in "   # one line per module
+  grep -E "$ALL" run.log | grep -- " -- in "      # one line per class
+  grep -c '^\[INFO\] Results:' run.log            # modules running surefire, derived a third way
+  ```
+
+  Summing `Tests run:` / `Failures:` / `Errors:` / `Skipped:` over each list must give the same four numbers, and
+  the module-line count must equal the `Results:` count.
+
+  That last count is checkable against the build rather than remembered: it is the number of reactor modules that
+  have a `src/test/java` tree — every other declared module contributes no surefire run at all.
+
+  ```bash
+  grep -c '<module>' pom.xml                                             # modules declared
+  for m in $(grep -oP '(?<=<module>)[^<]+' pom.xml); do
+    [ -d "$m/src/test/java" ] || echo "$m"                               # …and those with no tests
+  done
+  ```
+
+  Declared minus that list must equal the `Results:` count. Saying "N modules" without that reconciliation is the
+  looser claim it sounds like: most of the reactor's modules are packaging, SDK aggregation or the RCP tree, and
+  they never appear in a surefire tally.
+
+> **This table deliberately no longer quotes an exact test total.** It did, and the figure was wrong within a day
+> of being written — the count moves whenever anyone adds a test, so a number here is a claim that decays with no
+> one watching. The ledger's own rule is to state a quantity once or point at what enumerates it; this points.
+> The skip count is quoted, because it is *not* a free-running number: it is the sum of the three gates above
+> (14 + 11 + 5 = 30), and a change to it means a gate moved, which is worth noticing.
 - **A guard is not in service until it has failed on purpose.** Before trusting any check added here, break the
   thing it watches and confirm it goes red. `EveryTestClassIsRunTest` exists because two checks in this repository
   had never once executed, and it needed three fixes of its own — each found only by pointing it at a known break.

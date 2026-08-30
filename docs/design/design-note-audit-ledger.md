@@ -141,6 +141,9 @@ entry it came from carries the case that produced it, which is usually the part 
   Fixes leave the next instance equally likely; a guard on the originating event does not.
 - A guard should watch the event it can see precisely, not the consequence it would have to enumerate. Encoding a
   list of every affected call site is the same rot one level up.
+- Distinguish a free-running quantity from a tripwire before writing either down. A number that moves whenever
+  anyone does ordinary work is a decaying copy — state how to derive it. A number that moves only when something
+  structural changes is worth pinning, because the pin is what reports the change.
 
 **On staleness**
 
@@ -3209,3 +3212,40 @@ real staleness. A guard that has never been run is a guess about a guess.
 Four fixes leave a repository where the fifth instance is equally likely; one guard on the originating event
 leaves a repository where it cannot be introduced quietly. The instances are the symptom, and the sweep that
 finds them is the diagnosis — but neither is the treatment.
+
+## The count I invalidated five times in one session
+
+`verification-map.md` opened with "2,504 tests / 564 classes across 18 modules". By the end of this session's work
+the true figures were 2,527 / 569 / 19 — the number had been wrong since the first commit of the day, and the
+document asserting it is the one a reader consults precisely because they do not already know the answer.
+
+This is the ledger's oldest finding, arriving from a new direction. Three audits in a row concluded that *the
+largest single defect in each note was documentation debt left by the previous change to the code it describes*.
+Here the previous change was mine, five times over, and the debt accrued in the reference table written to stop
+exactly this.
+
+### Why the fix is not "update the number"
+
+Updating it restores accuracy until the next person adds a test, which is a matter of days. A total test count is
+a **free-running quantity**: it changes for reasons nobody needs to notice, so a written copy decays continuously
+and silently, and the only signal of decay is somebody happening to re-derive it.
+
+So the table no longer quotes one. It gives the scope in words, an order of magnitude for orientation explicitly
+marked as such, and the derivation — including the `[INFO]`/`[WARNING]` trap that made my own first derivation
+disagree with itself by a thousand tests.
+
+Two numbers were deliberately *kept*, and the distinction is the point:
+
+- **The skip count (30).** Not free-running: it is exactly the three gates' sizes, 14 + 11 + 5. A change means a
+  gate moved, which is worth noticing, so a written figure there is a tripwire rather than a decaying copy.
+- **The module count**, but reconciled rather than asserted: modules declared in `pom.xml` minus those with no
+  `src/test/java` must equal the `Results:` block count. That reconciliation also corrected something I had been
+  saying loosely all session — the reactor declares 27 modules, and 19 run surefire. "19 modules" is true of the
+  tally and false of the reactor, and the map now says which.
+
+### The rule
+
+**Distinguish a free-running quantity from a tripwire before writing either down.** A number that changes whenever
+anyone does ordinary work is a decaying copy: state how to derive it. A number that changes only when something
+structural moves is worth pinning, because the pin is what tells you it moved. The same figure written for the
+wrong reason is documentation debt with a countdown on it.
