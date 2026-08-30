@@ -93,9 +93,14 @@ holding working checks. **The third was not.**
 > `JdbcTortureTest` 5/5, `TortureContentionTest` 5/5, `TortureShrinkerTest` 4/4, no skips. Bench: 2,527 run, 0
 > failures, including the three that this gate was once hiding.
 >
-> The **Postgres gate was not runnable** on that occasion — the environment has the `psql` client but no server
-> binary and nothing listening — so its 5 tests are unverified there rather than passing. Saying which is the
-> whole reason this table exists.
+> The **Postgres gate** was initially not runnable on that occasion — the environment had the `psql` client but
+> no server — and was recorded as *unverified rather than passing*, which is the whole reason this table exists.
+> Installing PostgreSQL 16 and pointing the gate at it closed that honestly: **5/5**.
+>
+> While a server was available, the trap documented above was tested rather than trusted. Supplying
+> `POSTGRES_URL` **without** `-Ppostgres-it` produces exactly what this document claims: `BUILD FAILURE`, five
+> errors, every one `No suitable driver found for jdbc:postgresql://…`. The warning is accurate to the letter —
+> which is worth confirming, because a documented failure mode nobody re-runs is a claim like any other.
 
 | Gate | Result |
 |---|---|

@@ -157,6 +157,10 @@ entry it came from carries the case that produced it, which is usually the part 
   "nothing" means documentation debt with a countdown, "these three runs" means a guard.
 - "Unverified" and "low risk" are different claims. A tier that could not be run is not a tier that passed, and
   the judgement about exposure must never be recorded in the slot reserved for the fact about coverage.
+- "Cannot be run here" is a statement about a moment, not a law. Recording it honestly is right; leaving it
+  standing when the apparatus is a few minutes away is not.
+- A documented failure mode is a test nobody runs. Prose naming an error string or a misleading symptom makes the
+  same claim an assertion does, decays the same way, and has nothing watching it.
 
 **On staleness**
 
@@ -3425,3 +3429,40 @@ stand in for the second.
 skip count was kept because three separate runs must agree about it, and the agreement is itself a check on the
 document. Before writing a number down, ask what would disagree with it — if the answer is "nothing", it is
 documentation debt with a countdown, and if the answer is "these three runs", it is a guard.
+
+## Closing the gate I had recorded as unverified
+
+The previous entry recorded the Postgres gate as **unverified rather than passing**, because the environment had
+the `psql` client and no server. That was the honest thing to write, and it was also an invitation: "cannot be
+run here" is a statement about a moment, not a law.
+
+Installing PostgreSQL 16 and pointing the gate at it took a few minutes and closed the gap for real: **5/5**. The
+third gate is now checked rather than reasoned about, and the exposure argument ("none of today's changes touch
+the JDBC store") is no longer doing any load-bearing work.
+
+One wrinkle worth keeping, because it is the kind of thing that eats an hour: `initdb` refused a data directory
+under the session scratchpad — the `postgres` user could not traverse the intermediate directories — and the
+error names permissions on the leaf, not the path. A postgres-owned directory works immediately.
+
+### Testing the documented trap instead of trusting it
+
+With a server available, something else became checkable for the first time. This map has long warned that
+supplying `POSTGRES_URL` **without** `-Ppostgres-it` enables the test class and then fails all five with
+`No suitable driver found` — the driver comes from the profile, not from a default dependency — and that the
+failure "reads like a defect in the JDBC store and is not one".
+
+Run deliberately, that is exactly what happens: `BUILD FAILURE`, `Tests run: 5, Failures: 0, Errors: 5`, every
+error `No suitable driver found for jdbc:postgresql://…`. Accurate to the letter.
+
+That is a pleasant result and a slightly uncomfortable one. The warning has been in this repository for some
+time, describing a specific observable failure, and until now nobody had re-run it. It happened to be right. The
+same paragraph could have drifted — the profile could have gained a default driver, the message could have
+changed — and the document would have kept confidently describing a symptom that no longer occurred, misleading
+precisely the reader it was written to rescue.
+
+### The rule
+
+**A documented failure mode is a test that nobody runs.** Prose describing what goes wrong — an error string, an
+exit code, a misleading symptom — makes exactly the same kind of claim as an assertion, decays exactly the same
+way, and has none of the machinery that would notice. When the apparatus to check one is briefly at hand, check
+it; the cost is minutes and the alternative is a warning that outlives the behaviour it warns about.
