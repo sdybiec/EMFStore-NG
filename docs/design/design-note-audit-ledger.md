@@ -123,6 +123,8 @@ entry it came from carries the case that produced it, which is usually the part 
   before matching, and treat a sweep's most alarming first hit as the likeliest instrument error.
 - Coverage is worth reading and not worth ratcheting. The artefact is the list of guards that execute and never
   flip, judged one at a time; the percentage invites closing branches to move a number.
+- When a guard has never fired, ask why before making it fire. The reason is a fact about the system and is
+  usually worth more than the test it leads to.
 **On oracles and tests**
 
 - A double is only evidence about a client if it was built from the protocol, not from the client.
@@ -172,6 +174,8 @@ entry it came from carries the case that produced it, which is usually the part 
   listener in.
 - Coverage a pattern cannot see is still coverage. `orElseThrow()` asserts presence and names no assertion;
   never write a test purely to clear a false positive, which turns a noisy sweep into a lying one.
+- A test that agrees with a second mechanism is not testing the first. Where two independent pieces of code
+  reach the same state, only removing the subject and watching the test fail can tell them apart.
 **On staleness and drift**
 
 - When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
@@ -3863,3 +3867,67 @@ closing branches to move a number. Run it as an audit, record the invocation, an
 **Scope a measurement by where a defect would be expensive.** 1,398 unflipped branches is not a work queue. Rank
 them by the package whose invariants the project actually depends on — here, the merge algebra's invertibility —
 and read that one; error paths in a renderer are not the same finding as an unexercised guard in a normalizer.
+
+## Turning the instrument on today's own work, and writing a vacuous test in the process
+
+The coverage audit had been pointed at the merge algebra generally. Pointed instead at the four production files
+this session changed, it found their new code exercised — and, in `Merger`, three lines beside it that had never
+executed at all: the body of `closeRejectionUnderRequires`.
+
+That is spec §8.4: *a rejected operation drags with it any local operation that requires it*. The `while (changed)`
+loop around it runs on every merge; the `rejected.add(op)` inside it had never once fired in 2,538 tests. The
+`requires` relation is well covered at the strategy level, and rejection is covered by every merge test — the
+closure between them was not.
+
+### The first test I wrote for it proved nothing
+
+Local `add(tag)` then `remove(tag)`; incoming `remove(tag)`. Add-vs-remove is HARD so the add is rejected;
+remove-vs-remove is NONE so the local remove sits in no decision and can only leave through the closure. The
+merged package came out empty, the test was green, and it was worthless: deleting the `closeRejectionUnderRequires`
+call left it green too.
+
+Phase 2's normalizer was producing the same answer by a different route. Once the incoming remove has applied, the
+tag is gone, so the local remove is a no-op remove of an absent value — which `MergeRerecord` drops, and which
+`MergeRerecordTest` already covers under "a double remove drops the redundant local remove". Two mechanisms, one
+outcome, and an assertion that could not tell them apart.
+
+Only the falsification caught this. The test looked exactly like the four beside it.
+
+### Why the closure had never fired
+
+Asking *why* rather than patching turned up something better than a test. `requires` has two rules, and both are
+obstructed:
+
+- **The create rule cannot reach the closure at all.** "Any operation referring to an element requires that
+  element's create" — but a create conflicts with *nothing* in the severity tables. Not a concurrent create of the
+  same id, not a delete of it, not an edit of it: measured, all `NONE`. An operation that never conflicts is never
+  in a decision and so is never the rejected side, so no rejected operation is ever a create.
+- **The add rule is normally masked**, in exactly the way the vacuous test demonstrated: rejecting the add leaves
+  the removed value absent, and the normalizer drops the dependent remove anyway.
+
+So the closure is not dead — but the only path to observing it is narrow, and nothing had gone down it.
+
+### The fixture where the mask does not apply
+
+If the removed value was already in the base, it survives the incoming change and the dependent remove stays
+well-formed, so the normalizer keeps it and only the closure decides. Base holds `u`; local adds `{t, u}` then
+removes `u`; incoming removes `t`. The add overlaps the incoming remove and is rejected; the local remove overlaps
+the add and is dragged out with it, so `u` survives. Without the closure the remove survives alone and strips `u`.
+Green with the closure, red without — the third line of that method now executes, and `Merger` goes 97→98 of 102
+branches with no never-executed lines left.
+
+Worth recording alongside it: the relation is a structural over-approximation. `u` was in the base, so the local
+remove of `u` did not really depend on the rejected add — they merely share a value. The closure rejects it
+anyway. That is conservative rather than wrong, and it is now pinned either way, which is the point: whatever one
+thinks of the rule, it should not change by accident.
+
+### The rules
+
+**A test that agrees with a second mechanism is not testing the first.** Where two independent pieces of code
+drive the system to the same state, an assertion on that state cannot say which one did it — and the one you meant
+to test can be deleted with the test still green. The only reliable detector is removing the subject and watching
+the test fail; nothing about how the test reads will tell you.
+
+**When a guard has never fired, ask why before making it fire.** The reason is a fact about the system, and it is
+usually worth more than the test. Here it was that creates conflict with nothing — which no test asserts, which
+makes half of a spec rule unreachable, and which no amount of adding coverage would have surfaced.
