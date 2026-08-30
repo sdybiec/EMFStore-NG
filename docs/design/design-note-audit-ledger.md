@@ -165,6 +165,10 @@ entry it came from carries the case that produced it, which is usually the part 
   by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
 - A test of an ordering property needs a fixture where order changes the answer. Ask what arrangement lets the
   wrong implementation produce the right result, and make sure that is not the one being tested.
+- Count the copies before believing the coverage. Where logic exists in more than one place, establish how many by
+  searching, not by recall; the uncounted copy is the untested one.
+- A deep oracle earns its cost on faults with no local symptom. An integrity check sees a broken end state; an
+  algebraic one (does the history still invert to genesis?) sees a wrong operation that left a plausible state.
 
 **On staleness**
 
@@ -3517,3 +3521,53 @@ side by side, and symmetry is where a gap in one and a weakness in the other hid
 **When a test guards an ordering property, the fixture must be one where order changes the answer.** Ask what
 arrangement makes the wrong implementation produce the right result, then make sure that is not the arrangement
 being tested — an ordering test over independent elements is a green with no content.
+
+## The third copy, and the oracle that caught it
+
+The previous entry's rule — *symmetric code propagates weaknesses; the second implementation is written from the
+first and its test from the first's test* — has an obvious next question, and it is uncomfortable that it took
+writing the rule down to ask it. **There were three copies of the descending-removal logic, not two.** Besides the
+client delete scrub and the merge-time scrub, the WA harness's own well-behaved delete scrubs feature-map entries
+in JavaScript, with the same loop, the same comment, and no falsification.
+
+Flipping it to ascending: the torture tier goes red. One seed in the plain run, three in the soak:
+
+```
+FAIL  adversarial seed=3  (reverse-cancellation: reversing the accepted history did not restore genesis)
+```
+
+### Not the oracle I expected
+
+The prediction would have been the server's referential-integrity validation — a mis-indexed scrub leaves a
+dangling entry, and this harness's server rejects packages that dangle. That is not what fired. **Reverse
+cancellation** did: removing at the wrong index yields an accepted history that no longer inverts back to genesis.
+
+The distinction matters because it is evidence about the oracle layers rather than about the bug. A wrong index
+does not always leave a dangling edge — remove the wrong entry from a feature map and you may scrub a *surviving*
+entry while leaving the dangling one, which is a data-loss defect with no referential symptom at all. The
+integrity check cannot see that. The algebraic one can, because it compares the whole state to genesis rather than
+checking a property of the end state. Deep oracles earn their cost on exactly the faults that have no local
+symptom.
+
+### The widening is what made this visible
+
+Worth stating as a causal chain rather than a coincidence. Before today's generator widening, this harness emitted
+**zero** feature-map operations — verified against the parent commit, not remembered. So the JS scrub never ran,
+reverse-cancellation never saw a feature-map operation, and an ascending loop here would have been invisible to
+every tier in the repository. The coverage work from this morning is what turned the afternoon's falsification
+into a measurement instead of an opinion.
+
+### And a reminder of how easy a false result is
+
+The first attempt at this falsification reported `exit=1` for both runs and I nearly recorded it as a pass. It
+was the freshness guard: the *earlier* falsification of the Java client scrub had edited and restored
+`ApiChangeRecorder.java`, leaving identical content with a newer mtime, so WA refused to start. Exit 1 without
+reading the reason would have been a confirmation of exactly the thing I was hoping to see — the most dangerous
+shape a result can have. Rebuilding the bundle first produced the real answer.
+
+### The rule
+
+**Count the copies before believing the coverage.** When a piece of logic exists in more than one place, the
+question is not whether each is correct but whether each is *demonstrated* — and the count is a fact to establish
+by searching, not a number to recall. Two of these three had tests; only after asking "how many are there?" did
+the third appear.
