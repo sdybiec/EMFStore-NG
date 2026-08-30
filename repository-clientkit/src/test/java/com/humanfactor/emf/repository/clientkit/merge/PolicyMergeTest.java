@@ -5,27 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
-import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
-import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
-import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.FeatureJoins;
 import com.humanfactor.emf.repository.merge.InMemoryMergeAuditLog;
-import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.merge.JoinMergePolicy;
 import com.humanfactor.emf.repository.merge.JoinSemilattice;
 import com.humanfactor.emf.repository.merge.JoinSemilattices;
 import com.humanfactor.emf.repository.merge.MergeAuditEvent;
 import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.model.ModelElementId;
-import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.VersionId;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +25,7 @@ class PolicyMergeTest {
 
     @Test
     void askDefersAndRecordsNothing() {
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(MergeOps.decision("a", "b")), List.of());
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
 
@@ -48,7 +40,7 @@ class PolicyMergeTest {
 
     @Test
     void keepMineResolvesAcceptLocalOnEveryDecisionAndRecordsIt() {
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(
                 List.of(MergeOps.decision("localA", "theirA"), MergeOps.decision("localB", "theirB")), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v9"));
@@ -83,7 +75,7 @@ class PolicyMergeTest {
                 List.of(new AttributeOperation(book, "rank", 2, 9))); // max(5, 9) == 9 == incoming
         Decision plain = MergeOps.decision("mineX", "theirX");        // Leaf ops — not joinable → policy side (local)
 
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(register, plain), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v9"));
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
@@ -110,7 +102,7 @@ class PolicyMergeTest {
                 List.of(new AttributeOperation(book, "rank", 2, "nine")));
         JoinSemilattice<Object> naturalMax = (a, b) -> ((Comparable<Object>) a).compareTo(b) >= 0 ? a : b;
 
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(incompatible), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v2"));
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
@@ -128,7 +120,7 @@ class PolicyMergeTest {
 
     @Test
     void keepTheirsResolvesAcceptIncoming() {
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(MergeOps.decision("mine", "theirs")), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v2"));
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
@@ -142,7 +134,7 @@ class PolicyMergeTest {
 
     @Test
     void lastWriteWinsKeepsTheLocalSide() {
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(MergeOps.decision("mine", "theirs")), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v2"));
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
@@ -155,7 +147,7 @@ class PolicyMergeTest {
 
     @Test
     void aResolveThatComesBackConflictedIsRecordedAsAbortedConflict() {
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(MergeOps.decision("mine", "theirs")), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.CONFLICT, VersionId.of("head"));
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
@@ -173,7 +165,7 @@ class PolicyMergeTest {
 
     @Test
     void withNoDecisionsTheEventRecordsAnEmptyConflictList() {
-        RecordingGateway gateway = new RecordingGateway();
+        RecordingSyncGateway gateway = new RecordingSyncGateway();
         gateway.inbox = new ConflictInbox(List.of(), List.of());
         gateway.resolveResult = new UpdateResult(UpdateResult.Status.UPDATED, VersionId.of("v3"));
         InMemoryMergeAuditLog audit = new InMemoryMergeAuditLog();
@@ -183,52 +175,5 @@ class PolicyMergeTest {
         assertTrue(result.isResolved());
         assertEquals("updated", audit.events().get(0).outcome());
         assertTrue(audit.events().get(0).conflicts().isEmpty());
-    }
-
-    /** A {@link SyncGateway} that records the per-decision choices its {@code resolveWith} prompt made. */
-    private static final class RecordingGateway implements SyncGateway {
-        ConflictInbox inbox = new ConflictInbox(List.of(), List.of());
-        UpdateResult resolveResult = new UpdateResult(UpdateResult.Status.MERGED, VersionId.of("v0"));
-        boolean resolved;
-        final List<MergeChoice> choices = new ArrayList<>();
-
-        @Override
-        public ConflictInbox conflicts() {
-            return inbox;
-        }
-
-        @Override
-        public UpdateResult resolveWith(InteractiveMergePolicy.MergeChoicePrompt prompt) {
-            resolved = true;
-            for (Decision decision : inbox.decisions()) {
-                choices.add(prompt.choose(decision));
-            }
-            return resolveResult;
-        }
-
-        @Override
-        public List<AbstractOperation> pendingCanonized() {
-            return List.of();
-        }
-
-        @Override
-        public CommitResult commit(LogMessage log) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public UpdatePreview previewUpdate() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public UpdateResult update() {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public SyncResult sync(LogMessage log) {
-            throw new UnsupportedOperationException();
-        }
     }
 }

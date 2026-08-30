@@ -115,6 +115,8 @@ entry it came from carries the case that produced it, which is usually the part 
 - When a tier opts out of shared scaffolding, enumerate what else that scaffolding was doing. The reason for
   opting out is usually sound; what gets dropped alongside it is unrelated to that reason.
 
+- A line-oriented reading of a statement-oriented language fails toward false findings. Join wrapped lines
+  before matching, and treat a sweep's most alarming first hit as the likeliest instrument error.
 **On oracles and tests**
 
 - A double is only evidence about a client if it was built from the protocol, not from the client.
@@ -159,6 +161,11 @@ entry it came from carries the case that produced it, which is usually the part 
 - A fixture built for clarity selects which branches exist. Distinct names and uniform kinds make a test
   readable and make the collision and mixture guards unreachable. For each guard, ask what the fixture would
   need to contain for it to matter.
+- Two tested ends do not test the wire. A reporter and a recorder can each be covered while the line
+  connecting them is exercised by nothing — look wherever a class builds a collaborator and passes its own
+  listener in.
+- Coverage a pattern cannot see is still coverage. `orElseThrow()` asserts presence and names no assertion;
+  never write a test purely to clear a false positive, which turns a noisy sweep into a lying one.
 **On staleness and drift**
 
 - When a capability is added to a data model, the code whose contract is "all of X" does not learn about it.
@@ -3690,3 +3697,92 @@ for the guard to matter, and check whether it contains it.
 sloppiness; it was a precise justification that nobody re-read against the tree once the suites it described had
 been carved into another module. When code moves between modules, the declarations that served it do not follow —
 and their comments make them look intentional to the next reader.
+
+## Spending the empty-assertion rule across the whole test surface
+
+The rule from the previous entry — *an `isEmpty()` assertion is evidence about a path, not about the value* —
+is greppable, and the entry that produced it was one instance. So: applied to all 600 Java test files, looking
+for accessors that are asserted **empty** somewhere and **never** asserted non-empty anywhere.
+
+### The instrument was wrong on its first reading
+
+The first pass worked line by line: find the empty-form assertions, then scan assertion lines for the same
+accessor in any other shape. It reported five accessors, the most alarming being `allowedOrigins()` — the CORS
+allowlist, apparently never asserted to contain anything.
+
+It is asserted, two lines above the empty case. The assertion spans two lines:
+
+```java
+assertEquals(List.of("https://app.example", "https://studio.example"),
+        config.tuning().allowedOrigins());
+```
+
+The accessor sits on a continuation line, which carries no `assert…(`, so the filter that looked for assertion
+lines never considered it. A line-oriented reading of a language whose statements are not lines will always have
+this hole, and it fails in the direction that manufactures findings. Re-derived over `;`-terminated statements
+instead: four candidates, and `allowedOrigins()` correctly disappears.
+
+### One real finding out of four
+
+Three of the four survivors are artefacts of the same narrowness — the present case is exercised by
+`orElseThrow()` rather than by an assertion, so no `assert` statement names it, which is coverage my pattern
+cannot see. `WorkspaceAdmin.conflictPolicy()` is the thinnest kind of false positive: a one-line
+`Optional.ofNullable(field)` getter whose identically-shaped twin `connectivity()` *is* asserted present two lines
+above it in the same test. No test was written for it; manufacturing one to clear a report is how a sweep starts
+lying.
+
+The fourth was real, and was the rule's own shape almost exactly:
+
+```java
+@Test
+void misfireListenerFiresAndClears() {
+    ConflictPolicyManager m = manager(new InMemoryKeyValueStore(), new InMemoryKeyValueStore());
+    int[] fired = {0};
+    AutoCloseable handle = m.addMisfireListener(() -> fired[0]++);
+    m.clearJoinMisfires(); // notifies observers
+    assertTrue(fired[0] >= 1);
+    assertTrue(m.joinMisfires().isEmpty());
+}
+```
+
+Nothing ever records a misfire. The clear runs against an empty log, so the final assertion holds for a
+`clearJoinMisfires()` that does nothing at all — confirmed by deleting the `joinMisfires.clear()` call, which
+leaves this test green. The subscription handle is assigned and never closed, so unsubscribe is untested too.
+
+What made it worth fixing is what sits on either side. `PolicyMergeTest` proves a mis-declared join reaches a
+misfire sink; `JoinMisfireLogTest` proves the log aggregates by feature. Both ends tested, and the wire between
+them — the listener `ConflictPolicyManager` installs when it builds a `PolicyMerge` — driven by nothing. The RCP's
+`JoinDiagnosticsAutoReveal` raises the diagnostics view on the **empty→non-empty transition** of exactly that log,
+which is the one transition no test produced.
+
+Replaced with two tests that drive a real misfire through `resolve(...)`: one asserting it lands in
+`joinMisfires()` and notifies observers, one asserting the clear forgets a misfire that was actually there and
+that a closed listener stops hearing about it. Three links falsified independently — drop the `record` call, drop
+the listener from the `PolicyMerge` construction, drop the observer notification — each failing a different
+assertion. The `RecordingGateway` fake needed for this was private to `PolicyMergeTest`; extracted to a shared
+`RecordingSyncGateway` beside the existing `MergeOps` helper rather than copied, since two copies of a fake drift
+from the interface independently.
+
+### What was not turned into a guard
+
+One finding in forty-one, with three false positives in four survivors, is not a guard. Wired into the build it
+would fail on `orElseThrow` coverage it cannot see and on trivial getters, and the standard response to a noisy
+guard is to widen its exclusion list until it reports nothing. The sweep is a periodic audit, and this entry is
+the record of running it.
+
+### The rules
+
+**A line-oriented reading of a statement-oriented language fails toward false findings.** Assertions, calls and
+declarations wrap; a filter keyed on the line containing `assert(` silently discards every continuation line.
+Where a sweep's unit of meaning is a statement, join the lines before matching — and treat a first run's most
+alarming hit as the likeliest place the instrument is wrong.
+
+**Coverage the pattern cannot see is still coverage.** `orElseThrow()` asserts presence as firmly as
+`assertTrue(...isPresent())` and names no assertion; a sweep keyed on assertion syntax reads it as a gap. Check
+what the code around a reported gap actually does before believing the report — and never write a test purely to
+clear a false positive, which converts a noisy sweep into a lying one.
+
+**Two tested ends do not test the wire.** A component that reports and a component that records can each be
+thoroughly covered while the line connecting them is exercised by nothing. Look for it wherever a class builds a
+collaborator and passes its own listener in: that argument is the untested part, and its symptom is a diagnostic
+surface that stays empty in production.
