@@ -148,6 +148,11 @@ entry it came from carries the case that produced it, which is usually the part 
   opting out is usually sound; what gets dropped alongside it is unrelated to that reason.
 - Running sibling checks together is itself an oracle: several tiers over one tree should agree about it, and the
   one that disagrees is either finding something or missing something.
+- A derivation is an instrument, and reads zero when pointed at the wrong thing. An empty count is not evidence
+  of absence until the extraction is known to work on output of that shape — a different runner, or a different
+  log level, is a different shape.
+- Do not append `; echo "EXIT=$?"` to a command whose exit code matters: the shell then reports the echo's status,
+  which is always 0. Let the command's own code propagate.
 
 **On staleness**
 
@@ -3308,3 +3313,69 @@ opting out is usually specific and sound; the things silently dropped alongside 
 **Running sibling checks together is itself an oracle.** Four tiers over one tree should agree about that tree.
 The one that disagrees is either finding something or missing something, and both are worth knowing — a signal
 unavailable to any of them run alone.
+
+## Completing the surface, and a derivation that reported zero
+
+With the contract bindings run, one tier remained unexercised against today's production changes: the **RCP
+workbench tests**. It is the tier that matters most for exactly that reason — it depends on `repository-core` and
+`repository-client`, both of which had changed, and **no CI job runs it**, so a regression there reaches the
+default branch with every automated check green.
+
+### The jar-freshness guard, doing precisely its job
+
+The first attempt failed at `validate`:
+
+> `repository-core is newer in the working tree than the jar installed in the local repository, or was never
+> installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the installed
+> copy and pass. Run: mvn -B install -DskipTests`
+
+That message is the standard this repository should hold guards to: it says what is stale, *why it matters*
+(Tycho resolves from the local repository, not the reactor), what the consequence would have been — **"and
+pass"** — and the exact command. Without it the RCP tier would have tested yesterday's `Merger` and reported 76
+green, which is a worse outcome than any failure. Fourth freshness guard to fire correctly today.
+
+### Then the derivation said zero
+
+After installing, the tier ran: `BUILD SUCCESS`. Deriving the tally two ways, as this document requires, gave
+**0 tests from 0 module lines and 0 class lines** — and a green build that ran no tests is the canonical false
+green the two-way derivation exists to catch.
+
+It had run 76. The recipe was wrong. Plain Surefire prefixes its output with Maven's `[INFO]`/`[WARNING]`;
+**tycho-surefire forks an OSGi runner whose output carries no prefix at all**, so a pattern anchored to
+`^\[INFO\]` matches nothing in an RCP log. Re-derived without the anchor: 76 tests over 39 classes, both
+derivations agreeing, 0 failures, across 3 test bundles — matching the figure this map has always stated.
+
+This is the same mistake as the `[INFO]`-versus-`[WARNING]` one earlier in the day, one level further out. That
+one was a second log *level*; this is a second *runner*. Both times the pattern encoded an assumption about
+output format that was true of the tier it was written against and silently false elsewhere, and both times the
+symptom was an undercount that looked like a fact. The recipe in the verification map now carries the unanchored
+alternative with a note that it is load-bearing, because it reads like sloppiness and is not.
+
+### The measurement I nearly took from the wrong instrument
+
+Worth recording separately: the background-task notification for both RCP runs reported *"exit code 0"*, and the
+first of those runs had `BUILD FAILURE` in its log. The command ended with `; echo "EXIT=$?"`, so the shell's
+exit status — the `echo`'s — was always 0. The habit of appending an echo to surface the code is what destroyed
+it. The verdict was read from the log, as the rules here require, so nothing was reported wrongly; but the
+instrument was lying and only the redundancy caught it. Dropping the trailing `echo` restores the real code.
+
+### The surface, complete
+
+| Tier | Result |
+| --- | --- |
+| RCP workbench | 76 / 39 classes / 3 bundles, 0 failures |
+| Contract bindings | 80 (33 + 27 + 9 + 11) |
+| Live browser E2E | run-live-loop 19 · five run-spa-* 20 · adapters 16 · tags 7 |
+| Browser torture | WA 19 + 59 soak · WB 34 + 43 soak · WC 5 |
+| Merge parity | 5 runners, 19/19 fixtures each |
+| Web unit tier | 726 across 10 packages |
+| Typechecks | 6/6 clean |
+| Starter templates | 12/12 |
+| Maven reactor | 2,527 / 0 failures / 30 skipped, 19 modules · 569 classes |
+
+### The rule
+
+**A derivation is an instrument, and an instrument reads zero when it is pointed at the wrong thing.** A count
+that comes back empty is not evidence of absence until the extraction has been shown to work on output of that
+shape. The two-way derivation caught this only because zero was implausible; a pattern that undercounted by ten
+would have passed both ways and been recorded.

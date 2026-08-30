@@ -64,12 +64,14 @@ assertion was falsified by removing its operation and confirming the correspondi
 goes red. See
 [the audit ledger](design-note-audit-ledger.md#the-oracle-that-compared-the-rendering-not-the-model).
 
-Tier WA is a different substrate — Node, in-memory stores, no browser and no wire — but it had the same gap, and
-worse consequences, because it is where the deep oracles live. Its generator emitted four families of six.
+Tier WA is a different substrate — Node, in-memory stores, no browser and no wire — but it had the same gap with
+worse consequences, because it is where the deep oracles live: its generator emitted four families of six, so
+serial replay, reverse-cancellation, INV-1, the algebra axiom and detector self-agreement were all being proved
+over two thirds of the operation set while claiming no such qualifier.
 
-Tier WA asserts this about itself: its deep oracles (serial replay, reverse-cancellation, INV-1, the algebra
-axiom, detector self-agreement) are all statements about the operations a seeded run actually committed, so the
-suite additionally checks **which families those were** and prints the distribution. Coverage is asserted across
+WA now asserts that about itself. Each of those oracles is a statement about the operations a seeded run actually
+committed, so the suite additionally checks **which families those were** and prints the distribution. Coverage is
+asserted across
 the suite rather than per scenario — two of the nineteen fixed seeds legitimately do not reach every family, and
 tuning the generator until they did would fit the workload to the seed list. Each scenario line names any family
 it missed, so a silently narrowing generator cannot pass as a full-coverage run.
@@ -154,11 +156,17 @@ Two habits this repository has been burned into, both recorded in the ledger:
 
   ```bash
   mvn -B verify > run.log 2>&1
-  ALL='^\[(INFO|WARNING)\] Tests run:'
+  ALL='(^|\[INFO\] |\[WARNING\] )Tests run:'
   grep -E "$ALL" run.log | grep -v -- " -- in "   # one line per module
   grep -E "$ALL" run.log | grep -- " -- in "      # one line per class
   grep -c '^\[INFO\] Results:' run.log            # modules running surefire, derived a third way
   ```
+
+  **The unanchored alternative in that pattern is load-bearing, not sloppiness.** Plain Surefire prefixes its
+  output with Maven's `[INFO]`/`[WARNING]`; **tycho-surefire forks an OSGi runner whose output has no prefix at
+  all**. A pattern anchored to `^\[INFO\]` finds zero lines in an RCP run and reports "BUILD SUCCESS, 0 tests" —
+  which is the exact false green the two-way derivation exists to prevent, arriving through the derivation itself.
+  Measured on a real run: anchored, 0 tests; unanchored, 76 across 39 classes.
 
   Summing `Tests run:` / `Failures:` / `Errors:` / `Skipped:` over each list must give the same four numbers, and
   the module-line count must equal the `Results:` count.
