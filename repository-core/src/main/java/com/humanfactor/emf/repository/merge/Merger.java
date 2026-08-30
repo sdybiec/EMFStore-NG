@@ -5,12 +5,16 @@ import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Severity;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 
 import java.time.Instant;
@@ -190,11 +194,18 @@ public final class Merger {
     }
 
     /**
-     * Removes every reference value that names an element no longer present in {@code workspace}, applying each removal
-     * and returning the removal operations so the commit carries the same scrub. Single- and multi-valued references
+     * Removes every edge that names an element no longer present in {@code workspace}, applying each removal and
+     * returning the removal operations so the commit carries the same scrub. Single- and multi-valued references
      * alike are stored as ordered id lists, so one uniform positional remove ({@link MultiReferenceOperation}) cleans
-     * both; duplicate dangling values are removed one at a time. Removing a reference never deletes an element, so a
+     * both; duplicate dangling values are removed one at a time. Removing an edge never deletes an element, so a
      * single pass over the present elements reaches a fixpoint.
+     *
+     * <p><b>"Every edge" is four structures, not one.</b> This walked {@code allReferences()} only, so a
+     * delete-vs-reference merge left a feature-map entry or a keyed-map entry pointing at the element the merge had
+     * just deleted — and reported {@code isMerged() == true} while doing it. The merged workspace was
+     * referentially inconsistent and {@code mergedPending} carried no scrub for the edge, so the re-commit did not
+     * repair it either. This is the merge-time twin of the same omission in the client's delete scrub and in the
+     * integrity constraint that was supposed to catch both.
      */
     private static List<AbstractOperation> scrubDanglingReferences(Project workspace) {
         Set<ModelElementId> present = idSet(workspace);
@@ -210,8 +221,50 @@ public final class Merger {
                     scrubs.add(scrub);
                 }
             }
+            scrubDanglingFeatureMapEntries(workspace, element, id, present, scrubs);
+            scrubDanglingMapEntries(workspace, element, id, present, scrubs);
         }
         return scrubs;
+    }
+
+    /**
+     * Feature-map entries whose value references an absent element. Removed highest index first: a
+     * {@link FeatureMapOperation} records the index it removed at, and taking a lower index first would shift every
+     * entry after it, invalidating the indices the later operations carry.
+     */
+    private static void scrubDanglingFeatureMapEntries(Project workspace, ModelElement element, ModelElementId id,
+                                                       Set<ModelElementId> present, List<AbstractOperation> scrubs) {
+        for (String feature : new ArrayList<>(element.allFeatureMaps().keySet())) {
+            List<FeatureMapEntry> entries = element.featureMap(feature);
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                FeatureMapEntry entry = entries.get(i);
+                if (entry.isReference() && !present.contains(entry.value().reference())) {
+                    AbstractOperation scrub = new FeatureMapOperation(id, feature, false, i, entry);
+                    scrub.apply(workspace);
+                    scrubs.add(scrub);
+                }
+            }
+        }
+    }
+
+    /**
+     * Keyed-map entries whose value <i>or key</i> references an absent element — this model permits
+     * {@code ModelElementId} keys, so the key is an edge too, and it is the one that does not look like one.
+     */
+    private static void scrubDanglingMapEntries(Project workspace, ModelElement element, ModelElementId id,
+                                                Set<ModelElementId> present, List<AbstractOperation> scrubs) {
+        for (String feature : new ArrayList<>(element.allMaps().keySet())) {
+            for (Map.Entry<Object, MapValue> e : new ArrayList<>(element.mapValues(feature).entrySet())) {
+                MapValue value = e.getValue();
+                boolean danglingKey = e.getKey() instanceof ModelElementId k && !present.contains(k);
+                boolean danglingValue = value != null && value.isReference() && !present.contains(value.reference());
+                if (danglingKey || danglingValue) {
+                    AbstractOperation scrub = new MapOperation(id, feature, e.getKey(), value, null);
+                    scrub.apply(workspace);
+                    scrubs.add(scrub);
+                }
+            }
+        }
     }
 
     /** The index of the first value not in {@code present}, or {@code -1} if every value resolves. */

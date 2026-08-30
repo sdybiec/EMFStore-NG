@@ -259,7 +259,7 @@ function genIntent(rng, spec, counters) {
     if (roll < 0.72) return { kind: "count", element, value: Math.floor(rng() * 1000) };
     if (roll < 0.85) return { kind: "link", element, target: pick(rng, ids) };
     if (roll < 0.93) return { kind: "tag", element, value: `g${counters.tag++}` };
-    return { kind: "content", element, value: `c${counters.content++}` };
+    return { kind: "content", element, target: pick(rng, victimIds(spec)) };
   }
   const roll = rng();
   if (roll < 0.3) return { kind: "title", element, value: `t${counters.title++}` };
@@ -315,14 +315,23 @@ function realize(host, intent, faultMode) {
     // convergence, and mixing the two would make whichever failed impossible to attribute. Datatype entries keep
     // this widening about the family; the ref-valued interaction is a separate question, recorded in the ledger.
     const content = el.featureMaps?.content ?? [];
+    if (intent.target) {
+      if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
+      return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "held", entryValue: { ref: intent.target } }];
+    }
     return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "note", entryValue: { dat: { k: "s", v: intent.value } } }];
   }
   if (intent.kind === "deleteVictim") {
     const victim = project.elements.find((e) => e.id === intent.target);
     if (!victim) return []; // already gone locally
-    // A well-behaved delete (EcoreUtil.delete / ApiChangeRecorder.delete): scrub every inbound reference the actor can
+    // A well-behaved delete (EcoreUtil.delete / ApiChangeRecorder.delete): scrub every inbound edge the actor can
     // see, then remove the element — so the committed change package is dangling-free. The concurrent cases
     // (delete-vs-reference where another actor added the edge, and double-delete) are the Merger's job.
+    //
+    // "Every inbound edge" includes feature-map entries, which the Java scrub omitted until it was fixed; this
+    // models the fixed client. Keyed maps are not scrubbed here only because this generator never produces one —
+    // a scrub for an edge kind nothing creates would be unfalsifiable code, and the oracle above covers the case
+    // regardless, so a future generator that does produce them fails loudly rather than passing silently.
     const ops = [];
     for (const src of project.elements) {
       if (src.id === victim.id) continue;
@@ -334,6 +343,18 @@ function realize(host, intent, faultMode) {
           while ((idx = (src.references[feature] ?? targets).indexOf(victim.id)) >= 0 && !ops.some((o) => o.element === src.id && o.feature === feature && o.index === idx)) {
             ops.push({ op: "multiRef", element: src.id, feature, bidirectional: false, opposite: null, isAdd: false, index: idx, values: [victim.id], unique: true });
             break; // one occurrence (references are unique)
+          }
+        }
+      }
+    }
+    for (const src of project.elements) {
+      if (src.id === victim.id) continue;
+      for (const [feature, entries] of Object.entries(src.featureMaps ?? {})) {
+        // Descending: a featureMap remove records its index, and removing a lower one first shifts the rest.
+        for (let i = (entries ?? []).length - 1; i >= 0; i--) {
+          const entry = entries[i];
+          if (entry?.value?.ref === victim.id) {
+            ops.push({ op: "featureMap", element: src.id, feature, isAdd: false, index: i, entryFeature: entry.feature, entryValue: entry.value });
           }
         }
       }
@@ -383,11 +404,35 @@ function normalizeProject(project) {
 }
 const converged = (a, b) => normalizeProject(a) === normalizeProject(b);
 
+/**
+ * Dangling-edge detection over **every** structure that can hold an element id, mirroring the Java
+ * `ReferentialIntegrityConstraint`.
+ *
+ * <p>This checked `references` alone, exactly as its Java counterpart did, and for the same reason: both were
+ * written when references were the only edge kind and neither learned about feature maps or keyed maps. The
+ * harness's simulated server validates commits with this function, so the simulation was *also* accepting change
+ * packages that dangle — the one place a stricter-than-production server would have caught the production defect,
+ * had it not shared the blind spot.
+ *
+ * <p>A keyed map's **key** is an edge too: the model permits element-valued keys.
+ */
 function referentialIntegrity(project) {
   const present = new Set(project.elements.map((e) => e.id));
+  const absent = (id) => id !== undefined && id !== null && !present.has(id);
   for (const el of project.elements) {
     for (const targets of Object.values(el.references ?? {})) {
-      for (const t of targets) if (!present.has(t)) return `${el.id} references absent ${t}`;
+      for (const t of targets) if (absent(t)) return `${el.id} references absent ${t}`;
+    }
+    for (const [feature, entries] of Object.entries(el.featureMaps ?? {})) {
+      for (const entry of entries ?? []) {
+        if (absent(entry?.value?.ref)) return `${el.id}.${feature} feature-map entry references absent ${entry.value.ref}`;
+      }
+    }
+    for (const [feature, entries] of Object.entries(el.maps ?? {})) {
+      for (const entry of entries ?? []) {
+        if (absent(entry?.value?.ref)) return `${el.id}.${feature} map value references absent ${entry.value.ref}`;
+        if (absent(entry?.key?.ref)) return `${el.id}.${feature} map key references absent ${entry.key.ref}`;
+      }
     }
   }
   return null;

@@ -126,6 +126,12 @@ entry it came from carries the case that produced it, which is usually the part 
   Grep for the contracts that say *every*, not for the feature just added.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
+- A rule derived from a finding should be spent immediately, while the finding is still concrete. The sweep that
+  found the worst instance of this session's defect cost one grep, and had never been run because nobody had yet
+  phrased the property as something greppable.
+- A stricter-than-production simulation is only stricter along the axes someone thought of. The torture harness's
+  validating server was the one component positioned to catch this defect years early, and it inherited the
+  identical blind spot from the same mental model.
 
 **On staleness**
 
@@ -3006,3 +3012,82 @@ that say *every*, not for the feature you just added.
 
 **Running a guard's file is not running the guard.** A module with no top-level invocation exits 0 having done
 nothing, which is indistinguishable from a pass.
+
+## Applying the rule immediately, and finding the third instance
+
+The previous entry ended with a rule: *when a capability is added to a data model, the code whose contract is
+"all of X" does not learn about it — grep for the contracts that say **every**.* Applying it to this repository
+took one command and found a third instance of the same omission, in the worst place of the three.
+
+`Merger.scrubDanglingReferences` is Phase 2b of the merge: after a rebase, it removes edges naming an element the
+incoming span deleted, so the merged workspace is consistent **and** so `mergedPending` carries the same scrub and
+the re-commit is server-valid. Its javadoc: *"Removes every reference value that names an element no longer
+present."* It walked `allReferences()`.
+
+Measured, delete-vs-edge for each kind:
+
+```
+multiRef (known good)  merged=true  author present=false  dangling after merge=0
+featureMap ref         merged=true  author present=false  dangling after merge=1
+map value ref          merged=true  author present=false  dangling after merge=1
+map key                merged=true  author present=false  dangling after merge=1
+```
+
+`merged=true` is the part worth pausing on. This is not a merge that fails, or conflicts, or aborts. It is a
+**successful** merge that returns a referentially inconsistent workspace and a pending list that will not repair
+it — the client then commits that package, and the real server does not validate, so the inconsistency is
+durable and replicated.
+
+So the omission existed at three layers that were each other's only backstop: the client's delete scrub, the
+merge's reconciliation scrub, and the constraint that reports dangling edges. Any two being right would have
+exposed the third.
+
+### Closing the loop the deferral had opened
+
+The earlier entry deferred a specific thing: WA's generator used **datatype** feature-map entries rather than
+reference-valued ones, because the harness's delete scrub would have left a ref-valued entry dangling and made a
+red run ambiguous between "the family widening is wrong" and "the scrub is wrong". That deferral was correct,
+and it is now discharged in the right order — fix production first, then let the harness exercise it.
+
+Three harness changes make WA model the fixed system rather than the broken one: its `referentialIntegrity` now
+checks feature maps and keyed maps (values **and** keys), its well-behaved delete scrubs feature-map entries
+highest-index-first, and its generator points feature-map entries at deletable victims in the adversarial specs.
+
+The harness's own oracle mattering here is not incidental. WA's simulated server validates every change package
+with that function — it is deliberately *stricter* than production, which validates nothing — so it was the one
+component positioned to catch this defect years before anyone read the code. It did not, because it had been
+written from the same mental model as the Java constraint and inherited the identical blind spot. A stricter
+simulation is only stricter along the axes someone thought of.
+
+### The tier now catches it
+
+The load-bearing check is not that WA passes. It is that WA **fails on the unfixed engine**. Reverting `Merger`
+to its pre-fix state, rebuilding the transpiled bundle and re-running:
+
+```
+FAIL  adversarial seed=1  (threw: server rejected an invalid change package
+                           (e3.content feature-map entry references absent victim-0))
+FAIL  adversarial seed=2  … seed=3 … seed=4 — all four adversarial seeds
+```
+
+A defect found by reading is now caught independently by a seeded torture tier, on a path that had, that
+morning, no generator coverage, no oracle, no client scrub, no merge scrub and no constraint. That is the
+difference between fixing a bug and closing the hole it came through.
+
+### Two guards fired for real today
+
+Both are recorded in this ledger as freshness guards, and both earned it on live staleness rather than a drill:
+changing `ApiChangeRecorder` (inside the J2CL transpile set) made the browser bundle stale, and changing
+`Merger` made the **server dist** stale. The e2e harness refused to run and named the rebuild, instead of
+testing yesterday's server and reporting a real-looking `34/34`.
+
+Worth recording the near-miss beside them: `node parity/freshness.mjs` run directly exits 0 and prints nothing,
+because the file is a module with no top-level call. That "pass" is the guard not running — the same failure
+mode this ledger documents one level up, reached while checking a freshness guard.
+
+### The rule
+
+**A rule derived from a finding should be spent immediately, while the finding is still concrete.** This one was
+applied within minutes of being written and found an instance more serious than the one that produced it. The
+cost of the sweep was a single grep; the reason it had never been run is that nobody had yet phrased the property
+as something greppable.
