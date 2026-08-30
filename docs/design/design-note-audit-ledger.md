@@ -141,6 +141,9 @@ entry it came from carries the case that produced it, which is usually the part 
   independent places; a floor derived from the same flag as the behaviour moves with the defect.
 - Putting a hand-run tier under CI changes what its output has to prove. A count nobody reads needs a floor;
   a self-skip that was a courtesy becomes a failure, and should.
+- Guard the corpus, not just the run over it. A data-driven gate checks that the run agrees with the data and
+  almost never that the data is still worth agreeing with; assert the property the fixtures were assembled to
+  cover, since a count is satisfied by padding.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4602,3 +4605,40 @@ the two from independent places — argv against the assembled check list, the r
 actors that reported. A guard derived from the same variable as the behaviour under test is a tautology that
 looks like a check, and it fails exactly when it is needed: the defect that corrupts the variable corrupts the
 guard in the same motion.
+
+## The parity gates had no floor under the corpus
+
+The merge-parity gates now run per-PR (`.github/workflows/merge-parity.yml`) — 21 s to build the engine bundle,
+about 2 s for all five runners. They are the only thing standing between "the Java engine is correct", which the
+reactor gates, and "the engine users actually run in a browser is correct": a transpile-level divergence is
+invisible to every Java test and every vitest suite.
+
+Ungating them needed one change, and it was the same shape as Tier WB's, one level further down.
+
+### The subject of the gate was unguarded
+
+Four of the five runners are driven by `loadFixtures()`, which read a directory and returned whatever `.json` it
+found. Each then reports `${fixtures.length}/${fixtures.length}` and exits 0. So an emptied corpus — a moved
+path, a changed filter, a bad merge — does not fail these gates. It makes all four print a tick over nothing.
+For a gate whose entire subject *is* the corpus, that is the worst available outcome, and it is exactly what an
+unattended run cannot notice.
+
+A count floor alone would have been the weaker fix, and the corpus shows why. Its history includes two separate
+pieces of work whose whole purpose was breadth — one broadening it across delete/convergence/multi-attribute, the
+other existing solely to close the `featureMap` gap. A corpus that silently lost every `featureMap` fixture while
+gaining two `attribute` ones passes any count. So `loadFixtures()` now asserts both: at least 19 fixtures, **and**
+that the corpus still spans all six operation families, derived by walking each fixture's change packages for
+`op` values. It lives at the one choke point all four runners share rather than four times over.
+
+Both clauses were falsified. Cutting the corpus to five: `merge-parity corpus has 5 fixtures, expected at least
+19`. Deleting every `featureMap` fixture and padding back to nineteen with copies of an attribute one — so the
+count guard is satisfied and only the family guard can speak: `no longer spans every operation family — missing:
+featureMap`.
+
+### The rule
+
+**Guard the corpus, not just the run over it.** A data-driven gate has two failure modes and they look nothing
+alike: the run disagrees with the data, which every such gate checks, and the data stops being worth agreeing
+with, which is usually checked by nobody. Ask what the fixtures are *for* — the property they were assembled to
+cover — and assert that property of the corpus itself. A count is the weakest form of it and is satisfied by
+padding.

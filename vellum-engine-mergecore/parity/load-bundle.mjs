@@ -106,10 +106,61 @@ export function loadMergeCoreBundle() {
   return bundle;
 }
 
-/** Loads the committed golden fixtures under `vellum-client-web/parity/merge/`, sorted by name. */
+/**
+ * The operation families the golden corpus must span, and the smallest corpus that counts as one.
+ *
+ * The floor is a lower bound, so adding fixtures never trips it; shrinking the corpus has to be deliberate
+ * enough to edit this line. The **family** clause is the one that matters, and it is not a stand-in for the
+ * count: a corpus that quietly lost every `featureMap` fixture while gaining two `attribute` ones would sail
+ * past any count. Getting all six families into this corpus took two separate pieces of work — the last of them
+ * existed only to close the `featureMap` gap — and nothing was watching that they stayed.
+ */
+const MINIMUM_FIXTURES = 19;
+const REQUIRED_FAMILIES = ["attribute", "singleRef", "multiRef", "multiAttr", "featureMap", "createDelete"];
+
+/** Every `op` value appearing anywhere in a fixture's change packages. */
+function familiesIn(fixture) {
+  const found = new Set();
+  (function walk(node) {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+    } else if (node && typeof node === "object") {
+      if (typeof node.op === "string") found.add(node.op);
+      Object.values(node).forEach(walk);
+    }
+  })(fixture);
+  return found;
+}
+
+/**
+ * Loads the committed golden fixtures under `vellum-client-web/parity/merge/`, sorted by name.
+ *
+ * **Throws if the corpus is too small or has stopped spanning all six operation families.** Every parity gate
+ * reports `${fixtures.length}/${fixtures.length}`, so an empty or narrowed corpus does not fail them — it makes
+ * them print a tick over nothing, which for a gate whose entire subject *is* the corpus is the worst available
+ * outcome. This is the one choke point all four fixture-driven gates share, so the check lives here rather than
+ * four times over.
+ */
 export function loadFixtures() {
-  return readdirSync(fixturesDir)
+  const fixtures = readdirSync(fixturesDir)
     .filter((f) => f.endsWith(".json"))
     .sort()
     .map((f) => JSON.parse(readFileSync(join(fixturesDir, f), "utf8")));
+
+  if (fixtures.length < MINIMUM_FIXTURES) {
+    throw new Error(
+      `merge-parity corpus has ${fixtures.length} fixtures, expected at least ${MINIMUM_FIXTURES} `
+        + `(looked in ${fixturesDir}) — a parity gate over a shrunken corpus reports a green that means nothing`,
+    );
+  }
+  const present = new Set();
+  for (const fixture of fixtures) for (const family of familiesIn(fixture)) present.add(family);
+  const missing = REQUIRED_FAMILIES.filter((f) => !present.has(f));
+  if (missing.length > 0) {
+    throw new Error(
+      `merge-parity corpus no longer spans every operation family — missing: ${missing.join(", ")}`
+        + ` (present: ${[...present].sort().join(", ")})`,
+    );
+  }
+  return fixtures;
 }

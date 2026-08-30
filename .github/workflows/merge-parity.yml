@@ -1,0 +1,87 @@
+# The merge-parity gates — does the J2CL-transpiled engine reproduce the Java goldens? (ADR 0015 phase 2.7/2.8)
+#
+# Five Node runners replay the committed golden corpus (`vellum-client-web/parity/merge/`, 19 fixtures) through
+# the transpiled `MergeCoreBundle` and assert exact agreement with the bytes the Java `Merger` + `WireCodec`
+# produced:
+#
+#   run-parity            one-shot mergeJson                                        19 fixtures
+#   run-parity-worker     the same, behind the Web Worker RPC boundary + write lock  19
+#   run-parity-session    the stateful record → applyIncoming loop                   19
+#   run-parity-store      the offline client loop over async stores, incl. reload    19
+#   run-parity-conflicts  the conflict / resolve verbs                               18 checks
+#
+# This is its own workflow rather than a job in `browser-e2e` because the prerequisite sets barely overlap: no
+# server dist, no Chromium, no npm install — just a JDK to build the engine bundle and Node to run the gates.
+# Measured: 21 s for the bundle from a clean module, ~2 s for all five runners. Running separately also means it
+# runs in parallel with `browser-e2e`, so it costs no wall-clock at all.
+#
+# Why it belongs in CI: this is the only thing standing between "the Java engine is correct" (which the reactor
+# gates) and "the engine users actually run in a browser is correct". A transpile-level divergence is invisible
+# to every Java test and to every vitest suite.
+
+name: merge-parity
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The one artifact these gates consume. `parity/freshness.mjs` FAILS (not skips) when the bundle is older
+      # than the engine sources it was built from, so building it here is what makes the run describe this commit.
+      - name: Build the transpiled J2CL engine bundle
+        run: mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+
+      # `loadFixtures()` throws unless the corpus is at least 19 fixtures AND still spans all six operation
+      # families. Every runner below prints `${fixtures.length}/${fixtures.length}`, so a corpus that was emptied
+      # or narrowed would not fail them — it would make them print a tick over nothing, which for a gate whose
+      # whole subject is the corpus is the worst available outcome. That guard lives in `load-bundle.mjs`, the one
+      # choke point all four fixture-driven runners share.
+      #
+      # `if: ${{ !cancelled() }}` per step: five gates in one job, and "which ones diverged" is the question a red
+      # run has to answer. Each still fails the job.
+      - name: 'Parity: one-shot merge (mergeJson)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity.mjs
+
+      - name: 'Parity: behind the Worker RPC boundary + write lock'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-worker.mjs
+
+      - name: 'Parity: stateful session loop (record → applyIncoming)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-session.mjs
+
+      - name: 'Parity: offline client loop over async stores (incl. reload)'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-store.mjs
+
+      - name: 'Parity: conflict / resolve verbs'
+        if: ${{ !cancelled() }}
+        run: node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
