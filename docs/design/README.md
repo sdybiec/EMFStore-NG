@@ -233,6 +233,12 @@ same six-point structural contract (identity, type, features, containment, order
   what each audit found, and what is still unaudited. Nothing compiles a design note, so drift is silent; this
   is the record that makes auditing a schedule rather than a suspicion.
 
+- **[verification-map.md](verification-map.md)** — the complete verification surface in one table: what CI runs on
+  every PR, what is gated behind a system property, an environment variable or a Maven profile (with the exact
+  invocation for each), and what substantial tiers — the RCP workbench suite, every live-server browser exercise,
+  the merge-parity gates — run only when a person chooses to run them. Written because "the build is green" and
+  "the system is verified" were easy to confuse, and nothing in the tree distinguished them.
+
 ## Package structure (decompositions)
 
 - **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed

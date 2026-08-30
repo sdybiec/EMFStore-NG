@@ -1,0 +1,74 @@
+# The verification map — what runs, what is gated, and what runs only by hand
+
+Vellum's checks are spread across two build systems, four CI workflows, three system-property gates, an
+environment-variable gate, a Maven profile, and a directory of Node runners that nothing invokes automatically.
+Each of those is documented where it lives. Nowhere did the complete picture exist, which meant the only way to
+answer "is this change verified?" was to already know the answer.
+
+This is that picture. It is deliberately blunt about the difference between **a check that runs** and **a check
+that exists**, because this repository has twice shipped the second while believing it had the first (see
+[the audit ledger](design-note-audit-ledger.md) — the untypechecked browser tests, and the parity-golden guard
+Surefire never ran).
+
+## What runs automatically
+
+| Tier | Trigger | Covers |
+|---|---|---|
+| **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | 2,504 tests / 564 classes across 18 modules. The engine, server, transport, clientkit, integration scenarios. |
+| **Browser unit tier** — typecheck + vitest | `web-ci` workflow, on PR + push to default | 10 npm packages: `@vellum/client`, the React/Svelte/Vue adapters, `@vellum/desktop`, `@vellum/testkit`, three example SPAs, `create-vellum-app`. |
+| **RCP resolve** — Tycho compile + split-package lint | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle *resolves and compiles*. **Not its tests** — the job passes `-DskipTests`. |
+| **SBOM + vulnerability scan** | `supply-chain` workflow | Dependency CVEs, gating on high/critical; keyless signing on release. |
+
+## What is gated, and how to enable it
+
+Everything below is skipped by default and reports as a skip, not a failure. A skipped check and an absent check
+look identical in a build log, so each entry names the exact invocation.
+
+| Gate | Tests | How to run it |
+|---|---|---|
+| `-Dvellum.torture=true` | 11 | `mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — the long convergence soaks in `TierATortureTest`, `HttpTortureTest`, `JdbcTortureTest`, `TortureContentionTest`. Minutes, not seconds. |
+| `-Dvellum.bench=true` | 14 | `mvn test -Dvellum.bench=true` — throughput and retained-heap benchmarks across server, transport, and client. They measure; they are not correctness gates. |
+| `POSTGRES_URL` **and** `-Ppostgres-it` | 5 | `POSTGRES_URL=jdbc:postgresql://localhost:5432/db POSTGRES_USER=… POSTGRES_PASSWORD=… mvn -Ppostgres-it -pl repository-server test -Dtest=PostgresStoreIntegrationTest` |
+
+> **Both halves of the Postgres gate are required, and only one of them is a `@EnabledIf` condition.** Setting
+> `POSTGRES_URL` alone enables the class and then fails all five with `No suitable driver found` — the driver is
+> supplied by the `postgres-it` profile, not by a default dependency. The failure reads like a defect in the JDBC
+> store and is not one. This trap has caught at least one reader; it is written here so it catches no more.
+
+## What runs only when a person remembers
+
+These are real, substantive checks that **no CI job invokes**. They are not broken and not deprecated — they are
+expensive, and the cost was judged not worth paying per-PR. That is a legitimate trade, but it means the phrase
+"CI is green" says nothing about any of them.
+
+| Tier | Invocation | Why it is not automated |
+|---|---|---|
+| **RCP workbench tests** — 76 tests / 39 classes | `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` | SWTBot drives a real workbench in a forked product launch; needs a display. `rcp-resolve` compiles the bundles but skips the tests, and its own header says a developer "already runs `mvn -Ptycho … verify` by hand". |
+| **Live-server browser E2E** — 13 runs | `node vellum-client-web/e2e/run-*.mjs` | Needs a JDK, the built server dist, the transpiled J2CL engine, and real Chromium. `web-ci`'s header states plainly that it does not run these. |
+| **Conformance contract bindings** — 80 checks | `run-endpoint-contract.mjs` (33), `run-gateway-contract.mjs` (27), `run-blob-contract.mjs` (9), `run-realtime-contract.mjs` (11) | Same reason. These are the live half of each contract; the fake half *does* run under vitest in `@vellum/testkit`. |
+| **Merge-parity gates** — 5 runs | `node vellum-engine-mergecore/parity/run-parity*.mjs` | Needs the transpiled bundle. Proves the J2CL engine reproduces the Java goldens. |
+| **Browser torture tiers** | `node vellum-client-web/torture/wa-harness.mjs --soak`, `e2e/run-wb.mjs --soak`, `e2e/run-wc.mjs` | Minutes to tens of minutes; separate Chromium processes for WC. |
+| **Starter-template verification** — 12 checks | `npm --prefix vellum-create-app run verify` | Scaffolds all three templates, builds them, typechecks them, runs their starter tests. |
+
+## The asymmetry worth naming
+
+The Java tier and the browser unit tier are gated on every PR. **The RCP tier and every live browser tier are gated
+on a person choosing to run them.** A regression in the SWTBot workbench tests, the live endpoint contract, or the
+merge-parity corpus reaches the default branch with every check green.
+
+Whether to close that is a cost decision, not a technical one, and it is not made here. What this document fixes is
+narrower and worth having regardless: until now, that asymmetry was not written down anywhere, so "the build is
+green" and "the system is verified" were easy to confuse — including by people who had run every tier by hand an
+hour earlier and could not have told you which ones a fresh PR would exercise.
+
+## Deriving a tally, rather than trusting one
+
+Two habits this repository has been burned into, both recorded in the ledger:
+
+- **A build verdict is not a measurement.** `BUILD SUCCESS` on a module set that ran zero tests looks exactly like
+  success. Derive the count two ways — per-module `Tests run:` summaries against the per-class ` -- in ` lines —
+  and require them to agree. `mvn -q` suppresses both, so a quiet build can only tell you nothing failed, never
+  what ran.
+- **A guard is not in service until it has failed on purpose.** Before trusting any check added here, break the
+  thing it watches and confirm it goes red. `EveryTestClassIsRunTest` exists because two checks in this repository
+  had never once executed, and it needed three fixes of its own — each found only by pointing it at a known break.
