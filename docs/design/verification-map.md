@@ -47,7 +47,7 @@ expensive, and the cost was judged not worth paying per-PR. That is a legitimate
 | **Live-server browser E2E** — 13 runs | `node vellum-client-web/e2e/run-*.mjs` | Needs a JDK, the built server dist, the transpiled J2CL engine, and real Chromium. `web-ci`'s header states plainly that it does not run these. |
 | **Conformance contract bindings** — 80 checks | `run-endpoint-contract.mjs` (33), `run-gateway-contract.mjs` (27), `run-blob-contract.mjs` (9), `run-realtime-contract.mjs` (11) | Same reason. These are the live half of each contract; the fake half *does* run under vitest in `@vellum/testkit`. |
 | **Merge-parity gates** — 5 runs | `node vellum-engine-mergecore/parity/run-parity*.mjs` | Needs the transpiled bundle. Proves the J2CL engine reproduces the Java goldens. |
-| **Browser torture tiers** | `node vellum-client-web/torture/wa-harness.mjs --soak`, `e2e/run-wb.mjs --soak`, `e2e/run-wc.mjs` | Minutes to tens of minutes; separate Chromium processes for WC. |
+| **Browser torture tiers** | `node vellum-client-web/torture/wa-harness.mjs --soak`, `e2e/run-wb.mjs --soak`, `e2e/run-wc.mjs --soak` | Needs the prebuilt server dist, the transpiled engine and Chromium; WC forks separate browser processes. **Not slow** — see the measured costs below; the "minutes to tens of minutes" this row used to claim was never measured. |
 | **Starter-template verification** — 12 checks | `npm --prefix vellum-create-app run verify` | Scaffolds all three templates, builds them, typechecks them, runs their starter tests. |
 
 ### What the browser tiers actually cover
@@ -181,6 +181,30 @@ default.
 A clean result here is worth recording precisely because it is unremarkable: it establishes that the gates are
 holding working checks rather than hiding broken ones, which is the only thing that makes "skipped" an acceptable
 thing to see in a build log.
+
+## What the gated tiers actually cost
+
+Every tier above is gated on a person choosing to run it, and the reason given has always been cost. That premise
+had never been measured. It is wrong by one to two orders of magnitude:
+
+| tier | invocation | scenarios / checks | wall clock |
+|---|---|---|---|
+| WA base | `wa-harness.mjs` | 19 scenarios | **6 s** |
+| WA soak | `wa-harness.mjs --soak` | 59 scenarios | **36 s** |
+| WB soak | `run-wb.mjs --soak` | 43 checks (34 + 9 `SOAK:`) | **8 s** |
+| WC soak | `run-wc.mjs --soak` | 22 checks, 3 Chromium processes | **6 s** |
+| RCP workbench | `xvfb-run mvn -Ptycho …` | 76 tests / 39 classes | **2 m 49 s** |
+
+All four browser-tier numbers were taken twice, on a warm machine with the prebuilt artifacts already present, and
+they are stable; WA's two soak runs produced an identical family distribution, which is the expected behaviour of a
+fixed seed list and a useful cross-check that both runs did the same work. The build prerequisites (`mvn package`
+for the server dist, the J2CL engine bundle) are the genuinely slow part and are *not* counted here — they are
+inputs to these tiers, shared with everything else, and already built in any working tree.
+
+This does not by itself decide whether to un-gate them, which stays a cost decision and is not made here. It does
+retire the reason previously recorded for the decision: **a whole torture tier costs less than a typical unit-test
+module.** The row that said "minutes to tens of minutes" was an estimate that nobody had ever checked, sitting in
+the one document whose job is to say what has actually been run.
 
 ## The RCP tier, measured
 

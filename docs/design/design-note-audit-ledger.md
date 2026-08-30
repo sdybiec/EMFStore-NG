@@ -130,6 +130,13 @@ entry it came from carries the case that produced it, which is usually the part 
 - An environmental blocker is a claim about the environment, and decays like any other. "Needs a display / a
   server / credentials" states a requirement; whether it is unmet *here* is a separate fact, usually recorded
   once and never rechecked. Try running the tier before carrying it as unrunnable — the costs are asymmetric.
+- A cost estimate is a claim like any other, and it is load-bearing wherever cost is the reason something is
+  gated. Time the tier before repeating what it costs.
+- Never suppress the channel that distinguishes "measured zero" from "did not measure" — `2>/dev/null` over
+  output you are about to count, an mtime you never look at, an unchecked exit code. Each turns a measurement
+  that never happened into a confident wrong number.
+- A harness that waits on a pattern must not match itself. A self-matching `pgrep` waits forever and looks
+  exactly like patience.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4472,3 +4479,62 @@ ledger an hour earlier. The rule got a chance to earn its keep faster than expec
 usually recorded once and never rechecked, and often cheap to test — one command. Before carrying a tier as
 unrunnable, try running it. The cost of being wrong is asymmetric: an unnecessary attempt costs minutes, while a
 mistaken blocker retires a whole tier from verification indefinitely and looks like diligence while doing it.
+
+## Running the soaks, and two ways I fooled myself doing it
+
+The three browser torture soaks had a result recorded for none of them. Running them was meant to be routine. It
+produced one substantive finding about the tiers and two about my own instrumentation, and the second kind is
+worth more.
+
+### The finding: the cost premise was never measured
+
+Every one of these tiers is gated on a person choosing to run it, and the reason on record is cost — "minutes to
+tens of minutes". Measured, twice each, on a warm tree with the prerequisites already built:
+
+| tier | scenarios / checks | wall |
+| --- | --- | --- |
+| WA base | 19 scenarios | 6 s |
+| WA soak | 59 scenarios | 36 s |
+| WB soak | 43 checks | 8 s |
+| WC soak | 22 checks, 3 Chromium processes | 6 s |
+
+All green: WA 59/59 with 62 PASS / 0 FAIL, WB 43/43, WC 22/22. Each reconciles arithmetically rather than by
+trusting a summary line — WA's 19 base specs plus 40 soak specs, WB's 43 minus its 34-check fast path leaving
+exactly the 9 `SOAK:` clauses, WC running three distinct identities with the *third* as the presence leaver.
+
+The whole soak set costs under a minute. That does not decide whether to un-gate them — but it retires the stated
+reason for gating them, which had been carried, unexamined, in the one document whose job is to record what has
+actually been run.
+
+### The first way I fooled myself: a stale log read as a fresh one
+
+I chained the browser tiers behind WA with `until ! pgrep -f "wa-harness.mjs --soak"; do sleep 5; done`. The
+waiting shell's own command line **contains that string**, so `pgrep` matched the waiter itself and the loop could
+never exit. WB and WC never started. The log paths I then read still held the previous session's files, ten hours
+old, and I reported their contents as this session's results.
+
+What caught it was not diligence about freshness. It was that WC's stale log said `5/5` while I knew WC now
+reports `22/22` — an unrelated inconsistency. Had that number happened to match, as WB's `43/43` did, nothing
+would have surfaced. The fix is structural rather than attentional: runs now write into a directory named for
+their start time, and each log carries its own start and end timestamps, so a stale file cannot masquerade as a
+fresh one no matter how plausible its contents.
+
+### The second: I discarded the evidence that would have shown the measurement failed
+
+Separately, I tried to derive WA's base scenario count with
+`node torture/wa-harness.mjs 2>/dev/null | grep -c …` and got `0`. The command ran from the wrong directory; the
+module-not-found went to `/dev/null`, and `grep -c` over empty input answered `0` — a plausible-looking number
+produced by a run that never happened. I set it aside as unexplained rather than reporting it, which was right,
+but the honest count (19) needed a second run with stderr kept.
+
+Both mistakes have one shape. A measurement can fail to happen at all, and the difference between "it ran and the
+answer is zero" and "it never ran" lives entirely in the channel I suppressed — stderr in one case, the file's
+timestamp in the other.
+
+### The rule
+
+**Never suppress the channel that distinguishes "measured zero" from "did not measure".** `2>/dev/null` on a
+command whose output you are about to count, an mtime you never look at, an exit code you do not check: each
+turns a failed measurement into a confident wrong number rather than an error. And when a harness waits on a
+pattern, make sure the pattern cannot match the waiter — a self-matching `pgrep` waits forever while looking
+exactly like patience.
