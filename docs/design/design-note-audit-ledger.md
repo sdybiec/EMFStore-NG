@@ -108,6 +108,13 @@ entry it came from carries the case that produced it, which is usually the part 
   and proves exactly as much as a green run.
 - A check whose deadline meets its runner's reports the runner's opinion, not its own.
 
+**On staleness**
+
+- Ask what the artifact under test was built from, not just what the test reported. A correct check over a stale
+  subject gives a confident, precise, wrong answer — far worse than a vacuous one.
+- A guard should name the newer file, the rebuild command, and its own bypass with the cost attached. One that
+  documents how it can be cheated is much harder to defeat by accident.
+
 **On audits themselves**
 
 - A diagnosis is not finished until you have run the experiment that would falsify it. Patching on an unconfirmed
@@ -2652,3 +2659,55 @@ entirely noise. Reporting that list unread would have manufactured the *appearan
 plausible defects, none real — which is the same failure this ledger keeps recording, wearing the opposite
 costume. **An audit is a measurement too, and an unvalidated detector is worth exactly what an unvalidated test
 is.** The way to tell them apart is unchanged: read the individual results before believing the aggregate.
+
+## Freshness guards: the other kind, and the one that caught me
+
+Every entry above is about a check pointed at nothing. There is a second family in this repository whose failure
+mode is the opposite, and it went unnamed until one of them refused to let me report a false green.
+
+Re-running the four live contract bindings after some Java renames, three refused to start:
+
+    STALE: the transpiled engine bundle is older than its sources
+           newer: vellum-engine-mergecore/src/main/java/.../MergeCoreBundle.java
+           rebuild: mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+    (set VELLUM_SKIP_FRESHNESS=1 to run anyway — results will not reflect your working tree)
+
+The cause was a javadoc reference updated during a class rename — a comment, nothing more, and the transpiled
+output would have been behaviourally identical. The guard is timestamp-based and cannot know that. **It was still
+right to refuse**, because neither could I without checking, and the alternative was three green contract results
+from a bundle that did not correspond to the tree they were being reported about.
+
+That is the distinguishing property of this family. A check pointed at nothing produces a *vacuous* result, which
+at least has the decency to prove nothing. A correct check pointed at a **stale subject** produces a confident,
+precise, entirely wrong one — 33/33 against an artifact from an hour ago, indistinguishable in the log from
+33/33 against the tree in front of you.
+
+Five derived artifacts in this repository carry such a guard:
+
+| Artifact | Guard | Fails when |
+|---|---|---|
+| RCP bundles vs the Vellum jars | `require-fresh-vellum-jars` (`repository-rcp/pom.xml`) | Tycho would resolve a stale jar from the local repo |
+| The transpiled engine bundle | `vellum-engine-mergecore/parity/freshness.mjs` | Java sources are newer than the J2CL output |
+| Server dist + client bundles | `vellum-client-web/e2e/harness.mjs` | A module's `src/main` is newer than the dist that ships it |
+| Rendered HTML doc twins | `RenderedTwinsTest` + `rendered.lock` | A note moved ahead of its hand-authored rendering |
+| The merge-parity goldens | `MergeParityFixturesTest` / `HarvestParityFixturesTest` | The Java `Merger` no longer reproduces the committed bytes |
+
+The last of those spent an unknown period never executing at all, which is recorded above — a freshness guard
+that is itself unrun is the worst of both families.
+
+### What makes these ones good, and worth copying
+
+- **They fail loudly.** Exit 1, not a warning. (Worth checking rather than assuming: reading `$?` after a pipe
+  gives you the exit code of `tail`, and mine said 0 until I looked properly.)
+- **They name the newer file**, so the diagnosis is over before it starts.
+- **They name the rebuild command.**
+- **They name their own bypass, with its cost attached** — `VELLUM_SKIP_FRESHNESS=1 … results will not reflect
+  your working tree`. `RenderedTwinsTest` does the same thing when it says re-locking defeats it. A guard that
+  documents how it can be cheated is far harder to defeat by accident, and the honesty costs nothing.
+
+### The rule
+
+**Ask what the artifact under test was built from, not just what the test reported.** Any result about a compiled
+bundle, a packaged dist, a generated golden or a hand-written rendering is a claim about the inputs those were
+produced from, which may not be the tree you are standing in. Where a derived artifact has no freshness guard, a
+green result over it is only as current as the last time someone happened to rebuild.
