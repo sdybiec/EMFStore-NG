@@ -220,6 +220,8 @@ entry it came from carries the case that produced it, which is usually the part 
   by side, and symmetry is where a gap in one and a weakness in the other hide from per-change review.
 - A diagnosis is not finished until you have run the experiment that would falsify it. Patching on an unconfirmed
   mechanism is the same error as trusting a green run: acting on a story rather than a measurement.
+- A request to extend something presupposes it exists in the shape implied — check that before building. A
+  second contract over the same class passes for the same reasons and looks exactly like progress.
 - Verify a recipe in the workflow it is for, not in the smallest experiment that confirms it. A confirmation
   narrower than the use is how a wrong recipe gets written down with evidence attached.
 - An audit is a measurement too, and an unvalidated detector is worth exactly what an unvalidated test is. Read
@@ -4175,3 +4177,42 @@ the list is empty costs nothing and is written by someone with no entry to defen
 still needed?" are different questions, and only the second one catches the failure that matters — the entry that
 has quietly become false while continuing to excuse the thing it names. A list only checked in the first direction
 decays into documentation of a state that no longer holds.
+
+## A question whose premise did not hold, and the tier it was worth running instead
+
+Asked what remained to extend the conformance TCK to "the WC endpoint". The honest answer turned out to be
+*nothing*, and establishing that took less work than the extension would have.
+
+Tier WC is a **tier**, not an endpoint. It runs N users in separate Chromium processes against one live server, and
+the browser code it drives — `wb.browser.ts`, which WC reuses — builds `new RepositoryEndpoint(t)`. So does the
+worker (`mergecore-worker.ts`), so does `client.ts`, and so does the contract's own live binding
+(`endpoint-contract.browser.ts`, twice, for two sessions). Every construction site in the tree names the same
+class. There is no WC-specific endpoint to hold to a contract, and `run-wc.mjs` constructs no endpoint at all.
+
+That class already has the full treatment: the fake binding under vitest against the testkit's memory server, the
+live binding against a real server, one shared `ENDPOINT_CONTRACT` list, and `endpoint-drift.test.ts` — which
+includes a floor asserting the list has not been shortened below thirty checks, so the contract cannot be quietly
+emptied to make something pass.
+
+### What was actually worth doing
+
+The real gap near the question was not coverage but *evidence*: the live half of all four contract bindings is
+gated on a running server, and this session had verified only the ungated surface. So they were run.
+
+| binding | subject | result |
+| --- | --- | --- |
+| endpoint | production `RepositoryEndpoint`, two sessions, real server | **33/33** |
+| gateway | live server routes vs the `vellumServerFetch` double | **27/27** |
+| blob | live `transportBlobs` vs `MemoryBlobStore` | **9/9** |
+| realtime | real SSE bytes and WebSocket frames vs `MemoryRealtimeServer` | **11/11** |
+
+Eighty, which is the number the verification map pins for this tier — so it reconciles, and the endpoint Tier WC
+drives is now measured on this tree rather than assumed.
+
+### The rule
+
+**A request to extend something presupposes the thing exists in the shape implied — check that first.** "Extend the
+TCK to X" is a question about X's identity before it is a question about coverage, and here X was a test tier being
+mistaken for an implementation. Building the extension would have produced a second contract over the same class,
+passing for the same reasons, and looking exactly like progress. The cheapest step is almost always to find where
+the subject is constructed and see what it actually is.
