@@ -2480,3 +2480,42 @@ broken.
 **The rule, sharpened: a guard is not in service until it has failed on purpose.** Green is not evidence of
 anything until you have seen the same check go red for a known cause. This applies with most force to guards
 *about* coverage, because their failure mode is to report nothing and look correct doing it.
+
+## Verifying a tree, then changing it, then reporting the verification
+
+The entries above are about checks that look like they passed without testing anything. This one is the same
+mistake from the other side: a check that *did* test something, failed, and was reported as a pass.
+
+The sequence. A full reactor run went green and was reported with both tally derivations agreeing. Then a design
+note was edited to link a new document. Then that edit was committed and pushed — on the strength of the reactor
+run that had finished **before the edit existed**. `RenderedTwinsTest` had been failing from the moment the file
+changed: it locks the SHA-256 of each design note against its hand-authored HTML twin, and the lock matched
+exactly at the previous commit. The breakage was entirely self-inflicted, and it went to the remote branch under
+a claim of "verified".
+
+Worse, the failure was visible and went unread. The run that exposed it was examined by grepping the per-class
+`Tests run:` lines for the four classes of interest, all of which were green, and reported as clean. The build
+verdict two lines further down said `BUILD FAILURE`. This ledger already carries **"a build verdict is not a
+measurement"** — the discipline of deriving the tally rather than trusting `BUILD SUCCESS`. The inverse error is
+just as available and was made here: trusting a *slice of the tally* and never reading the verdict. Both halves
+exist because either alone can be green while the other is red.
+
+### The rule
+
+**A verification result is about a tree state, not about a session.** Every edit after the run — including a
+one-line docs edit, including an edit made in the course of writing up the run — invalidates it, and the honest
+options are to re-run or to say plainly what was and was not covered. "I ran the suite and then made a small
+change" is not a verified tree; it is an unverified tree next to a stale result.
+
+And when reading a run: **read the verdict and the tally, and require them to agree.** A green class list under a
+red build means the failure is somewhere you did not look, which is precisely where it is most likely to be.
+
+### Clearing it honestly
+
+`RenderedTwinsTest`'s own documentation anticipates the tempting fix: re-locking the row makes the build green and
+"defeats the guard, because a hash in that file is a claim that a human compared the two." So the row was cleared
+by actually comparing. The twin renders 31 cards against the source's 38 bullets — a curated subset whose dek
+scopes it to notes that "take one decision, record the options considered, and say what was built". It carries no
+card for this ledger, which sits in the same section the new bullet joined, and the new document is the same kind
+of artifact. The faithful rendering of the change is therefore no new card, and the row was re-locked on that
+stated basis. A guard that tells you how it can be cheated is worth reading before you clear it.
