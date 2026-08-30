@@ -137,6 +137,10 @@ entry it came from carries the case that produced it, which is usually the part 
   to be caught when wrong, because nothing downstream fails.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
   immune by construction to the whole class of bug that reachability by edge-following invites.
+- When the same defect appears three or four times, stop fixing instances and guard the event that produces them.
+  Fixes leave the next instance equally likely; a guard on the originating event does not.
+- A guard should watch the event it can see precisely, not the consequence it would have to enumerate. Encoding a
+  list of every affected call site is the same rot one level up.
 
 **On staleness**
 
@@ -3157,3 +3161,51 @@ the pressure that produces "test it through the fixture, or not at all".
 read later is held to the same completeness standard as code that computes what to write — and it is far less
 likely to be noticed when wrong, because nothing downstream fails. The write path has a user who complains; the
 report path has a reader who believes it.
+
+## Turning four findings into one guard
+
+Four places in this repository walked `allReferences()` while promising to find every edge:
+`ReferentialIntegrityConstraint`, `ApiChangeRecorder.delete`, `Merger.scrubDanglingReferences` and
+`StructuredEmfRepository.diff`. Each was fixed and each fix was falsified. That is the end of the *findings*, and
+it should not be the end of the work, because everything above was found by a person looking — and this ledger's
+own method says a guard beats vigilance every time.
+
+The four are not four independent mistakes. They are one mistake made four times, by the same mechanism: every
+one was written when references were the only way to hold an edge, and none was revisited when the model grew
+feature maps and then element-valued map keys. The originating event is therefore not "someone forgot to check a
+feature map" but **"a new edge-bearing structure was added to `ModelElement` and nothing forced the question".**
+
+`EveryEdgeBearingFeatureIsKnownTest` guards that event. It reflects over `ModelElement`'s zero-argument accessors,
+finds those returning a collection that mentions a reference-carrying type (`ModelElementId`, `MapValue`,
+`FeatureMapEntry`), and asserts the set is exactly the three known ones. Adding a fourth turns the build red with
+a message naming the grep that finds the code which must learn about it.
+
+### What it deliberately does not do
+
+It does not verify that any particular walker handles the new structure. That would mean encoding, in one place,
+a list of every completeness-claiming site in the repository — precisely the "guard carrying its own copy of the
+build's configuration" hazard that `EveryTestClassIsRunTest`'s javadoc already warns about, and which would rot
+in the usual direction. The behavioural checks live beside each walker, in its own module, where they can be
+falsified against that walker. This guard's job is narrower and more durable: make the addition impossible to
+make *silently*, and point at the query.
+
+It also will not notice a brand-new reference-carrying *type* that no accessor exposes. That is a real gap,
+stated in the class rather than papered over, and it is a narrower hazard than the one that actually happened
+four times.
+
+### It failed on its first run, on something real
+
+The first run flagged `id()`. That accessor returns a `ModelElementId` — but the element's *own identity*, not an
+outgoing edge; scrubbing or dangling-checking it would be nonsense. The rule was narrowed to collection-typed
+views, and the reason is recorded in the code where the next reader will meet it.
+
+This is the third time in this session that a check earned its keep on its first execution rather than later: the
+WA family-coverage oracle went red on two seeds, this canary went red on `id()`, and two freshness guards caught
+real staleness. A guard that has never been run is a guess about a guess.
+
+### The rule
+
+**When the same defect appears three or four times, stop fixing instances and find the event that produces them.**
+Four fixes leave a repository where the fifth instance is equally likely; one guard on the originating event
+leaves a repository where it cannot be introduced quietly. The instances are the symptom, and the sweep that
+finds them is the diagnosis — but neither is the treatment.
