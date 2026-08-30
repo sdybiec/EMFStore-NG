@@ -117,6 +117,8 @@ entry it came from carries the case that produced it, which is usually the part 
 - When a guard is hard to state, that is usually a fact about the code's factoring, not about the guard.
 - A gated tier needs a schedule, not just an invocation. A gate turns "expensive" into "unobserved", and both
   states print the same word: skipped.
+- A capability with no passing caller is a claim, not a feature. Ask what currently exercises it; "implemented"
+  and "known to work" are different, especially when the motivating case routed around the fix.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4268,3 +4270,49 @@ the second. Compare against something derived independently of the subject — r
 **State the fallback when a filter finds nothing.** A pipeline that prints only matching lines cannot distinguish
 "the run passed" from "the run never happened", and the second is far more common while a harness is new. Print
 the exit code and a tail on no-match, always.
+
+## Presence in WC, blocked on the harness proxy — and the identity the tier did not have
+
+Tier WC calls itself "the true multi-user soak". Adding presence to it required distinct identities, which is when
+the tier's central claim turned out to be weaker than its prose: **every actor logged in as `e2e`**. "N users" meant
+N sessions of one account. Convergence between them was real; the multi-user part was not.
+
+That is fixed and verified: one seeded account per browser process, the owner granting the rest WRITER, and the
+existing convergence and attachment checks all still pass — so two genuinely different users now contend, which is
+what the tier claimed all along.
+
+### The presence scenario does not pass, and is not committed as if it did
+
+Primitives are in place (`presenceOpen`/`presenceAnnounce`/`presencePeers`/`presenceClose`, plus an ACL `grant`),
+they typecheck, and the scenario is written. It fails, and the diagnostics say why:
+
+```
+PRESDEBUG views=[[],[]]
+PRESDIAG 0 ["status:connecting","status:reconnecting", … ×11]
+```
+
+The socket never opens. Narrowing, without guessing:
+
+- **Not the server config.** `run-realtime-contract.mjs` passes 11/11 over real WebSocket frames with exactly the
+  env WC now sets — `VELLUM_PRESENCE_ENABLED`, `VELLUM_EVENTS_ENABLED`, two seeded users.
+- **Not a missing proxy feature.** `startProxy` does forward upgrades, and the block that does it carries a comment
+  explaining it was added precisely because a tier's presence checks failed without it.
+- **But no passing tier drives presence through the proxy.** The realtime contract has the server serve its own
+  page (`VELLUM_UI_DIR`) and so has no proxy in the path. WC is the first tier that would, and it does not work.
+
+So the upgrade-forwarding code exists, is documented as fixing this exact failure, and is exercised by nothing.
+That is the shape this ledger keeps finding: a guard or a capability that was added for a reason, and then never
+had a passing test walk through it.
+
+The scenario was removed rather than left failing or quietly weakened to something that passes. What is committed
+is the part that is true: distinct identities, and the primitives staged for the follow-up. A stale doc comment
+claiming the proxy "cannot carry" a WebSocket was corrected — it can, in code; what is unproven is whether it
+works.
+
+### The rule
+
+**A capability with no passing caller is a claim, not a feature.** Upgrade forwarding was written, commented, and
+justified by a real failure — and every tier that needed it routed around it instead, so nothing ever proved it
+works. Code added to fix a problem, in a path the fix's own motivating case then avoided, is exactly as unverified
+as code nobody wrote. Ask what currently exercises a capability before relying on it; "it is implemented" and "it
+is known to work" are different claims.

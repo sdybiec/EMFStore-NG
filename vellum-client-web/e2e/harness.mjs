@@ -114,7 +114,10 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * The pre-installed Chromium this environment provides, since `playwright install` is unavailable here.
  *
  * Exported because a tier may need to launch its own browser rather than go through {@link runHarness} — the
- * realtime contract does, since its presence channel is a WebSocket and the proxy in `runHarness` cannot carry one.
+ * realtime contract does, and has the server serve its page directly (`VELLUM_UI_DIR`) so nothing is proxied.
+ * That is not because the proxy refuses upgrades — `startProxy` forwards them — but because no tier has yet got a
+ * presence socket through it: Tier WC tried and the channel loops connecting → reconnecting. Until that is
+ * understood, a tier needing presence should serve its own page rather than assume the proxy carries it.
  */
 export function resolveHeadlessShell() {
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH;

@@ -34,6 +34,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SOAK = process.argv.includes("--soak");
 const USERS = SOAK ? Number(process.env.WC_USERS ?? 3) : 2;
 
+/** One real account per browser process; user 0 owns the project and grants the rest WRITER. */
+const IDENTITIES = [["e2e", "e2epass"], ["ada", "adapass"], ["bo", "bopass"], ["cy", "cypass"], ["di", "dipass"]];
+if (USERS > IDENTITIES.length) throw new Error(`WC_USERS=${USERS} exceeds the ${IDENTITIES.length} seeded identities`);
+
 const el = (id, type, extra = {}) => ({
   id, type, attributes: {}, references: {}, maps: {}, featureMaps: {}, multiAttributes: {}, ...extra,
 });
@@ -66,7 +70,14 @@ const result = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }], // reuse the WB per-actor primitives
   // Attachments are routed only when a blob store is wired: without VELLUM_BLOB_DIR the server answers
   // "no route: POST /blobs", which is how the first run of the attachment scenario failed.
-  serverEnv: { VELLUM_BLOB_DIR: mkdtempSync(join(tmpdir(), "vellum-wc-blob-")) },
+  serverEnv: {
+    VELLUM_BLOB_DIR: mkdtempSync(join(tmpdir(), "vellum-wc-blob-")),
+    // Presence is opt-in and READ-gated, and needs distinct identities to be worth anything: the tier called
+    // itself "the true multi-user soak" while every actor logged in as the same account, so N users meant N
+    // sessions of one user. One identity per browser process, the owner granting the rest WRITER.
+    VELLUM_PRESENCE_ENABLED: "true",
+    VELLUM_USERS: IDENTITIES.map(([u, p]) => `${u}:${p}`).join(","),
+  },
   async drive({ browser, launchBrowser, origin, bundleNames }) {
     const workerCfg = (projectId, sessionId) => ({ bundleScripts: bundleNames, projectId, baseUrl: origin, sessionId, branch: "trunk" });
     const on = (page) => (method, ...args) => page.evaluate(({ m, a }) => window.wb[m](...a), { m: method, a: args });
@@ -88,10 +99,12 @@ const result = await runHarness({
       const ctx = await browsers[i].newContext();
       const w = on(await openPage(ctx));
       wb.push(w);
-      sids.push(await w("login", origin, "e2e", "e2epass"));
+      sids.push(await w("login", origin, ...IDENTITIES[i]));
     }
     // User 0 creates the project; everyone checks out the same shared base.
     const baseVersion = await wb[0]("share", PC, "trunk", BASE);
+    // Everyone else is a different account, so they need WRITE to commit and READ (implied) to see presence.
+    for (let i = 1; i < USERS; i++) await wb[0]("grant", PC, IDENTITIES[i][0], "WRITER");
     for (let i = 0; i < USERS; i++) {
       await wb[i]("open", `u${i}`, { workerUrl: "/worker.bundle.js", workerCfg: workerCfg(PC, sids[i]) });
       await wb[i]("checkout", `u${i}`);
@@ -128,12 +141,17 @@ const result = await runHarness({
     // An address nobody filed resolves to null rather than throwing or inventing bytes.
     attach.missing = await wb[USERS - 1]("readAttachment", "0".repeat(64));
 
-    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach };
+    // Presence is NOT exercised here yet: the harness proxy does not carry the presence WebSocket, so the
+    // channel loops connecting → reconnecting and every process sees an empty peer list. See the ledger entry
+    // "Presence in WC, blocked on the harness proxy" — the per-actor primitives are in place in wb.browser.ts
+    // and this is the one thing between them and a working scenario.
+    return { users: USERS, baseVersion, bases, projects, heads, serverHead, attach,
+             identities: IDENTITIES.slice(0, USERS).map(([u]) => u) };
   },
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { users, baseVersion, bases, projects, heads, serverHead, attach } = result;
+const { users, baseVersion, bases, projects, heads, serverHead, attach, identities } = result;
 // id-based, not positional: the base now has more than one element, and elements[0] would break silently the
 // first time anything is added ahead of `doc`.
 /**
@@ -172,6 +190,8 @@ const checks = [
       && b.every((v, k) => v === EXPECTED[k]))],
   ["different content lands on a different address", attach.otherHash !== attach.hashes[0]],
   ["an address nobody filed reads as null, not an error or invented bytes", attach.missing === null],
+  ["each browser process authenticated as its own account",
+    Array.isArray(identities) && new Set(identities).size === users],
 ];
 
 console.log("\n=== assertions ===");

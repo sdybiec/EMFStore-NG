@@ -4,6 +4,9 @@ import {
   VellumTransport,
   RepositoryEndpoint,
   transportBlobs,
+  Realtime,
+  PresenceSession,
+  AclGateway,
   workspaceWriteLockName,
   branchSlot,
 } from "../dist/index.js";
@@ -34,6 +37,8 @@ const actors = new Map<string, { ws: any; worker: Worker }>();
 let endpoint: RepositoryEndpoint | null = null;
 let sessionId = "";
 let serverUrl_ = "";
+let presence: PresenceSession | null = null;
+let presenceDiag: string[] = [];
 
 const W = window as unknown as { wb: Record<string, (...args: any[]) => unknown> };
 
@@ -80,6 +85,49 @@ W.wb = {
     t.setSession(sessionId);
     const bytes = await transportBlobs(t).getBlob(hash);
     return bytes === null ? null : Array.from(bytes);
+  },
+
+  /** Grant another user a role on a project — presence is READ-gated, and a second identity needs WRITE to commit. */
+  async grant(projectId: string, username: string, role: string) {
+    const t = new VellumTransport({ baseUrl: serverUrl_ });
+    t.setSession(sessionId);
+    await new AclGateway(t).grant(projectId, username, role);
+  },
+
+  /**
+   * Open this browser process's presence channel — a real WebSocket to the live server, independent of every other
+   * process's. Snapshots are kept as they arrive; `presencePeers` reads the latest.
+   */
+  presenceOpen(projectId: string) {
+    const t = new VellumTransport({ baseUrl: serverUrl_ });
+    t.setSession(sessionId);
+    presenceDiag = [];
+    presence = PresenceSession.open(new Realtime(t), projectId, {
+      onPeers: () => {},
+      onStatus: (s) => presenceDiag.push("status:" + s),
+      onError: (e) => presenceDiag.push("error:" + String((e as { message?: string })?.message ?? e)),
+    });
+  },
+
+  /** What the presence socket reported — status transitions and errors. Diagnostic, not asserted. */
+  presenceDiagnostics() {
+    return presenceDiag;
+  },
+
+  /** Announce this process's editing position, making it a visible peer (the server lists only announced ones). */
+  presenceAnnounce(node: string) {
+    presence!.announce(node);
+  },
+
+  /** The latest peer snapshot this process holds, as plain data. */
+  presencePeers() {
+    return presence!.peers().map((p) => ({ user: p.user, node: p.node }));
+  },
+
+  /** Withdraw and tear down this process's presence channel. */
+  presenceClose() {
+    presence!.close();
+    presence = null;
   },
 
   /** Open an actor: a real Web Worker running the transpiled engine over the real OPFS + IndexedDB stores + fetch. */
