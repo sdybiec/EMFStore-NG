@@ -5116,10 +5116,30 @@ them because each is a distinct trap:
   check did not notice the defect"*. It was the harness that did not notice. This is the ledger's own
   measured-zero-versus-did-not-measure rule, violated inside the tool built to apply it; the harness now fails
   loudly on a non-zero install status.
-- **An injection into dead code.** The first follower-tour patch broke `ModelFollower.reconcileNow()`, which has
+- **An injection into dead code.** The first follower-tour patch broke `ModelFollower.reconcileNow()`, which had
   **no callers anywhere in the repository** — source changed, behaviour did not, and the green meant nothing. The
-  real path is `pull()`, and breaking that fails the tour in 21 s. A byproduct worth its own line:
-  `reconcileNow()` is public, uncalled and untested.
+  real path is `pull()`, and breaking that fails the tour in 21 s.
+
+  <a id="reconcilenow"></a>**That byproduct is now fixed, and the reasoning is worth keeping.** The choice was
+  delete or cover-with-a-test, and the evidence decided it. `reconcileNow()` was a one-line `return pull();`
+  wrapper that was public, uncalled, untested, and — the deciding point — **absent from the design note that
+  catalogues this class's parts**. [`read-only-model-followers.md`](read-only-model-followers.md) names
+  `ModelFollower.pull()` and the swallowing timer explicitly and never mentions an on-demand public reconcile; nor
+  does the tour, whose recovery step is deliberately *"all three recovered with no intervention"*, which an
+  on-demand pull would contradict. For sample code, whose public surface exists to be read and copied, the taught
+  surface is what the note and the tour show. This was not on it. Covering it with a test would have preserved the
+  liability and added a test nothing exercises in anger.
+
+  Two checks before deleting, both cheap and both worth doing by default. **Does the finding generalise?** Every
+  other public method on `ModelFollower` — `attach`, `read`, `register`, `replica`, `version`, `stats`,
+  `addVersionListener`, `close` — has real callers, so this was one isolated leftover rather than a pattern.
+  **Does anything reference it?** Exactly one hit in the whole tree: this ledger's own paragraph, written the
+  commit before. A dead method's only citation being the note that recorded it as dead is as clean a case as the
+  question gets.
+
+  What the deletion must not lose is the *knowledge* the method's javadoc carried — that this pull propagates
+  transport failures while the timer's variant swallows them. That sentence moved onto `pull()` itself, where
+  both callers can see it.
 
 **Both invalid runs failed in the same direction — a green that looked like a finding.** A falsification that
 comes back "not caught" is the one result you must not accept on sight: it is what a real defect looks like, and

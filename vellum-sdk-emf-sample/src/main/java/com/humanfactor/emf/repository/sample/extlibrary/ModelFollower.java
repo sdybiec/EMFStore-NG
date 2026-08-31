@@ -196,14 +196,6 @@ public final class ModelFollower implements AutoCloseable {
         replica.addVersionListener(listener);
     }
 
-    /**
-     * Pulls now rather than waiting for the timer or a version event. Returns {@code true} if the replica advanced.
-     * Propagates transport failures — {@link #reconcileQuietly()} is the swallowing variant the timer uses.
-     */
-    public boolean reconcileNow() {
-        return pull();
-    }
-
     /** A snapshot of this follower's counters. */
     public Stats stats() {
         GuardedReplica.Stats guarded = replica.stats();
@@ -265,6 +257,10 @@ public final class ModelFollower implements AutoCloseable {
      * the exact sequence the server applied to move {@code base → head}, and canonizing it first can annihilate an
      * index-bearing pair that was not a no-op, silently diverging the replica. {@code SynchronizationController}
      * carries the full reasoning on {@code applyRaw}; the two must not drift apart.
+     *
+     * <p><b>This propagates transport failures</b>; {@link #reconcileQuietly()} is the swallowing variant, and the
+     * only one on a timer. Both callers below therefore have to decide what a failed pull means for them, which is
+     * why neither shares the other's catch block.
      *
      * @return {@code true} if the replica advanced
      */
