@@ -106,7 +106,16 @@ function checksFor(label, r) {
 
 const checks = [...checksFor("Svelte", result.svelte), ...checksFor("Vue", result.vue)];
 console.log("\n=== assertions ===");
+// A count nobody reads is not a check. Proven necessary: truncating this list to a single entry left this
+// runner printing `1/1 checks pass` and exiting 0, with the success text below still claiming everything the
+// exercise covers. MINIMUM is the count this exercise had when the floor was written — adding checks never
+// trips it, losing them does. Raise it deliberately; never lower it to match a loss.
+const MINIMUM = 6;
 let exitCode = 0;
+if (checks.length < MINIMUM) {
+  console.log(`\nFAILED: only ${checks.length} check(s) were assembled; this exercise has 6. A shorter list\n` + "reports a shorter green, which is indistinguishable from a pass to anything reading the exit code.");
+  exitCode = 1;
+}
 for (const [name, ok] of checks) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
   if (!ok) exitCode = 1;

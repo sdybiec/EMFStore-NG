@@ -43,13 +43,22 @@ look identical in a build log, so each entry names the exact invocation.
 
 ## What runs only when a person remembers
 
-**Nothing.** This section used to list eight tiers; it is empty.
+**Nothing** — but this section said that once before it was true, and the correction is worth keeping.
 
 It used to read "they are real, substantive checks that no CI job invokes — they are expensive, and the cost was
 judged not worth paying per-PR". That was a legitimate-sounding trade, and not one of the eight had ever been
 timed. Measured, they ran between 2 s and 2 m 49 s; nineteen tiers moved into CI across five workflows, and in
 every case the reason they had been left out was a number someone assumed and repeated rather than a cost anyone
 weighed.
+
+> **Then this section was written as empty, and it was wrong.** Four e2e runners — `run-live-loop` (the plain
+> `npm test`), `run-tags`, and the two framework-adapter exercises — were in no workflow at all, and stayed
+> uncounted through the whole ungating exercise because the sweep was organised by *tier* and these have no tier
+> name. They surfaced only when the tier-3 probe went to run them and looked for their CI step. They are gated
+> now (4 s, 21 s, 5 s, 4 s). The lesson is the one this document keeps relearning: **a list of what is covered is
+> only as good as the enumeration behind it, and "nothing is left" is a claim about a set.** Nothing yet derives
+> this document's inventory from `package.json`'s scripts and the workflows' steps; until something does, an
+> entry can go missing here the same way it went missing there.
 
 The RCP workbench tests were the last and the only genuinely expensive one, at 2 m 49 s from clean. They are now
 gated too — on pull requests and manual dispatch, not on push, which is the trigger policy that workflow already

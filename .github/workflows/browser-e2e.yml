@@ -1,5 +1,6 @@
-# The live-server browser tiers, run on every PR: the two real-browser torture tiers and the four conformance
-# contract bindings (ADR 0015 phase 2; ADR 0004 for the TCK).
+# The live-server browser tiers, run on every PR: the two real-browser torture tiers, the four conformance
+# contract bindings (ADR 0015 phase 2; ADR 0004 for the TCK), four live-server exercises, and the five SPA
+# exercises that drive the built example app through its own UI.
 #
 # All six were gated on a person choosing to run them, and the reason on record was cost. Nobody had measured it.
 # Timed on a warm tree: WB soak 8s, WC soak 6s, endpoint contract 15s, gateway 6s, blob 5s, realtime 5s — 45
@@ -93,6 +94,14 @@ jobs:
           npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web/e2e exec -- playwright install --with-deps chromium
 
+      # The adapter exercises check for these two trees and exit 2 (a CI failure) if either is absent, so the
+      # install and the check are a pair that has to be kept together — the rcp-resolve defect in this repository's
+      # ledger was exactly this pair drifting apart, with the guard naming five modules and the install step two.
+      - name: '@vellum/svelte + @vellum/vue — install'
+        run: |
+          npm --prefix vellum-svelte-web ci
+          npm --prefix vellum-vue-web ci
+
       # Every tier below self-skips with exit code 2 when a prerequisite is missing, which in CI is a FAILURE and
       # deliberately so: everything they need was built above, so a skip means the build did not produce it —
       # precisely the state a green must not describe.
@@ -127,6 +136,27 @@ jobs:
       - name: 'Conformance: realtime contract (live EventSource + WebSocket)'
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:realtime-contract
+
+      # The four below were in no workflow at all until the tier-3 probe went looking for them. They are not new
+      # and not gated on anything — `npm test`, `test:tags`, `test:adapters`, `test:adapters:online` simply had no
+      # step, so they ran when a person remembered. Timed here: 4s, 21s, 5s, 4s. The two adapter exercises are the
+      # only real-browser coverage the Svelte and Vue bindings have — React's equivalent is the SPA set below — so
+      # their absence meant two of the three shipped framework bindings were proven in Node against fakes only.
+      - name: 'Live loop: the transpiled engine against a real server'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e test
+
+      - name: 'Live: tag write path'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:tags
+
+      - name: 'Adapters: Svelte + Vue bindings, offline edit → commit'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:adapters
+
+      - name: 'Adapters: Svelte + Vue bindings, online catalog + live SSE'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:adapters:online
 
       # The SPA exercises need the example app's dependency tree; each runner then builds it (vite) itself,
       # deliberately, so a stale dist cannot be mistaken for a fresh one.

@@ -4811,9 +4811,9 @@ minimum make each name the other, so the next person editing either can see what
 
 ## Which tests should be evaluated this way next
 
-The sweep looked for one shape — an assertion over a discovered set. Tiers 1 and 2 have now been probed and are
-recorded as results; tiers 3 to 5 are still a backlog, ordered by evidence rather than by hunch. Six guards have
-been proven vacuous in total, and every fix has been falsified.
+The sweep looked for one shape — an assertion over a discovered set. Tiers 1 to 3 have now been probed and are
+recorded as results; tiers 4 and 5 are still a backlog, ordered by evidence rather than by hunch. Fifteen guards
+have been proven to pass on a corpus that could not support their claim, and every fix has been falsified.
 
 ### Tier 1 — proven, and fixed
 
@@ -4876,15 +4876,53 @@ looked adequately floored:
 
 Running cost of the whole exercise: about twenty minutes of machine time.
 
-### Tier 3 — count-reporting runners with no floor
+### Tier 3 — probed. Nine for nine, and one of them was not running at all
 
-Nine live runners print `${checks.length}/${checks.length} checks pass` and exit 0 with no minimum:
-`run-live-loop`, `run-tags`, `run-adapters-live`, `run-adapters-online`, and the five `run-spa-*` exercises.
+Nine live runners printed `${checks.length}/${checks.length} checks pass` and exited 0 with no minimum. The probe
+truncates each runner's check list to a single entry where the list is built, then runs it. **All nine printed
+`1/1 checks pass ✓` and exited 0** — and each still printed its full success paragraph, which is a fixed string
+claiming everything the exercise covers. That is worse than the torture-tier case the floors were first written
+for: there, a shorter green was a smaller number; here it is a smaller number under an unchanged claim.
 
-Lower severity than tier 2, and worth saying why rather than lumping them together: their check lists are
-**hardcoded arrays**, not discovered sets, so they cannot silently empty the way a directory walk can. The
-realistic failure is an early return or a truncated edit, not a vanished corpus. But all nine now run unattended
-in CI, where nobody reads the count — which is exactly the condition under which the torture tiers needed floors.
+Baseline counts, and the cost of the whole tier:
+
+| Runner | Checks | Time | In CI before this? |
+| --- | --- | --- | --- |
+| `run-live-loop` | 19 | 4.3 s | **no** |
+| `run-tags` | 7 | 20.8 s | **no** |
+| `run-adapters-live` | 10 | 4.5 s | **no** |
+| `run-adapters-online` | 6 | 3.7 s | **no** |
+| `run-spa-live` | 2 | 7.7 s | yes |
+| `run-spa-server-ui` | 4 | 4.1 s | yes |
+| `run-spa-two-client` | 5 | 4.9 s | yes |
+| `run-spa-conflict` | 5 | 34.4 s | yes |
+| `run-spa-presence` | 4 | 3.6 s | yes |
+
+All nine now carry a `MINIMUM` keyed to the count above, and every floor was falsified with the same truncation.
+
+**The finding that was not in the hypothesis: four of the nine ran in no workflow at all.** `npm test`,
+`test:tags`, `test:adapters` and `test:adapters:online` had no step in any of the seven workflows. They were not
+gated on cost or on a flag — nothing invoked them. They surfaced only because the probe needed to know what
+reads their output, and the answer was nobody. This is the third gate-that-cannot-run in this ledger, after the
+tag-gated image build and `rcp-resolve`'s truncated install list, and it is the cheapest of the three to have
+found earlier: it is visible in a grep.
+
+It also has a consequence beyond the count. The two adapter exercises are the **only** real-browser coverage the
+Svelte and Vue bindings have — React's equivalent is the SPA set — so two of the three shipped framework
+bindings were proven in Node against fakes only, while the third had five browser exercises. Both are now gated,
+with an install step for their two dependency trees added alongside, because those runners exit 2 without them
+and 2 is a CI failure by design.
+
+**A correction this forces.** `verification-map.md` said "what runs only when a person remembers: **nothing**".
+That was written during the ungating sweep and it was false when written — these four were already missing. The
+sweep was organised by *tier*, and these four have no tier name, so nothing in it would ever have reached them.
+Corrected there, with the general form of the mistake recorded: **an inventory is a claim about a set, and this
+one is maintained by hand.** Nothing derives it from `package.json`'s scripts and the workflows' steps.
+
+**Two honest limits of the fix.** `run-spa-live` has only two checks, so its floor of 2 is nearly worthless as a
+number — though the count understates it, because that exercise's Playwright `waitFor` calls are load-bearing
+assertions that throw rather than being counted. And a floor is the weak form throughout: it is satisfied by
+padding, and unlike the merge-parity corpus these lists have no content property to assert instead.
 
 ### Tier 4 — the gated tiers, whose contents have never been falsified
 

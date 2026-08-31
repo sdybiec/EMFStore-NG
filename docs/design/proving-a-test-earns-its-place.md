@@ -202,6 +202,14 @@ nobody reads it; only the exit code matters. Moving a tier into CI therefore cha
   however convenient the skip path already sitting there is.
 - **Fail every step, not the first.** With several tiers in one job, `if: ${{ !cancelled() }}` keeps a first
   failure from hiding the other results. "Which tiers are broken" is the question a red run has to answer.
+- **A success message is a claim, and it does not shrink with the run.** Nine live runners were truncated to a
+  single check each; all nine exited 0 printing `1/1 checks pass ✓` — under their unchanged success paragraphs,
+  which describe everything the exercise is supposed to cover. A number that shrinks is at least visible to
+  someone reading; prose that does not shrink is worse than the number it sits above.
+- **Before trusting a tier, check that something invokes it.** Four of those nine were in no workflow at all —
+  not gated, not disabled, simply absent from every step list — and they went uncounted through a whole sweep
+  that moved nineteen tiers into CI, because the sweep was organised by tier name and these have none. A
+  `grep` for each runner against the workflows costs seconds and is the first thing to do, not the last.
 
 ## 6. The checklist
 
@@ -222,9 +230,10 @@ For a new test, or one you are deciding whether to trust:
 
 The guards fixed above were found by sweeping for one shape — an assertion over a discovered set. That sweep
 produced a five-tier backlog in the companion section of the
-[audit ledger](design-note-audit-ledger.md#which-tests-should-be-evaluated-this-way-next). Tiers 1 and 2 have now
-been probed: thirteen guards, six vacuous, all six fixed and the fixes falsified. Tiers 3 to 5 have not, and the
-ledger names them individually rather than implying the sweep is complete.
+[audit ledger](design-note-audit-ledger.md#which-tests-should-be-evaluated-this-way-next). Tiers 1 to 3 have now
+been probed: twenty-two guards and runners, fifteen of which passed on a corpus that could not support their
+claim, all fifteen fixed and every fix falsified. Tiers 4 and 5 have not, and the ledger names them individually
+rather than implying the sweep is complete.
 
 The honest summary is that this method has been applied thoroughly to the tiers audited so far and not at all to
 most of the 2,600-test reactor. It is also worth recording what the completed tiers cost: about twenty minutes of
