@@ -42,6 +42,12 @@ tree, both caught only because the message was read rather than the exit code:
   the goalposts with it. Key the guard on the *request* (`process.argv`) and compare it against what was *done*.
 - **Restore without side effects.** `git checkout` rewrites mtimes, which downstream freshness guards read as a
   real change; and it cannot restore an untracked file at all. Back up with `cp -p` and restore from the backup.
+- **A falsification aimed at a *difference* has to be checked against both sides.** To show the PostgreSQL gate
+  catches what the H2 suite cannot, the injected defect must be one H2 accepts. The first attempt —
+  `SELECT DISTINCT … FOR UPDATE` — was rejected by H2 too, so the H2 suite went red and the experiment proved
+  nothing about dialect divergence. The replacement (H2's `MERGE INTO … KEY(…)` upsert) passes H2 6/6 and fails
+  Postgres, which is the claim. **Running only the side you expect to fail cannot distinguish "this gate is
+  necessary" from "this defect is caught everywhere".**
 - **A byte-identical restore can still leave a poisoned build.** `cp -p` puts the original mtime back, so the
   restored source is now *older* than the class file the falsified run compiled, and an incremental build keeps
   the broken output. The next run measures the defect you already removed. This produced a false red here — a
@@ -155,6 +161,13 @@ ignoring these:
   > output you are about to count, an mtime you never look at, an unchecked exit code — each converts a failed
   > measurement into a confident wrong answer.
 
+**A timing comparison is an assertion about a mechanism only if the mechanism is the sole difference between the
+two timings.** It rarely is. `SnapshotCacheBenchmarkTest` asserted "the cache must make a repeat resolve faster
+than raw JDBC"; with the cache patched to admit nothing, the run printed *1.3× faster* and that line **passed**,
+because two sequential runs differ by JIT and JDBC warm-up as much as by caching. Only the hit-ratio assertion
+beside it caught the dead cache. Where a benchmark has a mechanism-specific counter — hits, retries, round-trips,
+bytes resident — that counter is the assertion; the clock is an observation.
+
 **Measure cost before calling something expensive.** Nineteen tiers here were kept out of CI on a recorded cost of
 "minutes to tens of minutes". Timed, they ran between 2 s and 2 m 49 s. Not one was a trade-off anyone had
 weighed; each was a number assumed and repeated. A cost estimate is load-bearing wherever cost is the reason
@@ -231,9 +244,9 @@ For a new test, or one you are deciding whether to trust:
 The guards fixed above were found by sweeping for one shape — an assertion over a discovered set. That sweep
 produced a five-tier backlog in the companion section of the
 [audit ledger](design-note-audit-ledger.md#which-tests-should-be-evaluated-this-way-next). Tiers 1 to 3 have now
-been probed: twenty-two guards and runners, fifteen of which passed on a corpus that could not support their
-claim, all fifteen fixed and every fix falsified. Tiers 4 and 5 have not, and the ledger names them individually
-rather than implying the sweep is complete.
+been probed: twenty-two guards and runners plus the three gated tiers, sixteen of which passed in a state that
+could not support their claim, all sixteen fixed and every fix falsified. Tier 5 — the bulk of the 2,600-test
+reactor — has not, and the ledger names its selection rule rather than implying the sweep is complete.
 
 The honest summary is that this method has been applied thoroughly to the tiers audited so far and not at all to
 most of the 2,600-test reactor. It is also worth recording what the completed tiers cost: about twenty minutes of

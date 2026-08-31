@@ -4811,9 +4811,10 @@ minimum make each name the other, so the next person editing either can see what
 
 ## Which tests should be evaluated this way next
 
-The sweep looked for one shape — an assertion over a discovered set. Tiers 1 to 3 have now been probed and are
-recorded as results; tiers 4 and 5 are still a backlog, ordered by evidence rather than by hunch. Fifteen guards
-have been proven to pass on a corpus that could not support their claim, and every fix has been falsified.
+The sweep looked for one shape — an assertion over a discovered set. Tiers 1 to 4 have now been probed and are
+recorded as results; tier 5 is still a backlog, ordered by evidence rather than by hunch. Sixteen guards, runners
+and assertions have been proven to pass in a state that could not support their claim, and every fix has been
+falsified.
 
 ### Tier 1 — proven, and fixed
 
@@ -4924,12 +4925,56 @@ number — though the count understates it, because that exercise's Playwright `
 assertions that throw rather than being counted. And a floor is the weak form throughout: it is satisfied by
 padding, and unlike the merge-parity corpus these lists have no content property to assert instead.
 
-### Tier 4 — the gated tiers, whose contents have never been falsified
+### Tier 4 — probed. The gates open, the contents can fail, and one of them had never run anywhere
 
-The bench, torture and Postgres gates have been *run* (recorded in the verification map) but no test inside them
-has been broken on purpose. A gated tier is the easiest place for a vacuous check to survive, because the
-population that ever reads its output is small. `TortureContentionTest` and the benchmark suites use
-`assumeTrue`/`@EnabledIf`, so they additionally have the skip-shaped hazard.
+Two questions, asked separately. **Does the gate open?** — enable it and check the tests execute rather than
+skip, reconciling against the recorded skip tally. **Can the contents fail?** — inject a production defect each
+gate claims to catch and confirm it goes red for that reason.
+
+| Gate | Enabled by | Skips when closed | Runs when open | Time |
+| --- | --- | --- | --- | --- |
+| bench | `-Dvellum.bench=true` | 13 + 1 = **14** | 14/14, 0 skipped | 2 m 25 s |
+| torture | `-Dvellum.torture=true` | **11** of 24 | 24/24, 0 skipped | 5 m 34 s |
+| Postgres | `POSTGRES_URL` + `-Ppostgres-it` | **5** | 5/5, 0 skipped | **4.9 s** |
+
+All three tallies reconcile with the 30 skips the reactor reports (14 + 11 + 5). Every gate opens; nothing is
+stuck shut. `HttpTortureTest` at 4 m 22 s is the first thing in this entire audit that is genuinely expensive.
+
+**Falsifications — all three gates catch what they claim.**
+
+- **Postgres.** The ACL upsert is deliberately vendor-neutral (delete-then-insert, with a comment saying so).
+  Replacing it with H2's `MERGE INTO acl KEY(project_id, username) VALUES (?,?,?)` — the shortcut a developer
+  working against H2 naturally reaches for — leaves `JdbcAclStoreTest` and `JdbcAclStorePersistenceTest` passing
+  **6/6**, and fails the Postgres gate with `PSQLException: syntax error`. That is the tier's whole justification,
+  demonstrated rather than argued: nothing else in the repository can see that class of defect.
+  <br>A first attempt at this used `SELECT DISTINCT … FOR UPDATE`, on the assumption H2 tolerates it. H2 rejects
+  it too, and the H2 suite went red — so the experiment proved nothing about dialect divergence and had to be
+  replaced. **A falsification aimed at a difference has to be checked against both sides.**
+- **Torture.** Removing the Phase-2 normalization from `Merger` (`MergeRerecord.normalizeAndApply` → a bare
+  apply) fails `TortureContentionTest` 4/5, naming `failed to converge for seed=1`.
+- **Bench.** Patching `BoundedSnapshotCache.put` to admit nothing fails `SnapshotCacheBenchmarkTest` on
+  `resolving one head repeatedly should be almost all hits`, with the printed hit ratio at 0.00.
+
+**Two findings.**
+
+**The Postgres gate has never run in CI.** It has been run by hand — the verification map records a 5/5 against
+PostgreSQL 16.13 — but no workflow sets `POSTGRES_URL`, so nothing has ever exercised it on a commit. The tier is
+documented as the only check on dialect-sensitive SQL (the audit log's identity sequence, the job store's and
+quota's `SELECT … FOR UPDATE`, the ACL and session upserts), and it costs 4.9 seconds against a service
+container. Unlike the three gates-that-could-not-run recorded above, this one was never broken; it was simply
+never switched on, and its opt-in was self-justifying, because a gate nobody opens is also a gate nobody notices
+is shut. Now gated in `supply-chain.yml` with a `postgres:16` service.
+
+**One benchmark assertion was measuring warm-up, not the thing it names.** With the cache admitting nothing,
+`assertTrue(cachedMs < rawMs, "the cache must make a repeat resolve faster than raw JDBC")` still **passed** —
+the run printed "1.3× faster" — because a wall-clock comparison of two sequential runs measures JIT and JDBC
+warm-up as much as caching. Only the hit-ratio assertion caught the dead cache. The clock is kept, since a cache
+that becomes slower is worth catching, but it is now asserted *after* the ratios, with the reason recorded in
+the source: the claim it appears to make is carried by the ratios, not by it.
+
+The general form is worth stating, because benchmarks are full of this shape: **a timing comparison is an
+assertion about a mechanism only if the mechanism is the sole difference between the two timings.** It rarely
+is.
 
 ### Tier 5 — the honest remainder
 

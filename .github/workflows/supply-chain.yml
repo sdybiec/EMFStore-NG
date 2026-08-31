@@ -108,3 +108,45 @@ jobs:
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMG")
           cosign sign --yes "$DIGEST"
           cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"
+
+  # The PostgreSQL dialect gate. PostgresStoreIntegrationTest is disabled unless POSTGRES_URL is set, and until
+  # now nothing set it: the gate existed, was documented as the check on dialect-sensitive SQL, and had never run
+  # anywhere. Measured against a real PostgreSQL 16: 4.9 seconds for five tests.
+  #
+  # It is not redundant with the H2 suite, and that was established by falsification rather than argument. The ACL
+  # upsert is deliberately vendor-neutral (delete-then-insert). Replacing it with H2's `MERGE INTO acl KEY(...)` —
+  # the shortcut a developer working against H2 naturally reaches for — leaves JdbcAclStoreTest and
+  # JdbcAclStorePersistenceTest passing 6/6, and fails here with `PSQLException: syntax error`. Nothing else in
+  # the repository can see that class of defect.
+  postgres-dialect:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: vellum
+          POSTGRES_USER: vellum
+          POSTGRES_PASSWORD: vellum
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vellum"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # -Ppostgres-it supplies the PostgreSQL JDBC driver, which is not a default dependency (the offline local
+      # build must not need it). Without the profile the class still compiles — it imports no PostgreSQL type —
+      # and would fail at runtime on "No suitable driver", so the profile and the env var are a pair.
+      - name: 'Postgres: fleet-shared JDBC stores against a real PostgreSQL'
+        env:
+          POSTGRES_URL: jdbc:postgresql://localhost:5432/vellum
+          POSTGRES_USER: vellum
+          POSTGRES_PASSWORD: vellum
+        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest -DfailIfNoSpecifiedTests=false test

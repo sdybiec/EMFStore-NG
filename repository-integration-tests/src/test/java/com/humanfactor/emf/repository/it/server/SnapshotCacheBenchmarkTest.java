@@ -110,9 +110,14 @@ class SnapshotCacheBenchmarkTest {
             lastHit = s.hitRatio();
         }
 
-        assertTrue(cachedMs < rawMs, "the cache must make a repeat resolve faster than raw JDBC");
+        // Order matters here, and the reason is a finding. A wall-clock comparison of two sequential runs measures
+        // JIT and JDBC warm-up as much as it measures caching: with BoundedSnapshotCache patched to admit nothing,
+        // this benchmark still printed "1.3x faster" and the timing line below still PASSED. Only the hit ratio
+        // caught it. The clock is kept — a cache that becomes slower is worth catching — but it is asserted last,
+        // so the claim it looks like it is making ("the cache works") is carried by the ratios, not by the clock.
         assertTrue(a.hitRatio() > 0.8, "resolving one head repeatedly should be almost all hits");
         assertTrue(lastHit > firstHit, "hit ratio must rise as the budget grows to fit the working set");
+        assertTrue(cachedMs < rawMs, "the cache must make a repeat resolve faster than raw JDBC");
     }
 
     // ---- helpers --------------------------------------------------------------
