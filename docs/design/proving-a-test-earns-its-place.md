@@ -257,11 +257,17 @@ their claim, all seventeen fixed and every fix falsified.
 
 Tier 5 was the interesting one, because it is the only tier where the *selection* was the work. Scoring all 613
 Java test sources against the ledger's five-criterion rule refuted the ledger's own summary — 145 tests score two
-or more, not none — and, more usefully, showed that the rule is really one criterion with four qualifiers:
+or more, not none — and showed that among the four criteria a scan can actually decide, one carries the signal:
 "the subject is **discovered** rather than enumerated" fires on 1% of the corpus and accounts for every vacuity
-defect recorded here, while "this is the only check on the behaviour" fires on 63% and selects nothing. That scan
-yielded five new candidates and one defect. **A selection rule should be measured for its fire rate before it is
-trusted to prioritise anything.**
+defect recorded here. That scan yielded five new candidates and one defect. **A selection rule should be measured
+for its fire rate before it is trusted to prioritise anything.**
+
+The fifth criterion is the sharper lesson. "This is the only check on the behaviour — no second implementation, no
+contract, no oracle above it" cannot be decided as written, so the scan quietly substituted a proxy it *could*
+decide (only one test file names the subject), which fires on 63% of the corpus and answers a different question.
+The number that came back was real and measured nothing anyone had asked for. **A criterion you cannot decide
+gets silently replaced by one you can, and the substitution does not announce itself in the results** — so state
+each criterion as something a reader can check by naming an artefact, and record which ones were proxied.
 
 What remains unprobed is stated in the ledger rather than implied: the scan is regex-based and covers Java test
 sources only, its weakest two criteria over-select, and a scan for one shape cannot find a defect of another —

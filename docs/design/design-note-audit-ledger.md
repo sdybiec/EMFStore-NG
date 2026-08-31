@@ -4814,8 +4814,9 @@ minimum make each name the other, so the next person editing either can see what
 The sweep looked for one shape — an assertion over a discovered set. **All five tiers have now been probed** and
 are recorded below as results rather than as a backlog. Seventeen guards, runners and assertions have been proven
 to pass in a state that could not support their claim; all seventeen are fixed and every fix has been falsified.
-Tier 5 also measured the selection rule itself, and found it to be one criterion with four qualifiers rather than
-five peers.
+Tier 5 also measured the selection rule itself: of the four criteria that could be decided mechanically, one
+carries the signal and three are qualifiers on it. The fifth could not be decided as written and has been
+reworded so the next scan can measure it rather than proxy it.
 
 ### Tier 1 — proven, and fixed
 
@@ -4986,7 +4987,13 @@ would be misleading to imply otherwise.
 Falsifying 2,600 tests one at a time is not the answer; the cost is real and most of them are ordinary
 assertions over values, where the vacuity risk is low. A selection rule beats a sweep. Prioritise a test when:
 
-1. It is **the only** check on a behaviour (no second implementation, no contract, no oracle above it).
+1. It is **the only** check on a behaviour — meaning the behaviour is not *also* held by something above it.
+   In this repository that means naming which: a conformance contract bound to two implementations, the
+   merge-parity corpus comparing the Java engine to the transpiled one byte for byte, a Tier WA oracle
+   (convergence, reverse-cancel, INV-1, the algebra axiom), or a second gateway implementation the same case list
+   runs against. If a behaviour is covered by any of those, a unit test of it is a convenience, not a load-bearing
+   check. *Decide this by naming the covering artefact or admitting there is none* — "no oracle above it" is not
+   checkable as written, and the first attempt to measure this criterion foundered on exactly that (below).
 2. It asserts a **negative** — nothing is missing, no violations, the collection is empty.
 3. Its subject is **discovered** rather than enumerated in the test.
 4. It guards a **process** rather than a value — that the build runs something, that two documents agree, that an
@@ -5007,24 +5014,38 @@ was summarising.
 But the scores are less interesting than the **fire rate of each criterion**, which is what tells you whether a
 selection rule selects:
 
-| Criterion | Files matched | Share |
-| --- | --- | --- |
-| 1 — sole check on a behaviour | 388 | **63%** |
-| 2 — asserts a negative | 139 | 23% |
-| 3 — subject is **discovered** | **9** | **1%** |
-| 4 — guards a process | 58 | 9% |
-| 5 — closes a specific incident | 46 | 8% |
+| Criterion | Files matched | Share | Decided by |
+| --- | --- | --- | --- |
+| 1 — sole check on a behaviour | 388 | **63%** | *a proxy, and the wrong one — see below* |
+| 2 — asserts a negative | 139 | 23% | pattern |
+| 3 — subject is **discovered** | **9** | **1%** | pattern |
+| 4 — guards a process | 58 | 9% | pattern |
+| 5 — closes a specific incident | 46 | 8% | keyword, over-selects |
 
-**A criterion that fires on 63% of the corpus is not a criterion.** Criterion 1 contributes a constant to almost
-every score and separates nothing; dropping it collapses the distribution from 145 tests scoring ≥2 to 34. That is
-partly an artefact of approximating "the only check" by "only one test file names the subject" — but the
-approximation is generous in the *right* direction, so the true figure is lower still, and either way the criterion
-is doing no selecting.
+**Criterion 1's row does not measure criterion 1.** As originally worded — "no second implementation, no
+contract, no oracle above it" — it named three things without saying how to decide any of them, so the scan
+substituted a proxy: *only one test file names the subject type*. That is a different question, and a nearly
+vacuous one, since almost every unit test is the only file naming its subject by construction. 63% is the fire
+rate of the proxy, and it says nothing about the criterion.
 
-**Criterion 3 is where the whole signal lives.** Nine files in 613 — one percent — and every vacuity defect this
-ledger records came from that set. It is also nearly exhausted: widening the pattern to every discovery idiom
-finds 23 files, and 8 of those were already probed in tiers 1–2. So the rule should be read as *one* criterion
-with four qualifiers, not five peers.
+The tempting conclusion — "a criterion that fires on 63% is not a criterion" — does not follow either, and the
+first version of this section drew it anyway. An over-firing proxy bounds the true rate from *above*: the real
+figure is lower, which would make criterion 1 **more** discriminating, not less. Its true fire rate is unmeasured.
+What can be said is narrower and still useful: **criterion 1 contributed nothing to this particular ranking**,
+because the proxy standing in for it was constant across the corpus. Dropping that column collapses the
+distribution from 145 tests scoring ≥2 to 34, and every candidate the scan actually surfaced was surfaced by
+criteria 2–5.
+
+The criterion is now reworded above to be decidable — name the covering artefact, or admit there is none — so a
+future scan can measure it instead of proxying it. **A criterion you cannot decide will be silently replaced by
+one you can, and the substitution does not announce itself in the results.**
+
+**Criterion 3 is where the signal lives**, among the four that were genuinely measured. Nine files in 613 — one
+percent — and every vacuity defect this ledger records came from that set. It is also nearly exhausted: widening
+the pattern to every discovery idiom finds 23 files, and 8 of those were already probed in tiers 1–2. So among
+criteria 2–5, criterion 3 is the one doing the selecting and the other three are qualifiers on it. Whether
+criterion 1 would rank alongside it is an open question, not a settled one — the rewording above is what would
+let the next scan answer it.
 
 #### The probes
 
