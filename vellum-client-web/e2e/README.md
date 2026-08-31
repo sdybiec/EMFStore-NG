@@ -5,11 +5,10 @@ JS engine**, over **real browser storage** (an OPFS sync-access pending log + an
 full loop against a **real Vellum server** — including a commit the server actually accepts. This is the end-to-end proof
 that closes ADR 0015 phase 2.
 
-> **Six of these run in CI on every pull request** (`.github/workflows/browser-e2e.yml`): Tiers WB and WC, and
-> the four conformance contract bindings. The SPA-through-the-UI exercises are still run by hand. That split is
-> not a judgement about which exercises matter — it is simply where the measuring got to. Every tier now gated
-> was assumed to cost "minutes to tens of minutes" and measured between 5 s and 15 s, at which point there was
-> no argument left for leaving it out. The remaining runners have not been timed.
+> **Every runner in this directory now runs in CI on every pull request** (`.github/workflows/browser-e2e.yml`):
+> Tiers WB and WC, the four conformance contract bindings, and the five SPA-through-the-UI exercises. All of them
+> were once assumed to cost "minutes to tens of minutes"; measured, they run between 4 s and 34 s. There was no
+> trade-off being preserved — only a number nobody had checked.
 
 All the runners share the {@link ./harness.mjs} scaffolding (build assets → launch the real server → serve one origin →
 Chromium), in three families:

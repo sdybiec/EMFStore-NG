@@ -75,6 +75,21 @@ try {
 }
 
 const failed = checks.filter((c) => !c.ok);
+
+/**
+ * Anti-vacuity floor: four checks per framework (scaffold, build, starter tests, typecheck) across three
+ * frameworks. This reports `${checks.length}/${checks.length}`, so a `FRAMEWORKS` map that lost an entry — or a
+ * loop that returned early — would print a shorter green and exit 0. That was survivable while a person ran this
+ * and knew what the number should be; it runs unattended now.
+ *
+ * A floor, not an exact match: adding a framework or a per-template check never trips it.
+ */
+const MINIMUM = 12;
+if (checks.length < MINIMUM) {
+  process.stdout.write(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`
+    + ` (${Object.keys(FRAMEWORKS).length} frameworks × 4)\n`);
+  process.exit(1);
+}
 process.stdout.write(
   failed.length === 0
     ? `\ncreate-vellum-app: ${checks.length}/${checks.length} checks pass — every template scaffolds, builds with ` +

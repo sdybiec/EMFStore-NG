@@ -148,6 +148,10 @@ entry it came from carries the case that produced it, which is usually the part 
   count they imply and survive padding; prefer them when you can only have one.
 - A debugging aid with no passing self-test is a claim, not a tool — and it is reached only when something has
   already gone wrong, which is the worst moment to find out.
+- A skip code is an interface, and `0` is the wrong one: "skipped" and "passed" are different claims that a zero
+  exit cannot distinguish. Reserve zero for *ran and was fine*.
+- A failure is not a skip. A build that fails, a dependency that errors, a fixture that will not load — none of
+  those is an absent prerequisite, however convenient the skip path already sitting there is.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4691,3 +4695,61 @@ take the one that names what had to be true.
 fails, shrinks it, and requires the minimal plan to still fail and two shrinks to agree. It is worth the second:
 the shrinker is reached only when something has already gone wrong, which is the worst moment to discover the
 tool is broken. A debugging aid with no passing self-test is a claim, not a tool.
+
+## The last two tiers, and a skip that meant the opposite of what it said
+
+The SPA-through-the-UI exercises and the starter-template verification are now gated, which empties the
+"runs only when a person remembers" table down to the RCP tier. Both needed real work first, and the SPA one was
+the most dangerous thing found in this whole sweep.
+
+### A skip that reported success
+
+All five SPA runners defined `const SKIP = 0`, against `harness.mjs`'s `SKIP = 2`. Six skip sites each: no JDK,
+no server dist, no engine bundle, no SPA `node_modules` — and two more that were not prerequisite checks at all:
+
+```js
+if (build.status !== 0) {
+  console.log(build.stdout ?? "", build.stderr ?? "");
+  skip("SPA build failed (see output above)");         // exit 0
+}
+if (!existsSync(join(SPA_DIST, "engine")) || readdirSync(...).length === 0) {
+  skip("SPA build produced no dist/engine/ bundles");  // exit 0
+}
+```
+
+**A build failure exited zero.** That is wrong under CI and it was wrong by hand too: a failed build is a defect,
+not an absent prerequisite, and the difference is exactly the one a skip exists to draw. These two now fail.
+
+The prerequisite skips became exit 2, matching the convention the sibling tiers already used — a human reads the
+`SKIP:` line and never looks at the code, while CI reads only the code. Under the new workflow a skip is
+necessarily a failure anyway: the steps above it build everything these tiers need, so a skip means the build did
+not produce what it claims to.
+
+### The guard they had routed around
+
+Replacing the three hand-rolled existence checks with `requirePrereqs()` — the shared guard the other live tiers
+call — also brought the **freshness** check these five never had. Falsified by touching a server source: they now
+fail with `STALE: the server dist is older than its sources` where previously they would have run happily against
+a stale dist and reported a confident green about a tree that was not the one in front of you.
+
+This is the third time in this ledger that a tier opting out of shared scaffolding silently lost something
+unrelated to its reason for opting out. The realtime contract lost `requirePrereqs` by not calling `runHarness`;
+these five lost it by rolling their own checks. Neither had a reason to want that.
+
+### The starter verification
+
+Cleaner: it already exited 1 on missing prerequisites. It needed only the anti-vacuity floor — 12 checks, three
+frameworks × four — because it reports `${checks.length}/${checks.length}` like everything else here. Falsified
+by deleting the `vue` entry from `FRAMEWORKS`: `only 8 checks ran, expected at least 12 (2 frameworks × 4)`.
+
+That falsification took two attempts. The first patched `verify.mjs`, where `FRAMEWORKS` is *imported*, not
+defined — so it changed nothing and the run reported `12/12 ✓`. The assert in the patch script caught it. Same
+trap as the RCP menu-label attempt, and the same reason it was caught.
+
+### The rule
+
+**A skip code is an interface, and `0` is the wrong one.** "Skip" and "pass" are different claims that a zero
+exit cannot distinguish, and every consumer that is not a human reading prose gets the wrong one. Reserve zero
+for *this ran and was fine*; give a skip its own code. And keep the category honest: a build that fails, a
+dependency that errors, a fixture that will not load — none of those is a skip, however conveniently the skip
+path is already there.

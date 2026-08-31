@@ -19,9 +19,11 @@
 #     events and the presence WebSocket frames are exercised as real bytes — a frame the server sends and the
 #     client never reads reached nobody until that binding existed.
 #
-# Deliberately still not here: Tier WA (`torture/wa-harness.mjs --soak`, 36s — Node-only, and its deep oracles
-# overlap what the Maven reactor already gates), the SPA-through-the-UI exercises, and the merge-parity gates.
-# Each is the same shape of work; none has been timed.
+# The SPA-through-the-UI exercises join them here: five runners that drive the example SPA's actual interface in
+# Chromium rather than the engine or the client directly, so they need a Vite build of the SPA on top of
+# everything above. Measured 57 s for all five (the conflict exercise is the long pole at 34 s).
+#
+# Tier WA and the merge-parity gates live in `transpiled-engine` — Node-only, no browser, no server.
 
 name: browser-e2e
 
@@ -125,3 +127,29 @@ jobs:
       - name: 'Conformance: realtime contract (live EventSource + WebSocket)'
         if: ${{ !cancelled() }}
         run: npm --prefix vellum-client-web/e2e run test:realtime-contract
+
+      # The SPA exercises need the example app's dependency tree; each runner then builds it (vite) itself,
+      # deliberately, so a stale dist cannot be mistaken for a fresh one.
+      - name: 'example SPA — install'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-example-spa ci
+
+      - name: 'SPA: offline editor through its UI (proxy)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa
+
+      - name: 'SPA: server-serves-UI (the packaged-desktop shape)'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:server-ui
+
+      - name: 'SPA: two clients, live auto-update over SSE'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:two-client
+
+      - name: 'SPA: same-attribute conflict through the UI'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:conflict
+
+      - name: 'SPA: two-user presence ("also here")'
+        if: ${{ !cancelled() }}
+        run: npm --prefix vellum-client-web/e2e run test:spa:presence

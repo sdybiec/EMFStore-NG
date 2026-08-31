@@ -1,0 +1,88 @@
+# `create-vellum-app` — does the thing we tell new users to run actually work? (12 checks)
+#
+# Scaffolds all three starter templates (React, Svelte, Vue) into a temp workspace, builds each with the engine
+# bundles emitted, typechecks it, and runs its own starter tests. Measured 32 s, behind a 21 s engine-bundle build
+# and the three example apps' installs.
+#
+# Its own workflow because it is the only tier whose subject is the *published starter experience* rather than the
+# product: it launches no browser and talks to no server, but it does need the transpiled engine bundle (the
+# scaffolded apps are built with it) and each example app's dependency tree, which the generated app borrows by
+# symlink so the dependency set is exact rather than approximate.
+#
+# `web-ci` already runs this package's `npm test` — the scaffolder's drift guards, which need nothing but a
+# checkout. That is a different claim: the guards check the templates against the examples they are derived from,
+# while this checks that what comes out actually builds and passes its own tests. Neither substitutes for the
+# other, and until now only the cheap half was gated.
+
+name: starter-template
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starter-template-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            vellum-client-web/package-lock.json
+            vellum-react-web/package-lock.json
+            vellum-svelte-web/package-lock.json
+            vellum-vue-web/package-lock.json
+            vellum-example-spa/package-lock.json
+            vellum-example-spa-svelte/package-lock.json
+            vellum-example-spa-vue/package-lock.json
+            vellum-create-app/package-lock.json
+
+      # `verify.mjs` exits 1 (not skips) when this is absent, so it is a prerequisite in the strict sense: the
+      # scaffolded apps are built with these bundles.
+      - name: Build the transpiled J2CL engine bundle
+        run: mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+
+      # The base package and the three framework adapters, each built because the example apps link their dist/.
+      - name: 'Build @vellum/client and the framework adapters'
+        run: |
+          npm --prefix vellum-client-web ci
+          npm --prefix vellum-client-web run build
+          npm --prefix vellum-react-web ci
+          npm --prefix vellum-react-web run build
+          npm --prefix vellum-svelte-web ci
+          npm --prefix vellum-vue-web ci
+
+      # The generated app symlinks the matching example's node_modules, so all three must be installed.
+      - name: 'Install the three example apps'
+        run: |
+          npm --prefix vellum-example-spa ci
+          npm --prefix vellum-example-spa-svelte ci
+          npm --prefix vellum-example-spa-vue ci
+
+      # Enforces a floor of 12 checks (3 frameworks × scaffold/build/test/typecheck), so a FRAMEWORKS map that
+      # quietly lost an entry fails rather than reporting a shorter green — nobody reads the count here now.
+      - name: 'create-vellum-app — scaffold, build, typecheck, test all three templates'
+        run: |
+          npm --prefix vellum-create-app ci
+          npm --prefix vellum-create-app run verify

@@ -19,32 +19,37 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { startServer } from "./harness.mjs";
+import { requirePrereqs, startServer } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
 
-const SKIP = 0;
+// Exit 2 for a genuine "prerequisite absent" skip, matching `harness.mjs`'s convention. A human running
+// this by hand reads the SKIP: line and does not look at the code; CI reads only the code, and a skip there
+// means the workflow's build steps did not produce what they claim to — which must not read as a pass.
+const SKIP = 2;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
 const SPA = join(REPO, "vellum-example-spa");
 const SPA_DIST = join(SPA, "dist");
-const SERVER_DIST = join(REPO, "repository-dist/target/vellum-server");
-const BUNDLE_DIR = join(REPO, "vellum-engine-mergecore/target/vellum-engine-mergecore-0.1.0-SNAPSHOT");
 
 function skip(msg) {
   console.log(`SKIP: ${msg}`);
   process.exit(SKIP);
 }
 
-if (spawnSync("java", ["-version"]).status !== 0) skip("no `java` on PATH");
-if (!existsSync(join(SERVER_DIST, "lib"))) skip("no server dist — run `mvn -pl repository-dist -am package`");
-if (!existsSync(BUNDLE_DIR)) skip("no transpiled engine — run `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore package`");
+// Shared with every other live tier: presence of a JDK, the server dist and the transpiled engine — and,
+// the part these runners never had, a FRESHNESS check that fails when an artifact is older than the
+// sources it was built from. Rolling their own existence checks meant a stale dist was used in silence.
+requirePrereqs();
 if (!existsSync(join(SPA, "node_modules"))) skip("SPA deps not installed — run `npm --prefix vellum-example-spa install`");
 
 console.log("building the example SPA (vite build)…");
 const build = spawnSync("npm", ["run", "build"], { cwd: SPA, encoding: "utf8" });
 if (build.status !== 0) {
   console.log(build.stdout ?? "", build.stderr ?? "");
-  skip("SPA build failed (see output above)");
+  // Not a skip: a build that FAILS is a defect, not an absent prerequisite, and exiting 0 on it reported
+  // success for a tier that never ran.
+  console.log("FAILED: the example SPA did not build");
+  process.exit(1);
 }
 if (!existsSync(join(SPA_DIST, "engine")) || readdirSync(join(SPA_DIST, "engine")).length === 0) {
   skip("SPA build produced no dist/engine/ bundles");
