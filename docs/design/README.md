@@ -239,6 +239,11 @@ same six-point structural contract (identity, type, features, containment, order
   the merge-parity gates — run only when a person chooses to run them. Written because "the build is green" and
   "the system is verified" were easy to confuse, and nothing in the tree distinguished them.
 
+- **[tour-scene-browser-matrix.md](tour-scene-browser-matrix.md)** — the same question asked by *scenario* rather
+  than by API: one row per Java tour scene, and whether a browser user can do that thing. Every other coverage
+  view here is organised by surface (which verb, which seam, which tier), and a scene can be undoable in a browser
+  with every verb it needs present. The scene axis is guarded against the tours; the status column is a judgement.
+
 ## Package structure (decompositions)
 
 - **[server-package-structure.md](server-package-structure.md)** — how the `server` package was decomposed
