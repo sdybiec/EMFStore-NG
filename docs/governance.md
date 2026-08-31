@@ -39,19 +39,32 @@ residency.requireServable(tenantOf(projectId));   // throws ResidencyViolationEx
 Deploy **region-local fleets**, each configured with its own region over region-local stores; residency then
 holds by construction. An unpinned tenant is servable anywhere.
 
-> **`requireServable` is a component this repository ships, not a check its server runs.** The line above used to
-> read "`requireServable` (called before serving a tenant)", which was false: nothing in `repository-server`
-> calls it, and a sweep for public methods with no call site is what surfaced that. The distinction matters
-> because the two sibling controls on this page *are* wired and name their call sites —
-> `RetentionExecutor.withLegalHolds` skips held projects, `TenantLifecycle` refuses to delete a held tenant,
-> `WormAuditLog` never purges a held record. Residency has no such site.
->
-> The primary mechanism is the deployment topology, and that claim stands on its own — region-local fleets over
-> region-local stores need no code to hold. What is missing is the belt-and-braces second line: an embedder
-> wiring `requireServable` into their request path today is doing something this repository documents but does
-> not itself do, and nothing would tell them if they got it wrong. Wiring it means deciding where the tenant
-> boundary sits on a request, which is a design decision rather than a bug fix; it is recorded in the
-> [audit ledger](design/design-note-audit-ledger.md#residency) rather than quietly done.
+### Turning the guard on
+
+`requireServable` runs inside `SecuredRepositoryService.guard` — the one method every project-scoped call
+funnels through — so checkout, history, branches, locks and administration are all covered by construction
+rather than by a list of verbs someone has to keep in step. It is **off until configured**:
+
+```properties
+vellum.governance.region          = eu-west          # this node's region; unset ⇒ enforcement off
+vellum.governance.tenant-regions  = acme=us-east,euCo=eu-west
+vellum.governance.project-tenants = euCoDocs=euCo,acmeDocs=acme   # unlisted ⇒ the default tenant
+```
+
+A refused request is **HTTP 451 Unavailable For Legal Reasons** — deliberately not 403, because nothing is
+wrong with the caller's credentials and a client retrying against the right fleet has to be able to tell the two
+apart. The message names the tenant, the region it is pinned to, and the region it was reached from.
+
+Two ordering choices worth knowing. Residency is checked **after** authorization, so a caller who cannot read
+the project learns only that, never where the tenant is pinned. And an unpinned tenant is servable anywhere, so
+enabling the region without pinning anything changes no behaviour.
+
+> **This check was documented as running for months before it ran.** `ResidencyRegistry` shipped with a unit
+> test, and this page said `requireServable` was "called before serving a tenant" while nothing in
+> `repository-server` called it at all — the registry was referenced by its own test and by no production file.
+> A sweep for public methods with no call site is what surfaced it; the
+> [audit ledger](design/design-note-audit-ledger.md#residency) records the shape, and
+> `SecuredResidencyEnforcementTest` now fails if the wiring is removed again.
 
 ## Legal hold — overrides retention and crypto-shred
 

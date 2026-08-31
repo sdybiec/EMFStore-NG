@@ -86,6 +86,11 @@ public final class VellumConfigKeys {
     public static final String CACHE_DISABLED_TENANTS = "vellum.cache.disabled-tenants";
     public static final String CACHE_REUSE_PROFILER_SAMPLE_RATE = "vellum.cache.reuse-profiler.sample-rate";
 
+    // Governance — data residency (PROD-16; docs/governance.md).
+    public static final String GOVERNANCE_REGION = "vellum.governance.region";
+    public static final String GOVERNANCE_TENANT_REGIONS = "vellum.governance.tenant-regions";
+    public static final String GOVERNANCE_PROJECT_TENANTS = "vellum.governance.project-tenants";
+
     // Crypto.
     public static final String KEYRING_MASTER = "vellum.keyring.master";         // secret
 
@@ -142,5 +147,12 @@ public final class VellumConfigKeys {
             ConfigKey.optional(CACHE_BUDGET, "256MB", "Snapshot-cache byte budget; hot-reloadable at runtime"),
             ConfigKey.optional(CACHE_DISABLED_TENANTS, null, "Tenants whose projects bypass the cache (plaintext opt-out)"),
             ConfigKey.optional(CACHE_REUSE_PROFILER_SAMPLE_RATE, "0", "Reuse-distance diagnostic sampling (0 = off, N = 1-in-N)"),
+            ConfigKey.optional(GOVERNANCE_REGION, null,
+                    "This node's region. Unset = residency enforcement off; set = every project-scoped call "
+                            + "refuses a tenant pinned elsewhere (HTTP 451)"),
+            ConfigKey.optional(GOVERNANCE_TENANT_REGIONS, null,
+                    "Tenant region pins, tenant=region,...; an unlisted tenant is servable anywhere"),
+            ConfigKey.optional(GOVERNANCE_PROJECT_TENANTS, null,
+                    "Project ownership, project=tenant,...; an unlisted project belongs to the default tenant"),
             ConfigKey.secret(KEYRING_MASTER, "Master key protecting the tenant keyring")));
 }

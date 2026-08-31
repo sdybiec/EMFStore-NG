@@ -114,6 +114,9 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.cache.budget` | no | `256MB` | no | no | Snapshot-cache byte budget; hot-reloadable at runtime |
 | `vellum.cache.disabled-tenants` | no | — | no | no | Tenants whose projects bypass the cache (plaintext opt-out) |
 | `vellum.cache.reuse-profiler.sample-rate` | no | `0` | no | no | Reuse-distance diagnostic sampling (0 = off, N = 1-in-N) |
+| `vellum.governance.region` | no | — | no | no | This node's region. Unset = residency enforcement off; set = every project-scoped call refuses a tenant pinned elsewhere (HTTP 451) |
+| `vellum.governance.tenant-regions` | no | — | no | no | Tenant region pins, tenant=region,...; an unlisted tenant is servable anywhere |
+| `vellum.governance.project-tenants` | no | — | no | no | Project ownership, project=tenant,...; an unlisted project belongs to the default tenant |
 | `vellum.keyring.master` | yes | — | yes | no | Master key protecting the tenant keyring |
 
 ## Secret environment variables

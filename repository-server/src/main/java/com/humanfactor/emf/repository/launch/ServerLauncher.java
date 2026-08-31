@@ -15,6 +15,8 @@ import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.config.ConfigSource;
 import com.humanfactor.emf.repository.config.MutableConfig;
 import com.humanfactor.emf.repository.config.SecretsProvider;
+import com.humanfactor.emf.repository.governance.ResidencyRegistry;
+import com.humanfactor.emf.repository.server.resolver.SingleTenantResolver;
 import com.humanfactor.emf.repository.config.VellumConfigKeys;
 import com.humanfactor.emf.repository.logging.LogLevelController;
 import com.humanfactor.emf.repository.observability.MetricsTracer;
@@ -192,10 +194,25 @@ public final class ServerLauncher {
         public record Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
                              boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
-                             List<String> allowedOrigins, String uiDir, String blobDir) {
+                             List<String> allowedOrigins, String uiDir, String blobDir,
+                             String region, String tenantRegions, String projectTenants) {
 
             public Tuning {
                 allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
+            }
+
+            /**
+             * The shape before data residency was added, with enforcement off. An optional control should not
+             * break the construction sites that predate it — widening the record alone did, which one launcher
+             * test caught immediately and any embedder would have caught later.
+             */
+            public Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
+                          String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
+                          boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
+                          List<String> allowedOrigins, String uiDir, String blobDir) {
+                this(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel, tracingSampleRate,
+                        httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled, presenceRelay,
+                        allowedOrigins, uiDir, blobDir, null, null, null);
             }
             /**
              * No overload protection wired; log level at the default; tracing off; {@code auto} HTTP provider (Jetty
@@ -207,7 +224,7 @@ public final class ServerLauncher {
              */
             public static Tuning none() {
                 return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none",
-                        List.of(), null, null);
+                        List.of(), null, null, null, null, null);
             }
         }
 
@@ -419,7 +436,10 @@ public final class ServerLauncher {
             String blobDir = cfg.find(VellumConfigKeys.BLOB_DIR).filter(s -> !s.isBlank()).orElse(null);
             Tuning tuning = new Tuning(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel,
                     tracingSampleRate, httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled,
-                    presenceRelay, allowedOrigins, uiDir, blobDir);
+                    presenceRelay, allowedOrigins, uiDir, blobDir,
+                    cfg.find(VellumConfigKeys.GOVERNANCE_REGION).filter(v -> !v.isBlank()).orElse(null),
+                    cfg.find(VellumConfigKeys.GOVERNANCE_TENANT_REGIONS).orElse(null),
+                    cfg.find(VellumConfigKeys.GOVERNANCE_PROJECT_TENANTS).orElse(null));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -676,6 +696,7 @@ public final class ServerLauncher {
         if (identityQuota != null) {
             secured.withIdentityQuota(identityQuota);
         }
+        wireResidency(secured, config.tuning());
 
         // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
         NodeHealth health = new NodeHealth().addReadinessProbe(HealthProbe.of("store", provider::projectIds));
@@ -1109,6 +1130,44 @@ public final class ServerLauncher {
 
     private static SSLContext tls(String keystore, String password) {
         return Tls.fromKeyStore(Path.of(keystore), (password == null ? "" : password).toCharArray());
+    }
+
+    /**
+     * Wires data residency (PROD-16) onto the secured service when {@code vellum.governance.region} is set.
+     *
+     * <p>Absent that key this is a no-op and the server behaves exactly as before, which is what keeps the
+     * change safe to ship: enforcement is opt-in, and even once enabled an unpinned tenant is servable
+     * anywhere, so a region-local fleet that pins nothing sees no behaviour change either.
+     *
+     * <p>The project-to-tenant mapping is explicit config rather than an inferred convention. This launcher is
+     * single-tenant by default ({@code SingleTenantResolver.DEFAULT_TENANT}), so the common deployment —
+     * "this whole node serves one tenant, pinned to eu-west" — needs only the region and one pin. A
+     * multi-tenant fleet lists the projects it owns.
+     */
+    private static void wireResidency(SecuredRepositoryService secured, Config.Tuning tuning) {
+        if (tuning.region() == null) {
+            return;
+        }
+        ResidencyRegistry residency = new ResidencyRegistry(tuning.region());
+        parsePairs(tuning.tenantRegions()).forEach(residency::pin);
+        Map<String, String> projectTenants = parsePairs(tuning.projectTenants());
+        secured.withResidency(residency,
+                projectId -> projectTenants.getOrDefault(projectId, SingleTenantResolver.DEFAULT_TENANT));
+    }
+
+    /** {@code a=1,b=2} into a map; blank or null is empty. Entries without an {@code =} are ignored. */
+    private static Map<String, String> parsePairs(String raw) {
+        Map<String, String> pairs = new java.util.LinkedHashMap<>();
+        if (raw == null || raw.isBlank()) {
+            return pairs;
+        }
+        for (String entry : raw.split(",")) {
+            int eq = entry.indexOf('=');
+            if (eq > 0) {
+                pairs.put(entry.substring(0, eq).strip(), entry.substring(eq + 1).strip());
+            }
+        }
+        return pairs;
     }
 
     private static IdentityQuota identityQuota(DataSource ds, Config config) {

@@ -298,18 +298,23 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         (tamper-evident, `verifyIntegrity`/static `verifyChain`), with a retention floor (`purgeExpired`
         removes only past-retention records and re-seals);
   - [x] data-residency controls — `ResidencyRegistry` pins a tenant to a region and `requireServable`
-        refuses out-of-region access (`ResidencyViolationException`). **Component only: no call site.** Unlike
-        the two rows around it, this one names no production caller, because there is none — `ResidencyRegistry`
-        is referenced by `GovernanceControlsTest` and by nothing else in the tree. Residency holds by deployment
-        topology (region-local fleets over region-local stores), which is the primary mechanism and needs no
-        code; the belt-and-braces `requireServable` check is shipped and tested but unwired. Read the box as
-        "the control exists", not "the server runs it";
+        refuses out-of-region access (`ResidencyViolationException`), enforced in
+        `SecuredRepositoryService.guard` — the one method every project-scoped call funnels through, so reads,
+        writes, locks and administration are covered by construction rather than by a list of verbs. Refusal is
+        HTTP **451**; the check runs *after* authorization, so an unauthorized caller learns nothing about
+        pinning; and it is **off until configured** (`vellum.governance.region` / `.tenant-regions` /
+        `.project-tenants`), with an unpinned tenant servable anywhere. Residency still holds primarily by
+        deployment topology (region-local fleets over region-local stores); this is the belt-and-braces second
+        line. Wired late: for months the row named no call site while this page implied one — see the
+        [audit ledger](design-note-audit-ledger.md#residency);
   - [x] legal-hold overrides retention and crypto-shred — one shared `LegalHoldRegistry`:
         `RetentionExecutor.withLegalHolds` skips held projects, `TenantLifecycle` refuses to delete a held
         tenant, `WormAuditLog` never purges a held record.
 - **Depends on:** PROD-09 — done. **Refs:** `governance/{WormAuditLog,ResidencyRegistry,ResidencyViolationException,LegalHoldRegistry}.java`,
-  `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `admin/retention/RetentionExecutor.withLegalHolds`,
-  `admin/tenant/TenantLifecycle` (shared registry), `docs/governance.md`.
+  `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `server/SecuredRepositoryService.guard`
+  (+`withResidency`), `server/SecuredResidencyEnforcementTest.java`, `launch/ServerLauncher` (config wiring),
+  `admin/retention/RetentionExecutor.withLegalHolds`, `admin/tenant/TenantLifecycle` (shared registry),
+  `docs/governance.md`.
 
 ### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan — ✅ **DONE**
 - **Shipped** as the `supply-chain` CI workflow + a CI-only SBOM Maven profile + `docs/supply-chain.md`.

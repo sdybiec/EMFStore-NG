@@ -20,6 +20,8 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.Action;
+import com.humanfactor.emf.repository.governance.ResidencyRegistry;
+import com.humanfactor.emf.repository.governance.ResidencyViolationException;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthorizationStrategy;
 import com.humanfactor.emf.repository.security.LastAdminException;
@@ -38,6 +40,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Guards every {@link RepositoryService} call with authentication and authorization
@@ -53,6 +56,8 @@ public final class SecuredRepositoryService {
     private IdentityQuota identityQuota = new UnlimitedIdentityQuota();
     private CommitQuota tenantQuota = new UnlimitedCommitQuota();
     private TenantResolver tenantResolver = new SingleTenantResolver();
+    private ResidencyRegistry residency;                       // null = residency enforcement off
+    private java.util.function.Function<String, String> tenantOfProject;
     private CommitQuota projectQuota = new UnlimitedCommitQuota();
     private CommitQuota branchQuota = new UnlimitedCommitQuota();
     private CommitQuota roleQuota = new UnlimitedCommitQuota();
@@ -100,6 +105,27 @@ public final class SecuredRepositoryService {
     public SecuredRepositoryService withTenantQuota(CommitQuota tenantQuota, TenantResolver tenantResolver) {
         this.tenantQuota = tenantQuota;
         this.tenantResolver = tenantResolver;
+        return this;
+    }
+
+    /**
+     * Enforces data residency (PROD-16): every project-scoped call refuses a tenant this node's region may not
+     * serve, throwing {@link ResidencyViolationException} — mapped to HTTP <b>451 Unavailable For Legal
+     * Reasons</b>. Off unless configured, and even then a no-op for unpinned tenants.
+     *
+     * <p>Residency's primary mechanism is the deployment topology: region-local fleets over region-local
+     * stores, where it holds by construction. This is the belt-and-braces second line for the case where
+     * routing sends a request to the wrong fleet anyway, which is exactly when a silent success is worst.
+     *
+     * @param residency      this node's registry, constructed with the region the node runs in
+     * @param tenantOfProject maps a project to its owning tenant — the same boundary
+     *                        {@code EncryptingVersionCodec} and {@code CachingProviderFactory} already use,
+     *                        so a deployment has one answer to "whose data is this", not three
+     */
+    public SecuredRepositoryService withResidency(ResidencyRegistry residency,
+                                                  java.util.function.Function<String, String> tenantOfProject) {
+        this.residency = Objects.requireNonNull(residency, "residency");
+        this.tenantOfProject = Objects.requireNonNull(tenantOfProject, "tenantOfProject");
         return this;
     }
 
@@ -680,6 +706,29 @@ public final class SecuredRepositoryService {
     private Session guard(SessionId sid, String projectId, Action action) {
         Session session = sessions.resolve(sid);
         authorization.authorize(session, projectId, action);
+        requireResidency(projectId);
         return session;
+    }
+
+    /**
+     * Refuses to serve a tenant pinned to another region (PROD-16 data residency). A no-op unless
+     * {@link #withResidency} was called, and a no-op for unpinned tenants, so an unconfigured server behaves
+     * exactly as before.
+     *
+     * <p><b>Why here.</b> Every project-scoped method on this class funnels through {@link #guard}: 25 call
+     * sites, one gate. Putting the check on each verb instead would be a list that has to agree with the verb
+     * set, and this repository's ledger records what happens to those — the residency check itself was
+     * documented as running for months while no call site existed at all.
+     *
+     * <p><b>Why after authorization.</b> A caller who cannot read the project gets the same
+     * {@code AccessDeniedException} as before, and learns nothing about where the tenant is pinned; only a
+     * caller who would otherwise have been served is told the node is in the wrong jurisdiction. Residency is
+     * a property of the node and the data, not of the caller, so it cannot substitute for access control and
+     * is not asked to.
+     */
+    private void requireResidency(String projectId) {
+        if (residency != null) {
+            residency.requireServable(tenantOfProject.apply(projectId));
+        }
     }
 }

@@ -5236,13 +5236,43 @@ Two things keep the finding honest, and both matter:
 - **Its two siblings on the same page *are* wired, and name their call sites** — `RetentionExecutor.withLegalHolds`
   skips held projects, `TenantLifecycle` refuses to delete a held tenant, `WormAuditLog` never purges a held
   record. The residency row named none, and now it is clear why. **A checklist row that cannot name a call site
-  is describing a component, not a behaviour**, and PROD-16's box has been annotated to say which it means.
+  is describing a component, not a behaviour.**
 
-The prose is corrected rather than the code, deliberately. Wiring `requireServable` onto a request path means
-deciding where the tenant boundary sits on a request and making the server throw where it did not before — a
-design decision with security consequences, not a bug fix, and not one to take unasked. What was fixable without
-a decision is the claim, and a claim that a check runs when it does not is precisely the defect class this whole
-audit exists to find.
+### The decision, and the wiring
+
+The first fix here was to the prose, not the code, and deliberately so: wiring `requireServable` onto a request
+path means deciding where the tenant boundary sits on a request and making the server throw where it did not
+before — a design decision with security consequences, not a bug fix, and not one to take unasked. The claim was
+what could be corrected without a decision, and a claim that a check runs when it does not is precisely the
+defect class this audit exists to find.
+
+**The decision was then taken, and the check is wired.** `requireServable` now runs in
+`SecuredRepositoryService.guard` — the one private method all 25 project-scoped verbs funnel through — so the
+residency row names a call site exactly as its two siblings do, and PROD-16's box says "the server runs it".
+Three choices are worth recording, because each was the decision and not the mechanics:
+
+- **One gate, not a list of verbs.** Bolting the check onto individual methods would make coverage a maintenance
+  property — correct until someone adds the twenty-sixth verb. Placed in `guard`, it is correct by construction,
+  and `everyKindOfProjectScopedCallIsGuarded` samples read, history, branch, administration and lock paths to
+  hold that shape.
+- **After authorization, not before.** A caller who cannot read the project learns only that, never which region
+  the tenant is pinned to, so the guard cannot be used to probe the residency map from outside.
+- **Off until configured.** `withResidency` is unset by default and an unpinned tenant is servable anywhere, so
+  every existing deployment behaves exactly as it did. Enabling it takes three `vellum.governance.*` properties;
+  a refused request is HTTP **451**, deliberately not 403, because nothing is wrong with the caller's credentials
+  and a client retrying against the right fleet has to tell the two apart.
+
+**The test is the one that would have failed on the day the wiring was absent.**
+`SecuredResidencyEnforcementTest` is written against `SecuredRepositoryService`, not against `ResidencyRegistry`,
+because the defect was never in the registry — the existing unit test was green throughout the months the check
+did not run. Falsified by deleting `requireResidency(projectId)` from `guard`, which reproduces exactly the state
+the tree was in: two tests fail with *"Expected ResidencyViolationException to be thrown, but nothing was
+thrown."*
+
+The general form is the reason this entry is long. **A unit test on a component cannot detect that the component
+is unreachable** — it constructs the subject itself, so it is green in both worlds. Only a test that enters
+through the production path can tell "the control exists" from "the server runs it", and that distinction is
+invisible in a test report.
 
 ### The rule
 

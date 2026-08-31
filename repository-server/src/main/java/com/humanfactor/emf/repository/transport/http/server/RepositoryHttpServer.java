@@ -724,6 +724,13 @@ public final class RepositoryHttpServer {
         if (e instanceof NodeDrainingException) {
             return 503; // Service Unavailable — node draining; retry elsewhere
         }
+        if (e instanceof com.humanfactor.emf.repository.governance.ResidencyViolationException) {
+            // 451 Unavailable For Legal Reasons is the one status that means exactly this: the node can serve the
+            // request and declines to, on jurisdictional grounds. Deliberately not 403 — nothing is wrong with the
+            // caller's credentials, and a client retrying elsewhere (the correct remedy) must be able to tell the
+            // two apart. The message names the tenant, its pinned region and this node's.
+            return 451;
+        }
         if (e instanceof IdentityQuotaExceededException || e instanceof TenantQuotaExceededException
                 || e instanceof ProjectQuotaExceededException || e instanceof BranchQuotaExceededException
                 || e instanceof RoleQuotaExceededException || e instanceof WindowedQuotaExceededException
