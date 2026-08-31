@@ -5083,7 +5083,49 @@ and the reason is structural: the discovery-shaped guards are the docs and build
 subject at all, while every discovery-shaped test that *does* have one is held by a contract, the parity corpus
 or an oracle. That is worth knowing before anyone spends effort looking for their intersection again.
 
-**Probed: `GuardedReplicaTest`**, the top candidate criterion 1 newly surfaces (sole check + process + incident).
+#### All ten candidates probed — and no defects
+
+The ten tests criterion 1 newly ranks at score 3 were each falsified against their production subject: break the
+behaviour the test is the sole check on, and see whether it notices. **All ten did.**
+
+| Test | Injected defect | Caught by |
+| --- | --- | --- |
+| `ConfigTest` | `Config.find` returns the *lowest*-precedence source | `expected 9000 but was 8443` |
+| `EditSessionPushTest` | `REMOTE_ADVANCED` no longer emitted | 2 failures; the peer-hint case names it |
+| `EmfModelMapperConflictPolicyTest` | `FeatureConflictPolicy.isOrdered` always true | 3 failures incl. the annotation override |
+| `GuardedReplicaTest` | write lock removed from `replay` | `applier never parked; it is TERMINATED` |
+| `IncrementalCheckoutTest` | nothing reported as *reused* | 4 failures naming the reused set |
+| `MergeAuditExportTest` | `verify()` returns true unconditionally | forged trail no longer rejected on import |
+| `ProjectionTourTest` | `VersionKeyedMemo` never registers a hit | `every other read was a hit` |
+| `ReadOnlyFollowerTourTest` | every pull reports already-up-to-date | `did not reach v1 within PT20S` |
+| `RubricTransientReadOnlyEnumTest` | `RubricLift.isTransient` returns false | transient attribute reached the graph |
+| `WorkspaceViewTest` | `open` no longer once-only | `PROJECT_OPENED fired once: expected 1 but was 2` |
+
+Ten probes, no defects. That is a result, not a non-result: criterion 1 selects tests that are load-bearing by
+construction — the sole check on a behaviour — and every one of them turned out able to fail. Combined with the
+empty criterion-1 ∩ criterion-3 intersection, the picture for this reactor is that **sole-check risk and vacuity
+risk are disjoint, and only the second has ever produced a defect here.**
+
+**Two of the twelve falsification attempts were invalid, and both were caught rather than believed.** Recording
+them because each is a distinct trap:
+
+- **A silent build failure turned a false green into a "finding".** The first `FeatureConflictPolicy` patch
+  anchored on a four-space closing brace against a sixteen-space anonymous-class body, so it deleted
+  `uniqueKey` and `build()`'s return. Compilation failed; `mvn -q … install` reported nothing; the test then ran
+  against the **previously installed jar** and passed 6/6, which the harness printed as *"NOT CAUGHT — the sole
+  check did not notice the defect"*. It was the harness that did not notice. This is the ledger's own
+  measured-zero-versus-did-not-measure rule, violated inside the tool built to apply it; the harness now fails
+  loudly on a non-zero install status.
+- **An injection into dead code.** The first follower-tour patch broke `ModelFollower.reconcileNow()`, which has
+  **no callers anywhere in the repository** — source changed, behaviour did not, and the green meant nothing. The
+  real path is `pull()`, and breaking that fails the tour in 21 s. A byproduct worth its own line:
+  `reconcileNow()` is public, uncalled and untested.
+
+**Both invalid runs failed in the same direction — a green that looked like a finding.** A falsification that
+comes back "not caught" is the one result you must not accept on sight: it is what a real defect looks like, and
+also what a broken experiment looks like.
+
+**Earlier, and separately: `GuardedReplicaTest`**, the top candidate criterion 1 surfaced (sole check + process + incident).
 Removing the write lock from `GuardedReplica.replay` — the discipline that makes a reader see the replica and its
 projections advance together — fails it on `applier never parked; it is TERMINATED`. Sound. The first attempt at
 this injection was invalid and is worth recording: removing `applierLock.lock()` while leaving the matching

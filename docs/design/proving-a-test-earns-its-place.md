@@ -22,6 +22,12 @@ The mechanics are dull and the discipline is the whole point:
 3. It must fail, and the failure message must name the defect you injected — not something adjacent.
 4. Restore. Confirm the tree is byte-identical (`git status`, and diff against a backup for untracked files).
 
+**A "not caught" result is the one you must never accept on sight.** It is what a real defect looks like — and
+equally what a broken experiment looks like. Two of twelve falsifications in one sweep came back green and both
+were invalid: one had deleted a method and failed to compile, so `mvn -q … install` failed silently and the test
+ran against the previously installed jar; the other had broken a method with no callers anywhere in the
+repository. Before recording a test as unable to fail, confirm the build succeeded and the injected code runs.
+
 Step 3 is not a formality. A test can fail for the wrong reason and look like it worked. Two examples from this
 tree, both caught only because the message was read rather than the exit code:
 
