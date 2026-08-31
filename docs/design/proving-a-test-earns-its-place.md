@@ -42,6 +42,12 @@ tree, both caught only because the message was read rather than the exit code:
   the goalposts with it. Key the guard on the *request* (`process.argv`) and compare it against what was *done*.
 - **Restore without side effects.** `git checkout` rewrites mtimes, which downstream freshness guards read as a
   real change; and it cannot restore an untracked file at all. Back up with `cp -p` and restore from the backup.
+- **A byte-identical restore can still leave a poisoned build.** `cp -p` puts the original mtime back, so the
+  restored source is now *older* than the class file the falsified run compiled, and an incremental build keeps
+  the broken output. The next run measures the defect you already removed. This produced a false red here — a
+  guard reported failing against a tree that was correct — and the false-green direction is identical in
+  mechanism. **The tree and the build output are two things, and only one of them is what `git status` reports.**
+  Delete the module's compiled output after restoring, or run the pair of measurements from a clean build.
 
 ## 2. Vacuity — the failure mode falsification alone will not find
 
@@ -63,12 +69,39 @@ were **proven** vacuous by making their corpora empty:
 | --- | --- | --- |
 | `EverySeamHasAContractTest` | narrowed the discovery suffix to one matching no file | passed **3/3** |
 | `EveryTestClassIsRunTest` | added `src` to the prune list, so the walk found nothing | passed **1/1** |
+| `CitationStyleTest` | narrowed the `docs/design` walk to a suffix no file has | passed **2/2** |
+| `ContainerBuildTest` | made the `.dockerignore` parse recognise no line | passed **5/5** |
+| `DocLinksTest` | narrowed the `docs/` walk, leaving only the module READMEs | passed **5/5** |
 
-The second is the sharper lesson: that is the guard which catches test classes the build never runs. A vacuous
-version of it is a guard against unrun tests that is, in effect, not running.
+`EveryTestClassIsRunTest` is the sharpest of them: that is the guard which catches test classes the build never
+runs. A vacuous version of it is a guard against unrun tests that is, in effect, not running.
 
-Both now carry a floor keyed to the count that existed when it was written — additions never trip it, a scan that
-silently stops finding things does. Both floors were then falsified.
+Each now carries a floor keyed to the count that existed when it was written — additions never trip it, a scan
+that silently stops finding things does — and each floor was then falsified.
+
+### What a probe is worth: it beats reading the code, including your own
+
+These eleven were probed after a code-reading sweep had already sorted them into "no size assertion, so probably
+vacuous" and "has one, so probably sound". **The sorting was wrong in both directions**, which is the argument for
+running the probe rather than reasoning about it:
+
+- `RenderedTwinsTest` was nominated as the one most likely vacuous and the first to check. It has no size
+  assertion and is sound regardless, because its two sides — a directory listing and a lock file — are
+  independently derived, so emptying either makes them disagree. `AdrIndexTest` is acquitted by the same
+  structure. **Independent derivation is worth more than any floor, and it does not look like a guard.**
+- Three of the four defects were in guards that *did* carry floors. Which leads to the two failure shapes below,
+  neither of which a "does it assert a size?" reading can see.
+
+**A floor over an aggregate does not guard the parts.** `DocLinksTest` builds its corpus from two independent
+walks and floors only the second. The total could never reach zero, so nothing here could ever be caught passing
+on nothing — but the floored walk is a dozen module READMEs and the unfloored one is a hundred documents, and
+every defect the test exists for lived in the hundred. Floor each independently-discovered half.
+
+**A guard that retypes the fix cannot notice the fix being removed.** `ReflectiveEditorAdapterFactoryTest`
+reproduces a real crash and pins its fix — by constructing the fixed object *inside the test*. Deleting the fix
+from the production constructor left it green 2/2. It was never a vacuity case; it is the same defect one level
+up, both sides derived from one place. The rule from §4 is what catches it: hold the production object, not a
+replica of it.
 
 ### The floor is the weak form. Prefer a content assertion.
 
@@ -177,16 +210,23 @@ For a new test, or one you are deciding whether to trust:
 1. **Has it been watched fail?** Break the behaviour; confirm red; confirm the message names *your* defect.
 2. **Did the falsification change behaviour, or only source?**
 3. **What happens if its input set is empty?** If that is green, it is vacuous — add a floor, or better, assert
-   what the corpus must contain.
-4. **Are the two sides independently derived?** A guard reading the same source as its subject is a tautology.
+   what the corpus must contain. If the corpus is discovered in more than one place, empty each place: a floor
+   over the total does not guard a part.
+4. **Are the two sides independently derived?** A guard reading the same source as its subject is a tautology —
+   and so is one that rebuilds the fix inside the test instead of holding the production object.
 5. **Does it report a number, and does that number reconcile?** Two derivations, or a total against its parts.
 6. **If it skips, what does it exit?** And is what it calls a skip really an absent prerequisite?
 7. **If it runs unattended, would anyone notice a shorter green?**
 
 ## Where to look next
 
-The two guards fixed above were found by sweeping for one shape — an assertion over a discovered set. The same
-sweep flagged others that have **not** been evaluated, listed in the companion section of the
-[audit ledger](design-note-audit-ledger.md#which-tests-should-be-evaluated-this-way-next). The honest summary is
-that this method has been applied thoroughly to the tiers audited so far and not at all to most of the 2,600-test
-reactor; the ledger names the specific candidates rather than implying the sweep is complete.
+The guards fixed above were found by sweeping for one shape — an assertion over a discovered set. That sweep
+produced a five-tier backlog in the companion section of the
+[audit ledger](design-note-audit-ledger.md#which-tests-should-be-evaluated-this-way-next). Tiers 1 and 2 have now
+been probed: thirteen guards, six vacuous, all six fixed and the fixes falsified. Tiers 3 to 5 have not, and the
+ledger names them individually rather than implying the sweep is complete.
+
+The honest summary is that this method has been applied thoroughly to the tiers audited so far and not at all to
+most of the 2,600-test reactor. It is also worth recording what the completed tiers cost: about twenty minutes of
+machine time for eleven probes, six falsifications and four fixes. **The reason to prioritise rather than sweep is
+the reading, not the running** — a probe is cheap, and deciding which tests deserve one is the expensive part.

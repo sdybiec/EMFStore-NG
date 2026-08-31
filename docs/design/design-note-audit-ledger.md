@@ -4811,9 +4811,9 @@ minimum make each name the other, so the next person editing either can see what
 
 ## Which tests should be evaluated this way next
 
-Two guards were **proven** vacuous by emptying their corpora (recorded above); both now carry floors, and the
-floors were falsified. That sweep looked for one shape — an assertion over a discovered set — and it found more
-candidates than it probed. This is the honest state of the backlog, ordered by evidence rather than by hunch.
+The sweep looked for one shape — an assertion over a discovered set. Tiers 1 and 2 have now been probed and are
+recorded as results; tiers 3 to 5 are still a backlog, ordered by evidence rather than by hunch. Six guards have
+been proven vacuous in total, and every fix has been falsified.
 
 ### Tier 1 — proven, and fixed
 
@@ -4822,19 +4822,59 @@ candidates than it probed. This is the honest state of the backlog, ordered by e
 | `EverySeamHasAContractTest` | discovery suffix narrowed to match no file | passed 3/3 |
 | `EveryTestClassIsRunTest` | `src` added to the prune list | passed 1/1 |
 
-### Tier 2 — same shape, not yet probed
+### Tier 2 — probed. Eleven candidates, four defects, and a prediction that was wrong
 
-Every one of these discovers a set and asserts something is empty about it. That is not an accusation: several
-already carry a size assertion and are probably sound. None has been *shown* to fail on an empty corpus, which is
-the only thing that would settle it. One probe each, minutes apiece.
+All eleven have now been probed: the corpus was emptied at its discovery site, the guard was run, and a pass was
+recorded as vacuity. Where a candidate turned out to have no discovered corpus at all, it was falsified against
+its production subject instead. Each defect found was fixed, and each fix was then falsified in turn.
 
-- **No size assertion found**, so most likely vacuous: `RenderedTwinsTest`, `ContainerBuildTest`,
-  `CitationStyleTest`, `ReflectiveEditorAdapterFactoryTest`.
-- **Some size assertion present**, so probably sound but unproven: `DocLinksTest`, `ClientRouteParityTest`,
-  `AdrIndexTest`, `MetamodelStoreTest`, `SpecCitationTest`, `SpecNamesTest`, `SourceIsTextTest`.
+| Guard | Probe | Result |
+| --- | --- | --- |
+| `CitationStyleTest` | `docs/design` walk narrowed to a suffix no file has | **vacuous** — passed 2/2 on zero notes |
+| `ContainerBuildTest` | `.dockerignore` parse made to recognise no line | **vacuous** — passed 5/5 on zero rules |
+| `DocLinksTest` | `docs/` walk narrowed to a suffix no file has | **vacuous in part** — passed 5/5 with 103 of ~115 documents gone |
+| `ReflectiveEditorAdapterFactoryTest` | `ResourceItemProviderAdapterFactory` deleted from the production constructor | **cannot fail** — passed 2/2 with the defect it documents reinstated |
+| `RenderedTwinsTest` | (a) `rendered/` listing emptied, (b) `rendered.lock` rows emptied | sound — 2 and 3 failures respectively |
+| `AdrIndexTest` | `docs/adr` walk narrowed to match no file | sound — the index/disk set equality fires |
+| `ClientRouteParityTest` | `vellum-client-web/src` walk narrowed to match no file | sound — floor names `0 route(s) … expected at least 20` |
+| `SpecCitationTest` | repo-wide `.java` walk narrowed to match no file | sound — `found 0` |
+| `SpecNamesTest` | repo-wide `.java` walk narrowed to match no file | sound — `found 0` |
+| `SourceIsTextTest` | `/src/` added to the prune list | sound — `found 411 files` against a floor of 500 |
+| `MetamodelStoreTest` | `EcoreUtil.resolveAll` removed from `MetamodelStore.register` | sound — names the uncopied sibling |
 
-`RenderedTwinsTest` is the one to do first. It walks `docs/design/rendered/`, and it is the only thing standing
-between a rendered page and its source drifting apart — a role identical to the two already caught.
+**The nomination in the previous version of this section was wrong, and the way it was wrong is the finding.**
+`RenderedTwinsTest` was named as most likely vacuous and the one to do first, on the grounds that it had no size
+assertion. It has no size assertion and it is sound anyway, because its two sides are independently derived — a
+directory listing and a lock file — so emptying either makes them disagree. It also carries a hardcoded anchor
+(`aSourceThatMovedIsReportedAgainstItsPage` asserts `vellum-sdk.html` is *in* the lock), which fails on an empty
+corpus without anything having been designed to. The same structure acquits `AdrIndexTest`.
+
+So *"has a count assertion"* is a poor predictor in both directions. Three of the four defects were in guards that
+looked adequately floored:
+
+- **A floor over an aggregate does not guard the parts.** `DocLinksTest` builds its document list from two
+  independent walks — `docs/` and the module READMEs — and floors only the second. The floor made the first
+  *look* guarded, since the total could never reach zero; but the module READMEs are a dozen files, `docs/` is a
+  hundred, and every defect the test was written for (60 broken links, 5 rotted anchors) lived in the hundred.
+  Emptying the `docs/` half left it passing 5/5. Each independently-walked half needs its own floor.
+- **A guard that retypes the fix cannot notice the fix being removed.** `ReflectiveEditorAdapterFactoryTest` is
+  not a discovery guard at all — the sweep put it on this list by shape, and that was a misclassification. It
+  reproduces the "Failed to create the part's controls" crash and pins the fix, but it *constructs its own*
+  `ComposedAdapterFactory` in the test body, so it demonstrates EMF's behaviour rather than
+  `VellumEmfEditingSession`'s wiring. Deleting the `ResourceItemProviderAdapterFactory` line from that
+  constructor — the exact shipped defect — left it green. This is the vacuity lesson in a different costume:
+  **two sides derived from one place**. The fix is a new case in `VellumEmfEditingSessionSmokeTest`, which
+  already builds the production session headlessly and now adapts the resource through *its* factory; it fails
+  on the injected defect naming the missing factory.
+- `CitationStyleTest` and `ContainerBuildTest` were the two straightforward ones, and both now carry a count
+  floor *and* a content assertion — the exempt notes must be found by the walk; `.dockerignore` must still
+  exclude `.git` and `**/target`. Both halves were falsified separately, the content half with the count held
+  above its floor, so the padding case is measured rather than assumed.
+
+`MetamodelStoreTest`, the other misclassified entry, has no discovered corpus either — it builds fixtures under
+`@TempDir`. It was falsified against `MetamodelStore` instead and is sound.
+
+Running cost of the whole exercise: about twenty minutes of machine time.
 
 ### Tier 3 — count-reporting runners with no floor
 

@@ -354,10 +354,39 @@ class DocLinksTest {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot walk docs/", e);
         }
+        assertUnderDocsIsIntact(docs);
         docs.add(repoRoot().resolve("README.md"));
         docs.add(repoRoot().resolve("IMPLEMENTATION.md"));
         docs.addAll(moduleReadmes());
         return docs;
+    }
+
+    /**
+     * The {@code docs/} half of the corpus, asserted non-trivial where it is walked.
+     *
+     * <p>Proven necessary. {@link #moduleReadmes()} has carried a floor since it was added, and that floor made
+     * this walk <em>look</em> guarded — the document list could never reach zero, so no check here could be
+     * caught passing on nothing. But the module READMEs are a dozen files and {@code docs/} is a hundred, and
+     * the defect these checks exist for lived entirely in the hundred: 60 broken links and 5 rotted anchors,
+     * every one of them under {@code docs/}. Narrowing this filter to a suffix no file has left the class
+     * passing <b>5/5</b> — a green describing a corpus that had lost 90% of itself and all of its history.
+     *
+     * <p>So the lesson is narrower than "add a floor": <b>a floor over an aggregate does not guard the parts.</b>
+     * Each independently-walked half needs its own, and the named documents below are the half a padded corpus
+     * cannot satisfy — they are the two the audit sweep actually found defects in.
+     */
+    private static void assertUnderDocsIsIntact(List<Path> docs) {
+        assertTrue(docs.size() >= 80,
+                "only " + docs.size() + " document(s) found under docs/ (expected at least 80; there were 103 "
+                        + "when this floor was written). Documents are added, not deleted, so a shrinking walk "
+                        + "means discovery has broken — and a link checker with no links passes.");
+        Set<String> found = new TreeSet<>();
+        docs.forEach(p -> found.add(repoRoot().relativize(p).toString()));
+        for (String required : List.of("docs/design/README.md", "docs/EMFStore-NG-Specification.md")) {
+            assertTrue(found.contains(required),
+                    "the docs/ walk did not find " + required + ". Either it moved — in which case say so here — "
+                            + "or the walk is no longer reaching the directory these checks were written for.");
+        }
     }
 
     /** Every {@code README.md} outside {@code docs/} — the module-level documentation, one per module. */

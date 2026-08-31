@@ -23,6 +23,7 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.provider.ITreeItemContentProvider;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -80,6 +82,35 @@ class VellumEmfEditingSessionSmokeTest {
         AttributeOperation attr = assertInstanceOf(AttributeOperation.class, ops.get(0));
         assertEquals("EMF", attr.newValue());
         assertTrue(session.millisSinceLastEdit() < 60_000, "the edit timestamp feeds the admission guard");
+    }
+
+    /**
+     * The session's own adapter factory must adapt the {@link org.eclipse.emf.ecore.resource.Resource} it was built
+     * around, because that resource is what the editor sets as its tree viewer's input.
+     *
+     * <p>Written after a falsification found nothing guarding it. {@code ReflectiveEditorAdapterFactoryTest} in
+     * repository-clientkit-emf documents this crash and its fix — but it <b>builds its own</b>
+     * {@code ComposedAdapterFactory} in the test body, so it demonstrates EMF's behaviour rather than pinning this
+     * class's wiring. Deleting the {@code ResourceItemProviderAdapterFactory} line from the constructor here — the
+     * exact "Failed to create the part's controls" defect — left that test passing 2/2. A guard that retypes the
+     * fix cannot notice the fix being removed; only one holding the production object can.
+     */
+    @Test
+    void theSessionsAdapterFactoryAdaptsTheResourceTheEditorShowsIt() {
+        ITreeItemContentProvider provider = (ITreeItemContentProvider)
+                session.adapterFactory().adapt(resource, ITreeItemContentProvider.class);
+
+        // Asserted separately so the failure names the wiring rather than an NPE two lines later. Removing the
+        // ResourceItemProviderAdapterFactory from the constructor lands here: the registry-backed composition has
+        // nothing that adapts a Resource and returns null. (In the RCP runtime, where the registry does supply a
+        // factory for EObject, the same gap surfaces as the ClassCastException this crash was first reported as.)
+        assertNotNull(provider, "nothing in the session's ComposedAdapterFactory adapts a Resource, so the editor's "
+                + "tree viewer has no content provider for its own input — check that the constructor still adds a "
+                + "ResourceItemProviderAdapterFactory");
+
+        // What AdapterFactoryContentProvider.getElements(resource) does when the viewer input is the resource.
+        assertEquals(List.of(book()), List.copyOf(provider.getElements(resource)),
+                "the tree's top-level elements must be the resource's root objects");
     }
 
     @Test

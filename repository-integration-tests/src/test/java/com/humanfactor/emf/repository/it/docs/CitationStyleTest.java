@@ -10,8 +10,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,13 +79,38 @@ class CitationStyleTest {
 
     // ---- the filesystem -----------------------------------------------------------------------------------------
 
+    /**
+     * The notes this test scans, with the corpus asserted non-trivial at the point it is loaded.
+     *
+     * <p>Proven necessary: narrowing this filter to a suffix no file has made both tests above pass <b>2/2</b>.
+     * "No note cites a line number" is trivially true of no notes, and neither assertion could tell the two
+     * states apart — the guard against a claim nothing detects was itself a claim nothing detected.
+     *
+     * <p>The count floor is the weak half. The strong half is the second assertion: the three notes this test
+     * exempts by name must be <em>found by the walk</em>, which is a comparison between two independently
+     * derived sets rather than a threshold a padded corpus could satisfy.
+     */
     private static List<Path> designNotes() {
         Path dir = repoRoot().resolve("docs/design");
+        List<Path> notes;
         try (Stream<Path> files = Files.list(dir)) {
-            return files.filter(p -> p.getFileName().toString().endsWith(".md")).sorted().toList();
+            notes = files.filter(p -> p.getFileName().toString().endsWith(".md")).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException("cannot list " + dir, e);
         }
+        assertTrue(notes.size() >= 50,
+                "only " + notes.size() + " design note(s) discovered in " + dir + " (expected at least 50, there "
+                        + "were 55 when this floor was written). Notes are added, not deleted, so a shrinking "
+                        + "corpus means the walk has stopped finding them — and every check here passes on nothing.");
+
+        Set<String> found = notes.stream().map(p -> p.getFileName().toString()).collect(Collectors.toSet());
+        Set<String> lost = new TreeSet<>(QUOTE_CITATIONS_AS_EVIDENCE);
+        lost.removeAll(found);
+        assertTrue(lost.isEmpty(),
+                "the walk did not find the note(s) this test exempts by name: " + lost + ". Either they moved, or "
+                        + "the walk is no longer discovering " + dir + " — and an exemption for a note the scan "
+                        + "cannot see is the shape of a scan that sees nothing at all.");
+        return notes;
     }
 
     private static Path repoRoot() {

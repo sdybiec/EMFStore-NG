@@ -107,15 +107,8 @@ class ContainerBuildTest {
 
     /** The trap this nearly shipped with: a blanket `**&#47;dist` rule eats the launcher scripts. */
     @Test void theDockerignoreKeepsTheDistributionSources() {
-        Path ignore = repoRoot().resolve(".dockerignore");
-        assertTrue(Files.exists(ignore), ".dockerignore must exist — the context otherwise carries target/ and .git");
-
         List<String> offending = new ArrayList<>();
-        for (String line : read(ignore).split("\n")) {
-            String rule = line.strip();
-            if (rule.isEmpty() || rule.startsWith("#")) {
-                continue;
-            }
+        for (String rule : dockerignoreRules()) {
             if (rule.equals("**/dist") || rule.equals("dist") || rule.startsWith("repository-dist")) {
                 offending.add(rule);
             }
@@ -170,6 +163,41 @@ class ContainerBuildTest {
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------
+
+    /**
+     * The build-context exclusions, with the corpus asserted non-trivial where it is parsed.
+     *
+     * <p>Proven necessary: making the skip branch above swallow every line — the shape of a parse that stops
+     * recognising the file's syntax — left this class passing <b>5/5</b>. "No rule excludes the distribution
+     * sources" is trivially true of no rules, so a {@code .dockerignore} that had become unreadable read exactly
+     * like one that was correct.
+     *
+     * <p>The count is the weak half; the two named rules are the strong half. They are what the file exists for
+     * — a context carrying {@code .git} and every {@code target/} is the state this file was added to prevent —
+     * so a corpus padded back up to the floor still has to contain them.
+     */
+    private static List<String> dockerignoreRules() {
+        Path ignore = repoRoot().resolve(".dockerignore");
+        assertTrue(Files.exists(ignore), ".dockerignore must exist — the context otherwise carries target/ and .git");
+
+        List<String> rules = new ArrayList<>();
+        for (String line : read(ignore).split("\n")) {
+            String rule = line.strip();
+            if (!rule.isEmpty() && !rule.startsWith("#")) {
+                rules.add(rule);
+            }
+        }
+        assertTrue(rules.size() >= 12,
+                "only " + rules.size() + " rule(s) parsed out of .dockerignore (expected at least 12; there were "
+                        + "18 when this floor was written) — the rule checks below cannot see what they are not "
+                        + "given, and pass on an empty list");
+        for (String required : new String[] {".git", "**/target"}) {
+            assertTrue(rules.contains(required),
+                    ".dockerignore no longer excludes \"" + required + "\", which is what it is for: the build "
+                            + "context otherwise ships the whole history and every module's build output");
+        }
+        return rules;
+    }
 
     /** Maven accepts ISO-8601 or epoch seconds here, and the container build forwards the latter. */
     private static Instant parse(String timestamp) {
