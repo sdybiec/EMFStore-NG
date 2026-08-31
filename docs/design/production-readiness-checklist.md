@@ -298,7 +298,12 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         (tamper-evident, `verifyIntegrity`/static `verifyChain`), with a retention floor (`purgeExpired`
         removes only past-retention records and re-seals);
   - [x] data-residency controls — `ResidencyRegistry` pins a tenant to a region and `requireServable`
-        refuses out-of-region access (`ResidencyViolationException`);
+        refuses out-of-region access (`ResidencyViolationException`). **Component only: no call site.** Unlike
+        the two rows around it, this one names no production caller, because there is none — `ResidencyRegistry`
+        is referenced by `GovernanceControlsTest` and by nothing else in the tree. Residency holds by deployment
+        topology (region-local fleets over region-local stores), which is the primary mechanism and needs no
+        code; the belt-and-braces `requireServable` check is shipped and tested but unwired. Read the box as
+        "the control exists", not "the server runs it";
   - [x] legal-hold overrides retention and crypto-shred — one shared `LegalHoldRegistry`:
         `RetentionExecutor.withLegalHolds` skips held projects, `TenantLifecycle` refuses to delete a held
         tenant, `WormAuditLog` never purges a held record.

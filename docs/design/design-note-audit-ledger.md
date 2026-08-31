@@ -5194,6 +5194,56 @@ Criterion 1 is approximated and criterion 5 is keyword-matched, so both over-sel
 cannot find a defect of a different shape — tier 4's warm-up-not-caching benchmark assertion scores zero here
 and was found by falsification, not by scanning.
 
+<a id="residency"></a>
+
+## The falsification that became a detector: public methods nothing calls
+
+`ModelFollower.reconcileNow()` was found by accident. An injection into it changed nothing because nothing ran
+it — which is not a coincidence but a **detector**, so it was asked of the whole tree:
+[`tools/dead-public-api.py`](tools/dead-public-api.py) counts every name used as a call, a method reference or a
+string literal in one pass over the repository, then reports public methods in non-test Java whose name occurs
+nowhere but their own declaration.
+
+**The instrument was wrong on its first run, in the now-familiar way.** It reported 108 candidates with **86 of
+them in `repository-rcp`** — a distribution shaped like a bug, not like a codebase. It was: the RCP tree is
+Tycho, so its tests live in sibling *bundles* named `com.vellum.workbench.*.tests/src/…`, not in a `/src/test/`
+directory, and the scan's test predicate did not know that. Eighty-odd `@Test` methods were being reported as
+dead production API. With the classifier taught the layout, 27. **Third time in this audit that a scan's
+classifier was wrong in a way visible only in its detailed output and invisible in its summary line** — after
+criterion 1's proxy and the falsification harness's swallowed build failure. The summary line is where a broken
+instrument looks most convincing.
+
+**Triage of the 27.** Most are legitimate, and saying so precisely is the point:
+
+| Category | Count | Examples |
+| --- | --- | --- |
+| Framework or interop dispatch — called, but never from Java source | 3 | `PresenceEndpoint.onMessage` (`@OnWebSocketMessage`), `JsRepositoryEndpoint.sequenceAsInt` (`@JsOverlay`), `EXTLibraryEditor.getAdapterFactory` (`@generated`) |
+| Fluent configuration deliberately offered to embedders | 3 | `LocalServer.withPort`, `RepositoryService.withTagStore` / `withValidator` |
+| Accessors on value, preference and diagnostic types | ~18 | `Snapshot.stateOwned`, `EditSessionHost.maxSessions`, `RecordingTracer.spans`, the `VellumEngineProto` demos |
+| **A control the documentation said was running** | **1** | `ResidencyRegistry.requireServable` |
+
+**The finding.** `ResidencyRegistry` is referenced by exactly one file in the entire tree —
+`GovernanceControlsTest` — and by no production code at all. Meanwhile `docs/governance.md` read
+*"`requireServable` (called before serving a tenant) is the belt-and-braces check that regulated data never
+leaves its jurisdiction"*. That parenthetical was false. This is the shape this ledger already records for
+`/blobs`: a capability that exists, is tested, and is unreachable in the shipped server.
+
+Two things keep the finding honest, and both matter:
+
+- **The primary mechanism is sound and needs no code.** The same paragraph says residency holds by deploying
+  region-local fleets over region-local stores. That is a deployment property, it is true, and it is doing the
+  real work. What is missing is only the second line of defence.
+- **Its two siblings on the same page *are* wired, and name their call sites** — `RetentionExecutor.withLegalHolds`
+  skips held projects, `TenantLifecycle` refuses to delete a held tenant, `WormAuditLog` never purges a held
+  record. The residency row named none, and now it is clear why. **A checklist row that cannot name a call site
+  is describing a component, not a behaviour**, and PROD-16's box has been annotated to say which it means.
+
+The prose is corrected rather than the code, deliberately. Wiring `requireServable` onto a request path means
+deciding where the tenant boundary sits on a request and making the server throw where it did not before — a
+design decision with security consequences, not a bug fix, and not one to take unasked. What was fixable without
+a decision is the claim, and a claim that a check runs when it does not is precisely the defect class this whole
+audit exists to find.
+
 ### The rule
 
 **Coverage of the method is itself a measurement, and it should be stated rather than implied.** "We falsify our

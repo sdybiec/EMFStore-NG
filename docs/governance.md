@@ -37,8 +37,21 @@ residency.requireServable(tenantOf(projectId));   // throws ResidencyViolationEx
 ```
 
 Deploy **region-local fleets**, each configured with its own region over region-local stores; residency then
-holds by construction, and `requireServable` (called before serving a tenant) is the belt-and-braces check
-that regulated data never leaves its jurisdiction. An unpinned tenant is servable anywhere.
+holds by construction. An unpinned tenant is servable anywhere.
+
+> **`requireServable` is a component this repository ships, not a check its server runs.** The line above used to
+> read "`requireServable` (called before serving a tenant)", which was false: nothing in `repository-server`
+> calls it, and a sweep for public methods with no call site is what surfaced that. The distinction matters
+> because the two sibling controls on this page *are* wired and name their call sites —
+> `RetentionExecutor.withLegalHolds` skips held projects, `TenantLifecycle` refuses to delete a held tenant,
+> `WormAuditLog` never purges a held record. Residency has no such site.
+>
+> The primary mechanism is the deployment topology, and that claim stands on its own — region-local fleets over
+> region-local stores need no code to hold. What is missing is the belt-and-braces second line: an embedder
+> wiring `requireServable` into their request path today is doing something this repository documents but does
+> not itself do, and nothing would tell them if they got it wrong. Wiring it means deciding where the tenant
+> boundary sits on a request, which is a design decision rather than a bug fix; it is recorded in the
+> [audit ledger](design/design-note-audit-ledger.md#residency) rather than quietly done.
 
 ## Legal hold — overrides retention and crypto-shred
 
