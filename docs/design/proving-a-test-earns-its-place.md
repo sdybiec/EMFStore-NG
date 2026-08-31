@@ -269,6 +269,17 @@ The number that came back was real and measured nothing anyone had asked for. **
 gets silently replaced by one you can, and the substitution does not announce itself in the results** — so state
 each criterion as something a reader can check by naming an artefact, and record which ones were proxied.
 
+Reworded to name the artefact — a conformance contract, the parity corpus's transpiled surface, a torture oracle,
+a second implementation of the same seam — it was then measured: **33% of test classes, not 63%.** The proxy had
+over-fired twofold. Two things are worth carrying from that second pass. First, **the instrument needed three
+fixes before its number was worth believing**, and all three were visible in its own detailed output and invisible
+in its summary line: it counted `AutoCloseable` as a seam, it resolved subjects by stripping a suffix (so
+`RepositoryHttpClientBaseUriTest` matched nothing, and a looser rule matched the wrong thing until resolutions had
+to be corroborated by the test naming its subject), and it counted 58 helper files that assert nothing. Second,
+the most useful thing it produced was an **empty intersection**: no test here is both the sole check on a
+production behaviour and has a discovered subject. A measurement that rules out a whole quadrant is worth as much
+as one that populates it, and only a real measurement can do it.
+
 What remains unprobed is stated in the ledger rather than implied: the scan is regex-based and covers Java test
 sources only, its weakest two criteria over-select, and a scan for one shape cannot find a defect of another —
 tier 4's warm-up-not-caching assertion scores zero on it and was found by falsification alone.

@@ -5016,7 +5016,7 @@ selection rule selects:
 
 | Criterion | Files matched | Share | Decided by |
 | --- | --- | --- | --- |
-| 1 — sole check on a behaviour | 388 | **63%** | *a proxy, and the wrong one — see below* |
+| 1 — sole check on a behaviour | 388 → **184** | 63% → **33%** | *first a proxy, and the wrong one; then measured — see below* |
 | 2 — asserts a negative | 139 | 23% | pattern |
 | 3 — subject is **discovered** | **9** | **1%** | pattern |
 | 4 — guards a process | 58 | 9% | pattern |
@@ -5036,16 +5036,67 @@ because the proxy standing in for it was constant across the corpus. Dropping th
 distribution from 145 tests scoring ≥2 to 34, and every candidate the scan actually surfaced was surfaced by
 criteria 2–5.
 
-The criterion is now reworded above to be decidable — name the covering artefact, or admit there is none — so a
-future scan can measure it instead of proxying it. **A criterion you cannot decide will be silently replaced by
-one you can, and the substitution does not announce itself in the results.**
+The criterion is now reworded above to be decidable — name the covering artefact, or admit there is none. **A
+criterion you cannot decide will be silently replaced by one you can, and the substitution does not announce
+itself in the results.**
+
+#### Criterion 1, measured
+
+The reworded criterion was then scanned for real. "Held above" is decided by naming the artefact: **A** a
+conformance contract names the subject or an interface it implements; **B** the subject is inside
+`MergeCoreBundle`'s transpiled surface, which is exactly the set the parity corpus holds to byte-equality against
+the JS engine; **C** a Tier WA or torture oracle names it; **D** a second production implementation of the same
+(non-platform) interface exists. Criterion 1 fires only when none of A–D hold.
+
+**Result: 184 of the 308 tests with a resolvable production subject — 60% — or 33% of all 555 test classes.**
+The proxy said 63% of 613. It over-fired by roughly a factor of two, which is the direction the correction above
+predicted and the reason the "selects nothing" conclusion was unsafe. Of the 124 held above: 80 by a second
+implementation, 39 by a contract, 36 by an oracle, 17 by the parity corpus.
+
+**Three defects in the instrument, found and fixed before the number was believed.** Each was caught by reading
+the scan's own output rather than its summary line:
+
+- `AutoCloseable` and `Serializable` were counted as seams, disqualifying 13 tests on the grounds that something
+  else also implements `AutoCloseable`. That is the wrong-proxy mistake one level down. Platform and marker
+  supertypes are now excluded. (`CommitQuota`'s 17 implementors, which looked equally suspicious, checked out:
+  there really are 17 InMemory/Jdbc quota pairs.)
+- Subject resolution stripped only a trailing `Test`, so `SynchronizationControllerPreviewTest` and
+  `RepositoryHttpClientBaseUriTest` resolved to nothing and 371 files landed in a bogus "not applicable" bucket.
+  Longest-prefix matching fixed most of it and introduced its own error — `ShowMoreRevealOverHttpTest` →
+  `ShowMore` — so a resolution now has to be **corroborated by the test naming the type it resolved to**.
+- 58 helper files under `src/test` with no `@Test` (`TortureHarness`, `ConvergenceOracle`, `Cookbook`) were
+  padding the denominator with files that assert nothing.
+
+**Residual error, stated.** Fifteen resolutions hand-checked: 13 correct, 2 wrong
+(`RubricServerConformanceGateTest` → `Rubric`), both over-general. An over-general subject is *less* likely to
+appear in a contract, so the error biases criterion 1 toward over-firing: **60% is an upper bound.**
+
+**What the measurement changes.** Criterion 1 does discriminate — a 60/40 split is not the constant the proxy
+produced, so "selects nothing" was wrong. But it remains the least selective of the five, and criterion 3 at 1%
+is still the sharp one; the structural conclusion above survives its correction. Re-ranked with criterion 1
+measured, ten tests reach score 3 and none reaches 4 — flatter and more believable than the proxy's 3-at-four,
+19-at-three.
+
+**The most useful output is a negative: criterion 1 ∩ criterion 3 is empty.** No test in this reactor is both the
+sole check on a production behaviour *and* has a discovered subject. The two risk shapes do not overlap here,
+and the reason is structural: the discovery-shaped guards are the docs and build guards, which have no production
+subject at all, while every discovery-shaped test that *does* have one is held by a contract, the parity corpus
+or an oracle. That is worth knowing before anyone spends effort looking for their intersection again.
+
+**Probed: `GuardedReplicaTest`**, the top candidate criterion 1 newly surfaces (sole check + process + incident).
+Removing the write lock from `GuardedReplica.replay` — the discipline that makes a reader see the replica and its
+projections advance together — fails it on `applier never parked; it is TERMINATED`. Sound. The first attempt at
+this injection was invalid and is worth recording: removing `applierLock.lock()` while leaving the matching
+`unlock()` produced four red tests with `IllegalMonitorStateException`, a crash rather than the defect, and a red
+run that proved nothing. One further note: `GuardedReplicaTest` matched the criterion-2 "asserts a negative"
+pattern, but its own javadoc explains every assertion in it is deliberately *positive* because negative timing
+assertions are the flaky kind — so that hit is a criterion-2 false positive.
 
 **Criterion 3 is where the signal lives**, among the four that were genuinely measured. Nine files in 613 — one
 percent — and every vacuity defect this ledger records came from that set. It is also nearly exhausted: widening
 the pattern to every discovery idiom finds 23 files, and 8 of those were already probed in tiers 1–2. So among
-criteria 2–5, criterion 3 is the one doing the selecting and the other three are qualifiers on it. Whether
-criterion 1 would rank alongside it is an open question, not a settled one — the rewording above is what would
-let the next scan answer it.
+criteria 2–5, criterion 3 is the one doing the selecting and the other three are qualifiers on it. Criterion 1 has
+since been measured properly (below) at 33%: it discriminates, but coarsely, and it does not displace criterion 3.
 
 #### The probes
 
