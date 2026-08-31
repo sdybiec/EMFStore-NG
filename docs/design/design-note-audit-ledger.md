@@ -152,6 +152,9 @@ entry it came from carries the case that produced it, which is usually the part 
   exit cannot distinguish. Reserve zero for *ran and was fine*.
 - A failure is not a skip. A build that fails, a dependency that errors, a fixture that will not load — none of
   those is an absent prerequisite, however convenient the skip path already sitting there is.
+- Two lists that must agree will not, unless one is derived from the other or something checks. A guard naming
+  five modules and a build step naming two is a defect with a latency of months — nothing connects them, and it
+  surfaces only in the environment nobody develops in.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4753,3 +4756,52 @@ exit cannot distinguish, and every consumer that is not a human reading prose ge
 for *this ran and was fine*; give a skip its own code. And keep the category honest: a build that fails, a
 dependency that errors, a fixture that will not load — none of those is a skip, however conveniently the skip
 path is already there.
+
+## The last tier, and the gate that could never have run
+
+Gating the RCP workbench tests empties the verification map's "runs only when a person remembers" table. The
+tests themselves were the easy part — `xvfb-run` had already been proven days earlier. The finding was next to
+them.
+
+### The authoritative check had never run
+
+`rcp-resolve` describes its Tycho step as "the ONLY complete check". Before it, a step installs the Vellum SDK
+jars into the local repository, because the RCP bundles resolve them from there rather than from the reactor. It
+installed `-pl repository-clientkit-emf,repository-clientkit-samples -am`.
+
+`repository-rcp`'s own `require-fresh-vellum-jars` guard names **five** modules — core, client, **server**,
+clientkit, clientkit-emf — and fails `validate` if any is missing or stale. `repository-server` is not in that
+`-am` closure. Confirmed by asking Maven for the reactor list, and then by removing `repository-server` from a
+local repository and running the workflow's exact command:
+
+```
+repository-server is newer in the working tree than the jar installed in the local repository, or was never
+installed. The RCP bundles resolve it from there, not from the reactor, so this build would test the installed
+copy and pass.
+```
+
+On any runner without a previously-installed jar, that fails at `validate` — before the resolve the workflow
+calls authoritative ever begins. The guard is well-written and its message is exactly right; nothing was wrong
+with the check. What was wrong is that the job feeding it had a shorter module list than the guard required, and
+those two lists had no relationship to each other except that someone kept them in step once.
+
+I found it only because a *previous* falsification in this session had touched a server source, so the guard
+fired locally on a mismatch that CI would have hit on a cold cache from the beginning.
+
+### What it means that nobody noticed
+
+This is the second time this session that a gate turned out not to run. The first was benign in comparison — a
+tier nobody had tried. This one is a workflow that exists, is documented as authoritative, is wired to pull
+requests, and could not have got past `validate`. Either it has been failing on every PR and the red was read as
+noise, or it has been passing on a warm cache carrying a jar no step installs, which is worse: a green whose
+correctness depends on a cache.
+
+The fix is to install what the guard names, and to say in the workflow *why* the list is what it is, so the next
+edit has a chance of keeping them in step.
+
+### The rule
+
+**Two lists that must agree will not, unless one is derived from the other or something checks.** A guard naming
+five modules and a build step naming two is a bug with a latency measured in months: nothing connects them, and
+the failure surfaces only in the environment nobody develops in. When you cannot derive one from the other, at
+minimum make each name the other, so the next person editing either can see what they are about to break.

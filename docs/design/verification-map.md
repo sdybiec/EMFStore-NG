@@ -22,7 +22,7 @@ Surefire never ran).
 | **Live browser tiers** — 165 checks | `browser-e2e` workflow, on PR + push to default | Eleven tiers against a real server in real Chromium. Torture: WB across isolated contexts (43 — OPFS, IndexedDB, Web Locks, two branches side by side) and WC across separate browser *processes* (22 — attachments, presence over real WebSockets, contention on a non-default branch). Conformance: the **live half** of each TCK — endpoint (33), gateway (27), blob (9), realtime (11) — held to the same lists the in-memory doubles are held to under vitest. SPA: five exercises driving the example app's actual UI — offline editor (2), server-serves-UI (4), two-client SSE auto-update (5), same-attribute conflict (5), two-user presence (4). |
 | **Starter templates** — 12 checks | `starter-template` workflow, on PR + push to default | That `create-vellum-app` scaffolds all three templates (React, Svelte, Vue), each builds with the engine bundles emitted, typechecks, and passes its own starter tests. `web-ci` runs this package's drift guards; this runs what those guards describe. |
 | **Transpiled-engine tiers** — 5 parity gates + Tier WA | `transpiled-engine` workflow, on PR + push to default | Node-only, over the J2CL engine. **Parity**: 19 golden fixtures through the one-shot merge, the Worker RPC boundary, the session loop and the offline store loop, plus 18 conflict/resolve checks — the only thing between "the Java engine is correct" and "the engine users run in a browser is correct". **Tier WA**: 59 seeded torture scenarios carrying the deep oracles (serial replay, reverse-cancellation, INV-1, the algebra axiom, detector self-agreement) plus adversarial delete-vs-reference, crash recovery and exactly-once. |
-| **RCP resolve** — Tycho compile + split-package lint | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle *resolves and compiles*. **Not its tests** — the job passes `-DskipTests`. |
+| **RCP workbench** — resolve + 76 tests / 39 classes | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle resolves and compiles under a real Tycho target-platform resolve, **and** that the 76 SWTBot tests pass, driving the real workbench in a forked product launch under `xvfb`. Resolve and tests are separate steps so the two kinds of break are separate red. The one tier still not run on push — see below. |
 | **SBOM + vulnerability scan** | `supply-chain` workflow | Dependency CVEs, gating on high/critical; keyless signing on release. |
 
 ## What is gated, and how to enable it
@@ -43,23 +43,21 @@ look identical in a build log, so each entry names the exact invocation.
 
 ## What runs only when a person remembers
 
-These are real, substantive checks that **no CI job invokes**. They are not broken and not deprecated, and the
-phrase "CI is green" says nothing about any of them.
+**Nothing.** This section used to list eight tiers; it is empty.
 
-**One row is left, and it is the only one where the original reasoning survived contact with a stopwatch.**
+It used to read "they are real, substantive checks that no CI job invokes — they are expensive, and the cost was
+judged not worth paying per-PR". That was a legitimate-sounding trade, and not one of the eight had ever been
+timed. Measured, they ran between 2 s and 2 m 49 s; nineteen tiers moved into CI across five workflows, and in
+every case the reason they had been left out was a number someone assumed and repeated rather than a cost anyone
+weighed.
 
-This section used to read "they are expensive, and the cost was judged not worth paying per-PR" — a legitimate
-trade, except that no one had ever measured any of it. Eighteen tiers have since been timed and moved into CI
-across four workflows; the most expensive is 36 s and most are under 10. Not one of them turned out to be a
-trade-off that had been weighed and accepted: each was a number assumed and repeated until someone ran a
-stopwatch.
+The RCP workbench tests were the last and the only genuinely expensive one, at 2 m 49 s from clean. They are now
+gated too — on pull requests and manual dispatch, not on push, which is the trigger policy that workflow already
+had for its resolve step and the one place in this document where "expensive" is still doing real work.
 
-The RCP tier is the exception, at 2 m 49 s — genuinely the most expensive thing here, and a real decision rather
-than an inherited assumption. It is not made in this document.
-
-| Tier | Invocation | Why it is not automated |
-|---|---|---|
-| **RCP workbench tests** — 76 tests / 39 classes | `xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify` | SWTBot drives a real workbench in a forked product launch, so it needs a display — which `xvfb-run` supplies. `rcp-resolve` compiles the bundles but skips the tests, and its own header says a developer "already runs `mvn -Ptycho … verify` by hand". **Run and measured** — see below. |
+> **The gap that is left is a trigger, not a tier.** A direct push to the default branch does not run the RCP
+> workflow. Every other tier runs on both PR and push. Whether to close that is a live decision; it is at least
+> now the only one.
 
 ### What the browser tiers actually cover
 
@@ -257,23 +255,18 @@ The first attempt at that falsification patched nothing — its guard assert cau
 the run that followed was a clean tree reporting `BUILD SUCCESS`. Worth recording because that output is
 indistinguishable from a defect the suite failed to catch.
 
-## The asymmetry worth naming
+## The asymmetry that used to be worth naming
 
-The Java tier, the browser unit tier and — since the costs above were measured — the two real-browser torture
-tiers, the four conformance bindings, the five SPA exercises, the merge-parity gates, Tier WA and the starter
-templates are gated on every PR. **Only the RCP workbench tests are still gated on a person choosing to run
-them** — a regression there reaches the default branch with every check green.
+This section existed to say something that is no longer true: that the Java tier and the browser unit tier were
+gated on every PR while everything else — the RCP tests, every live browser tier, the parity corpus — was gated
+on a person choosing to run it, so "CI is green" and "the system is verified" were easy to confuse.
 
-Whether to close the rest is a cost decision, not a technical one. It is worth noting how the closed part got
-decided, because the reasoning was never "we weighed it and chose to pay": none of the eleven tiers now gated was
-a trade-off in the first place. The cost keeping them out was an estimate — "minutes to tens of minutes" — that
-measured between 2 s and 15 s apiece the first time anyone ran a stopwatch. Nothing had been weighed and
-accepted; a number had been assumed and repeated. The remaining entries deserve the same treatment before anyone
-calls them expensive: measure first, then decide.
-
-What this document fixes is narrower and worth having regardless: until recently the asymmetry was not written
-down anywhere, so "the build is green" and "the system is verified" were easy to confuse — including by people who
-had run every tier by hand an hour earlier and could not have told you which ones a fresh PR would exercise.
+They are now the same claim, with the single exception noted above (the RCP workflow does not run on push). It is
+worth keeping the original observation on the record rather than deleting it, because the correction did not come
+from anyone deciding to pay a cost. It came from measuring costs that had never been measured, and finding that
+eighteen of the nineteen were not costs at all. The lesson generalises past this repository: **an unexamined
+"too expensive" is indistinguishable from an unexamined "we forgot", and both read as a deliberate trade in a
+document.**
 
 ## Deriving a tally, rather than trusting one
 

@@ -9,18 +9,25 @@
 #                       split-package invariant: none of the platform-split trio (org.eclipse.ui,
 #                       .part, .dialogs) may be taken by Import-Package, and every imported platform
 #                       package is provided. Seconds; fails first with a readable message.
-#   2. tycho-resolve  — the authoritative check: resolve the pinned .target and compile every
-#                       workbench bundle with Tycho. This is the ONLY complete check — it catches
-#                       the split ("accessible from more than one module"), transitive supertypes
-#                       (IAdaptable via ViewPart), and method-chain return types that static
-#                       analysis cannot see. UI tests are skipped (they need a display); compiling
-#                       is what proves the resolve.
+#   2. tycho-resolve  — resolve the pinned .target and compile every workbench bundle with Tycho.
+#                       This catches the split ("accessible from more than one module"), transitive
+#                       supertypes (IAdaptable via ViewPart), and method-chain return types that
+#                       static analysis cannot see. Runs with -DskipTests so that a RESOLVE failure
+#                       and a TEST failure are different red steps, not one.
+#   3. workbench tests  — 76 SWTBot tests across 39 classes, driving the real workbench in a forked
+#                       product launch under xvfb. Measured 139 s after the resolve above (2 m 49 s
+#                       from clean). These were skipped for the whole life of this workflow on the
+#                       grounds that they "need a display"; xvfb-run supplies one, and that was
+#                       never tested. See docs/design/verification-map.md.
 name: rcp-resolve
 
 # Trigger policy is cost-aware (the Tycho resolve downloads p2 repos, compiles every bundle, and
-# materializes the product — minutes per run). During active local iteration a developer already
-# runs `mvn -Ptycho ... verify` by hand, so CI does NOT run on every push: the authoritative gate is
-# the full lint + Tycho resolve on a PR or a manual dispatch. Push runs are intentionally not wired —
+# materializes the product — minutes per run, and now runs the UI tests too). CI does NOT run on
+# every push: the authoritative gate is the full lint + resolve + tests on a PR or a manual dispatch.
+# This is the one tier whose cost survived being measured — 2 m 49 s from clean against seconds for
+# everything else that was ungated alongside it — so the PR-only policy is kept deliberately rather
+# than inherited. ("A developer already runs it by hand" used to be part of this rationale; that is
+# what step 3 retires.) Push runs are intentionally not wired —
 # the per-push manifest-lint was noisy (it cannot see transitively-provided platform packages, so it
 # reported failures the authoritative Tycho resolve did not), so it no longer runs on push.
 # concurrency cancels a superseded in-flight run when you push again in quick succession.
@@ -62,20 +69,45 @@ jobs:
           java-version: "21"
           cache: maven
 
-      # The .target's Maven location wraps the Vellum SDK client jars (core / client / clientkit /
-      # clientkit-emf / clientkit-samples) from the local repository, so they must be installed
-      # before Tycho resolves. -am builds their reactor dependencies; the external emodel /
-      # partitioning / slf4j-api artifacts the target also wraps are pulled from the configured
-      # Maven repositories during the resolve.
+      # The .target's Maven location wraps the Vellum SDK jars from the local repository, so they must
+      # be installed before Tycho resolves. The module list is NOT free choice: repository-rcp's own
+      # `require-fresh-vellum-jars` guard names five modules (core, client, server, clientkit,
+      # clientkit-emf) and fails `validate` if any is missing or stale, because the RCP bundles
+      # resolve them from the local repository rather than from the reactor.
+      #
+      # This step used to list only `clientkit-emf,clientkit-samples -am`, and **repository-server is
+      # not in that closure** — so on a runner with no previously-installed jar the resolve below
+      # failed at `validate` with "repository-server ... was never installed", before the check this
+      # workflow calls authoritative ever ran. Verified by removing repository-server from a local
+      # repository and running this workflow's exact command. Keep this list in step with the guard.
       - name: Install Vellum SDK jars into the local repository
         run: >
           mvn -B -e -ntp -DskipTests
-          -pl repository-clientkit-emf,repository-clientkit-samples -am
+          -pl repository-core,repository-client,repository-server,repository-clientkit,repository-clientkit-emf,repository-clientkit-samples -am
           install
 
-      # The guard itself: resolve the target platform and compile every eclipse-plugin (and the
+      # The resolve guard: resolve the target platform and compile every eclipse-plugin (and the
       # feature / product / test-plugin) under the tycho profile. A split package, an unresolved
-      # import, or a broken supertype hierarchy fails this step. -DskipTests skips the SWTBot UI
-      # tests (which require a display); the compile is the resolve assertion.
+      # import, or a broken supertype hierarchy fails HERE, before any test runs — which is the point
+      # of keeping -DskipTests on this step: a resolve break and a test break are different defects
+      # and should not share a red step.
       - name: Tycho resolve + compile (split-package / import guard)
         run: mvn -B -e -ntp -DskipTests -Ptycho -f repository-rcp/pom.xml verify
+
+      # SWTBot drives a real workbench in a forked product launch, so it needs a display. xvfb-run
+      # supplies one. (ubuntu-latest ships xvfb, but installing it explicitly keeps the dependency
+      # visible rather than inherited from the runner image.)
+      - name: Install xvfb
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      # 76 tests / 39 classes. No anti-vacuity floor is needed here, unlike every other tier gated in
+      # this sweep: tycho-surefire's failIfNoTests defaults to true, so a run that matched no tests
+      # fails with "No tests found" rather than reporting an empty green. Confirmed by running this
+      # command with -Dtest=NoSuchTestXyz.
+      #
+      # The second pass reuses the compiled output from the step above, so it costs 139 s rather than
+      # the 2 m 49 s a clean build takes.
+      - name: Workbench UI tests (SWTBot, under xvfb)
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a mvn -B -e -ntp -Ptycho -f repository-rcp/pom.xml verify
