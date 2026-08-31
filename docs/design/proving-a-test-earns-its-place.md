@@ -122,6 +122,14 @@ subsumes the count and survives the padding:
   anti-vacuity guard; it is immune as a side effect of asserting something about the run's **content** rather
   than its size.
 
+### A positive assertion needs no anti-vacuity guard at all
+
+`assertEquals(1, blobFileCount(dir))` cannot pass on an empty discovery — zero is not one. Scanning this
+reactor's 613 Java test sources for the vacuity shape and probing what it found, every sound result was sound for
+one of exactly two reasons: the assertion was **positive**, or the two sides were **independently derived**. No
+floor was involved in either. Floors have been the fix of choice throughout this audit only because the guards
+being fixed had neither property. **Reach for a floor third.**
+
 ### Best of all: derive the two sides independently
 
 `ACreateConflictsWithNothingTest` scans the source tree for concrete operation types and compares that set against
@@ -244,9 +252,20 @@ For a new test, or one you are deciding whether to trust:
 The guards fixed above were found by sweeping for one shape — an assertion over a discovered set. That sweep
 produced a five-tier backlog in the companion section of the
 [audit ledger](design-note-audit-ledger.md#which-tests-should-be-evaluated-this-way-next). Tiers 1 to 3 have now
-been probed: twenty-two guards and runners plus the three gated tiers, sixteen of which passed in a state that
-could not support their claim, all sixteen fixed and every fix falsified. Tier 5 — the bulk of the 2,600-test
-reactor — has not, and the ledger names its selection rule rather than implying the sweep is complete.
+been probed, and so has tier 5: seventeen guards, runners and assertions passed in a state that could not support
+their claim, all seventeen fixed and every fix falsified.
+
+Tier 5 was the interesting one, because it is the only tier where the *selection* was the work. Scoring all 613
+Java test sources against the ledger's five-criterion rule refuted the ledger's own summary — 145 tests score two
+or more, not none — and, more usefully, showed that the rule is really one criterion with four qualifiers:
+"the subject is **discovered** rather than enumerated" fires on 1% of the corpus and accounts for every vacuity
+defect recorded here, while "this is the only check on the behaviour" fires on 63% and selects nothing. That scan
+yielded five new candidates and one defect. **A selection rule should be measured for its fire rate before it is
+trusted to prioritise anything.**
+
+What remains unprobed is stated in the ledger rather than implied: the scan is regex-based and covers Java test
+sources only, its weakest two criteria over-select, and a scan for one shape cannot find a defect of another —
+tier 4's warm-up-not-caching assertion scores zero on it and was found by falsification alone.
 
 The honest summary is that this method has been applied thoroughly to the tiers audited so far and not at all to
 most of the 2,600-test reactor. It is also worth recording what the completed tiers cost: about twenty minutes of

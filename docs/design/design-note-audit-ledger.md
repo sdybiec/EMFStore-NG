@@ -4811,10 +4811,11 @@ minimum make each name the other, so the next person editing either can see what
 
 ## Which tests should be evaluated this way next
 
-The sweep looked for one shape — an assertion over a discovered set. Tiers 1 to 4 have now been probed and are
-recorded as results; tier 5 is still a backlog, ordered by evidence rather than by hunch. Sixteen guards, runners
-and assertions have been proven to pass in a state that could not support their claim, and every fix has been
-falsified.
+The sweep looked for one shape — an assertion over a discovered set. **All five tiers have now been probed** and
+are recorded below as results rather than as a backlog. Seventeen guards, runners and assertions have been proven
+to pass in a state that could not support their claim; all seventeen are fixed and every fix has been falsified.
+Tier 5 also measured the selection rule itself, and found it to be one criterion with four qualifiers rather than
+five peers.
 
 ### Tier 1 — proven, and fixed
 
@@ -4993,8 +4994,71 @@ assertions over values, where the vacuity risk is low. A selection rule beats a 
 5. It was written to close a specific incident, and the incident is old enough that nobody would notice it
    returning.
 
-Every defect this ledger records was found under one of those five. Nothing in the bulk of the unit suite has
-scored two or more of them.
+Every defect this ledger records was found under one of those five.
+
+#### Probed: the rule applied mechanically, and what it says about itself
+
+The sentence that used to close this section — *"nothing in the bulk of the unit suite has scored two or more of
+them"* — was an impression, never a measurement. Scoring all **613** Java test sources against the five criteria
+(2, 3 and 4 decided by pattern; 1 and 5 approximated generously) refutes it: **3 score four, 19 score three, 123
+score two.** The claim was wrong, and it was wrong in the direction that matters — it discouraged the sweep it
+was summarising.
+
+But the scores are less interesting than the **fire rate of each criterion**, which is what tells you whether a
+selection rule selects:
+
+| Criterion | Files matched | Share |
+| --- | --- | --- |
+| 1 — sole check on a behaviour | 388 | **63%** |
+| 2 — asserts a negative | 139 | 23% |
+| 3 — subject is **discovered** | **9** | **1%** |
+| 4 — guards a process | 58 | 9% |
+| 5 — closes a specific incident | 46 | 8% |
+
+**A criterion that fires on 63% of the corpus is not a criterion.** Criterion 1 contributes a constant to almost
+every score and separates nothing; dropping it collapses the distribution from 145 tests scoring ≥2 to 34. That is
+partly an artefact of approximating "the only check" by "only one test file names the subject" — but the
+approximation is generous in the *right* direction, so the true figure is lower still, and either way the criterion
+is doing no selecting.
+
+**Criterion 3 is where the whole signal lives.** Nine files in 613 — one percent — and every vacuity defect this
+ledger records came from that set. It is also nearly exhausted: widening the pattern to every discovery idiom
+finds 23 files, and 8 of those were already probed in tiers 1–2. So the rule should be read as *one* criterion
+with four qualifiers, not five peers.
+
+#### The probes
+
+Five genuinely new candidates plus two confirmations. One defect.
+
+| Test | Probe | Result |
+| --- | --- | --- |
+| `ExtendedLibraryEditorGenerationTest#generatedTypesMatchTheRcpEditorBundle` | `javaTypeNamesIn`'s `.java` suffix narrowed | **vacuous** — passed with both sides empty |
+| `OpenApiCoverageTest` | dispatch-table parse made to match nothing | sound — floor names `only 14 route(s) … expected at least 25` |
+| `FilesystemBlobStoreTest` | blob-file discovery (64-char names) made to match nothing | sound — two `assertEquals(1, …)` fire |
+| `FilesystemBlobStreamingTest` | same | sound — asserts a positive count |
+| `WorkbenchAttachmentsOverHttpTest` | — | sound — `assertEquals(1, listed.size())` |
+| `RubricSchemaConformanceTest` | — | sound **by construction** — it carries its own reject-side self-test, asserting each constraint *rejects* bad input as well as accepting good |
+| `EncryptedFileCredentialStoreTest` | — | criterion-3 false positive; it discovers nothing |
+
+The one defect is the familiar shape in a new place: `generatedTypesMatchTheRcpEditorBundle` compares the RCP
+bundle's presentation package against the generated one, and **both sides are read by the same
+`javaTypeNamesIn` predicate**. Narrowing that predicate empties both, and `{} == {}` passes. Only its sibling
+caught it — that one compares the generated set against four type names written down in the test. The fix pins
+the bundle side to those same written-down names, which makes the comparison independently derived; the same
+probe now fails it.
+
+**A structural observation worth more than the defect.** Every sound result above is sound for one of two
+reasons, and neither is a floor: the assertion is *positive* (`assertEquals(1, …)` cannot pass on nothing), or
+the two sides are *independently derived*. Count floors have been the fix of choice throughout this audit
+because the guards being fixed had neither property. Where a test can assert a positive or compare two
+separately-sourced sets, it needs no anti-vacuity machinery at all — and most of this reactor's unit suite is
+already in that state, which is the real reason the bulk of it is low-risk.
+
+**Limits of this scan, stated rather than implied.** It is regex-based, over Java test sources only: the browser
+vitest packages and the `.mjs` runners were not scored this way (the runners were probed directly as tier 3).
+Criterion 1 is approximated and criterion 5 is keyword-matched, so both over-select. And a scan for *one shape*
+cannot find a defect of a different shape — tier 4's warm-up-not-caching benchmark assertion scores zero here
+and was found by falsification, not by scanning.
 
 ### The rule
 

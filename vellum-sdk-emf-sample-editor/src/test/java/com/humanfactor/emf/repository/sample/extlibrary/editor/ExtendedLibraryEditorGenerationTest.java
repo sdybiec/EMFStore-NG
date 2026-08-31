@@ -89,7 +89,16 @@ class ExtendedLibraryEditorGenerationTest {
 		Assumptions.assumeTrue(Files.isDirectory(rcpPresentation),
 				"RCP editor bundle not present; skipping fidelity comparison");
 
-		assertEquals(new TreeSet<>(javaTypeNamesIn(rcpPresentation)), new TreeSet<>(javaTypeNamesIn(GENERATED_PRESENTATION)),
+		Set<String> inBundle = javaTypeNamesIn(rcpPresentation);
+		// Both sides of the comparison below are discovered by the SAME predicate, so a predicate that stops
+		// matching empties both and the equality passes on nothing. Proven: narrowing javaTypeNamesIn's ".java"
+		// suffix left this test GREEN — only its sibling, which compares the generated set against the four names
+		// written down in EXPECTED_TYPES, caught it. Pinning the bundle side to that same written-down set makes
+		// this comparison independently derived rather than self-referential.
+		assertEquals(new TreeSet<>(EXPECTED_TYPES), new TreeSet<>(inBundle),
+				"the RCP bundle's presentation package should hold exactly the four types this tier generates; "
+						+ "an empty or unexpected reading here means the discovery, not the bundle, has changed");
+		assertEquals(new TreeSet<>(inBundle), new TreeSet<>(javaTypeNamesIn(GENERATED_PRESENTATION)),
 				"the generated EDITOR tier should match the RCP bundle's presentation types");
 	}
 
