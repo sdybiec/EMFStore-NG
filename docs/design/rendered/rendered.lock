@@ -16,7 +16,7 @@
 # rendering<TAB>source<TAB>sha256-of-source
 
 customizing-conflict-detection.html	docs/design/customizing-conflict-detection.md	8a36623fe885e41cd9dbbfa936a66b6188a887daaae8b7ef45000a7ef5b8962f
-design-notes-index.html	docs/design/README.md	21b8175f21dbfb8e338d37ac9baf103be710d5be5f7b9d95a219ab085ae061f1
+design-notes-index.html	docs/design/README.md	e2a60e50fc3fdfde36651627da50b9f80fbdd0a3e9f646f6031a49ad52cd3324
 emf-extlibrary-sample-app.html	docs/design/emf-extlibrary-sample-app.md	22f4f0449afe7cf1ebad968543c723d89c9f852c6184fa7ec05a5198a9745f46
 emf-goldenpaths-sample.html	docs/design/emf-goldenpaths-sample.md	e9f2f1573c9aaf602ec1fd02c55ab9a6e4323b55d63e64b3482f484f7514e50a
 emfjson-binding-seam.html	docs/design/emfjson-binding-seam.md	2773d20f8f06ce278bd269c92f7a78964f29a6f50540b6d2396bcd9dee44198b

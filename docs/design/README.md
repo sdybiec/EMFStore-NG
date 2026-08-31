@@ -233,6 +233,11 @@ same six-point structural contract (identity, type, features, containment, order
   what each audit found, and what is still unaudited. Nothing compiles a design note, so drift is silent; this
   is the record that makes auditing a schedule rather than a suspicion.
 
+- **[proving-a-test-earns-its-place.md](proving-a-test-earns-its-place.md)** — the method behind the two documents
+  below: falsification as the primary instrument, the vacuity failure mode it does not catch, the metrics that
+  make a green legible (two-way tallies, reconciled totals, distributions, clocks and exit codes), and the
+  structural properties that make a suite hard to fool. Written for developers adding or reviewing a test here.
+
 - **[verification-map.md](verification-map.md)** — the complete verification surface in one table: what CI runs on
   every PR, what is gated behind a system property, an environment variable or a Maven profile (with the exact
   invocation for each), and what substantial tiers — the RCP workbench suite, every live-server browser exercise,

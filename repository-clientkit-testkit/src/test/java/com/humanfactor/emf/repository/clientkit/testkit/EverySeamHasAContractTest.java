@@ -44,6 +44,21 @@ class EverySeamHasAContractTest {
         Set<String> seams = remoteSeams();
         Set<String> contracts = contractNames();
 
+        /*
+         * Anti-vacuity floor. Every assertion below is of the form "nothing is missing", which an EMPTY scan
+         * satisfies trivially: no seams found, nothing missing, green. Proven, not theorised — narrowing the
+         * discovery suffix to one that matches no file left this class passing 3/3.
+         *
+         * The floors are the counts that existed when this was written. A seam or a contract being ADDED never
+         * trips them; the scan silently finding nothing does.
+         */
+        assertTrue(seams.size() >= 6,
+                "only " + seams.size() + " remote seams discovered (expected at least 6) — the scan has stopped "
+                        + "finding them, and 'every seam has a contract' is vacuously true over an empty set");
+        assertTrue(contracts.size() >= 9,
+                "only " + contracts.size() + " contracts discovered (expected at least 9) — the contract scan is "
+                        + "broken, which would make every seam look uncovered rather than covered");
+
         Set<String> missing = new TreeSet<>(seams);
         missing.removeIf(seam -> contracts.contains(seam + "Contract") || EXEMPT.containsKey(seam));
 

@@ -84,6 +84,19 @@ class EveryTestClassIsRunTest {
 
     @Test
     void noTestClassIsInvisibleToItsRunner() throws IOException {
+        /*
+         * Anti-vacuity floor, for the same reason as the seam canary: "no class is invisible to its runner" is
+         * trivially true when no classes were discovered. Proven by adding "src" to PRUNED — the walk then found
+         * nothing and this class passed 1/1, while claiming to have audited every test in the repository.
+         *
+         * This one matters more than most: it is the guard that catches tests the build never runs. A vacuous
+         * version of it is a guard against unrun tests that is itself, in effect, not running.
+         */
+        int discovered = javaFilesUnder(repoRoot(), path -> path.contains("/src/test/")).size();
+        assertTrue(discovered >= 400,
+            "only " + discovered + " test sources discovered (expected at least 400) — the walk or its prune list "
+                + "has stopped seeing the tree, and every assertion in this class is vacuous over an empty scan");
+
         List<String> orphans = new ArrayList<>();
         orphans.addAll(orphansUnderSurefire());
         orphans.addAll(orphansUnderTycho());

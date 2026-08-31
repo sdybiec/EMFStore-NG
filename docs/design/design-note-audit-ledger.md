@@ -155,6 +155,9 @@ entry it came from carries the case that produced it, which is usually the part 
 - Two lists that must agree will not, unless one is derived from the other or something checks. A guard naming
   five modules and a build step naming two is a defect with a latency of months — nothing connects them, and it
   surfaces only in the environment nobody develops in.
+- Coverage of the falsification method is itself a measurement, and should be stated rather than implied. "We
+  falsify our tests" is a claim about a practice; "thirty of 2,600, selected by these criteria" is a fact about
+  a tree.
 - Running a guard's file is not running the guard: a module with no top-level invocation exits 0 having done
   nothing, which is indistinguishable from a pass.
 - A traversal that cannot miss an edge is one that does not walk edges. Reachability by element presence is
@@ -4805,3 +4808,74 @@ edit has a chance of keeping them in step.
 five modules and a build step naming two is a bug with a latency measured in months: nothing connects them, and
 the failure surfaces only in the environment nobody develops in. When you cannot derive one from the other, at
 minimum make each name the other, so the next person editing either can see what they are about to break.
+
+## Which tests should be evaluated this way next
+
+Two guards were **proven** vacuous by emptying their corpora (recorded above); both now carry floors, and the
+floors were falsified. That sweep looked for one shape — an assertion over a discovered set — and it found more
+candidates than it probed. This is the honest state of the backlog, ordered by evidence rather than by hunch.
+
+### Tier 1 — proven, and fixed
+
+| Guard | Probe | Before |
+| --- | --- | --- |
+| `EverySeamHasAContractTest` | discovery suffix narrowed to match no file | passed 3/3 |
+| `EveryTestClassIsRunTest` | `src` added to the prune list | passed 1/1 |
+
+### Tier 2 — same shape, not yet probed
+
+Every one of these discovers a set and asserts something is empty about it. That is not an accusation: several
+already carry a size assertion and are probably sound. None has been *shown* to fail on an empty corpus, which is
+the only thing that would settle it. One probe each, minutes apiece.
+
+- **No size assertion found**, so most likely vacuous: `RenderedTwinsTest`, `ContainerBuildTest`,
+  `CitationStyleTest`, `ReflectiveEditorAdapterFactoryTest`.
+- **Some size assertion present**, so probably sound but unproven: `DocLinksTest`, `ClientRouteParityTest`,
+  `AdrIndexTest`, `MetamodelStoreTest`, `SpecCitationTest`, `SpecNamesTest`, `SourceIsTextTest`.
+
+`RenderedTwinsTest` is the one to do first. It walks `docs/design/rendered/`, and it is the only thing standing
+between a rendered page and its source drifting apart — a role identical to the two already caught.
+
+### Tier 3 — count-reporting runners with no floor
+
+Nine live runners print `${checks.length}/${checks.length} checks pass` and exit 0 with no minimum:
+`run-live-loop`, `run-tags`, `run-adapters-live`, `run-adapters-online`, and the five `run-spa-*` exercises.
+
+Lower severity than tier 2, and worth saying why rather than lumping them together: their check lists are
+**hardcoded arrays**, not discovered sets, so they cannot silently empty the way a directory walk can. The
+realistic failure is an early return or a truncated edit, not a vanished corpus. But all nine now run unattended
+in CI, where nobody reads the count — which is exactly the condition under which the torture tiers needed floors.
+
+### Tier 4 — the gated tiers, whose contents have never been falsified
+
+The bench, torture and Postgres gates have been *run* (recorded in the verification map) but no test inside them
+has been broken on purpose. A gated tier is the easiest place for a vacuous check to survive, because the
+population that ever reads its output is small. `TortureContentionTest` and the benchmark suites use
+`assumeTrue`/`@EnabledIf`, so they additionally have the skip-shaped hazard.
+
+### Tier 5 — the honest remainder
+
+The reactor is roughly 2,600 tests. Fewer than thirty have been falsified, essentially all of them touched in
+recent audits. **The method has been applied to guards, contracts and tiers — not to the unit suite**, and it
+would be misleading to imply otherwise.
+
+Falsifying 2,600 tests one at a time is not the answer; the cost is real and most of them are ordinary
+assertions over values, where the vacuity risk is low. A selection rule beats a sweep. Prioritise a test when:
+
+1. It is **the only** check on a behaviour (no second implementation, no contract, no oracle above it).
+2. It asserts a **negative** — nothing is missing, no violations, the collection is empty.
+3. Its subject is **discovered** rather than enumerated in the test.
+4. It guards a **process** rather than a value — that the build runs something, that two documents agree, that an
+   artifact is fresh.
+5. It was written to close a specific incident, and the incident is old enough that nobody would notice it
+   returning.
+
+Every defect this ledger records was found under one of those five. Nothing in the bulk of the unit suite has
+scored two or more of them.
+
+### The rule
+
+**Coverage of the method is itself a measurement, and it should be stated rather than implied.** "We falsify our
+tests" is a claim about a practice; "thirty of 2,600 tests have been falsified, selected by these five criteria"
+is a fact about a tree. A repository that adopts falsification and does not track where it has been applied ends
+up with the same problem the practice exists to solve — a confident green over an unknown subset.
