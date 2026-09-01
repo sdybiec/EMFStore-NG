@@ -28,6 +28,12 @@ A doc mention is evidence OF the defect, not against it. So docs are scored sepa
 a candidate the prose names is the "documented but unreachable" class this tool exists to catch, and
 it is flagged `[documented]` rather than suppressed.
 
+The audit ledger is excluded from that scoring, and the reason is the same bug one layer up. The
+ledger is a record ABOUT this scan, not documentation of the system: naming a candidate while
+triaging it says nothing about whether the product claims the method runs. Left in, it dominated —
+the first corrected run flagged 9 candidates as documented and 7 of the 9 were flagged only by the
+ledger's own triage table, so the headline number described this file rather than the product.
+
 The output is deliberately a distribution first. A detector that fires on hundreds of methods is
 reporting that this repository exposes API, not that it is full of dead code — the criterion-1 lesson.
 """
@@ -82,8 +88,11 @@ for p in walk(CODE + CONFIG):
 
 # Docs are scored separately and reported, never subtracted: a candidate the prose names is the
 # "documented but unreachable" class, the finding this tool exists to produce.
+LEDGER = "design-note-audit-ledger.md"  # a record about the scan; see the module docstring
 documented = set()
 for p in walk(DOCS):
+    if p.endswith(LEDGER):
+        continue
     t = read(p)
     documented.update(re.findall(r"\b(\w+)\s*\(", t))
     documented.update(re.findall(r"`(\w+)`", t))

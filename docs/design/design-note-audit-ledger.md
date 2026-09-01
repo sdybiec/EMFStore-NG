@@ -5236,16 +5236,34 @@ Fixed by separating the corpora: calls and method references come from code only
 reflective dispatch, come from code and config (`plugin.xml`, `.properties`) but not prose; and docs are scored
 *separately* and reported. **A doc mention is evidence of the defect, not against it**, so a candidate the prose names
 is now flagged `[documented]` — the "documented but unreachable" class, printed as a count on the summary line. The
-corrected run reports **25 candidates, 9 of them documented**, and includes two that the old corpus could never show:
-`CampaignRunner.withLeaseMillis` (hidden by a `campaigns.md` sample) and `RepositoryHttpServer.withExecutor` (hidden
-by an `IMPLEMENTATION.md` mention). Both were triaged and both are benign — fluent setters whose control is on by
-default, `leaseMillis` defaulting to 30 s and used at the claim and checkpoint calls, `withExecutor` an alternative to
-the `withWorkerThreads(n)` that is actually called. The flag itself is coarse (backticked single words and
-parenthesised names), which is why it flags rather than filters.
+flag is coarse (backticked single words and parenthesised names), which is why it flags rather than filters.
+
+**The first corrected run then reported 9 documented candidates, and triaging them found 7 of the 9 flagged only by
+this file.** Naming `maxSessions()` and `suggestedName()` in the triage table above no longer suppressed them — that
+was the fix — but it now marked them, along with `isVellumUri`, `archivedFor`, `regionOf`, `withValidator` and
+`isTrusted`, as things "the documentation names". The ledger is a record *about* the scan, not documentation of the
+system; naming a candidate while triaging it says nothing about whether the product claims the method runs. So the
+same contamination came back one layer up, harmless this time (a flag, not a filter) but with a headline number that
+described this file rather than the product. The ledger is now excluded from doc scoring, and the run reports **25
+candidates, 2 documented**.
+
+Those two are the ones the old corpus could never show: `CampaignRunner.withLeaseMillis`, hidden by a `campaigns.md`
+builder sample, and `RepositoryHttpServer.withExecutor`, hidden by an `IMPLEMENTATION.md` mention. Both are benign for
+the same reason `withValidator` is — **a fluent setter whose control is already on by default**. `leaseMillis`
+defaults to 30 s and is read at the claim and checkpoint calls, and `campaigns.md` shows an embedder setting it to
+that same 30 s while its prose ("the lease ensures exactly one executes") describes the mechanism, not the setter.
+`withExecutor` is the alternative to the `withWorkerThreads(n)` that production actually calls, and
+`IMPLEMENTATION.md` presents them as a pair and states the pool is verified. Neither doc claims a call that is not
+happening.
+
+So **the documented-but-unreachable class is currently empty in this tree** — `requireServable` was its one member,
+and it is wired. That is a claim the tool can now actually make; before the corpus fix it could not have, because the
+one member was invisible to it.
 
 The general form is worth more than the fix: **an instrument that consumes its own reports has no fixed point.**
 Three earlier classifier bugs in this audit produced wrong numbers; this one produced numbers that got quieter each
-time the findings were written up, which is the failure mode that looks like progress.
+time the findings were written up, which is the failure mode that looks like progress — and its repair, left
+unchecked, would have produced a "documented controls" count that was 78% this file talking about itself.
 
 **Triage of the 27.** Most are legitimate, and saying so precisely is the point. The categories below are the result
 of asking one question of each candidate — *does anything claim a behaviour that depends on this running?* — and
