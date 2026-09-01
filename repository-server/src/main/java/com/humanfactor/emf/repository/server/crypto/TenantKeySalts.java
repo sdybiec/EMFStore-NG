@@ -47,4 +47,38 @@ public interface TenantKeySalts {
      * minting a replacement.
      */
     void destroy(String tenant);
+
+    /**
+     * One tenant's row: a live salt, or a tombstone ({@code salt == null}, {@code shreddedAt != null}).
+     *
+     * <p>The tombstone travels with the archive on purpose. A restore that dropped it would give a shredded
+     * tenant a clean slate on the restored store, which mints a fresh salt on first use and presents a live,
+     * empty tenant over history nothing can read — the exact resurrection {@code JdbcTenantKeySalts} keeps the
+     * row to prevent, reached through the backup path instead of the boot path.
+     */
+    record SaltRecord(String tenant, byte[] salt, Long shreddedAt) {
+        public boolean shredded() {
+            return shreddedAt != null;
+        }
+    }
+
+    /**
+     * Every row this store holds — the key material a disaster-recovery archive must carry (PROD-05).
+     *
+     * <p><b>Why this is on the salt store and not derivable from anything else.</b> A
+     * {@link DerivedTenantKeyring}'s key is {@code HKDF(master, salt)}. The master secret is operator-held and
+     * lives outside the database; the salt lives here. A backup that captures the ciphertext and neither of
+     * those is not a backup — it is an archive nobody can ever open, which is what {@code StoreBackup} produced
+     * until this existed.
+     */
+    java.util.List<SaltRecord> exportAll();
+
+    /**
+     * Writes {@code records} into this store, reproducing salts and tombstones exactly.
+     *
+     * @throws IllegalStateException if a tenant already holds a <em>different</em> salt. Overwriting one would
+     *         make every version already sealed under it unreadable — a restore onto a populated store must
+     *         fail loudly rather than silently destroy the data it was aimed at.
+     */
+    void importAll(java.util.List<SaltRecord> records);
 }

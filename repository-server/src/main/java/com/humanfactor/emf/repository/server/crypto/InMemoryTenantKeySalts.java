@@ -51,4 +51,31 @@ public final class InMemoryTenantKeySalts implements TenantKeySalts {
         }
         shredded.add(tenant); // the tombstone: a shredded tenant never gets a fresh salt
     }
+
+    @Override
+    public java.util.List<SaltRecord> exportAll() {
+        java.util.List<SaltRecord> records = new java.util.ArrayList<>();
+        salts.forEach((tenant, salt) -> records.add(new SaltRecord(tenant, salt.clone(), null)));
+        // A tombstone carries no timestamp here (this store keeps none); the marker is what matters.
+        shredded.forEach(tenant -> records.add(new SaltRecord(tenant, null, 0L)));
+        records.sort(java.util.Comparator.comparing(SaltRecord::tenant));
+        return records;
+    }
+
+    @Override
+    public void importAll(java.util.List<SaltRecord> records) {
+        for (SaltRecord r : records) {
+            if (r.shredded()) {
+                salts.remove(r.tenant());
+                shredded.add(r.tenant());
+                continue;
+            }
+            byte[] existing = salts.get(r.tenant());
+            if (existing != null && !java.util.Arrays.equals(existing, r.salt())) {
+                throw new IllegalStateException("tenant '" + r.tenant() + "' already has a different salt; "
+                        + "restoring over it would make every version sealed under the current key unreadable");
+            }
+            salts.put(r.tenant(), r.salt().clone());
+        }
+    }
 }

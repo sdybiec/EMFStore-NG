@@ -64,6 +64,19 @@ class DerivedTenantKeyringTest {
         public void destroy(String tenant) {
             destroyed = true;
         }
+
+        // This fake pins one salt for every tenant on purpose, so it has no row set to export or import. The
+        // methods are implemented rather than inherited from a default because a `default` here would let a
+        // real store silently ship without archivable key material — the failure mode PROD-05 was in.
+        @Override
+        public java.util.List<SaltRecord> exportAll() {
+            throw new UnsupportedOperationException("FixedSalts is a derivation fixture, not a store");
+        }
+
+        @Override
+        public void importAll(java.util.List<SaltRecord> records) {
+            throw new UnsupportedOperationException("FixedSalts is a derivation fixture, not a store");
+        }
     }
 
     /**

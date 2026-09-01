@@ -1260,7 +1260,14 @@ public final class ServerLauncher {
                 .withLegalHolds(legalHolds)
                 .withSnapshotPolicy(snapshots)
                 .withQuotas(secured.quotas())
-                .withBackup(new StoreBackup(new BinaryVersionCodec()), provider)
+                // The STORE's codec, and the store's salts (PROD-05). Both halves were wrong here and each was
+                // severe on its own. A hardcoded BinaryVersionCodec meant `backup` re-encoded versions the
+                // provider had already decrypted on read, so the operator backup of an encrypted node wrote
+                // PLAINTEXT -- a copy of every tenant's history in the one artifact most likely to leave the
+                // box, and a way around the PROD-10 crypto-shred, while the live store beside it was ciphertext.
+                // And without the salts an encrypted archive cannot be restored at all: the keys are
+                // HKDF(master, salt), the master is outside the database, and the salts were not archived.
+                .withBackup(new StoreBackup(storeCodec).withKeySalts(keySalts), provider)
                 .withEventBus(events)
                 .withMutableConfig(runtimeConfig);
         if (worm != null) {

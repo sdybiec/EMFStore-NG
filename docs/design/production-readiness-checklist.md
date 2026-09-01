@@ -27,7 +27,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire — the injections are replayable, and
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 50 rows that all still reproduce. The rows
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 54 rows that all still reproduce. The rows
 > below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
 > reading than its wording invites, a **Not yet true** note saying what is not. **Both residuals this section
 > named are now closed**: PROD-10's tenant status is durable and fleet-wide, and PROD-06's seven untuned
@@ -36,6 +36,15 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > drain's wiring is held by a source assertion because no effect test can reach it. Each says so where it sits.
 > A `[x]` on this page means the acceptance bullet is met; it does not license a broader claim than the bullet
 > makes, and where the two could be confused the row says so.
+>
+> **PROD-05 then showed a fourth shape of the same disease, and the sharpest one yet.** Its ⚠️ P0 key-DR bullet
+> cited a drill that is correct, reachable, run on every build — and aimed at a keyring the launcher does not
+> construct. Not "nothing calls it", not "built too late": **drilled against the wrong subject**, which no
+> reachability guard can catch, because the class the row cites really is reached — by the test. Measuring it
+> found the operator's backup of an encrypted node was writing **plaintext**, from one wrong argument at the
+> composition root, in the artifact most likely to leave the machine. The audit question that found the eight
+> ("is the cited class reached?") would never have asked it; the question that did was "does this drill exercise
+> what a deployment runs?"
 >
 > Wiring the eight did not finish the job. It left **four claims the rows made that were still not met** —
 > recorded here as residuals rather than quietly absorbed, because a finding that becomes an exemption is a
@@ -179,6 +188,17 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/NodeHealthTest.java`, `transport/HealthEndpointTest.java`, `docs/health-and-drain.md`.
 
 ### PROD-05 — Backup / restore / DR, incl. key DR ⚠️ — ✅ **DONE**
+> **Wiring** — the key-DR bullet was ticked on a drill against a keyring the launcher does not build. [`KeyDisasterRecoveryDrillTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/example/KeyDisasterRecoveryDrillTest.java) is a correct drill for `InMemoryTenantKeyring` armed with escrow; an encrypted node runs `DerivedTenantKeyring`, which has no escrow and no wrapped key copy, and recovers from the master secret plus the per-tenant salt. **Not an unreachable control — a control drilled against the wrong subject**, which the reachability guard cannot see because the class it names *is* reached, by the test. [`ShippedKeyringDisasterRecoveryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/ShippedKeyringDisasterRecoveryTest.java) now drills the shipped one through the admin surface: back up an encrypted node, lose the database, stand up a new node with only the master secret, restore, read.
+>
+> Measuring it found **three defects, and the worst was not the one being looked for**:
+>
+> 1. **The operator backup was plaintext.** The launcher built `StoreBackup` with a hardcoded `BinaryVersionCodec` instead of the store's codec. The provider decrypts on read, so `backupStore` re-encoded in the clear: on an encrypted node it wrote an unencrypted copy of every tenant's history — into the artifact most likely to leave the machine, and around the PROD-10 crypto-shred, while the live store beside it was correctly ciphertext. `StoreBackup`'s javadoc promises the opposite and the class was right; **the defect was one argument at the composition root**. This is PROD-09's lesson inverted: the fix that made the *retention* archive respect the codec is exactly what the *DR* archive was missing.
+> 2. **The archive could not be restored.** It carried no salts, so a restore into a fresh database had ciphertext and no key material — and since `saltFor` mints on first use, the first read silently created a *different* key and left a healthy-looking tenant over permanently unreadable history. Archive format 3 carries the salts, tombstones included.
+> 3. **One shred ended backups forever.** Reading a project decrypts it, so a shredded tenant made `backup` throw and took the whole archive with it — discovered only because the drill could not be written. Those projects are now skipped and the omission audited.
+>
+> The first two hid each other: a plaintext archive needs no keys, so the missing salts could not surface.
+>
+> **Not yet true:** the archive carries no ACLs, so a restored store is readable by nobody until an operator re-grants — a real RTO step, now in the runbook and in the drill rather than skipped by it. And **a crypto-shred does not reach DR archives taken before it**, which is the price of making the archive restorable at all; it is a backup-expiry obligation on the operator, and pinned in both directions so nobody "fixes" it by dropping the salts and silently restoring defect 2.
 - **Have → Need:** ~~append-only store (easy to copy)~~ → point-in-time backup + a **rehearsed** restore +
   key backup/DR (key loss = data loss for encrypted tenants). **Shipped** as `server/persistence/StoreBackup` +
   `server/codec/IntegrityVerifier`, over the existing escrow key-DR machinery.
@@ -190,15 +210,23 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] a **tested** restore runbook with an RTO — `StoreBackup.restore` rebuilds a fresh provider
         (createProject at root, append in sequence order, rebuild branch heads + forward links);
         round-trip + child-link tests, runbook + RTO in the doc;
-  - [x] key/keyring backup + escrow DR drilled end-to-end — `KeyDisasterRecoveryDrillTest`: encrypted store
-        → ciphertext archive → keyring lost (restore fails `CipherException`, verify flags missing key) →
-        escrow-recover keyring → restore + verify clean → history reads again. **Data *and* keys, proven;**
+  - [x] key/keyring backup + DR drilled end-to-end, **for both keyrings**. The escrow-armed one:
+        `KeyDisasterRecoveryDrillTest` — encrypted store → ciphertext archive → keyring lost (restore fails
+        `CipherException`, verify flags missing key) → escrow-recover → restore + verify clean → history reads.
+        The **shipped** one: `ShippedKeyringDisasterRecoveryTest` — encrypted node → operator backup (asserted
+        ciphertext, with a plaintext control) → database gone → new node holding only the master secret →
+        restore → history reads, and a node with the wrong master cannot. **Data *and* keys, proven against
+        what the launcher actually builds;**
   - [x] integrity-verification tooling — `IntegrityVerifier` (live store) + `StoreBackup.verify` (archive)
         share one rule set: one root, resolvable `previous`/`mergedFrom`, unique sequences, branch heads
         exist; archive verify also decodes every version (a missing key ⇒ a reported problem, not a throw).
 - **Depends on:** PROD-06 (secrets/keyring config) — done. **Refs:** `server/persistence/StoreBackup.java`, `server/codec/IntegrityVerifier.java`,
   `server/{StoreBackupTest,IntegrityVerifierTest}.java`, `example/KeyDisasterRecoveryDrillTest.java`,
-  `crypto/{EscrowRecoveryAgent,EscrowVault}.java`, `docs/backup-restore-dr.md`.
+  `crypto/{EscrowRecoveryAgent,EscrowVault}.java`,
+  `server/persistence/StoreBackup.withKeySalts` (archive format 3) and `TenantKeySalts.{exportAll,importAll}`,
+  `admin/tenant/TenantLifecycle.adoptShredded` (a restore must not resurrect a shredded tenant),
+  `launch/ServerLauncher` (the backup tool's codec + salts),
+  `it/launch/ShippedKeyringDisasterRecoveryTest.java`, `docs/backup-restore-dr.md`.
 
 ### PROD-06 — Configuration + secrets management — ✅ **DONE**
 > **Wiring** — proven by [`SnapshotCacheWiringTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/SnapshotCacheWiringTest.java) and [`FleetSeamsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/FleetSeamsTest.java), held by [`CompositionSurfaceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/CompositionSurfaceTest.java). The follow-on this row carried — "wire the existing `withX` builders to read from `Config`" — was closed by first **measuring** it: 69 builders, 35 called by the launcher. The gap was not a list of missing knobs. It held a snapshot-cache tier that four documented `vellum.cache.*` keys configured and **nothing constructed**, and two seams left at node-local defaults so that a `sync` lock was not honoured across a fleet (§7.3, §14.8) and exactly-once commit held per node rather than per fleet (§14.3) — with the `locks` and `commit_tokens` tables written by nobody since V1. All three are wired; the remaining unwired builders are declared by kind, with reasons, and pinned by set equality. Wiring the cache also **opened a hole in PROD-10** and `CryptoShredTest` caught it immediately: the cache holds decoded versions, so a crypto-shredded tenant's history stayed readable from memory after its key was destroyed. A shred now evicts the tenant's projects (`SnapshotCache.invalidateProject`).

@@ -10,7 +10,8 @@ and the drilled key-DR path — with the RPO/RTO targets.
 | Layer | Tool | Captured? |
 |---|---|---|
 | Durable history — versions + branch heads + per-project metamodel id | [`server/persistence/StoreBackup`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/persistence/StoreBackup.java) | **yes** — the data |
-| Tenant keys (all generations) | key **escrow** ([`crypto/EscrowVault`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java)) | **yes** — see [Key DR](#key-disaster-recovery) |
+| Tenant keys — shipped keyring | `vellum.keyring.master` (out of band) + salts, carried in the archive | **yes** — see [Key DR for the shipped keyring](#key-dr-for-the-shipped-keyring) |
+| Tenant keys — escrow-armed keyring | key **escrow** ([`crypto/EscrowVault`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java)) | **yes** — see [Key DR](#key-disaster-recovery) |
 | Coordination tables — locks, commit tokens, cumulative quota counters | — | **no** (rebuilt / reset on restore) |
 
 The coordination tables are **operational state**, not history: a restored node rebuilds them or starts
@@ -26,7 +27,10 @@ fresh. The tradeoff to accept and document:
 [`EncryptingVersionCodec`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/codec/EncryptingVersionCodec.java)
 the archive is **ciphertext**, sealed under the tenant keys — exactly like the live store. Two consequences:
 
-1. A backup file is not a plaintext leak; losing a backup tape does not expose model content.
+1. A backup file is not a plaintext leak; losing a backup tape does not expose model content. **That was
+   false in the shipped server until recently** — `ServerLauncher` handed the operator's backup tool a plain
+   codec, so `backupStore` on an encrypted node re-encoded the already-decrypted versions and wrote a full
+   plaintext export. The class was right; the argument at the composition root was wrong.
 2. **Restoring needs the tenant keys.** Data and keys are recovered *together* — which is the point of the
    drill below, and the same property that makes crypto-shred tenant deletion irreversible (destroy the
    keys and even the backups are inert).
@@ -51,7 +55,9 @@ approaches the last durably-committed version. A nightly full archive gives a 24
 ## Restore
 
 ```java
-StoreBackup backup = new StoreBackup(storeCodec);   // codec must have the tenant keys (see Key DR)
+// The STORE's codec, and the store's salts. A plain codec here re-encodes versions the provider already
+// decrypted on read, so the archive comes out as PLAINTEXT -- which is what the launcher did until recently.
+StoreBackup backup = new StoreBackup(storeCodec).withKeySalts(keySalts);
 try (InputStream in = Files.newInputStream(archivePath)) {
     backup.restore(in, freshStore);                  // rebuild every project into an empty provider
 }
@@ -67,15 +73,60 @@ of external systems. For a fleet, restore is single-writer per store, then bring
 **Runbook**
 
 1. Provision a fresh store (run schema migrations — [schema-migrations.md](schema-migrations.md)).
-2. Recover the tenant keys ([Key DR](#key-disaster-recovery)) — **before** restore, or decode fails.
+2. Bring the **master secret** (`vellum.keyring.master`) to the recovery node. On the shipped keyring the
+   salts travel inside the archive, so this is the only key input you supply — see
+   [Key DR for the shipped keyring](#key-dr-for-the-shipped-keyring). On an escrow-armed keyring, recover the
+   keyring from escrow *before* restore or the decode fails ([Key DR](#key-disaster-recovery)).
 3. `StoreBackup.restore` the latest archive into the fresh store.
 4. `StoreBackup.verify` the archive (or `IntegrityVerifier.verify` the restored store) — see
    [Verify](#integrity-verification).
-5. Point a drained node at the store, run readiness probes, then admit traffic.
+5. **Re-establish ACLs.** The archive carries history, not grants: until you do this the restored data is
+   readable by nobody. This step is part of the RTO.
+6. Point a drained node at the store, run readiness probes, then admit traffic.
 
 ## Key disaster recovery
 
-Losing the operational keyring must **not** mean losing the data. The operational
+> **Read this first: there are two keyrings, and the drilled one is not the one the server runs.**
+> `ServerLauncher` builds a
+> [`DerivedTenantKeyring`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/crypto/DerivedTenantKeyring.java)
+> whenever `vellum.keyring.master` is set. It has **no escrow**, because there is no wrapped key copy to
+> escrow — a derived key is reconstructed, not stored. Its recovery inputs are the **master secret** (yours, held
+> outside the database) and the **per-tenant salt** in `tenant_key_salts`. The escrow section below applies to a
+> deployment that supplies its own `InMemoryTenantKeyring` or a KMS-backed keyring; for the shipped server, use
+> [Key DR for the shipped keyring](#key-dr-for-the-shipped-keyring).
+
+### Key DR for the shipped keyring
+
+Two inputs, and you must protect them differently:
+
+| Input | Where it lives | How to protect it |
+|---|---|---|
+| `vellum.keyring.master` | Your secrets manager — never in the database, never in an archive | Whatever you use for a root secret: escrow it, split it, back it up out of band. **Lose it and every encrypted tenant is unrecoverable.** |
+| Per-tenant salt | `tenant_key_salts`, in the shared database | Carried inside the `StoreBackup` archive (format 3). Nothing extra to do. |
+
+A `StoreBackup` archive holds ciphertext **plus the salts**, so recovery is: stand up a node on an empty
+database with the same `vellum.keyring.master`, restore the archive, re-establish ACLs. Drilled end to end by
+[`ShippedKeyringDisasterRecoveryTest`](../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/ShippedKeyringDisasterRecoveryTest.java).
+
+> **The archive is inert without the master secret** — a salt derives nothing on its own — so carrying the salts
+> does not make the archive self-opening. It does mean **a crypto-shred does not reach archives taken before
+> it**: that archive still holds the tenant's salt, so a master-secret holder can still restore and read it.
+> **Expiring old DR archives after a tenant deletion is your obligation, not the archive format's.** The
+> alternative — omitting the salts — is what shipped before, and it made every encrypted archive unrestorable by
+> anyone, including you. The PROD-09 *retention* archive is the opposite by design: it carries no key material
+> and stays shreddable.
+
+> **A crypto-shredded tenant's projects are omitted from new archives**, and the omission is named in the
+> `store-backup` audit record. Their bytes are under a key nobody can derive. Before this, one deleted tenant
+> made `backupStore` throw and ended backups for the whole store, permanently.
+
+> **ACLs are not in the archive.** A restored store holds every project's history and no grants, so until you
+> re-establish them the recovered data is readable by nobody. Budget that step into your RTO — it is a real part
+> of the runbook, not a footnote.
+
+### Key DR with an escrow-armed keyring
+
+Losing the operational keyring must **not** mean losing the data. An escrow-armed
 [`TenantKeyring`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/TenantKeyring.java) is armed with
 **escrow**: every data key it mints is wrapped under the escrow *public* key and parked in an
 [`EscrowVault`](../repository-core/src/main/java/com/humanfactor/emf/repository/crypto/EscrowVault.java). The vault never
@@ -93,7 +144,9 @@ The [`KeyDisasterRecoveryDrillTest`](../repository-integration-tests/src/test/ja
 drills this end to end: an encrypted store is backed up to a ciphertext archive; with the keyring lost the
 archive **cannot** be restored (`CipherException`) and `verify` reports the missing key; after escrow
 recovery the archive verifies clean and restores into a fresh store that reads the history again. **Restore
-a tenant's data *and* its keys — proven.**
+a tenant's data *and* its keys — proven, for this keyring.** It is a correct drill against
+`InMemoryTenantKeyring` + escrow, and for a long time it was cited as proof for a server that deploys neither;
+see the box at the top of this section.
 
 > **Guardrail (crypto-shred interplay).** For deletion to be real, a shredded tenant key must be gone from
 > escrow too — otherwise the tenant is recoverable and not deleted. Tenant-delete (`PROD-10`) destroys the

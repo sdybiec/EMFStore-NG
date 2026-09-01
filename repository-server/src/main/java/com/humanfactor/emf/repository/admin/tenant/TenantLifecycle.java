@@ -101,6 +101,26 @@ public final class TenantLifecycle {
         return status.status(tenant);
     }
 
+    /**
+     * Records {@code tenant} as {@link TenantStatus#DELETED} for a shred that <b>already happened elsewhere</b> —
+     * a disaster-recovery restore whose archive carries a salt tombstone. No key is destroyed here, because
+     * there is nothing left to destroy; this only stops the recovered node contradicting its own archive.
+     *
+     * <p>It exists because a recovery node boots <em>before</em> the restore runs, and boot provisions every
+     * tenant named in {@code vellum.tenants} as ACTIVE. Without this the restore would leave a crypto-shredded
+     * tenant looking live over history whose key can no longer be derived — an operator reading the admin
+     * surface would see a healthy tenant, and every read of it would fail deep in the cipher. Same resurrection
+     * the salt tombstone prevents at boot, reached through the restore path instead.
+     */
+    public void adoptShredded(String tenant) {
+        if (status.status(tenant) == TenantStatus.DELETED) {
+            return; // idempotent: a second restore of the same archive says nothing new
+        }
+        status.put(tenant, TenantStatus.DELETED);
+        audit.record(new AuditEvent("tenant-admin", 0L, "tenant-delete-adopted", tenant,
+                "restored archive carries a crypto-shred tombstone; recorded DELETED without re-shredding"));
+    }
+
     /** Guard for the write path: throws unless the tenant is {@link TenantStatus#ACTIVE}. */
     public void requireWritable(String tenant) {
         TenantStatus s = status.status(tenant);

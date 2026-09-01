@@ -236,8 +236,13 @@ public final class AdminControlApi {
     public void backupStore(SessionId sid, OutputStream out) {
         Session s = requireOperator(sid);
         StoreBackup tool = require(backup, "backup");
-        tool.backup(store, out);
-        record(s, "store-backup", "<store>", "archive export");
+        // Crypto-shredded projects are omitted — their bytes are under a key nobody can derive — and the
+        // omission is audited rather than silent, because "the archive has fewer projects than the store" is
+        // exactly the kind of thing an operator must be able to find out before they need the archive.
+        List<String> skipped = tool.backup(store, out);
+        record(s, "store-backup", "<store>", skipped.isEmpty()
+                ? "archive export"
+                : "archive export; omitted " + skipped.size() + " crypto-shredded project(s): " + skipped);
         emit("backup", "create", "<store>");
     }
 
@@ -265,8 +270,16 @@ public final class AdminControlApi {
             throw new IllegalStateException(
                     "restore refused: the store is not empty (restore only rebuilds a fresh recovery node)");
         }
-        tool.restore(archive, store);
-        record(s, "store-restore", "<store>", "disaster recovery");
+        // A recovery node boots BEFORE this runs, so it has already provisioned every configured tenant ACTIVE.
+        // Any tenant the archive carries a shred tombstone for must be put back to DELETED, or the restore
+        // leaves a live-looking tenant over history whose key can no longer be derived.
+        List<String> shredded = tool.restore(archive, store);
+        if (tenants != null) {
+            shredded.forEach(tenants::adoptShredded);
+        }
+        record(s, "store-restore", "<store>", shredded.isEmpty()
+                ? "disaster recovery"
+                : "disaster recovery; " + shredded.size() + " crypto-shredded tenant(s) kept deleted: " + shredded);
         emit("backup", "restore", "<store>");
     }
 

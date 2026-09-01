@@ -107,6 +107,61 @@ public final class JdbcTenantKeySalts implements TenantKeySalts {
         }
     }
 
+    @Override
+    public java.util.List<SaltRecord> exportAll() {
+        java.util.List<SaltRecord> records = new java.util.ArrayList<>();
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT tenant, salt, shredded_at FROM tenant_key_salts ORDER BY tenant");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                // Read in order and capture wasNull() IMMEDIATELY after the column it refers to. Inlining these
+                // into the constructor call put wasNull() after getBytes("salt") — so it reported on the salt,
+                // every live row exported as a tombstone, and a restore made its own tenant unreadable.
+                String tenant = rs.getString("tenant");
+                byte[] salt = rs.getBytes("salt");
+                long shreddedAt = rs.getLong("shredded_at");
+                boolean live = rs.wasNull();
+                records.add(new SaltRecord(tenant, salt, live ? null : shreddedAt));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("exporting tenant key salts failed", e);
+        }
+        return records;
+    }
+
+    @Override
+    public void importAll(java.util.List<SaltRecord> records) {
+        for (SaltRecord r : records) {
+            Row existing = read(r.tenant());
+            if (existing != null && existing.salt() != null && r.salt() != null
+                    && !java.util.Arrays.equals(existing.salt(), r.salt())) {
+                throw new IllegalStateException("tenant '" + r.tenant() + "' already has a different salt; "
+                        + "restoring over it would make every version sealed under the current key unreadable");
+            }
+            write(r, existing != null);
+        }
+    }
+
+    private void write(SaltRecord r, boolean present) {
+        String sql = present
+                ? "UPDATE tenant_key_salts SET salt = ?, shredded_at = ? WHERE tenant = ?"
+                : "INSERT INTO tenant_key_salts (salt, shredded_at, tenant) VALUES (?, ?, ?)";
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setBytes(1, r.salt());
+            if (r.shreddedAt() == null) {
+                ps.setNull(2, java.sql.Types.BIGINT);
+            } else {
+                ps.setLong(2, r.shreddedAt());
+            }
+            ps.setString(3, r.tenant());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("importing the tenant key salt failed for " + r.tenant(), e);
+        }
+    }
+
     /** The tenant's row, or null when the store has never seen it. */
     private Row read(String tenant) {
         try (Connection c = dataSource.getConnection();

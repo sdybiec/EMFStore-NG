@@ -382,6 +382,34 @@ DELETED had been forgotten — the strong claim and a symptom of the weak one we
 test. Cases where fixing a defect makes an unrelated-looking test fail are worth reading as evidence about the
 old test rather than as friction from the new code.
 
+### 2.12 A control can be reached, exercised, and drilled against the wrong subject
+
+The sharpest one, because every guard in §2.3, §2.9, §2.10 and §2.11 passes it.
+
+PROD-05's ⚠️ P0 acceptance bullet is *"key/keyring backup + DR drilled end-to-end"*, cited to a test that does
+exactly that: builds an encrypted store, loses the keyring, recovers it from escrow, restores, reads. The test
+is correct. It runs on every build. The classes it names are production classes, reached by production code. And
+**the server deploys a different keyring** — `DerivedTenantKeyring`, which has no escrow and recovers from a
+master secret plus a per-tenant salt. The drill rehearsed a recovery the operator does not have.
+
+Notice what this is not. Not "nothing calls it" (§2.3) — the test calls it. Not "nothing underneath works"
+(§2.9). Not "built in the wrong order" (§2.10) — nothing is misordered. Not even §2.11's quiet promise, since
+key DR is the *loud* half of PROD-05. **The reachability guard cannot see it by construction**: it asks whether
+a cited class is reached by the production tree, and `InMemoryTenantKeyring` is — just not on the path a
+deployment takes. A guard that asks "is this reached?" cannot answer "is this what runs?".
+
+The generalisation: **a drill inherits its authority from its subject, and nothing in the test says what the
+subject is.** So for any test standing in for an operational procedure, ask the separate question — *does the
+composition root build this, or something else with the same interface?* Where the answer is "something else",
+the test is measuring a system nobody deploys, however green it is.
+
+What it cost here is the argument for asking. Rewriting the drill against the shipped keyring turned up three
+defects in a row marked done, and the worst had nothing to do with keyrings: the operator's backup of an
+encrypted node was writing **plaintext**, because the launcher handed `StoreBackup` a plain codec instead of the
+store's — one wrong argument, in the artifact most likely to leave the machine, wrapped around the crypto-shred
+that PROD-10 depends on. Two of the three concealed each other, which is the recurring shape: a plaintext
+archive needs no keys to restore, so the missing key material could not surface.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
