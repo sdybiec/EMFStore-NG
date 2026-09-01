@@ -20,7 +20,8 @@ Grouped by failure class rather than by instance, because the classes recur and 
 | --- | --- | --- |
 | **The experiment did not run** | falsification reports "not caught" | harness swallowed a failed `mvn install` and tested the previously installed jar; `cp -p` restored an older mtime so an incremental build kept the injected class; a patch script's occurrence count was wrong and nothing was modified |
 | **The experiment ran somewhere else** | falsification reports "not caught", or a red that proves nothing | injection landed downstream of the assertion it targeted, so nine probes came back green; injection landed in a method with no callers; a Tier-WC injection tripped the production single-writer lock before reaching its clause |
-| **The instrument counted the wrong corpus** | a confident number | Tycho `.tests/` bundles scored as production code (108 candidates, 86 in one module); 58 files that assert nothing counted in a denominator; `AutoCloseable` counted as a seam |
+| **The instrument counted the wrong corpus** | a confident number | Tycho `.tests/` bundles scored as production code (108 candidates, 86 in one module); 58 files that assert nothing counted in a denominator; `AutoCloseable` counted as a seam; the header `"Retry-After"` counted as a reference to `Retry` |
+| **The control was never installed** | a green unit test over an absent behaviour | `requireServable` documented as called and called by nothing; seven more found the same way, across rows marked done — a schema migrator that migrates nothing, a SIEM shipper with no caller, a WORM audit log that is never the audit log |
 | **The instrument consumed its own output** | the number quietly falls | prose counted as call sites; the ledger counted as documentation; javadoc counted as call sites; a guard flagged the comment written to explain it |
 | **The criterion was undecidable** | a real number answering a different question | criterion 5 silently proxied, firing on 63% instead of 33% |
 | **The invocation could not work** | a job that exists and never runs | a CI command passing a property Surefire ignores; four runners in no workflow; two tools with a hard-coded checkout path |
@@ -213,15 +214,68 @@ It also named a failure mode that had none before: **invoking the harness with a
 test run does not rebuild**, where nothing could ever be falsified. That is §2.4 inside the apparatus — an
 invocation that cannot do what it is for.
 
-### 3.3 A reachability tier
+### 3.3 A reachability tier — **built**
 
-Name it, so it stops being written only when someone notices. Two halves:
+[`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java)
+enforces the rule the residency finding produced — *a row that cannot name a production call site is describing a
+component, not a behaviour*. For every `### PROD-nn` section of the
+[production-readiness checklist](production-readiness-checklist.md), the classes its `Refs` line cites that resolve
+to a `src/main` Java class must be named, **as code**, by at least one other production file.
 
-- **Machine-checked**: the [production-readiness checklist](production-readiness-checklist.md) already carries a
-  `Refs` column. Enforce the rule the residency finding produced — *a row that cannot name a production call site
-  is describing a component, not a behaviour* — by checking those references resolve to something the shipped
-  system reaches.
-- **Ongoing**: a test per control that enters through the production composition root.
+Three things do not count as naming, and each was forced by a false result rather than reasoned in advance:
+
+- **Comments.** Every one of the five classes the check found beyond its first measurement was mentioned in
+  production files *only* from a sibling's javadoc — `{@link CircuitBreaker}`, `{@link SchemaMigrator}`. Prose
+  describing a wire is the evidence *for* the defect, the same inversion the dead-API sweep made with `.md` files.
+- **String literals.** `Retry` passed until literals were blanked, on the strength of the HTTP header
+  `"Retry-After"` — a coincidence of spelling, found by diffing the result sets across the change.
+- **Imports.** An import satisfies a `{@link}` as readily as a call.
+
+**The fire rate was measured before the rule was trusted, and this time it survived**: 12 of 52 checklist-cited
+production classes are isolated, 23%. That is a finding rate. The comparison worth keeping is §3.4's first
+measurement — 55%, which was two instrument bugs wearing the costume of a result.
+
+#### What it found
+
+Seven of the twelve are the residency defect repeating. A control was written, a unit test constructed it directly
+and passed, a checklist row cited both and was ticked, and the shipped server never installs it:
+
+| Control | Row | The claim the code does not support |
+| --- | --- | --- |
+| `SchemaMigrator` | PROD-02 | "the single source of truth … replacing the per-store `CREATE TABLE IF NOT EXISTS`" — fourteen `Jdbc*` stores still issue their own DDL, nothing calls `migrate()`, and the `schema_migrations` ledger is written by no one but the migrator itself |
+| `SecurityEventShipper` | PROD-08 | "security events shipped to a SIEM". Its own javadoc says *"Wire it where those events originate"* — an instruction, not a description |
+| `RetentionExecutor` | PROD-09/16 | an archive-then-delete executor with a retention floor; nothing constructs or schedules it, so no version is ever pruned |
+| `CampaignRunner` | PROD-11 | campaign orchestration; the admin API reads and cancels jobs, nothing runs one |
+| `Retry`, `CircuitBreaker` | PROD-12 | "retry/backoff + circuit-breakers on DB and keyring/HSM calls" — no such call is wrapped |
+| `WormAuditLog` | PROD-16 | a tamper-evident audit trail; the launcher wires `JdbcAuditLog` or `InMemoryAuditLog` |
+| `AdminCli` | PROD-18 | "CLI over the admin API" — no `main`, no caller |
+
+The other five are isolated *on purpose* and stay that way: `RecordingTracer` and `InMemoryArchiveSink` are seam
+reference implementations, `FaultInjectingPersistenceProvider` is the chaos instrument, and `EscrowRecoveryAgent`
+is the custodian tool a server reaching it would defeat.
+
+#### Why the list is pinned rather than filtered
+
+Both kinds are enumerated in the test with the claim each does or does not contradict, and the assertion is **set
+equality**. A new isolated class fails the day it is written. Paying a debt *also* fails, forcing the entry's
+removal, so the list can only shrink — it cannot become the place findings go to be forgotten, which is exactly
+what the audit ledger's triage table did to the dead-API sweep (§2.5). `BY_DESIGN` and `UNWIRED` are separate
+kinds for the same reason: collapsing them into one "excluded" list is how a finding becomes an exemption. A
+second test caps the `UNWIRED` count at its high-water mark, and a third requires every entry to carry a reason
+long enough to be one, naming its PROD row.
+
+Falsified three ways, two of them recorded in the [manifest](falsification-manifest.tsv). Dropping `WormAuditLog`
+from the pinned list reports *"WormAuditLog (PROD-16) is cited as evidence for a done row and is named by no other
+production file"*; actually wiring it into `ServerLauncher` reports *"WormAuditLog is now reached by the production
+tree"*. The third is a **positive control on the comment rule** rather than a red: adding a javadoc
+`{@link WormAuditLog}` to a production file leaves the guard green, which is what proves the blanking is
+load-bearing and not decorative. A fourth falsification was unplanned — the ratchet failed on its first run
+because the high-water mark had been written as 7 against a list of 8.
+
+**What it decides is non-isolation, not reachability from `main`.** A class two other unreached classes talk to
+passes. That limit is written into the test's own javadoc rather than left implied, because a check whose limits
+are unwritten gets trusted past them. Closing it needs the second half, still unbuilt: a test per control that
+enters through the production composition root.
 
 ### 3.4 An invocation inventory — **built**
 

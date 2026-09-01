@@ -58,6 +58,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `server/JdbcPersistenceProviderTest.reencodeMigratesLegacyBlobsToTheBinaryFormat`.
 
 ### PROD-02 — Versioned DB schema migrations — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SchemaMigrator` is reached by no production file: the fourteen `Jdbc*` stores still issue their own `CREATE TABLE IF NOT EXISTS`, nothing calls `migrate()`, and the `schema_migrations` ledger is never written. The acceptance below is met by the migrator's unit tests, not by the shipped server.
 - **Have → Need:** ~~`CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store~~ → ordered, tracked, versioned
   migrations. **Shipped** as `server/persistence/SchemaMigrator` + `server/persistence/VellumSchema`.
 - **Acceptance:**
@@ -161,6 +162,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `docs/tracing.md`.
 
 ### PROD-08 — Alerting / SLOs + security-event SIEM shipping — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SecurityEventShipper` is reached by no production file. `onKeyUsage` and `onAuthFailure` have no caller, so no denied key-open or auth failure reaches a SIEM.
 - **Need:** ~~Grafana + alerts~~, and security events shipped to a SIEM. **Shipped** as the `observability`
   metrics layer (`MetricsTracer` + `Histogram`) + deploy artifacts + `admin/audit/SecurityEventShipper`.
 - **Acceptance:**
@@ -177,6 +179,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is reached by no production file: nothing constructs or schedules it, so the shipped server prunes nothing.
 - **Have → Need:** ~~`RetentionPolicy`/`retentionCandidates` *identify*~~ → a safe executor + orphan cleanup.
   **Shipped** as `admin/retention/RetentionExecutor` + `admin/retention/ArchiveSink`, plus a `PersistenceProvider.remove` primitive.
 - **Acceptance:**
@@ -208,6 +211,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/TenantLifecycleTest.java`, `docs/tenant-lifecycle.md`.
 
 ### PROD-11 — Admin job orchestration (campaigns) — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `CampaignRunner` is reached by no production file. Jobs can be created, listed and cancelled through `AdminControlApi`; nothing runs one.
 - **Need:** ~~tracked, resumable, idempotent jobs~~ for long-running fleet actions. **Shipped** as the
   `Job`/`JobStore`/`CampaignRunner` model with a fleet-durable `JdbcJobStore`.
 - **Acceptance:**
@@ -223,6 +227,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/{CampaignRunnerTest,JdbcJobStoreTest}.java`, `docs/campaigns.md`.
 
 ### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `Retry` and `CircuitBreaker` are reached by no production file. No DB or keyring/HSM call is wrapped in either, and `CircuitOpenException` is thrown by nothing.
 - **Have → Need:** ~~throws / fail-closed~~ → transient-failure handling around DB and keyring/HSM.
   **Shipped** as the `resilience` package (`Retry`, `CircuitBreaker`, `ReloadableSslContext`).
 - **Acceptance:**
@@ -292,6 +297,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `chaos/ChaosFaultInjectionTest.java`, `server/ReadReplicaRoutingTest.java`, `docs/chaos-and-replicas.md`.
 
 ### PROD-16 — Governance: audit WORM/retention, data residency, legal hold — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `WormAuditLog` is reached by no production file: `ServerLauncher` wires `JdbcAuditLog` or `InMemoryAuditLog`, so the tamper-evidence and retention floor hold only in its own unit test.
 - **Shipped** as the `governance` package (`WormAuditLog`, `ResidencyRegistry`, `LegalHoldRegistry`).
 - **Acceptance:**
   - [x] WORM/retention for the audit trails — `WormAuditLog`: append-only, SHA-256 hash-chained
@@ -329,6 +335,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `docs/supply-chain.md` (composes with `docs/deployment.md`).
 
 ### PROD-18 — Admin control UI / CLI — ✅ **DONE**
+> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `AdminCli` is reached by no production file and has no `main`, so there is no way to run the CLI this row describes.
 - **Shipped** as `admin/AdminControlApi` + `admin/AdminCli` + `docs/admin-control.md`.
 - **Acceptance:**
   - [x] admin API (read + privileged command) with an operator auth tier and admin-action audit —

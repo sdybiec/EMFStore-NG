@@ -5502,3 +5502,80 @@ written to catch silent misparses producing wrong verdicts about tests. `str.spl
 tests" is a claim about a practice; "thirty of 2,600 tests have been falsified, selected by these five criteria"
 is a fact about a tree. A repository that adopts falsification and does not track where it has been applied ends
 up with the same problem the practice exists to solve — a confident green over an unknown subset.
+
+## The reachability tier, and seven controls that were never installed
+
+The residency finding was never one bug. `ResidencyRegistry.requireServable` was documented as "called before
+serving a tenant", had a sample call sitting in the prose above the sentence, and was called by nothing — and its
+unit test passed throughout, because **a unit test brings its own subject**. It constructs the control and
+exercises it, so it is green whether or not the shipped system ever reaches the control. The passing test and the
+unreachable component are the same observation. That shape is invisible to every test of the control, however
+thorough, which is what made it worth a tier of its own rather than a fix.
+
+[`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java)
+asks the question of the whole [production-readiness checklist](production-readiness-checklist.md): for every row
+ticked done, do the classes its `Refs` line cites get named, as code, by any other production file?
+
+**Twelve of fifty-two, 23%.** The rate was measured before the rule was trusted, which is now the standing
+precondition — the invocation inventory's first measurement said 55% and was two instrument bugs, not a finding.
+23% is small enough to be a defect rate and large enough to be worth a build step.
+
+Seven are the residency defect repeating, each against a row marked ✅ **DONE**:
+
+- **`SchemaMigrator` (PROD-02)** — described as "the single source of truth … replacing the per-store
+  `CREATE TABLE IF NOT EXISTS`". Fourteen `Jdbc*` stores still issue their own DDL, `migrate()` has no caller, and
+  nothing but the migrator ever writes the `schema_migrations` ledger. It replaced nothing.
+- **`SecurityEventShipper` (PROD-08)** — its own javadoc says *"Wire it where those events originate"*. That is an
+  instruction, and it was read as a description. No denied key-open or auth failure reaches a SIEM.
+- **`RetentionExecutor` (PROD-09/16)** — nothing constructs or schedules it, so nothing is ever pruned.
+- **`CampaignRunner` (PROD-11)** — a campaign can be created, listed and cancelled through the admin API. Nothing
+  runs one.
+- **`Retry` and `CircuitBreaker` (PROD-12)** — claimed on "DB and keyring/HSM calls". No such call is wrapped;
+  `CircuitOpenException` is thrown by nothing.
+- **`WormAuditLog` (PROD-16)** — the launcher wires `JdbcAuditLog` or `InMemoryAuditLog`. The tamper-evidence and
+  the retention floor hold inside its own unit test and nowhere else.
+- **`AdminCli` (PROD-18)** — shipped as "CLI over the admin API", with no `main` and no caller.
+
+The other five — `RecordingTracer`, `InMemoryArchiveSink`, `FaultInjectingPersistenceProvider`,
+`EscrowRecoveryAgent` — are isolated on purpose, and one of them, the escrow custodian, would be a security defect
+if the server could reach it. All seven rows now carry the finding in the checklist itself, next to the claim.
+
+### Three exclusions, none of them reasoned in advance
+
+Each was forced by a wrong answer:
+
+- **Comments are not references.** Every one of the five classes found beyond the first measurement was named in
+  production files *only* from a sibling's javadoc. This is the dead-API sweep's inversion one level up: prose
+  describing a wire is evidence *for* the defect.
+- **String literals are not references.** `Retry` passed until literals were blanked, on the strength of the HTTP
+  header `"Retry-After"`. Caught by diffing the result sets across the change, not by reading the code — the same
+  way the unbounded-quote bug was caught.
+- **Imports are not references.** An import satisfies a `{@link}` as readily as a call.
+
+### The list is pinned, and that is a different thing from filtered
+
+All twelve are enumerated in the test with the claim each does or does not contradict, and the assertion is set
+equality, so it fails in **both** directions: a newly isolated control fails the day it is written, and paying off
+an entry fails until the entry is deleted. Without the second direction the list becomes what the audit ledger's
+own triage table became for the dead-API sweep — the place a finding goes to stop being found. `BY_DESIGN` and
+`UNWIRED` are kept as separate kinds for the same reason: one is an answer, the other is a debt, and one list
+holding both is how the second turns into the first.
+
+### Falsified, including once by accident
+
+Dropping `WormAuditLog` from the pinned list names it and its PROD row; wiring it into `ServerLauncher` reports
+that it is now reached and demands the entry's removal. Both are manifest rows, and the replay is eight for eight.
+
+The third probe is a **positive control**, not a red: adding a javadoc `{@link WormAuditLog}` to a production file
+must leave the guard green. A guard that only ever gets pushed toward failure is never shown to be *specific*, and
+comment-blanking is precisely the kind of load-bearing detail that could silently stop working.
+
+The fourth was unplanned. The ratchet capping the debt failed on its first run, because the high-water mark had
+been written as 7 against a list of 8 — the check catching an error in its own author's counting, minutes after
+being written, which is the cheapest form of the evidence this whole note is about.
+
+### The rule
+
+**Reachability is a claim about the composition root, and no test of a component can make it.** A checklist row
+citing a class is citing evidence that the class exists. Whether the shipped system runs it is a separate question,
+it is decidable, and until something asks it the answer is unknown rather than yes.
