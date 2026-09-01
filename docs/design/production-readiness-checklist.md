@@ -20,71 +20,54 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > Every acceptance box was legitimately `[x]`: each control existed and each had a passing unit test. **A unit
 > test constructs its own subject, so it is green whether or not the shipped system installs the control** —
-> the passing test and the unreachable component are the same observation. That is the gap this checklist could
-> not see, and it is now held by
-> [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java),
-> which fails the build if a row cites a class no other production file reaches.
+> the passing test and the unreachable component are the same observation.
 >
-> All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
-> falsified by deleting its wire — the injections are replayable, and
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 54 rows that all still reproduce. The rows
-> below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
-> reading than its wording invites, a **Not yet true** note saying what is not. **Both residuals this section
-> named are now closed**: PROD-10's tenant status is durable and fleet-wide, and PROD-06's seven untuned
-> settings have config keys. What remains under those headings is narrower and of a different kind — escrow is
-> inapplicable to a derived key rather than unmet, key rotation is a deliberate non-goal, and one link in the
-> drain's wiring is held by a source assertion because no effect test can reach it. Each says so where it sits.
-> A `[x]` on this page means the acceptance bullet is met; it does not license a broader claim than the bullet
-> makes, and where the two could be confused the row says so.
+> Closing the eight then exposed the more interesting result. **"Cited, tested, and not true" is not one
+> mistake; it is at least five, and each one defeats the guard that catches the one before it.** They are the
+> transferable part of this exercise, so they are catalogued in
+> [`testing-the-apparatus.md`](testing-the-apparatus.md) with the case that produced each:
 >
-> **PROD-05 then showed a fourth shape of the same disease, and the sharpest one yet.** Its ⚠️ P0 key-DR bullet
-> cited a drill that is correct, reachable, run on every build — and aimed at a keyring the launcher does not
-> construct. Not "nothing calls it", not "built too late": **drilled against the wrong subject**, which no
-> reachability guard can catch, because the class the row cites really is reached — by the test. Measuring it
-> found the operator's backup of an encrypted node was writing **plaintext**, from one wrong argument at the
-> composition root, in the artifact most likely to leave the machine. The audit question that found the eight
-> ("is the cited class reached?") would never have asked it; the question that did was "does this drill exercise
-> what a deployment runs?"
+> | # | Shape | The case |
+> |---|---|---|
+> | §2.3 | Nothing reaches it | the original eight |
+> | §2.9 | Unreachable because nothing underneath it works | the keyring PROD-08's signal needed |
+> | §2.10 | Present, correct, **built in the wrong order** | `AuditingTenantKeyring`, constructed two hundred lines after the codec that would have used it — so the cipher path took the undecorated keyring and the decorator sat on a branch no `seal` or `open` entered |
+> | §2.11 | One component, **two halves with different durability** | `TenantLifecycle`: the shred survived a restart, the suspension did not, and the dramatic half's correctness is what kept the quiet half's gap out of sight |
+> | §2.12 | Reached, exercised, **drilled against the wrong subject** | PROD-05's ⚠️ P0 key-DR drill, aimed at a keyring the launcher does not build |
 >
-> Wiring the eight did not finish the job. It left **four claims the rows made that were still not met** —
-> recorded here as residuals rather than quietly absorbed, because a finding that becomes an exemption is a
-> finding that was wasted. They were PROD-08's denied-key-open signal, PROD-12's keyring guard, PROD-09's
-> cold storage, and PROD-02's per-store DDL. **All four are now closed as well**, on the same terms as the
-> eight: an effect-observing test each, and a replayable injection each. Three are worth recording here,
-> because each was a defect the guards already in place could not see.
+> §2.12 is the sharpest, because no reachability guard can catch it *by construction*: it asks whether a cited
+> class is reached, and that one is — by the test. The question that found it was different, and is worth
+> keeping: **does this drill exercise what a deployment actually runs?**
 >
-> **The first because of *how* it was dead.** PROD-08's signal and PROD-12's keyring guard both needed a
-> keyring, which PROD-10's work supplied — and PROD-08's wire was still emitting nothing afterwards.
-> `AuditingTenantKeyring` was
-> constructed, correctly, from the raw keyring and the shipper; it was constructed two hundred lines *after*
-> the codec that would have used it, so the cipher path took the undecorated keyring and the decorator sat on
-> a branch no `seal` or `open` entered. Nothing short of running the system disagreed: the class was
-> referenced, the reference was in production code, the composition read correctly top to bottom, and the
-> reachability guard — which asks whether a control is *named* by the production tree — was satisfied. **A
-> control can be present, correct, and constructed in the wrong order.** Only a test that observes the effect
-> finds it; recorded as §2.10 of [`testing-the-apparatus.md`](testing-the-apparatus.md), beside the two
-> failure modes §2.9 and the reachability tier already name.
+> Two findings cut across the shapes rather than sitting in one. **A row can be broken by a change entirely
+> inside another row**: PROD-09's cold-storage sink, written the obvious way, would have made PROD-10's erasure
+> claim false, and PROD-05's archive was writing plaintext because the launcher handed it the wrong codec —
+> the same defect, mirrored, in the two archives. Neither row's tests could see it; the tests that do had to be
+> written across the seam. And **a guard that reads a claim's bookkeeping rather than the thing claimed reports
+> health right up to the failure**: `SchemaMigrator.verify()` passed against a schema missing a third of itself,
+> because it compares a ledger version number and never looks at a table.
 >
-> **The second because of what closing it nearly broke.** PROD-09's cold-storage sink had to be written, and the
-> obvious sink — one that writes each pruned version in a plain, self-contained form so the archive is
-> readable without the server — would have made **PROD-10's erasure claim false**: every pruned version
-> becomes a plaintext copy of the tenant's history sitting outside the reach of the crypto-shred. Both rows
-> would still have read as done, and the thing making one of them false would have been a reasonable-looking
-> decision in the other's component. `FileArchiveSink` therefore writes through the store's own codec, so the
-> archive is ciphertext exactly when the store was. **A row can be broken by a change that is entirely inside
-> another row.** Neither row's tests would have caught it; the test that does
-> (`FileArchiveSinkTest#aShreddedTenantsArchiveCannotBeRestored`) had to be written across the seam.
+> **Everything found is now closed** — the eight wires, the four residuals they left (PROD-08's denied-key-open
+> signal, PROD-12's keyring guard, PROD-09's cold storage, PROD-02's per-store DDL), and the two after those
+> (PROD-10's node-local tenant status, PROD-06's seven settings that had a builder and no config key). Each is
+> proven by a test that boots a node and observes the control's *effect*, each paired with a control that rules
+> out its boring explanation, and each falsified by deleting its wire and watching the test go red for the
+> stated reason. The injections are data:
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds **54 rows, all reproducing**.
 >
-> **The third because the check that was supposed to catch it could not see it.** PROD-02's migration set
-> described eight fewer tables than the server writes to, plus a column no migration added. That is
-> invisible on every ordinary boot, because each store creates its own tables; it matters only on the one
-> path the row exists to support — `vellum.db.migrate=verify`, for deployments that migrate out of band —
-> and there `SchemaMigrator.verify()` passed anyway, because **it compares a ledger version number and
-> never looks at a table**. A guard that reads a claim's bookkeeping rather than the thing claimed will
-> report health right up until the moment it is the only thing standing between you and the defect.
+> **Three things are still not true, and they are of a different kind** — not unmet claims but stated limits,
+> each written where it applies rather than here: escrow is *inapplicable* to a derived key and key rotation is
+> a deliberate non-goal (PROD-10); a DR archive carries no ACLs and cannot be reached by a later crypto-shred
+> (PROD-05); and one link in the node drain's wiring is held by a source assertion because no effect test can
+> reach it (PROD-06). A `[x]` on this page means the acceptance bullet is met. It does not license a broader
+> claim than the bullet makes, and where the two could be confused the row says so.
 >
 > **Adding a row to this checklist now means adding a citation the build checks.** A control cited here and
-> reached by nothing fails `ProductionControlReachabilityTest` the day it is written.
+> reached by nothing fails
+> [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java)
+> the day it is written — and a `withX` builder the composition root stops calling fails
+> [`CompositionSurfaceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/CompositionSurfaceTest.java),
+> which pins the unwired set by equality so a new gap and a paid debt are both visible events.
 
 **Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
