@@ -5213,6 +5213,40 @@ classifier was wrong in a way visible only in its detailed output and invisible 
 criterion 1's proxy and the falsification harness's swallowed build failure. The summary line is where a broken
 instrument looks most convincing.
 
+**It was wrong a second way, and this one inverted it on its own best finding.** The scan counted `.md` files in the
+same corpus as code, so a method named `foo()` in any document scored as *called*. Consider what that does to the
+entry below. `governance.md` carried
+
+```java
+residency.requireServable(tenantOf(projectId));
+```
+
+directly above the sentence claiming the check was "called before serving a tenant" — so the very sample that
+documented the unwired control is what kept `requireServable` off the candidate list. **The tool could not report the
+finding this section is about.** It surfaced the neighbouring `regionOf` instead, and only reading the class from
+there found it; had `ResidencyRegistry` been a one-method class, the sweep would have returned nothing and the entry
+below would not exist.
+
+The confirmation came from writing this ledger. The triage table above names `maxSessions()` and `suggestedName()`
+with parentheses; the next run reported 21 instead of 27, and those two were among the six that vanished — neither had
+gained a caller. **Documenting a finding un-found it.** A detector whose output is suppressed by describing its output
+is not measuring the tree, it is measuring what has been written about the tree.
+
+Fixed by separating the corpora: calls and method references come from code only; string literals, which stand in for
+reflective dispatch, come from code and config (`plugin.xml`, `.properties`) but not prose; and docs are scored
+*separately* and reported. **A doc mention is evidence of the defect, not against it**, so a candidate the prose names
+is now flagged `[documented]` — the "documented but unreachable" class, printed as a count on the summary line. The
+corrected run reports **25 candidates, 9 of them documented**, and includes two that the old corpus could never show:
+`CampaignRunner.withLeaseMillis` (hidden by a `campaigns.md` sample) and `RepositoryHttpServer.withExecutor` (hidden
+by an `IMPLEMENTATION.md` mention). Both were triaged and both are benign — fluent setters whose control is on by
+default, `leaseMillis` defaulting to 30 s and used at the claim and checkpoint calls, `withExecutor` an alternative to
+the `withWorkerThreads(n)` that is actually called. The flag itself is coarse (backticked single words and
+parenthesised names), which is why it flags rather than filters.
+
+The general form is worth more than the fix: **an instrument that consumes its own reports has no fixed point.**
+Three earlier classifier bugs in this audit produced wrong numbers; this one produced numbers that got quieter each
+time the findings were written up, which is the failure mode that looks like progress.
+
 **Triage of the 27.** Most are legitimate, and saying so precisely is the point. The categories below are the result
 of asking one question of each candidate — *does anything claim a behaviour that depends on this running?* — and
 answering it from the tree rather than from the method's shape. Each row was checked; the "why it is fine" column is
