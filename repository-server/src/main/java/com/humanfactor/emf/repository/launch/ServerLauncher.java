@@ -834,6 +834,44 @@ public final class ServerLauncher {
         TenantKeyring keyring = master == null || master.isBlank() ? null
                 : new DerivedTenantKeyring(master.getBytes(StandardCharsets.UTF_8), keySalts);
 
+        // Legal holds (PROD-16): one registry shared by the audit chain's retention floor and the retention
+        // executor, so a hold placed by an operator stops both a WORM purge and a history prune.
+        LegalHoldRegistry legalHolds = new LegalHoldRegistry();
+
+        // The admin-action audit trail: durable + fleet-wide over the DB, else this node's memory.
+        AuditLog durableAudit = ds != null ? new JdbcAuditLog(ds) : new InMemoryAuditLog();
+
+        // The tamper-evident WORM chain (PROD-16), when a retention floor is configured. Composed rather than
+        // substituted: the durable log stays the queryable, fleet-wide record and every event is ALSO sealed
+        // into the hash chain, because WormAuditLog keeps its records in this node's heap and swapping it in as
+        // the audit log would have traded durability for tamper-evidence. ShippingAuditLog already has exactly
+        // this shape — record locally first, then forward — and WormAuditLog::record is an AuditSink.
+        WormAuditLog worm = ops.auditWormRetentionMillis() > 0
+                ? new WormAuditLog(ops.auditWormRetentionMillis(), legalHolds, AuditEvent::target)
+                : null;
+        AuditLog audit = worm == null ? durableAudit : new ShippingAuditLog(durableAudit, worm::record);
+
+        // SIEM security events (PROD-08): denied key-opens and authentication failures, shipped under stable
+        // action names a SIEM rule can match. The sink is this node's audit trail, so a security event lands in
+        // the durable log, in the WORM chain when one is configured, and in whatever the deployment ships that
+        // trail onward to — rather than needing a second, separately-configured destination to be reachable
+        // at all. Both halves have a live source: the auth-failure half from the HTTP login path below, and
+        // the key-usage half from the audited keyring built next.
+        SecurityEventShipper securityEvents = new SecurityEventShipper(audit::record);
+
+        // ...and the key-usage half. AuditingTenantKeyring writes a KeyUsageEvent for every seal and open; the
+        // shipper forwards only the denials, which is the wrong-key / tampered-blob signal a SIEM pages on.
+        // This is the source PROD-08's first bullet needed and did not have: onKeyUsage was reachable code
+        // with nothing upstream of it.
+        //
+        // Note the ordering constraint this block is subject to, which is the whole reason it sits HERE rather
+        // than beside the rest of the admin plumbing further down: the codec is wired below, so a keyring
+        // constructed after it is a decorator the cipher path never sees. That is exactly what the first
+        // version of this wire did — auditedKeyring existed, was correct, and was built two hundred lines too
+        // late, so the codec took the raw keyring and no KeyUsageEvent was ever produced.
+        TenantKeyring auditedKeyring = keyring == null ? null
+                : new AuditingTenantKeyring(keyring, securityEvents::onKeyUsage);
+
         // Persistence + the snapshot policy the versioning engine consults (durable overrides for a fleet).
         PersistenceProvider provider;
         if (ds != null) {
@@ -843,8 +881,13 @@ public final class ServerLauncher {
                 // database holds ciphertext and a tenant's history is readable only with that tenant's key.
                 // This is what makes the PROD-10 shred an erasure: without it, destroying a key removes the
                 // ability to decrypt nothing at all, and `delete` is a status change with an audit record.
+                //
+                // The AUDITED keyring, not the raw one. Every seal and open then writes a KeyUsageEvent, and
+                // the shipper forwards the denials as security.key-open-denied — the SIEM signal PROD-08 names
+                // first. Handing the raw keyring here instead is a wire that looks complete and emits nothing:
+                // the decorator exists, is constructed, is correct, and sits on a path no cipher call takes.
                 jdbc.withCodec(new EncryptingVersionCodec(new BinaryVersionCodec(),
-                        requireKeyring(keyring), tenantOfProject));
+                        requireKeyring(auditedKeyring), tenantOfProject));
             }
             provider = jdbc;
         } else {
@@ -917,38 +960,6 @@ public final class ServerLauncher {
         } else {
             events = new InMemoryAdminEventBus();
         }
-
-        // Legal holds (PROD-16): one registry shared by the audit chain's retention floor and the retention
-        // executor, so a hold placed by an operator stops both a WORM purge and a history prune.
-        LegalHoldRegistry legalHolds = new LegalHoldRegistry();
-
-        // The admin-action audit trail: durable + fleet-wide over the DB, else this node's memory.
-        AuditLog durableAudit = ds != null ? new JdbcAuditLog(ds) : new InMemoryAuditLog();
-
-        // The tamper-evident WORM chain (PROD-16), when a retention floor is configured. Composed rather than
-        // substituted: the durable log stays the queryable, fleet-wide record and every event is ALSO sealed
-        // into the hash chain, because WormAuditLog keeps its records in this node's heap and swapping it in as
-        // the audit log would have traded durability for tamper-evidence. ShippingAuditLog already has exactly
-        // this shape — record locally first, then forward — and WormAuditLog::record is an AuditSink.
-        WormAuditLog worm = ops.auditWormRetentionMillis() > 0
-                ? new WormAuditLog(ops.auditWormRetentionMillis(), legalHolds, AuditEvent::target)
-                : null;
-        AuditLog audit = worm == null ? durableAudit : new ShippingAuditLog(durableAudit, worm::record);
-
-        // SIEM security events (PROD-08): denied key-opens and authentication failures, shipped under stable
-        // action names a SIEM rule can match. The sink is this node's audit trail, so a security event lands in
-        // the durable log, in the WORM chain when one is configured, and in whatever the deployment ships that
-        // trail onward to — rather than needing a second, separately-configured destination to be reachable
-        // at all. Only the auth-failure half has a live source today: no keyring is built here, so nothing
-        // produces a KeyUsageEvent for onKeyUsage to forward (see docs/design/production-readiness-checklist.md).
-        SecurityEventShipper securityEvents = new SecurityEventShipper(audit::record);
-
-        // ...and the key-usage half, now that a keyring exists to produce the events. AuditingTenantKeyring
-        // writes a KeyUsageEvent for every seal and open; the shipper forwards only the denials, which is the
-        // wrong-key / tampered-blob signal a SIEM pages on. This is the source PROD-08's first bullet needed
-        // and did not have: onKeyUsage was reachable code with nothing upstream of it.
-        TenantKeyring auditedKeyring = keyring == null ? null
-                : new AuditingTenantKeyring(keyring, securityEvents::onKeyUsage);
 
         // Campaign jobs: durable + fleet-coordinated over the DB (a job survives restart and only one node
         // runs it), else this node's memory.

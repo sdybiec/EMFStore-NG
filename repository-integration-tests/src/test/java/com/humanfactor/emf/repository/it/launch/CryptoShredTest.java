@@ -320,6 +320,85 @@ class CryptoShredTest {
         }
     }
 
+    // ---- PROD-08: the key-usage half of the SIEM signal ---------------------------------------------------
+
+    /**
+     * <b>A refused decryption reaches the audit trail as {@code security.key-open-denied}.</b>
+     *
+     * <p>This is PROD-08's first bullet, and it was the row's last residual. {@code SecurityEventShipper}
+     * shipped auth failures from the login path and had a second method, {@code onKeyUsage}, that nothing
+     * called: there was no keyring on a launched node, so no {@code KeyUsageEvent} existed to forward. Building
+     * the keyring for PROD-10 supplied the source — and then the wire was still dead, for a subtler reason
+     * worth recording. {@code AuditingTenantKeyring} <em>was</em> constructed, correctly, from the raw keyring
+     * and the shipper; it was simply constructed two hundred lines <em>after</em> the codec that would have
+     * used it, so the cipher path took the undecorated keyring and the decorator sat on a branch no
+     * {@code seal} or {@code open} ever entered. Every check short of running the system agreed it was wired:
+     * the class was referenced, the reference was in production code, and the composition read correctly
+     * top to bottom.
+     *
+     * <p>The failure is provoked the way a real one arrives — a node reading ciphertext it cannot open. Here
+     * that is a restart under a rotated-away master secret; operationally it is a wrong key, a restored blob
+     * from another environment, or tampering. What matters is that the read fails <em>inside the cipher</em>,
+     * which is the only path that produces the event.
+     */
+    @Test
+    void aRefusedDecryptionIsShippedAsASecurityEvent() throws Exception {
+        String url = "jdbc:h2:mem:key-denied;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = datasource(url);
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            seed(node);
+        }
+
+        // The same store and the same salts, but a master secret that derives the wrong key.
+        Map<String, String> wrongMaster = Map.of("VELLUM_KEYRING_MASTER", "a-different-master-secret");
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, wrongMaster), ds)) {
+            RepositoryHttpClient c = client(node);
+            c.login("admin", "secret");
+            assertThrows(RuntimeException.class, () -> c.checkout("acmeDocs", Branch.DEFAULT),
+                    "the ciphertext opened under a master secret that did not seal it");
+
+            List<AuditEvent> trail = node.admin().recentAudit(operator(node), 200);
+            AuditEvent denied = trail.stream()
+                    .filter(e -> "security.key-open-denied".equals(e.action()))
+                    .findFirst()
+                    .orElse(null);
+            assertNotNull(denied,
+                    "a decryption was refused and no security.key-open-denied event reached the audit trail: "
+                            + "the audited keyring is not on the cipher path, so PROD-08's first bullet — the "
+                            + "signal a SIEM alerts on — emits nothing. Saw " + actions(trail));
+            assertEquals("tenant:acme", denied.target(),
+                    "the security event does not name the tenant whose key was refused, so a SIEM cannot say "
+                            + "which tenant is under attack");
+            assertTrue(denied.detail() != null && denied.detail().contains("open"),
+                    "the event does not record which operation was refused: " + denied.detail());
+        }
+    }
+
+    /**
+     * The control for the test above, and it is not a formality: it is what makes the assertion an assertion
+     * about <em>denials</em>. {@code AuditingPayloadCipher} records every seal and open, successes included,
+     * and only {@code SecurityEventShipper.onKeyUsage} filters them down to the refusals. Ship the successes
+     * too and a SIEM rule matching {@code security.key-open-denied} fires on ordinary traffic — the alert that
+     * gets muted in week one — while the test above stays green, because it would find its event in a stream
+     * of them.
+     */
+    @Test
+    void anOrdinaryReadShipsNoSecurityEvent() throws Exception {
+        String url = "jdbc:h2:mem:key-allowed;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = datasource(url);
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            seed(node);
+            RepositoryHttpClient c = client(node);
+            c.login("admin", "secret");
+            assertNotNull(c.checkout("acmeDocs", Branch.DEFAULT));
+
+            List<AuditEvent> trail = node.admin().recentAudit(operator(node), 200);
+            assertFalse(trail.stream().anyMatch(e -> "security.key-open-denied".equals(e.action())),
+                    "a successful seal and open shipped a key-open-denied event, so the SIEM signal fires on "
+                            + "every read and means nothing: " + actions(trail));
+        }
+    }
+
     // ---- boot-time refusals ------------------------------------------------------------------------------
 
     /** Encryption without a master secret is refused at boot, by name, rather than silently doing nothing. */
@@ -349,6 +428,11 @@ class CryptoShredTest {
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------
+
+    /** The action names in an audit trail, so a failure message says what WAS recorded instead of what was not. */
+    private static List<String> actions(List<AuditEvent> trail) {
+        return trail.stream().map(AuditEvent::action).toList();
+    }
 
     /** Whether {@code needle} appears in any stored version blob — the plaintext probe. */
     private static boolean storedBytesContain(JdbcDataSource ds, String needle) throws SQLException {
