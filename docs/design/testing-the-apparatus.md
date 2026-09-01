@@ -156,9 +156,35 @@ to being narrative rather than an index.
 It also makes the ledger's own stated rule enforceable: *coverage of the method is itself a measurement, and it
 should be stated rather than implied.*
 
-### 3.2 A canary in the falsification runner
+### 3.2 A canary in the falsification runner — **built**
 
-§2.2, mechanised. Cheap, and it retires an entire class of wrong verdicts — three of the seven rows in §1.
+§2.2, mechanised in [`tools/falsify.sh`](tools/falsify.sh). When an injection is *not* caught, the harness
+patches the same production file with a deliberate syntax error and re-runs the same build and test path. That run
+must fail. If it does, an edit to that file demonstrably reaches that run and the not-caught verdict is about the
+test. If it does not, the verdict is **INCONCLUSIVE** — never "NOT CAUGHT".
+
+The canary is semantics-free on purpose: it asserts nothing about the subject, only that an edit reaches the run,
+which is the single property all three "experiment did not run" rows in §1 violated. It runs only on the
+not-caught path, which is where §2.2 requires it and where it is free — a red needs no positive control, and a
+syntax error fails a build fast.
+
+Four cases were run to check that it discriminates rather than merely refuses:
+
+| Case | Verdict | Exit |
+| --- | --- | --- |
+| A defect `SecuredResidencyEnforcementTest` catches | caught; canary not run | 0 |
+| A defect it does not cover, same module | NOT CAUGHT, canary verified | 5 |
+| Same defect, production file in a module the run never rebuilds | **INCONCLUSIVE** | 6 |
+| The same again with the install module supplied | NOT CAUGHT, canary verified | 5 |
+
+The third row is the one worth having. Before the canary, that invocation printed *"NOT CAUGHT — the sole check
+did not notice the defect"*: a false finding about a test, produced by a harness that had never compiled the file
+it patched. Rows three and four are the same file and the same test, separated only by whether the run rebuilds
+the production module — which is what makes the canary a discriminator rather than a blanket refusal.
+
+It also named a failure mode that had none before: **invoking the harness with a production file in a module the
+test run does not rebuild**, where nothing could ever be falsified. That is §2.4 inside the apparatus — an
+invocation that cannot do what it is for.
 
 ### 3.3 A reachability tier
 

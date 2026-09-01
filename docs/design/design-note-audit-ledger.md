@@ -5453,6 +5453,26 @@ is unreachable** — it constructs the subject itself, so it is green in both wo
 through the production path can tell "the control exists" from "the server runs it", and that distinction is
 invisible in a test report.
 
+### The falsifier now carries a positive control
+
+The three failures above that produced a false green — the swallowed `mvn install`, the `cp -p` mtime restore, and
+the patch whose occurrence count modified nothing — share one property: **the harness never compiled the file it
+had patched, and said "not caught" anyway.** [`tools/falsify.sh`](tools/falsify.sh) no longer reports a negative on
+its own evidence. When an injection is not caught it patches the same file with a deliberate syntax error, re-runs
+the same build and test path, and requires that run to fail; if it does not, the verdict is **INCONCLUSIVE** rather
+than "NOT CAUGHT".
+
+The canary is semantics-free — it asserts nothing about the subject, only that an edit reaches the run — and costs
+nothing on the caught path, where it does not run at all. Checked on four cases so that it discriminates rather
+than merely refuses: a defect the test catches (caught, no canary); one it does not cover (not caught, verified);
+the same defect with its production file in a module the run never rebuilds (**INCONCLUSIVE**); and that same case
+with the install module supplied (not caught, verified). The third previously printed *"NOT CAUGHT — the sole check
+did not notice the defect"*, which was a false finding about a test.
+
+It also named a failure mode that had none: **a harness invocation whose production module is never rebuilt by the
+run**, where no falsification is possible at all. `ROOT` is now derived from the script's location for the same
+reason the Python tools were corrected — a harness pinned to one checkout path is a harness one machine can run.
+
 ### The rule
 
 **Coverage of the method is itself a measurement, and it should be stated rather than implied.** "We falsify our
