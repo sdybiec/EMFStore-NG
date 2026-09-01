@@ -27,11 +27,11 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire — the injections are replayable, and
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 40 rows that all still reproduce. The rows
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 43 rows that all still reproduce. The rows
 > below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
 > reading than its wording invites, a **Not yet true** note saying what is not. Two rows carry one today:
-> PROD-10's shred is real and durable, but escrow is not wired, there is no key rotation, and the
-> ACTIVE/SUSPENDED status map is node-local; and PROD-06 lists seven settings that still have no config key.
+> PROD-10's shred is real, durable and now fleet-wide, but escrow is inapplicable to a derived key and key
+> rotation is a deliberate non-goal; and PROD-06 lists seven settings that still have no config key.
 > A `[x]` on this page means the acceptance bullet is met; it does not license a broader claim than the bullet
 > makes, and where the two could be confused the row says so.
 >
@@ -282,7 +282,11 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred) — ✅ **DONE**
 > **Wiring** — proven by [`CryptoShredTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/CryptoShredTest.java) and [`DerivedTenantKeyringTest`](../../repository-server/src/test/java/com/humanfactor/emf/repository/server/crypto/DerivedTenantKeyringTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `TenantLifecycle` is on `AdminControlApi`, `requireWritable` is on the secured service's one write gate, and delete is a real crypto-shred. **Three things had to be built before the shred could mean anything**, because the row was ticked while none of them existed: nothing constructed a keyring; every keyring in the tree held its keys in a map, so a shred lasted until the next restart and a restart erased every tenant anyway; and nothing sealed a single byte with a tenant key, so destroying one erased nothing. `DerivedTenantKeyring` derives each key from `vellum.keyring.master` and a per-tenant salt in `tenant_key_salts` — durable across restarts, and **underivable by the holder of the master secret once the salt is destroyed**, which is the difference between erasure and bookkeeping. Enable the sealing with `vellum.encryption.at-rest`.
-> **Not yet true:** escrow is not wired (a derived key has no wrapped copy to escrow, so `EscrowVault.destroy` has nothing to destroy — the second half of this row's delete bullet is inapplicable rather than done), the keyring has no rotation and so one generation per tenant, and the lifecycle's status map is node-local: the *shred* survives a restart, the ACTIVE/SUSPENDED status does not.
+> **Status is now durable and fleet-wide**, which it was not. The lifecycle kept ACTIVE/SUSPENDED in a `ConcurrentHashMap` field, so the two halves of one lifecycle had different durability: the shred outlived a restart because its salt tombstone did, while a suspension lapsed on the next bounce and was never visible to any other node. **Suspend is a containment action** — an operator reaches for it on a billing stop, a compromised credential, a regulator's instruction — and "held on whichever node served the admin call, until that node restarts" is not containment; the rest of the fleet accepted writes throughout. Every existing test suspended and asserted on the same node object in one process, a topology in which the map *is* the whole fleet and never restarts, so the two conditions that make the field wrong were the two conditions no test created. Status now lives in `tenant_status` (schema `V6`), proven by [`TenantSuspensionDurabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/TenantSuspensionDurabilityTest.java) across a restart and across two nodes, each half paired with the control that rules out its boring explanation.
+>
+> One knock-on worth recording: `CryptoShredTest#aShreddedTenantIsNotResurrectedByRelistingIt` asserted the shredded tenant came back `null` after a restart. That was true only because the DELETED was *forgotten* — the tenant was unknown, not known-destroyed — so the assertion pinned the weaker half of the "deleted or not at all" it was written to express. It now asserts `DELETED`.
+>
+> **Not yet true:** escrow is not wired (a derived key has no wrapped copy to escrow, so `EscrowVault.destroy` has nothing to destroy — the second half of this row's delete bullet is inapplicable by design rather than unmet), and the keyring has no rotation, so one generation per tenant. Rotation is a deliberate non-goal here, not an oversight: it needs re-encryption of existing history under the new generation, which is a campaign and a migration, not a wire.
 - **Need:** ~~first-class tenant provision/suspend/**delete**~~, with delete as audited crypto-shred.
   **Shipped** as `admin/tenant/TenantLifecycle` over new `TenantKeyring.shred` + `EscrowVault.destroy` primitives.
 - **Acceptance:**
@@ -299,9 +303,11 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   (the durable, shreddable keyring the crypto-shred claim needs),
   `server/SecuredRepositoryService.withTenantLifecycle` (the `requireWritable` write gate),
   `server/codec/EncryptingVersionCodec` (wired by `vellum.encryption.at-rest`, so there is ciphertext to strand),
-  `server/persistence/VellumSchema` V4 (`tenant_key_salts`),
+  `server/persistence/VellumSchema` V4 (`tenant_key_salts`) and V6 (`tenant_status`),
+  `admin/tenant/{TenantStatusStore,InMemoryTenantStatusStore,JdbcTenantStatusStore}.java`
+  (the durable, fleet-shared status the suspend claim needs),
   `admin/TenantLifecycleTest.java`, `server/crypto/DerivedTenantKeyringTest.java`,
-  `it/launch/CryptoShredTest.java`, `docs/tenant-lifecycle.md`.
+  `it/launch/{CryptoShredTest,TenantSuspensionDurabilityTest}.java`, `docs/tenant-lifecycle.md`.
 
 ### PROD-11 — Admin job orchestration (campaigns) — ✅ **DONE**
 > **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `CampaignRunner` executes: `AdminControlApi.startCampaign` creates the job and puts the work-list through the runner's lease/checkpoint/retry/cancel/audit machinery. Two campaign types are registered (`retention`, `orphan-gc`). Before this the API could list and cancel jobs that nothing created and nothing ran.

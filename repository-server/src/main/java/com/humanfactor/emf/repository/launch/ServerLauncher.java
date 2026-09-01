@@ -11,7 +11,10 @@ import com.humanfactor.emf.repository.admin.retention.FileArchiveSink;
 import com.humanfactor.emf.repository.admin.retention.RetentionExecutor;
 import com.humanfactor.emf.repository.admin.retention.RetentionPolicy;
 import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.admin.tenant.InMemoryTenantStatusStore;
+import com.humanfactor.emf.repository.admin.tenant.JdbcTenantStatusStore;
 import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
+import com.humanfactor.emf.repository.admin.tenant.TenantStatusStore;
 import com.humanfactor.emf.repository.crypto.AuditingTenantKeyring;
 import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
@@ -1136,21 +1139,32 @@ public final class ServerLauncher {
         // hold registry retention and the audit chain consult, so one hold means one thing everywhere. Built
         // only with a keyring -- delete is a crypto-shred, and a lifecycle whose delete cannot destroy a key
         // would be a status change wearing the word "erasure".
+        // Status lives in the database whenever there is one (PROD-10). It used to be a map on the lifecycle,
+        // which gave the two halves of that lifecycle different durability: the shred outlived a restart because
+        // its salt tombstone did, while a suspend lapsed on the next bounce and was never visible to any other
+        // node. Suspend is a containment action, so "held on the node that served the admin call, until it
+        // restarts" is not containment -- the other nodes accepted writes throughout.
+        TenantStatusStore tenantStatus = ds != null ? new JdbcTenantStatusStore(ds) : new InMemoryTenantStatusStore();
         TenantLifecycle tenants = auditedKeyring == null ? null
                 : new TenantLifecycle(shreddingKeyring(auditedKeyring, liveCache, provider, tenantOfProject),
-                        null, audit, legalHolds);
+                        null, audit, legalHolds, tenantStatus);
         if (tenants != null) {
             for (String tenant : ops.tenants()) {
                 // A shredded tenant is NOT re-provisioned, however it is still listed in vellum.tenants. Its
-                // status map is node-local and does not survive a restart, but its shred does; provisioning it
-                // ACTIVE again would present a live tenant over history no key can open, which reads to an
-                // operator as "the delete did not work" and to a write as a crash deep in the cipher.
+                // shred is durable; provisioning it ACTIVE again would present a live tenant over history no key
+                // can open, which reads to an operator as "the delete did not work" and to a write as a crash
+                // deep in the cipher.
                 if (keySalts.shredded(tenant)) {
                     audit.record(new AuditEvent("tenant-admin", System.currentTimeMillis(),
                             "tenant-provision-refused", tenant, "crypto-shredded; not re-provisioned"));
                     continue;
                 }
-                tenants.provision(tenant, t -> { });
+                // Now that status is durable, boot must not re-provision a tenant it already knows: `provision`
+                // refuses an existing tenant, and -- worse if it did not -- seeding ACTIVE over a SUSPENDED row
+                // is exactly the restart that used to silently lift a suspension.
+                if (tenants.status(tenant) == null) {
+                    tenants.provision(tenant, t -> { });
+                }
             }
             // The write-path guard PROD-10 claims and nothing installed: a suspended or deleted tenant's
             // projects refuse writes with TenantNotWritableException. It goes on the secured service, which

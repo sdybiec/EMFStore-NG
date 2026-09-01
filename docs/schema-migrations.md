@@ -73,6 +73,11 @@ During a rolling upgrade both old and new nodes run against the same store, so m
   release N+1 (once no old nodes remain) removes the old shape in a later migration.
 - Backfills of a new column run as a separate, resumable job (see PROD-11 admin job orchestration), not inside
   the migration transaction.
+- `V6` (`tenant_status`, PROD-10) is the other worked example, and it shows the additive rule is about
+  *behaviour* and not only about SQL. The table is new, so an older node simply ignores it and keeps its
+  in-heap status map — meaning that during the rollout a suspension is honoured by upgraded nodes and not by
+  the rest, which is the pre-existing behaviour rather than a regression the migration introduces. The
+  containment guarantee holds once the fleet is upgraded, not partway through it.
 
 ## Adding a migration
 

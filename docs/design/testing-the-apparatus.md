@@ -355,6 +355,33 @@ Only a test that observes the control's *effect* finds it, which is the same ins
 and a sharper argument for it. A test asserting the launcher constructs an `AuditingTenantKeyring` would have
 passed throughout.
 
+### 2.11 One component, two halves, different durability — and the dramatic half is the one that gets tested
+
+`TenantLifecycle` shreds a tenant and suspends a tenant. The shred is durable: it destroys a salt row, and
+`CryptoShredTest` proves across a restart that it stays destroyed. The suspension was a `ConcurrentHashMap`
+field on the same object — lost on restart, invisible to every other node. Two halves of one lifecycle, one
+guarantee each, and only one of them true.
+
+**The correct half is what kept the gap out of sight.** Delete is the frightening operation, so it drew the
+end-to-end test, the restart test, and the tombstone test; suspend is the mild one, so it drew a test that
+suspends and asserts a refusal — in-process, on one node, immediately. That test is not weak. It is complete
+about the claim it makes. It simply cannot make the *other* claim, because the two conditions under which the
+field is wrong — a second node, and a restart — are conditions no test created. §2.3's reachability audit does
+not help here either: the control is reachable, is called, and works. It is the *state* it works on that does
+not last.
+
+The generalisation is worth stating on its own, because it names where to look rather than what to fix: **when
+one component makes two promises with different durability requirements, the test effort follows the alarming
+promise and the quiet promise inherits its credibility.** So enumerate a component's guarantees separately and
+ask of each one what topology would have to change for it to fail. Here the answer for suspend was "two nodes,
+or one restart", and both were cheap; what was missing was the question.
+
+There is a tell for this class, and it appeared: closing the gap *changed an existing assertion*.
+`CryptoShredTest` asserted a shredded tenant came back `null` after a restart, which was true only because the
+DELETED had been forgotten — the strong claim and a symptom of the weak one were entangled in a single green
+test. Cases where fixing a defect makes an unrelated-looking test fail are worth reading as evidence about the
+old test rather than as friction from the new code.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)

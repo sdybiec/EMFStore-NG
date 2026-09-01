@@ -7,9 +7,6 @@ import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
 import com.humanfactor.emf.repository.api.admin.TenantStatus;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-
 /**
  * First-class tenant lifecycle (production-readiness PROD-10): provision, suspend/resume, and <b>delete via
  * audited crypto-shred</b>. Delete is the interesting one — Vellum's history is append-only, so it cannot be
@@ -22,6 +19,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>Caveat:</b> crypto-shred only works for data sealed under a tenant key. Unencrypted or shared-key
  * projects have no crypto-shred path and need a different erasure story (physical purge) — out of scope here.
+ *
+ * <h2>Where the status lives</h2>
+ * In a {@link TenantStatusStore}, not in a field here. The two halves of this lifecycle used to have different
+ * durability: the shred survived a restart because the salt tombstone did, while ACTIVE/SUSPENDED sat in an
+ * in-heap map — so a suspension lapsed the next time the node bounced and was invisible to every other node in
+ * a fleet. Suspend is a containment action, and the dramatic half being correct is what kept the quiet half's
+ * gap out of sight. Constructors that do not name a store still get {@link InMemoryTenantStatusStore}, which is
+ * the right thing for a single-process test and exactly what the server must not use.
  */
 public final class TenantLifecycle {
 
@@ -35,7 +40,7 @@ public final class TenantLifecycle {
     private final EscrowVault escrow; // nullable — no escrow to shred
     private final AuditLog audit;
 
-    private final Map<String, TenantStatus> status = new ConcurrentHashMap<>();
+    private final TenantStatusStore status;
     private final LegalHoldRegistry legalHold;
 
     public TenantLifecycle(TenantKeyring keyring, EscrowVault escrow, AuditLog audit) {
@@ -47,10 +52,20 @@ public final class TenantLifecycle {
      * also blocks history retention and audit purge — one hold, honored everywhere.
      */
     public TenantLifecycle(TenantKeyring keyring, EscrowVault escrow, AuditLog audit, LegalHoldRegistry legalHold) {
+        this(keyring, escrow, audit, legalHold, new InMemoryTenantStatusStore());
+    }
+
+    /**
+     * Keeps tenant status in {@code status} — pass a {@link JdbcTenantStatusStore} for a server, where a
+     * suspension has to outlive the process and be seen by every node.
+     */
+    public TenantLifecycle(TenantKeyring keyring, EscrowVault escrow, AuditLog audit, LegalHoldRegistry legalHold,
+                           TenantStatusStore status) {
         this.keyring = keyring;
         this.escrow = escrow;
         this.audit = audit;
         this.legalHold = legalHold;
+        this.status = status;
     }
 
     /**
@@ -58,7 +73,8 @@ public final class TenantLifecycle {
      * {@link TenantStatus#ACTIVE}. Fails if the tenant already exists.
      */
     public void provision(String tenant, Provisioning seed) {
-        if (status.putIfAbsent(tenant, TenantStatus.ACTIVE) != null) {
+        if (status.putIfAbsent(tenant, TenantStatus.ACTIVE) != null) { // durable, so a re-provision after a
+            // restart is still refused -- and two nodes racing converge on one winner rather than both seeding
             throw new IllegalStateException("tenant already provisioned: " + tenant);
         }
         if (seed != null) {
@@ -75,19 +91,19 @@ public final class TenantLifecycle {
     /** Resumes a suspended tenant back to {@link TenantStatus#ACTIVE}. */
     public void resume(String tenant) {
         requireExists(tenant);
-        if (status.get(tenant) == TenantStatus.DELETED) {
+        if (status.status(tenant) == TenantStatus.DELETED) {
             throw new IllegalStateException("tenant is deleted and cannot be resumed: " + tenant);
         }
         transition(tenant, TenantStatus.ACTIVE, "tenant-resume");
     }
 
     public TenantStatus status(String tenant) {
-        return status.get(tenant);
+        return status.status(tenant);
     }
 
     /** Guard for the write path: throws unless the tenant is {@link TenantStatus#ACTIVE}. */
     public void requireWritable(String tenant) {
-        TenantStatus s = status.get(tenant);
+        TenantStatus s = status.status(tenant);
         if (s != TenantStatus.ACTIVE) {
             throw new TenantNotWritableException(tenant, s == null ? TenantStatus.DELETED : s);
         }
@@ -122,7 +138,7 @@ public final class TenantLifecycle {
      */
     public void delete(String tenant, String confirmation) {
         requireExists(tenant);
-        if (status.get(tenant) == TenantStatus.DELETED) {
+        if (status.status(tenant) == TenantStatus.DELETED) {
             return; // idempotent — already shredded
         }
         if (legalHold.isHeld(tenant)) {
@@ -150,7 +166,7 @@ public final class TenantLifecycle {
     }
 
     private void requireExists(String tenant) {
-        if (!status.containsKey(tenant)) {
+        if (status.status(tenant) == null) {
             throw new IllegalArgumentException("no such tenant: " + tenant);
         }
     }

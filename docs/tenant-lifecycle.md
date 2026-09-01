@@ -83,10 +83,22 @@ re-encoding history; a deployment needing it supplies its own `TenantKeyring` ov
   gate: its history is ciphertext under a key that no longer exists, so the read fails at the layer that
   actually enforces the erasure.
 
-**The lifecycle's status map is node-local and does not survive a restart.** The shred does — it is a row in the
-database — but ACTIVE/SUSPENDED is per-process, so a restarted node re-provisions the tenants named in
-`vellum.tenants` as ACTIVE and forgets a suspension. Durable lifecycle status is not yet built.
 - **Idempotent** — deleting an already-deleted tenant is a no-op.
+
+**Status is durable and fleet-shared.** ACTIVE/SUSPENDED/DELETED is a row in `tenant_status` (schema `V6`) on
+any node with a datasource, read through the `TenantStatusStore` seam; a node with no datasource gets the
+in-heap `InMemoryTenantStatusStore`, which is right for a single-process embedding and wrong for a server.
+
+It used to be a map field on `TenantLifecycle`, which gave the two halves of this lifecycle different
+durability. The shred survived a restart because its salt tombstone did; a suspension did not, and was
+invisible to every other node besides. **Suspend is a containment action** — a billing stop, a compromised
+credential, a regulator's instruction — so one that lapses on the next deploy and applies to one node of
+several is not containment. Nothing caught it because every test suspended and asserted within one process, a
+topology in which the map *is* the whole fleet and never restarts.
+
+One consequence to expect: a shredded tenant now reports `DELETED` after a restart rather than being absent.
+Both were once true, since the DELETED was simply forgotten; "no such tenant" and "that tenant is destroyed"
+are different answers, and only the second one is correct.
 
 ## Provision & suspend
 

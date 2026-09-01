@@ -113,6 +113,9 @@ public final class VellumSchema {
         ddl.put("tenant_key_salts", List.of(
                 "CREATE TABLE IF NOT EXISTS tenant_key_salts ("
                         + "tenant VARCHAR PRIMARY KEY, salt BLOB, shredded_at BIGINT)"));
+        ddl.put("tenant_status", List.of(
+                "CREATE TABLE IF NOT EXISTS tenant_status ("
+                        + "tenant VARCHAR PRIMARY KEY, status VARCHAR, updated_at BIGINT)"));
         ddl.put("acl", List.of(
                 "CREATE TABLE IF NOT EXISTS acl (project_id VARCHAR, username VARCHAR, role VARCHAR, "
                         + "PRIMARY KEY (project_id, username))"));
@@ -168,7 +171,14 @@ public final class VellumSchema {
             // missing them. Every statement is idempotent, so this applies cleanly to a database that already
             // has them from a store, which is every existing deployment.
             Migration.sql(5, "add the store-created tables the migrator never described",
-                    v5Statements()));
+                    v5Statements()),
+            // V6: the tenant lifecycle's ACTIVE/SUSPENDED status (PROD-10), which until now was a
+            // `ConcurrentHashMap` field on the lifecycle -- so a suspension lapsed on restart and was invisible
+            // to every other node in a fleet. The crypto-shred was always durable, because the salt tombstone in
+            // V4 is; this is the quiet half of the same lifecycle catching up. Additive, so a rolling upgrade is
+            // unaffected: an older node keeps its in-heap map, a newer one reads and writes the table.
+            Migration.sql(6, "add tenant_status so a suspension is durable and fleet-wide",
+                    TABLE_DDL.get("tenant_status").toArray(new String[0])));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();

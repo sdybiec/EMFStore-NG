@@ -29,7 +29,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -228,6 +227,14 @@ class CryptoShredTest {
      * would mint a fresh salt and present a working, empty ACTIVE tenant sitting on top of history nothing can
      * open. To an operator that reads as the delete having half-failed; to a write it is a crash inside the
      * cipher. The tenant must come back deleted or not at all.
+     *
+     * <p><b>It now comes back deleted, and it used to come back absent.</b> This test asserted {@code null},
+     * which was true for a reason that had nothing to do with the tombstone: status lived in a map on
+     * {@code TenantLifecycle}, so a restart lost the DELETED and the tenant was merely <em>unknown</em> to the
+     * new node. Both halves of "deleted or not at all" were satisfied at once, and the weaker one was what the
+     * assertion pinned. With {@code tenant_status} durable (see {@code TenantSuspensionDurabilityTest}) the node
+     * says DELETED, which is the answer an operator asking after a tenant they destroyed should get — "no such
+     * tenant" and "that tenant is destroyed" are different facts, and only one of them is true here.
      */
     @Test
     void aShreddedTenantIsNotResurrectedByRelistingIt() throws Exception {
@@ -240,12 +247,14 @@ class CryptoShredTest {
         // Same config, so `acme` is still listed in vellum.tenants and would be provisioned again.
         try (ServerLauncher.Node restarted = ServerLauncher.launch(config(url, Map.of()), ds)) {
             SessionId sid = operator(restarted);
-            assertNull(restarted.admin().tenantStatus(sid, "acme"),
-                    "a crypto-shredded tenant was provisioned ACTIVE again on the next boot, over history its "
-                            + "key can no longer open");
+            assertEquals(TenantStatus.DELETED, restarted.admin().tenantStatus(sid, "acme"),
+                    "a crypto-shredded tenant did not come back DELETED on the next boot. ACTIVE means it was "
+                            + "provisioned again over history its key can no longer open; null means the delete "
+                            + "is no longer remembered, so the next operator to look sees an unknown tenant "
+                            + "rather than a destroyed one");
             assertTrue(restarted.admin().recentAudit(sid, 50).stream()
                             .anyMatch(e -> "tenant-provision-refused".equals(e.action())),
-                    "the refusal was not audited, so nothing records why the tenant is absent");
+                    "the refusal was not audited, so nothing records why the tenant was not re-provisioned");
         }
     }
 
