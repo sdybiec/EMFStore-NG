@@ -238,6 +238,12 @@ same six-point structural contract (identity, type, features, containment, order
   make a green legible (two-way tallies, reconciled totals, distributions, clocks and exit codes), and the
   structural properties that make a suite hard to fool. Written for developers adding or reviewing a test here.
 
+- **[testing-the-apparatus.md](testing-the-apparatus.md)** — the same question one layer out: the falsification
+  harness, the scans that pick what to probe, the doc guards, the freshness gates and the CI commands that invoke
+  them are untested code whose output is a verdict about correctness. Records the classes of wrong verdict this
+  repository's apparatus actually produced — the experiment that did not run, the detector that consumed its own
+  reports, the gate whose invocation could not work — and what formalizing the response would take.
+
 - **[verification-map.md](verification-map.md)** — the complete verification surface in one table: what CI runs on
   every PR, what is gated behind a system property, an environment variable or a Maven profile (with the exact
   invocation for each), and what substantial tiers — the RCP workbench suite, every live-server browser exercise,

@@ -11,6 +11,11 @@ notice the defect it claims to cover?**
 Everything here was learned by finding tests in this repository that failed the question. The
 [audit ledger](design-note-audit-ledger.md) records the cases; this is the method distilled out of them.
 
+The instruments that apply this method — the falsification harness, the scans that decide what to probe, the gates
+that run them — are themselves untested code, and they produced more wrong answers here than the tests they were
+auditing did. [Testing the apparatus](testing-the-apparatus.md) is the companion note for that layer; read it
+before trusting a "not caught", a candidate count, or a CI job's existence.
+
 ## 1. Falsification — the primary instrument
 
 **Break the thing on purpose and watch the test go red. Until you have, you have a passing test and no evidence.**

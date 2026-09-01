@@ -1,0 +1,208 @@
+# Testing the apparatus
+
+[Proving a test earns its place](proving-a-test-earns-its-place.md) asks one question: *what evidence do we have
+that this test would notice the defect it claims to cover?* This note asks the question one layer out.
+
+**The instruments that answer it are themselves untested code.** The falsification harness, the scans that decide
+which tests deserve a probe, the guards that read the docs, the freshness gates, the CI commands that invoke all of
+it — none of them has a test. Each is a program whose output is a verdict about correctness, and a wrong verdict
+from an instrument looks exactly like a right one.
+
+That is not a hypothetical. Across the audit recorded in the [ledger](design-note-audit-ledger.md), **the apparatus
+produced more wrong answers than the tests it was auditing did.** Every one of them was silent: a green, a clean
+summary line, or a number that had gone down.
+
+## 1. The evidence
+
+Grouped by failure class rather than by instance, because the classes recur and the instances do not:
+
+| Class | What it looked like | Instances |
+| --- | --- | --- |
+| **The experiment did not run** | falsification reports "not caught" | harness swallowed a failed `mvn install` and tested the previously installed jar; `cp -p` restored an older mtime so an incremental build kept the injected class; a patch script's occurrence count was wrong and nothing was modified |
+| **The experiment ran somewhere else** | falsification reports "not caught", or a red that proves nothing | injection landed downstream of the assertion it targeted, so nine probes came back green; injection landed in a method with no callers; a Tier-WC injection tripped the production single-writer lock before reaching its clause |
+| **The instrument counted the wrong corpus** | a confident number | Tycho `.tests/` bundles scored as production code (108 candidates, 86 in one module); 58 files that assert nothing counted in a denominator; `AutoCloseable` counted as a seam |
+| **The instrument consumed its own output** | the number quietly falls | prose counted as call sites; the ledger counted as documentation; javadoc counted as call sites; a guard flagged the comment written to explain it |
+| **The criterion was undecidable** | a real number answering a different question | criterion 5 silently proxied, firing on 63% instead of 33% |
+| **The invocation could not work** | a job that exists and never runs | a CI command passing a property Surefire ignores; four runners in no workflow; two tools with a hard-coded checkout path |
+| **The guard read the state it guarded** | the defect moves the goalposts | an anti-vacuity floor computed as `SOAK ? 43 : 34` |
+
+Two things stand out. The first is that **none of these is a logic error in an assertion** — the kind of defect
+testing discipline is usually aimed at. They are errors in *what was measured*, *whether it ran*, and *whether it
+could be reached*. The second is that all of them were found by running something and comparing, never by reading.
+
+## 2. The principles
+
+### 2.1 An instrument that has not been falsified is a claim, not a measurement
+
+The [sibling note](proving-a-test-earns-its-place.md) states that a guard is not in service until it has failed on
+purpose. That rule stops at the guard. Extend it: **the falsifier, the scan and the gate are each subject to their
+own rule.**
+
+Concretely, an instrument earns trust the same way a test does — break the thing it measures, watch the number
+move the right way, restore. The [dead-API sweep](tools/dead-public-api.py) needed four such corrections before its
+output was worth reading, and each was invisible in its summary line.
+
+### 2.2 A negative result requires a positive control in the same run
+
+**"Not caught" and "the experiment was broken" are the same output.** Three of the classes in §1 produce it.
+
+The operational form: before any falsification run is allowed to report, it injects a defect *known* to be
+detectable and confirms the red. If the canary is not caught, the run aborts rather than reporting — because at
+that moment the apparatus has demonstrated it cannot produce a red at all, which is the only circumstance under
+which its greens are worthless.
+
+This repository already does this correctly in exactly one place: the Tier-WA torture harness's ddmin shrinker
+carries a fault-injection self-test. It is the right pattern and it is unreplicated.
+
+### 2.3 Reachability is a property no component test can observe
+
+A unit test constructs its own subject. It is therefore green whether or not the shipped system ever reaches that
+subject — **the passing test and the unreachable component are the same observation.**
+
+Four instances here: `ResidencyRegistry` had a passing unit test through every month `requireServable` was called
+by nothing; the `/blobs` capability was tested and unroutable; `VellumEmfEditingSession.revertToBase` had neither
+caller nor test; `HistoryBrowserView.isElementScoped` documented itself as gating an action it did not gate.
+
+The consequence is a distinct *kind* of test, not a stricter version of an existing one: one that enters through
+the production composition root. [`SecuredResidencyEnforcementTest`](../../repository-server/src/test/java/com/humanfactor/emf/repository/server/SecuredResidencyEnforcementTest.java)
+is deliberately written against `SecuredRepositoryService` rather than against the registry, because the defect was
+never in the registry. Nothing currently *requires* the next control to have one.
+
+### 2.4 The invocation is part of the test
+
+A gate is unreachable if the command, profile, environment variable or workflow that runs it does not run it.
+
+The sharpest case: the `postgres-dialect` job in [`supply-chain.yml`](../../.github/workflows/supply-chain.yml)
+provisions a real PostgreSQL 16 service, sets `POSTGRES_URL`, and could not work — its `mvn` line passed a
+property Surefire 3 ignores, so with `-am` the reactor failed on the first module with no matching test, before
+reaching the test the job exists to run. The gate had been documented as the only check on dialect-sensitive SQL,
+then given a CI job, and still never ran.
+
+**A wrong flag is silent in exactly the way a missing call site is**: nothing reports it, and the job's presence
+reads as coverage. This is §2.3's defect class one layer further out — not in the code, but in the command meant
+to invoke it. It was found by running the workflow's command verbatim rather than reading it, and the first thing
+that came back was Surefire naming the property it actually wanted. **The tool had been reporting the defect all
+along, to nobody.**
+
+### 2.5 A detector must not consume its own reports
+
+Separate what the system *is* — code, configuration, wiring — from what is *written about* the system — prose,
+comments, this file. An instrument that mixes them has no fixed point: its output changes as its findings are
+written up, in the direction that makes the findings disappear.
+
+Four instances, one detector:
+
+- `.md` files counted in the same corpus as source, so a `residency.requireServable(…)` sample in `governance.md`
+  — the very line documenting the unwired control — kept it off the candidate list. The sweep surfaced a
+  neighbouring method instead, and only reading the class from there found it.
+- With docs demoted to a reported flag, the ledger dominated *that*: seven of the first nine "documented"
+  candidates were flagged only by the ledger's own triage table.
+- Comments counted as call sites, so `{@code foo()}` in any javadoc scored as a call — and javadoc naming methods
+  is everywhere, meaning the sweep had been under-reporting across the whole tree.
+- A guard written to catch a bad CI flag failed on the workflow comment explaining that flag.
+
+**The corollary is as important as the rule: a repository has to stay able to document its own findings.** A
+detector that punishes writing them down will get them un-written. Skip prose, do not skip the finding.
+
+### 2.6 When an instrument changes, diff the set — never the count
+
+The dead-API sweep went from 25 candidates to 21 and that looked like progress. The set difference showed two
+restored, one *wrongly lost*, and the wrongly-lost one was the entire finding: a regex meant to blank comments was
+eating real declarations, because an apostrophe in an English comment opened an unbounded char-literal match.
+
+A second correction came out of the same A/B: with comments blanked, a crude "interface member" skip stopped being
+terminated early by a stray `}` inside a javadoc and began swallowing a method on a class *nested inside* an
+interface. It had been correct only by accident.
+
+**A count is a scalar summary of a set, and only the set says what moved.**
+
+### 2.7 Fixes are falsified, not only the defects they fix
+
+Every other entry in the ledger falsifies behaviour that predates its fix. One falsified the fix — and the fix is
+what failed. Wiring an `enabledWhen` onto the History Browser's clear action included an
+`IEvaluationService.requestEvaluation` call with a javadoc explaining why the gate would otherwise go stale.
+Deleting the call left the test green: the command is contributed only to a context menu, and Eclipse rebuilds
+those on every show.
+
+The call was inert and its javadoc said otherwise — **the exact defect that commit existed to fix, introduced by
+the fix for it.** New code is not exempt because it is new; it is at higher risk because nobody has watched it fail
+yet.
+
+### 2.8 Skips and staleness are results, not absences
+
+A skipped test reads as a passing one in a summary line. `Tests run: 749 … Skipped: 24` is a green build and 24
+unanswered questions, and nothing distinguishes "gated on cost" from "gated on a capability this machine lacks"
+from "quietly broken".
+
+Staleness is the same failure in time rather than in count: a green about a tree that no longer exists. The
+browser e2e harness is the model for handling it — asked to run against artifacts older than their sources, it
+**refuses and names the newer file** rather than reporting a green. That refusal caught real drift during this
+audit, when `ServerLauncher.java` had moved and the built server dist had not.
+
+## 3. What formalizing this would look like
+
+Roughly in value-per-cost order. None of it is built.
+
+### 3.1 A falsification manifest
+
+The ledger is over five thousand lines of prose and is currently the system of record for what has been proven able
+to fail. That does not scale, is not queryable, and — as §2.5 shows — feeds back into the instruments.
+
+Move the load-bearing part into data: a checked-in registry of `{subject test, module, injection, expected failure
+signature, last verified}`, with a runner that replays it. [`tools/falsify.sh`](tools/falsify.sh) is the seed. This
+converts "we falsify our tests" from a claim into a suite, gives §2.7 somewhere to live, and lets the prose go back
+to being narrative rather than an index.
+
+It also makes the ledger's own stated rule enforceable: *coverage of the method is itself a measurement, and it
+should be stated rather than implied.*
+
+### 3.2 A canary in the falsification runner
+
+§2.2, mechanised. Cheap, and it retires an entire class of wrong verdicts — three of the seven rows in §1.
+
+### 3.3 A reachability tier
+
+Name it, so it stops being written only when someone notices. Two halves:
+
+- **Machine-checked**: the [production-readiness checklist](production-readiness-checklist.md) already carries a
+  `Refs` column. Enforce the rule the residency finding produced — *a row that cannot name a production call site
+  is describing a component, not a behaviour* — by checking those references resolve to something the shipped
+  system reaches.
+- **Ongoing**: a test per control that enters through the production composition root.
+
+### 3.4 An invocation inventory
+
+Enumerate every runnable entry point — npm scripts, Maven profiles, environment-gated test classes, the
+`run-*.mjs` runners — and assert each is either invoked by some workflow or on an explicit, justified exclusion
+list. Tier 3 found four runners in no workflow; §2.4 found a job whose command could not work.
+[`SurefirePropertyNamesTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SurefirePropertyNamesTest.java)
+guards one property name; the general rule is that **CI commands are executed in smoke form, not linted.**
+
+### 3.5 Skip and freshness accounting
+
+Every skip classified — cost-gated, capability-gated, or broken — with unclassified skips failing the build. The
+e2e freshness gate generalised to every tier that consumes built artifacts.
+
+### 3.6 Detector hygiene
+
+A short checklist, and a lint where it is decidable:
+
+1. Separate the code corpus from the prose corpus (§2.5), and report prose as a signal rather than subtracting it.
+2. Derive paths from the script's own location, never a checkout path.
+3. A/B the candidate set on every change to the instrument (§2.6).
+4. Assert a parse floor, so a format change reads as a failure rather than as "nothing found".
+5. Bound every regex that consumes across lines.
+
+## 4. What this note does not claim
+
+The principles above are drawn from one repository's audit, and the sample is biased toward the shapes the audit
+went looking for. Three limits worth stating rather than implying:
+
+- **The instruments are still unvalidated except where they were caught being wrong.** Nothing here has been
+  probed the way §2.1 demands; the corrections listed were reactive.
+- **§3 is a proposal, not a design.** The costs are guesses, and the falsification manifest in particular has an
+  unexamined question at its centre: how an injection is expressed durably, given that a patch against a moving
+  file goes stale faster than the finding it encodes.
+- **This note is now part of the prose corpus it warns about.** It names methods, tests and flags, and it will
+  therefore alter the output of any detector that reads documentation as evidence about code — which is precisely
+  the failure §2.5 records, and the reason the dead-API sweep excludes the ledger by path.
