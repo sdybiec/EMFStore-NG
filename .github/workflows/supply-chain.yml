@@ -109,9 +109,15 @@ jobs:
           cosign sign --yes "$DIGEST"
           cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"
 
-  # The PostgreSQL dialect gate. PostgresStoreIntegrationTest is disabled unless POSTGRES_URL is set, and until
-  # now nothing set it: the gate existed, was documented as the check on dialect-sensitive SQL, and had never run
-  # anywhere. Measured against a real PostgreSQL 16: 4.9 seconds for five tests.
+  # The PostgreSQL dialect gate. PostgresStoreIntegrationTest is disabled unless POSTGRES_URL is set, and for a long
+  # time nothing set it: the gate existed, was documented as the check on dialect-sensitive SQL, and had never run
+  # anywhere. Measured against a real PostgreSQL 16: 0.3 seconds for five tests.
+  #
+  # This job was added to fix that and did not: its own mvn line passed -DfailIfNoSpecifiedTests, which Surefire 3
+  # ignores (it reads -Dsurefire.failIfNoSpecifiedTests). With -am the reactor therefore failed on repository-core,
+  # the first module with no matching test, BEFORE reaching the test the job exists to run. A control that exists,
+  # is documented, and is unreachable -- one layer out from the code, in the command meant to invoke it.
+  # SurefirePropertyNamesTest now guards the property name.
   #
   # It is not redundant with the H2 suite, and that was established by falsification rather than argument. The ACL
   # upsert is deliberately vendor-neutral (delete-then-insert). Replacing it with H2's `MERGE INTO acl KEY(...)` —
@@ -149,4 +155,4 @@ jobs:
           POSTGRES_URL: jdbc:postgresql://localhost:5432/vellum
           POSTGRES_USER: vellum
           POSTGRES_PASSWORD: vellum
-        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest -DfailIfNoSpecifiedTests=false test
+        run: mvn -B -ntp -Ppostgres-it -pl repository-server -am -Dtest=PostgresStoreIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test

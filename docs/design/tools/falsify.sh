@@ -30,7 +30,7 @@ if [ -n "$IMOD" ]; then
     exit 7
   fi
 fi
-mvn -pl "$TMOD" -Dtest="$TCLASS" -DfailIfNoSpecifiedTests=false test > "$OUT/$LABEL.log" 2>&1
+mvn -pl "$TMOD" -Dtest="$TCLASS" -Dsurefire.failIfNoSpecifiedTests=false test > "$OUT/$LABEL.log" 2>&1
 STATUS=$?
 
 cp -p "$BAK" "$PROD"

@@ -4967,6 +4967,24 @@ container. Unlike the three gates-that-could-not-run recorded above, this one wa
 never switched on, and its opt-in was self-justifying, because a gate nobody opens is also a gate nobody notices
 is shut. Now gated in `supply-chain.yml` with a `postgres:16` service.
 
+> **And the job that switched it on could not run either.** Its own `mvn` line passed
+> `-DfailIfNoSpecifiedTests=false`. Surefire 3 reads `-Dsurefire.failIfNoSpecifiedTests`; the unprefixed name relaxes
+> nothing, so with `-am` the reactor failed on `repository-core` — the first module with no matching test — **before
+> reaching the test the job exists to run**. The gate had been documented, then given a CI job, and still never ran.
+>
+> Two things about how this surfaced are worth more than the one-word fix. It was found by *running the workflow's
+> command verbatim* rather than reading it, and the first thing that came back was Surefire naming the property it
+> actually wanted — the tool had been reporting the defect all along, to nobody. And the fix's own falsification had
+> never been executed: the job's comment asserted that swapping the vendor-neutral ACL upsert for H2's
+> `MERGE INTO acl KEY(…)` passes on H2 and fails here. It does — H2 6/6 green, Postgres
+> `PSQLException: syntax error at or near "("` — but until now that was a claim about a test that had never run.
+>
+> **A wrong flag is silent in exactly the way a missing call site is**: nothing reports it, and the job's presence
+> reads as coverage. That is the same defect class as the residency registry and `/blobs`, one layer further out —
+> not in the code, but in the command meant to invoke it. `SurefirePropertyNamesTest` now guards the property name;
+> `docs/design/tools/falsify.sh` carried the same wrong flag and is corrected too, where it was inert only because
+> it builds a single module.
+
 **One benchmark assertion was measuring warm-up, not the thing it names.** With the cache admitting nothing,
 `assertTrue(cachedMs < rawMs, "the cache must make a repeat resolve faster than raw JDBC")` still **passed** —
 the run printed "1.3× faster" — because a wall-clock comparison of two sequential runs measures JIT and JDBC
