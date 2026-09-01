@@ -274,8 +274,45 @@ because the high-water mark had been written as 7 against a list of 8.
 
 **What it decides is non-isolation, not reachability from `main`.** A class two other unreached classes talk to
 passes. That limit is written into the test's own javadoc rather than left implied, because a check whose limits
-are unwritten gets trusted past them. Closing it needs the second half, still unbuilt: a test per control that
-enters through the production composition root.
+are unwritten gets trusted past them.
+
+#### The debt was paid, and the second half got built with it
+
+All seven rows were wired into `ServerLauncher`, and
+[`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java)
+is §3.3's second half for those controls: sixteen tests that boot a node and look for each control's *effect*,
+never constructing a control themselves. Every one was falsified by deleting its wire from the launcher — eight
+manifest rows, sixteen of sixteen replaying.
+
+The wiring pass is the strongest available evidence for the tier, because **installing a control is what finds
+out whether it works**:
+
+- **`CircuitBreaker.call` held the object's monitor across the guarded action.** Wiring it to connection
+  acquisition would have let exactly one thread reach the database at a time. The class was correct for its
+  unit test, which is single-threaded, and wrong for the only use it exists to have. Nothing short of a caller
+  could have surfaced that.
+- **The retention wire pruned nothing and said it had.** `RetentionExecutor.execute` takes one branch and
+  resolves it through `store.branch(projectId, name)`, which answers null for a null name — so the first version
+  of the wire audited a clean `retention-execute` having removed nothing. The reachability guard was satisfied;
+  so was a test asserting the executor ran. Only an assertion on `pruned=` caught it.
+- **The `ResilientDataSource` wrap missed the first store constructed.** `JdbcAclStore` is built one frame above
+  the assembly the wrap lived in, so it drew from the raw pool while a comment two lines away said "every
+  `Jdbc*` store draws from the guarded one". A boot-time transient-failure injection caught it; nothing
+  structural would have, since the wrap was present and looked right.
+- **The WORM test verified an empty chain.** `verifyIntegrity()` answers true when nothing has been sealed —
+  correctly, and uselessly — so the test stayed green with the sealing wire deleted. It needed the chain's own
+  length as a positive control (§2.2), which the API did not expose until this.
+
+Two halves of two rows remain honestly unreachable, and the rows now say so: `SecurityEventShipper.onKeyUsage`
+and the keyring side of PROD-12 have no source, because the launcher builds no keyring or cipher at all; and
+PROD-09's cold storage is `ArchiveSink.DISCARD`, so a prune deletes without archiving. Naming those in the rows
+is the point — the failure mode this tier exists for is a row that reads as done while a control it cites is not
+installed.
+
+**The tier's stated limit is not theoretical, and the same pass demonstrated it.** `TenantLifecycle` passes the
+reachability check because `AdminControlApi` holds a field of that type, and the launcher never builds one — so
+PROD-10's tenant provision, suspend and crypto-shred are cited, tested, and unreachable. Non-isolation is not
+reachability, and the general form of the second half is still unbuilt.
 
 ### 3.4 An invocation inventory — **built**
 

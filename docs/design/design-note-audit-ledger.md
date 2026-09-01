@@ -5579,3 +5579,65 @@ being written, which is the cheapest form of the evidence this whole note is abo
 **Reachability is a claim about the composition root, and no test of a component can make it.** A checklist row
 citing a class is citing evidence that the class exists. Whether the shipped system runs it is a separate question,
 it is decidable, and until something asks it the answer is unknown rather than yes.
+
+## Wiring the seven, and what installation found that testing had not
+
+All seven rows the reachability tier flagged were wired into `ServerLauncher`. The wiring itself is unremarkable
+— a migration call at boot, a decorator around the datasource, a shipper on the authentication path, a chain
+composed over the audit log, two campaign types, a scheduled sweep, a console thread. What the pass produced that
+is worth a ledger entry is **four defects that only became visible at the moment something called the code**.
+
+### The circuit breaker would have serialized the database
+
+`CircuitBreaker.call` was `synchronized` and held the monitor **across the guarded action**. Every one of its
+unit tests passed, because they are single-threaded. Installing it on connection acquisition — the use its own
+javadoc names first — would have let exactly one thread reach the database at a time, in a server whose whole
+concurrency story is the commit critical section.
+
+This is the sharpest version of the tier's thesis. The class was tested. It was correct against its tests. It was
+unusable for its purpose, and no test of the class could say so, because the defect is not in what it computes;
+it is in what it holds while computing. `call` now synchronizes the admission decision and the outcome
+separately, and runs the action outside the monitor.
+
+### The retention wire pruned nothing and reported success
+
+`RetentionExecutor.execute(projectId, branchName, policy)` resolves the branch through
+`store.branch(projectId, branchName)`, which answers null for a null name — and then `historyOf` returns an empty
+list, no candidate is selected, and the method audits a perfectly ordinary `retention-execute`. The first version
+of the wire passed null.
+
+The reachability guard was satisfied: the executor was reached. A test asserting `retention-execute` appears in
+the audit trail was satisfied too — it *did* appear. **Both checks were watching the wrong thing**, and the
+distinction is precise: they confirmed the control ran, not that it did anything. The fix was a test that seeds
+six versions with `keep=1` and asserts `pruned=` is not `pruned=0`, and a falsification that puts the null back.
+
+### The datasource wrap missed the first store built
+
+`ResilientDataSource` was applied at the top of the private assembly, under a comment saying "every `Jdbc*` store
+draws from the guarded one". `JdbcAclStore` is constructed one frame above that, so it drew from the raw pool.
+The comment was two lines from the code it was wrong about.
+
+Found by an integration test that injects a transient failure at boot and expects the node to come up anyway. No
+structural check would have found it — the wrap was present, in the right file, with the right argument. The
+question "is the wrap applied before every store" is not answerable by looking at the wrap.
+
+### The WORM test verified a chain that was not there
+
+`verifyIntegrity()` returns true for an empty chain, correctly: nothing has been tampered with because nothing is
+there. The first test asserted the verdict and, as a supposed anti-vacuity guard, that the *audit trail* was
+non-empty — but the audit trail is the durable log, not the chain. Deleting the sealing wire left the test green.
+
+This is §2.2 in its own terms: **a negative result requires a positive control in the same run**, and the control
+has to measure the same thing the result does. Fixed by exposing the chain's own length through the admin API and
+asserting it before the verdict — which also gives an operator the question they actually need to ask.
+
+### The rule
+
+**A control that has never been installed has not been tested, only exercised.** Every one of these four survived
+a unit suite that passed. The defects live in the seams — what the object holds while it runs, what it is handed,
+when it is constructed relative to its collaborators, and whether the thing being verified exists. Those are
+properties of the composition, and the composition is a thing you have to build before you can test it.
+
+The corollary, which is why the manifest gained eight rows: **wiring a control is a change that needs falsifying
+like any other**. Each wire was deleted from the launcher and the corresponding test watched to go red for the
+right reason. Two of the eight only fail for the right reason because of the fixes above.

@@ -1,7 +1,19 @@
 package com.humanfactor.emf.repository.launch;
 
+import com.humanfactor.emf.repository.admin.AdminCli;
 import com.humanfactor.emf.repository.admin.AdminControlApi;
 import com.humanfactor.emf.repository.admin.event.AdminEventBus;
+import com.humanfactor.emf.repository.admin.audit.SecurityEventShipper;
+import com.humanfactor.emf.repository.admin.audit.ShippingAuditLog;
+import com.humanfactor.emf.repository.admin.job.CampaignRunner;
+import com.humanfactor.emf.repository.admin.retention.ArchiveSink;
+import com.humanfactor.emf.repository.admin.retention.RetentionExecutor;
+import com.humanfactor.emf.repository.admin.retention.RetentionPolicy;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
+import com.humanfactor.emf.repository.governance.WormAuditLog;
+import com.humanfactor.emf.repository.server.persistence.ResilientDataSource;
+import com.humanfactor.emf.repository.server.persistence.SchemaMigrator;
 import com.humanfactor.emf.repository.admin.health.HealthProbe;
 import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.admin.event.InMemoryAdminEventBus;
@@ -22,6 +34,7 @@ import com.humanfactor.emf.repository.logging.LogLevelController;
 import com.humanfactor.emf.repository.observability.MetricsTracer;
 import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
+import com.humanfactor.emf.repository.resilience.CircuitBreaker;
 import com.humanfactor.emf.repository.tracing.SamplingTracer;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AclStore;
@@ -195,10 +208,53 @@ public final class ServerLauncher {
                              String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
                              boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
                              List<String> allowedOrigins, String uiDir, String blobDir,
-                             String region, String tenantRegions, String projectTenants) {
+                             String region, String tenantRegions, String projectTenants,
+                             Operations operations) {
+
+            /**
+             * The operational controls the production-readiness rows claim, gathered as one component rather than
+             * six more on {@link Tuning} -- which already carries sixteen, and whose every widening breaks
+             * construction sites that predate it.
+             *
+             * <p>Each of these exists because the control it configures was written, unit-tested, cited by a
+             * checklist row marked done, and reached by nothing in the shipped server.
+             *
+             * @param dbMigrate            {@code migrate} (default), {@code verify}, or {@code off} -- PROD-02
+             * @param dbResilience         retry + circuit breaker around connection acquisition -- PROD-12
+             * @param auditWormRetentionMillis  retention floor for the tamper-evident chain, 0 = no chain -- PROD-16
+             * @param retentionIntervalMillis   scheduled prune/orphan sweep period, 0 = no sweep -- PROD-09
+             * @param retentionKeepVersions how many recent versions a sweep keeps per branch -- PROD-09
+             * @param adminConsole         run the operator CLI on stdin/stdout after boot -- PROD-18
+             */
+            public record Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
+                                     long retentionIntervalMillis, int retentionKeepVersions,
+                                     boolean adminConsole) {
+
+                /** Migrations on, DB resilience on, no WORM chain, no scheduled sweep, no console. */
+                public static Operations defaults() {
+                    return new Operations("migrate", true, 0L, 0L, 50, false);
+                }
+            }
 
             public Tuning {
                 allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
+                operations = operations == null ? Operations.defaults() : operations;
+            }
+
+            /**
+             * The shape before the operational controls were wired. Same reason as the residency overload below:
+             * an embedder that built a {@code Tuning} before this component existed must keep compiling, and it
+             * gets the documented defaults.
+             */
+            public Tuning(Integer rateLimitMax, long rateLimitWindowMillis, Integer admissionMaxConcurrent,
+                          String logLevel, int tracingSampleRate, String httpProvider, long requestTimeoutMillis,
+                          boolean eventsEnabled, boolean presenceEnabled, String presenceRelay,
+                          List<String> allowedOrigins, String uiDir, String blobDir,
+                          String region, String tenantRegions, String projectTenants) {
+                this(rateLimitMax, rateLimitWindowMillis, admissionMaxConcurrent, logLevel, tracingSampleRate,
+                        httpProvider, requestTimeoutMillis, eventsEnabled, presenceEnabled, presenceRelay,
+                        allowedOrigins, uiDir, blobDir, region, tenantRegions, projectTenants,
+                        Operations.defaults());
             }
 
             /**
@@ -224,7 +280,7 @@ public final class ServerLauncher {
              */
             public static Tuning none() {
                 return new Tuning(null, 1_000, null, "INFO", 0, HTTP_PROVIDER_AUTO, 30_000, false, false, "none",
-                        List.of(), null, null, null, null, null);
+                        List.of(), null, null, null, null, null, Operations.defaults());
             }
         }
 
@@ -439,7 +495,20 @@ public final class ServerLauncher {
                     presenceRelay, allowedOrigins, uiDir, blobDir,
                     cfg.find(VellumConfigKeys.GOVERNANCE_REGION).filter(v -> !v.isBlank()).orElse(null),
                     cfg.find(VellumConfigKeys.GOVERNANCE_TENANT_REGIONS).orElse(null),
-                    cfg.find(VellumConfigKeys.GOVERNANCE_PROJECT_TENANTS).orElse(null));
+                    cfg.find(VellumConfigKeys.GOVERNANCE_PROJECT_TENANTS).orElse(null),
+                    new Tuning.Operations(
+                            cfg.get(VellumConfigKeys.DB_MIGRATE, "migrate"),
+                            cfg.getBoolean(VellumConfigKeys.DB_RESILIENCE, true),
+                            cfg.find(VellumConfigKeys.AUDIT_WORM_RETENTION).filter(v -> !v.isBlank())
+                                    .map(v -> cfg.getDuration(VellumConfigKeys.AUDIT_WORM_RETENTION,
+                                            java.time.Duration.ZERO).toMillis())
+                                    .orElse(0L),
+                            cfg.find(VellumConfigKeys.RETENTION_INTERVAL).filter(v -> !v.isBlank())
+                                    .map(v -> cfg.getDuration(VellumConfigKeys.RETENTION_INTERVAL,
+                                            java.time.Duration.ZERO).toMillis())
+                                    .orElse(0L),
+                            cfg.getInt(VellumConfigKeys.RETENTION_KEEP_VERSIONS, 50),
+                            cfg.getBoolean(VellumConfigKeys.ADMIN_CONSOLE, false)));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -538,15 +607,35 @@ public final class ServerLauncher {
         private final int repositoryPort;
         private final int adminPort;
         private final int hessianPort;
+        private final AdminControlApi admin;
+        private final SessionManager sessions;
         private final List<Runnable> closers; // ordered: server stops first, then resource releases
         private final Object shutdown = new Object();
         private volatile boolean stopped;
 
-        private Node(int repositoryPort, int adminPort, int hessianPort, List<Runnable> closers) {
+        private Node(int repositoryPort, int adminPort, int hessianPort, AdminControlApi admin,
+                     SessionManager sessions, List<Runnable> closers) {
             this.repositoryPort = repositoryPort;
             this.adminPort = adminPort;
             this.hessianPort = hessianPort;
+            this.admin = admin;
+            this.sessions = sessions;
             this.closers = closers;
+        }
+
+        /**
+         * The operator control surface this node assembled -- the same instance the admin port fronts and the
+         * console drives, wired to the same live health, jobs, quotas, audit trail and campaigns the commit path
+         * uses. Exposed for embedding and for tests that need to assert what the composition root actually
+         * installed, which is a question no test of a control can answer from the control's side.
+         */
+        public AdminControlApi admin() {
+            return admin;
+        }
+
+        /** This node's session manager, so an embedder can log in to drive {@link #admin()}. */
+        public SessionManager sessions() {
+            return sessions;
         }
 
         /** The bound repository (client-facing) port — the real port even when {@code 0} was requested. */
@@ -621,10 +710,24 @@ public final class ServerLauncher {
     }
 
     private static Node launchWith(Config config, DataSource ds, boolean ownsDataSource) {
+        DataSource guarded = guard(ds, config);
         // One ACL store, shared by the enforcing authorization strategy and the operator ACL-admin surface —
         // durable/fleet-wide over a datasource, node-local in memory otherwise.
-        AclStore aclStore = ds != null ? new JdbcAclStore(ds) : new InMemoryAclStore();
-        return launch(config, ds, new AclAuthorizationStrategy(aclStore), aclStore, ownsDataSource);
+        AclStore aclStore = guarded != null ? new JdbcAclStore(guarded) : new InMemoryAclStore();
+        return launch(config, guarded, new AclAuthorizationStrategy(aclStore), aclStore, ownsDataSource);
+    }
+
+    /**
+     * Wraps the datasource in retry + a circuit breaker (PROD-12) unless {@code vellum.db.resilience=false}.
+     *
+     * <p>Called from each public entry point rather than from the private assembly, because the ACL store is
+     * built one frame earlier than that — so wrapping inside the assembly left {@code JdbcAclStore}, and only
+     * it, drawing from the raw pool. The comment there said "every {@code Jdbc*} store draws from the guarded
+     * one" and it was not true of the first one constructed. An integration test that injected a transient
+     * failure at boot caught it; nothing structural would have, since the wrap was present and looked right.
+     */
+    private static DataSource guard(DataSource ds, Config config) {
+        return ds != null && config.tuning().operations().dbResilience() ? new ResilientDataSource(ds) : ds;
     }
 
     /**
@@ -635,14 +738,26 @@ public final class ServerLauncher {
      * ACL-admin surface is off in this mode (the deployment administers its own authorization).
      */
     public static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization) {
-        return launch(config, ds, authorization, null, false);
+        return launch(config, guard(ds, config), authorization, null, false);
     }
 
     private static Node launch(Config config, DataSource ds, AuthorizationStrategy authorization, AclStore aclStore,
                                boolean ownsDataSource) {
         List<Runnable> closers = new ArrayList<>();
+        Config.Tuning.Operations ops = config.tuning().operations();
+
+        // `ds` arrives already wrapped in retry + circuit breaker by guard(), so every Jdbc* store below draws
+        // from the guarded one — including the ACL store, which is built by the caller a frame up.
         if (ownsDataSource && ds instanceof AutoCloseable closeable) {
             closers.add(() -> closeQuietly(closeable)); // the launcher built the pool; close it on shutdown
+        }
+
+        // Schema migrations (PROD-02), before any store touches a table. The migrator is the single source of
+        // truth for the schema; the per-store CREATE TABLE IF NOT EXISTS that predates it stays idempotent and
+        // harmless behind it, but the ledger now records what version this database is at, and a node whose
+        // build is older than the schema refuses to run rather than corrupt it.
+        if (ds != null) {
+            migrateSchema(ds, ops.dbMigrate());
         }
 
         // Authentication seam + sessions (shared in the DB for a fleet, so a login works on any node). The
@@ -700,6 +815,16 @@ public final class ServerLauncher {
 
         // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
         NodeHealth health = new NodeHealth().addReadinessProbe(HealthProbe.of("store", provider::projectIds));
+        if (ds instanceof ResilientDataSource resilient) {
+            // An open breaker is the node saying the database is unreachable, and it is the readiness answer a
+            // load balancer needs: stop sending this node work while it cools down. Without this the breaker is
+            // an internal fast-fail that nothing outside the process can see.
+            health.addReadinessProbe(HealthProbe.of("db-circuit", () -> {
+                if (resilient.circuitState() == CircuitBreaker.State.OPEN) {
+                    throw new IllegalStateException("database circuit open");
+                }
+            }));
+        }
 
         // The real-time admin event bus (fleet-wide over the DB, else per-node).
         AdminEventBus events;
@@ -711,8 +836,30 @@ public final class ServerLauncher {
             events = new InMemoryAdminEventBus();
         }
 
+        // Legal holds (PROD-16): one registry shared by the audit chain's retention floor and the retention
+        // executor, so a hold placed by an operator stops both a WORM purge and a history prune.
+        LegalHoldRegistry legalHolds = new LegalHoldRegistry();
+
         // The admin-action audit trail: durable + fleet-wide over the DB, else this node's memory.
-        AuditLog audit = ds != null ? new JdbcAuditLog(ds) : new InMemoryAuditLog();
+        AuditLog durableAudit = ds != null ? new JdbcAuditLog(ds) : new InMemoryAuditLog();
+
+        // The tamper-evident WORM chain (PROD-16), when a retention floor is configured. Composed rather than
+        // substituted: the durable log stays the queryable, fleet-wide record and every event is ALSO sealed
+        // into the hash chain, because WormAuditLog keeps its records in this node's heap and swapping it in as
+        // the audit log would have traded durability for tamper-evidence. ShippingAuditLog already has exactly
+        // this shape — record locally first, then forward — and WormAuditLog::record is an AuditSink.
+        WormAuditLog worm = ops.auditWormRetentionMillis() > 0
+                ? new WormAuditLog(ops.auditWormRetentionMillis(), legalHolds, AuditEvent::target)
+                : null;
+        AuditLog audit = worm == null ? durableAudit : new ShippingAuditLog(durableAudit, worm::record);
+
+        // SIEM security events (PROD-08): denied key-opens and authentication failures, shipped under stable
+        // action names a SIEM rule can match. The sink is this node's audit trail, so a security event lands in
+        // the durable log, in the WORM chain when one is configured, and in whatever the deployment ships that
+        // trail onward to — rather than needing a second, separately-configured destination to be reachable
+        // at all. Only the auth-failure half has a live source today: no keyring is built here, so nothing
+        // produces a KeyUsageEvent for onKeyUsage to forward (see docs/design/production-readiness-checklist.md).
+        SecurityEventShipper securityEvents = new SecurityEventShipper(audit::record);
 
         // Campaign jobs: durable + fleet-coordinated over the DB (a job survives restart and only one node
         // runs it), else this node's memory.
@@ -727,15 +874,39 @@ public final class ServerLauncher {
                 ? new LoadShedder(tuning.admissionMaxConcurrent()) : null;
         MutableConfig runtimeConfig = runtimeConfig(config, rateLimiter, loadShedder, tracer, identityQuota);
 
+        // History retention (PROD-09/16): archive-then-delete over the same store the commit path writes, with
+        // every removal audited and anything under legal hold skipped. Built unconditionally — an operator can
+        // run it on demand as a campaign — and additionally swept on a timer when one is configured.
+        RetentionExecutor retention = new RetentionExecutor(provider, ArchiveSink.DISCARD, audit)
+                .withLegalHolds(legalHolds);
+
+        // Campaign execution (PROD-11). The runner supplies the lease, the per-item checkpoint, the bounded
+        // retry, cancellation and the audit trail; these are the work-lists this node knows how to put through
+        // it. `retention` prunes every branch of each project; `orphan-gc` collects versions no head reaches.
+        String nodeId = java.util.UUID.randomUUID().toString();
+        CampaignRunner campaigns = new CampaignRunner(jobs, audit, nodeId);
+        Map<String, AdminControlApi.Campaign> campaignTypes = Map.of(
+                "retention", new AdminControlApi.Campaign(
+                        () -> List.copyOf(provider.projectIds()),
+                        projectId -> pruneProject(provider, retention, ops.retentionKeepVersions(), projectId)),
+                "orphan-gc", new AdminControlApi.Campaign(
+                        () -> List.copyOf(provider.projectIds()),
+                        retention::collectOrphans));
+
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
                 .withHealth(health)
                 .withJobs(jobs)
+                .withCampaigns(campaigns, campaignTypes)
+                .withLegalHolds(legalHolds)
                 .withSnapshotPolicy(snapshots)
                 .withQuotas(secured.quotas())
                 .withBackup(new StoreBackup(new BinaryVersionCodec()), provider)
                 .withEventBus(events)
                 .withMutableConfig(runtimeConfig);
+        if (worm != null) {
+            adminApi.withWormAuditLog(worm); // so `audit-verify` can ask whether the chain is intact
+        }
         if (aclStore != null) {
             adminApi.withAcl(aclStore); // the SAME ACL the authorization strategy enforces
         }
@@ -764,6 +935,7 @@ public final class ServerLauncher {
                         : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
         repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
+        repository.withSecurityEvents(securityEvents); // ...and a rejected login also ships as a SIEM event
         repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)
         // Serve a built SPA at "/" off the same origin as the API when vellum.ui.dir (env VELLUM_UI_DIR) points at its
         // build dir (ADR 0015 phase 5). The web-tech desktop host sets this so its bundled UI's absolute asset paths +
@@ -883,8 +1055,100 @@ public final class ServerLauncher {
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
         }
 
+        // The scheduled retention sweep (PROD-09), when an interval is configured. One daemon thread, one project
+        // at a time, first run one interval after boot so a restart loop cannot turn into a prune loop. A failure
+        // on one project is logged into the audit trail and the sweep continues — a retention pass that aborts on
+        // the first bad project silently stops maintaining every project after it.
+        if (ops.retentionIntervalMillis() > 0) {
+            java.util.concurrent.ScheduledExecutorService sweeper =
+                    java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread t = new Thread(r, "vellum-retention");
+                        t.setDaemon(true);
+                        return t;
+                    });
+            sweeper.scheduleWithFixedDelay(
+                    () -> sweepRetention(provider, retention, audit, ops.retentionKeepVersions()),
+                    ops.retentionIntervalMillis(), ops.retentionIntervalMillis(),
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+            closers.add(sweeper::shutdownNow);
+        }
+
+        // The operator console (PROD-18): the CLI on this process's stdin/stdout, over the very AdminControlApi
+        // the admin port fronts. A daemon thread, so an unattached process (no terminal, stdin at EOF) exits the
+        // loop immediately and never holds up shutdown.
+        if (ops.adminConsole()) {
+            Thread console = new Thread(
+                    () -> new AdminCli(adminApi, sessions).run(System.in, System.out),
+                    ADMIN_CONSOLE_THREAD);
+            console.setDaemon(true);
+            console.start();
+            // Interrupted on shutdown so an embedded node does not leave a reader behind. A thread parked in a
+            // blocking stdin read may not wake until the stream closes, which for a console is process exit —
+            // hence the daemon flag as well, so it can never hold the JVM open.
+            closers.add(console::interrupt);
+        }
+
         stops.addAll(closers);
-        return new Node(repositoryPort, adminPort, hessianPort, stops);
+        return new Node(repositoryPort, adminPort, hessianPort, adminApi, sessions, stops);
+    }
+
+    /** The operator console's thread name, so a test can assert the console was actually started. */
+    public static final String ADMIN_CONSOLE_THREAD = "vellum-admin-console";
+
+    /**
+     * Applies the schema at boot per {@code vellum.db.migrate} (PROD-02). {@code migrate} (the default) applies
+     * every pending migration and is idempotent and race-safe; {@code verify} refuses to boot unless the schema
+     * is exactly current, for a deployment that migrates out of band; {@code off} skips both.
+     */
+    static void migrateSchema(DataSource ds, String mode) {
+        SchemaMigrator migrator = new SchemaMigrator(ds);
+        switch (mode == null ? "migrate" : mode.toLowerCase(java.util.Locale.ROOT)) {
+            case "off" -> { /* the deployment manages the schema entirely; nothing to do */ }
+            case "verify" -> migrator.verify();
+            case "migrate" -> migrator.migrate();
+            default -> throw new IllegalArgumentException(
+                    VellumConfigKeys.DB_MIGRATE + " must be migrate, verify or off: " + mode);
+        }
+    }
+
+    /**
+     * A retention policy keeping the {@code keep} most recent versions of a branch. Everything older is offered
+     * for pruning; {@link RetentionExecutor} is what decides which of those are actually safe to remove (it keeps
+     * anything a head still needs, any referenced merge parent, and anything under legal hold), so this only has
+     * to answer "how much recent history is definitely not up for discussion".
+     */
+    static RetentionPolicy keepRecent(int keep) {
+        return history -> history.size() <= keep
+                ? List.of()
+                : history.subList(0, history.size() - keep).stream().map(v -> v.id()).toList();
+    }
+
+    /**
+     * Prunes every branch of one project. {@link RetentionExecutor#execute} takes a single branch and resolves it
+     * through {@code store.branch(projectId, name)}, which answers null for a null name — so passing null there
+     * prunes nothing at all, silently, while still auditing a successful-looking {@code retention-execute}. A
+     * retention wire that reports success and removes nothing is the same defect as a retention executor nobody
+     * calls, one level further in.
+     */
+    private static void pruneProject(PersistenceProvider provider, RetentionExecutor retention, int keep,
+                                     String projectId) {
+        for (var branch : provider.branches(projectId)) {
+            retention.execute(projectId, branch.name(), keepRecent(keep));
+        }
+    }
+
+    /** One retention pass over every project: prune old history, then collect what the prune stranded. */
+    private static void sweepRetention(PersistenceProvider provider, RetentionExecutor retention, AuditLog audit,
+                                       int keep) {
+        for (String projectId : List.copyOf(provider.projectIds())) {
+            try {
+                pruneProject(provider, retention, keep, projectId);
+                retention.collectOrphans(projectId);
+            } catch (RuntimeException e) {
+                audit.record(new AuditEvent("retention", System.currentTimeMillis(), "retention-sweep-failed",
+                        projectId, String.valueOf(e.getMessage())));
+            }
+        }
     }
 
     /** The optional embedded-transport binding (Hessian RPC), or a clear failure if none is on the classpath. */

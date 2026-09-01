@@ -62,6 +62,27 @@ as a heartbeat (it extends the lease) and is a no-op if the lease was lost — s
 and was taken over stops rather than double-processing. This is what makes a campaign safe to run from every
 node without central coordination beyond the shared store.
 
+## Running one against a live node
+
+`ServerLauncher` builds the runner and registers this node's campaign types on `AdminControlApi`, so an
+operator starts one over the admin surface or the console rather than by writing the Java above:
+
+```
+vellum> campaigns
+orphan-gc retention
+vellum> campaign-run retention
+retention-1756684800000 COMPLETED 3/3
+```
+
+Two types ship today, both over "every project in the store": `retention` prunes each branch's history past the
+`vellum.retention.keep-versions` window, and `orphan-gc` collects versions no head reaches. `AdminControlApi
+.startCampaign` creates the `Job`, then puts the work-list through the runner — lease, per-item checkpoint,
+bounded retry, cancellation at each item boundary, and the audit trail. It runs on the calling thread, so the
+operator sees the outcome.
+
+Before this the admin API could **list and cancel** jobs that nothing created and nothing ran: a job viewer
+over a runner with no caller.
+
 ## Who uses it
 
 Campaigns are the execution vehicle for the heavy admin actions:

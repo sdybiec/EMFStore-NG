@@ -50,9 +50,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * It decides <b>non-isolation</b>, not reachability from {@code main}. A class two other unreached classes talk to
  * passes. That is a weaker claim than "the shipped system runs this", and it is stated here rather than implied
  * because a check whose limits are unwritten gets trusted past them. It is nevertheless the exact shape that caught
- * residency, and the measurement below says it earns its place: <b>12 of 52 checklist-cited production classes are
+ * residency, and it earned its place on first measurement: <b>12 of 52 checklist-cited production classes were
  * isolated — 23%</b>. A rule that fired on most of them would be reporting a category error, the way "every check
  * entry point must appear in a workflow" did at 55%; one that fired on none would be decorative.
+ *
+ * <p>The limit is not theoretical, and the wiring pass demonstrated it: {@code TenantLifecycle} passes this check
+ * — {@code AdminControlApi} holds a field of that type — and the launcher never builds one, so tenant
+ * provision/suspend/crypto-shred are cited by PROD-10 and unreachable in the shipped server. Closing that needs
+ * §3.3's second half, a test per control entering through the composition root.
  *
  * <h2>Why the list is pinned rather than filtered</h2>
  * Every isolated class is enumerated below with its reason, and the assertion is set equality. Both directions
@@ -66,6 +71,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * reference implementation, or an operator tool, and production calling it would be wrong. {@link Kind#UNWIRED} is
  * a debt: the checklist claims the behaviour and the code does not deliver it. Collapsing them into one "excluded"
  * list is how a finding becomes an exemption.
+ *
+ * <p><b>The debt is now zero.</b> All eight {@code UNWIRED} entries this tier opened with — the schema migrator,
+ * the SIEM shipper, the retention executor, the campaign runner, retry, the circuit breaker, the WORM audit log,
+ * and the admin CLI — were wired into {@code ServerLauncher} and removed from the list, which is the ratchet
+ * working in the direction it was built for. {@link #theUnwiredDebtDoesNotGrow} now holds it there.
  */
 class ProductionControlReachabilityTest {
 
@@ -90,10 +100,6 @@ class ProductionControlReachabilityTest {
     private static final Map<String, Exclusion> EXPECTED = new LinkedHashMap<>();
 
     static {
-        EXPECTED.put("SchemaMigrator", new Exclusion(Kind.UNWIRED,
-                "PROD-02 calls it \"the single source of truth ... replacing the per-store CREATE TABLE IF NOT "
-                        + "EXISTS\". Fourteen Jdbc* stores still issue their own DDL, nothing calls migrate(), and "
-                        + "the schema_migrations ledger is written by no one but SchemaMigrator itself"));
         EXPECTED.put("EscrowRecoveryAgent", new Exclusion(Kind.BY_DESIGN,
                 "the escrow custodian, holding the private key. Run out of band during recovery; a server that "
                         + "could call it would defeat the split-custody property escrow exists to provide"));
@@ -101,36 +107,13 @@ class ProductionControlReachabilityTest {
                 "PROD-07 ships a no-op tracer by default and expects the deployer to supply an OpenTelemetry "
                         + "adapter. This is the recording tracer tests assert against, and the template that "
                         + "adapter is written from"));
-        EXPECTED.put("SecurityEventShipper", new Exclusion(Kind.UNWIRED,
-                "PROD-08 claims \"security events shipped to a SIEM ... forwards denied key-opens and auth "
-                        + "failures\". Its own javadoc says \"Wire it where those events originate\" — an "
-                        + "instruction, not a description. Neither onKeyUsage nor onAuthFailure has a caller"));
-        EXPECTED.put("RetentionExecutor", new Exclusion(Kind.UNWIRED,
-                "PROD-09 and PROD-16 claim an archive-then-delete executor with a retention floor. Nothing "
-                        + "constructs or schedules it, so no version is ever pruned by the shipped server"));
         EXPECTED.put("InMemoryArchiveSink", new Exclusion(Kind.BY_DESIGN,
                 "ArchiveSink's javadoc names it \"the reference\"; a deployment supplies object storage or a WORM "
-                        + "bucket. Keeping archived versions in the server's heap is not a production sink"));
-        EXPECTED.put("CampaignRunner", new Exclusion(Kind.UNWIRED,
-                "PROD-11 claims campaign orchestration, and PROD-18 that AdminControlApi ties campaign jobs "
-                        + "together. The API reads and cancels jobs through JobStore; nothing runs one, so a "
-                        + "campaign can be created and cancelled but never executes"));
-        EXPECTED.put("Retry", new Exclusion(Kind.UNWIRED,
-                "PROD-12 claims \"retry/backoff ... on DB and keyring/HSM calls\". No DB or keyring call is "
-                        + "wrapped in it"));
-        EXPECTED.put("CircuitBreaker", new Exclusion(Kind.UNWIRED,
-                "PROD-12 claims circuit-breakers on the same calls. CircuitOpenException is likewise thrown by "
-                        + "nothing, so no caller can be shed"));
+                        + "bucket. The launcher wires ArchiveSink.DISCARD, so a scheduled prune deletes without "
+                        + "cold storage until a deployment supplies a durable sink — see the PROD-09 row"));
         EXPECTED.put("FaultInjectingPersistenceProvider", new Exclusion(Kind.BY_DESIGN,
                 "the PROD-15 chaos instrument. It is a decorator a test installs; a production path that reached "
                         + "it would be injecting faults into a live store"));
-        EXPECTED.put("WormAuditLog", new Exclusion(Kind.UNWIRED,
-                "PROD-16 claims a tamper-evident append-only audit trail with a retention floor. ServerLauncher "
-                        + "wires JdbcAuditLog or InMemoryAuditLog; the WORM log is never the AuditLog in use, so "
-                        + "the compliance guarantee holds only in its own unit test"));
-        EXPECTED.put("AdminCli", new Exclusion(Kind.UNWIRED,
-                "PROD-18 ships it as \"CLI over the admin API\". It has no main and no caller: execute() is a "
-                        + "library method, and there is no way to run the CLI the row describes"));
     }
 
     // ---- corpus -----------------------------------------------------------------------------------------
@@ -338,16 +321,20 @@ class ProductionControlReachabilityTest {
     }
 
     /**
-     * The debt can only shrink. Without this, an {@code UNWIRED} entry could be added as readily as removed, and
-     * the pinned list would be a place to put findings rather than a record of them.
+     * The debt can only shrink, and it has reached zero. The high-water mark was 8; every one of those controls is
+     * now built by {@code ServerLauncher}, so the ratchet holds at none. Raising this number is not a way to make
+     * the build green — it is a decision to ship a control the server does not install, which is the whole defect
+     * class this tier exists to see.
      */
     @Test
     void theUnwiredDebtDoesNotGrow() {
-        long unwired = EXPECTED.values().stream().filter(e -> e.kind() == Kind.UNWIRED).count();
-        assertTrue(unwired <= 8,
-                "the unwired-control debt is " + unwired + ", above the recorded high-water mark of 8. Adding a "
-                        + "control the shipped system does not reach is the defect; lowering this number as each "
-                        + "is wired is the ratchet");
+        List<String> unwired = EXPECTED.entrySet().stream()
+                .filter(e -> e.getValue().kind() == Kind.UNWIRED)
+                .map(Map.Entry::getKey)
+                .toList();
+        assertEquals(List.of(), unwired,
+                "the unwired-control debt was paid down to zero; these are back. Wire the control at the "
+                        + "composition root rather than recording it here — the list is a ratchet, not a backlog");
         assertTrue(EXPECTED.values().stream().anyMatch(e -> e.kind() == Kind.BY_DESIGN),
                 "expected the by-design exclusions to be distinguishable from the debt");
     }

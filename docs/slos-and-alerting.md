@@ -71,10 +71,19 @@ which turns the two security signals a security team pages on into audit events 
   `KeyUsageEvent` (only denials forward);
 - **authentication failures** — credential-stuffing signal (`security.auth-failure`).
 
+`ServerLauncher` builds the shipper over this node's audit trail, and `RepositoryHttpServer` calls
+`onAuthFailure` on every rejected login — so a `security.auth-failure` event lands in the durable log, in the
+WORM chain when one is configured, and in whatever the deployment ships that trail onward to. No separate SIEM
+destination has to be configured for the events to exist.
+
+**The denied-key-open half is not reachable.** `onKeyUsage` needs a `KeyUsageEvent`, which only an
+`AuditingTenantKeyring` / `AuditingPayloadCipher` produces, and `ServerLauncher` builds no keyring or cipher at
+all — the encryption seam exists and the shipped server does not use it. So the first bullet above describes a
+signal this server cannot currently emit. Wiring it is a keyring problem, not a shipper problem:
+
 ```java
-SecurityEventShipper security = new SecurityEventShipper(siemSink);
+// what a deployment that wires the keyring would add
 keyUsageLog.onEvent(security::onKeyUsage);            // forward denied key-opens
-authenticator.onFailure(security::onAuthFailure);    // forward rejected logins
 ```
 
 The SIEM alerts on **spikes** — a burst of denied opens, or an auth-failure surge — rather than single

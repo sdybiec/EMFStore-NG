@@ -118,6 +118,12 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.governance.tenant-regions` | no | — | no | no | Tenant region pins, tenant=region,...; an unlisted tenant is servable anywhere |
 | `vellum.governance.project-tenants` | no | — | no | no | Project ownership, project=tenant,...; an unlisted project belongs to the default tenant |
 | `vellum.keyring.master` | yes | — | yes | no | Master key protecting the tenant keyring |
+| `vellum.db.migrate` | no | `migrate` | no | no | Schema handling at boot on the fleet path (PROD-02): migrate (default — apply every pending migration, idempotent, safe when nodes race), verify (fail fast unless the schema is exactly current, for deployments that migrate out of band), or off. Ignored without a datasource. |
+| `vellum.db.resilience` | no | `true` | no | no | Wrap the datasource's connection acquisition in bounded retry with exponential backoff plus a circuit breaker (PROD-12), so a momentary database blip is ridden out and a sustained outage fails fast instead of queueing every request onto a dead pool. Set false to hand the raw pool to the stores. |
+| `vellum.audit.worm.retention` | no | — | no | no | Retention floor for the tamper-evident WORM audit chain (PROD-16), e.g. 2555d. Set it and every audit event is additionally sealed into a hash chain that GET /admin/audit/integrity verifies and that refuses to drop a record before its floor elapses or while under legal hold. Absent (default) ⇒ the audit trail is the durable log alone. |
+| `vellum.retention.interval` | no | — | no | no | How often the node sweeps every project for prunable history and orphaned versions (PROD-09), e.g. 24h. Each sweep archives then deletes, skipping anything a head still needs or a legal hold covers, and audits every removal. Absent (default) ⇒ no scheduled sweep; an operator can still run the retention campaign on demand. |
+| `vellum.retention.keep-versions` | no | `50` | no | no | How many of a branch's most recent versions the scheduled sweep keeps before older interior history becomes prunable. The root and the head are never selected. |
+| `vellum.admin.console` | no | `false` | no | no | Run the operator CLI (PROD-18) on this process's stdin/stdout after boot, so an attached terminal (docker run -it, a systemd console) drives the same AdminControlApi the admin port fronts, with the same operator auth and admin-action audit. |
 
 ## Secret environment variables
 

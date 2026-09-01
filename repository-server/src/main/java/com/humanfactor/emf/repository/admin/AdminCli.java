@@ -43,6 +43,9 @@ public final class AdminCli {
                 case "status" -> status();
                 case "drain" -> { api.drainNode(require()); yield "node draining"; }
                 case "jobs" -> jobs();
+                case "campaigns" -> campaigns();
+                case "campaign-run" -> campaignRun(arg(t, 1));
+                case "audit-verify" -> auditVerify();
                 case "job-cancel" -> { api.cancelJob(require(), arg(t, 1)); yield "cancel requested for " + t[1]; }
                 case "tenant-status" -> "tenant " + t[1] + ": " + api.tenantStatus(require(), arg(t, 1));
                 case "suspend" -> { api.suspendTenant(require(), arg(t, 1)); yield "suspended " + t[1]; }
@@ -197,14 +200,66 @@ public final class AdminCli {
         return b.length() == 0 ? "(no jobs)" : b.toString().stripTrailing();
     }
 
+    private String campaigns() {
+        var types = api.campaignTypes(require());
+        return types.isEmpty() ? "(no campaign types registered)" : String.join(" ", types);
+    }
+
+    private String campaignRun(String type) {
+        Job j = api.startCampaign(require(), type);
+        return j.id() + " " + j.status() + " " + j.completed() + "/" + j.total()
+                + (j.detail() == null || j.detail().isEmpty() ? "" : " (" + j.detail() + ")");
+    }
+
+    private String auditVerify() {
+        return api.verifyAuditIntegrity(require())
+                ? "audit chain intact"
+                : "AUDIT CHAIN BROKEN — a record has been edited, reordered, or removed";
+    }
+
     private static String help() {
         return "commands: login <u> <pw> | status | drain | jobs | job-cancel <id> |\n"
+                + "  campaigns | campaign-run <type> | audit-verify |\n"
                 + "  tenant-status <t> | suspend <t> | resume <t> | delete <t> <confirm=t> |\n"
                 + "  hold <t> | release <t> | quotas | quota-usage <quota> <subject> |\n"
                 + "  reconcile <quota> <subject> | quota-budget <quota> <maxCommits> <maxOperations> |\n"
                 + "  acl <project> | acl-grant <project> <user> <role> |\n"
                 + "  acl-revoke <project> <user> | config | config-set <key> <value> | config-reset <key> |\n"
-                + "  audit [n] | backup <file> | verify <file> | restore <file> | help";
+                + "  audit [n] | backup <file> | verify <file> | restore <file> | quit | help";
+    }
+
+    /**
+     * Reads commands from {@code in} and writes their output to {@code out} until end of input or {@code quit} —
+     * the stdin/stdout wiring this class's javadoc has always described and nothing supplied. Until it existed,
+     * {@link #execute} was a library method with no caller outside its own unit test: PROD-18 shipped a "CLI over
+     * the admin API" that could not be run.
+     *
+     * <p>{@code ServerLauncher} starts this on the booted node's own {@link AdminControlApi} when
+     * {@code vellum.admin.console=true}, so an attached terminal drives the same API the admin port fronts, under
+     * the same operator auth and admin-action audit. It is not a remote client: there is no transport here, and a
+     * console on a node is a console on that node.
+     *
+     * <p>Prompts and errors go to {@code out} as well, so a piped script sees the whole transcript in order.
+     */
+    public void run(InputStream in, java.io.PrintStream out) {
+        var reader = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+        out.println("vellum admin console — 'help' for commands, 'quit' to exit");
+        String line;
+        try {
+            while ((line = reader.readLine()) != null) {
+                String trimmed = line.trim();
+                if (trimmed.equals("quit") || trimmed.equals("exit")) {
+                    return;
+                }
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                out.println(execute(trimmed));
+                out.flush();
+            }
+        } catch (IOException e) {
+            out.println("error: " + e.getMessage());
+        }
     }
 
     private SessionId require() {

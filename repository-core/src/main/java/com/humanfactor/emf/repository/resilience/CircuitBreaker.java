@@ -49,14 +49,16 @@ public final class CircuitBreaker {
     /**
      * Runs {@code action} through the breaker. Throws {@link CircuitOpenException} without calling it while the
      * breaker is open and cooling down; otherwise calls it and records the outcome.
+     *
+     * <p><b>The action runs outside this object's monitor.</b> Only the two state transitions — the admission
+     * decision before, the outcome after — are synchronized. Holding the lock across the call instead, which is
+     * what this method did until it was wired to a real dependency, serializes every caller through the breaker:
+     * a breaker installed on connection acquisition would have let exactly one thread reach the database at a
+     * time. The class was correct for its unit test, which is single-threaded, and wrong for the only use it
+     * exists to have.
      */
-    public synchronized <T> T call(Action<T> action) throws Exception {
-        if (state == State.OPEN) {
-            if (clock.getAsLong() - openedAt < cooldownMillis) {
-                throw new CircuitOpenException(name);
-            }
-            state = State.HALF_OPEN; // cooldown elapsed — allow one trial
-        }
+    public <T> T call(Action<T> action) throws Exception {
+        admit();
         try {
             T result = action.run();
             onSuccess();
@@ -71,12 +73,22 @@ public final class CircuitBreaker {
         return state;
     }
 
-    private void onSuccess() {
+    /** The admission decision: refuse while open and cooling, else let this caller through. */
+    private synchronized void admit() {
+        if (state == State.OPEN) {
+            if (clock.getAsLong() - openedAt < cooldownMillis) {
+                throw new CircuitOpenException(name);
+            }
+            state = State.HALF_OPEN; // cooldown elapsed — allow one trial
+        }
+    }
+
+    private synchronized void onSuccess() {
         consecutiveFailures = 0;
         state = State.CLOSED;
     }
 
-    private void onFailure() {
+    private synchronized void onFailure() {
         consecutiveFailures++;
         if (state == State.HALF_OPEN || consecutiveFailures >= failureThreshold) {
             state = State.OPEN;

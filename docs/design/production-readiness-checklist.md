@@ -58,7 +58,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `server/JdbcPersistenceProviderTest.reencodeMigratesLegacyBlobsToTheBinaryFormat`.
 
 ### PROD-02 — Versioned DB schema migrations — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SchemaMigrator` is reached by no production file: the fourteen `Jdbc*` stores still issue their own `CREATE TABLE IF NOT EXISTS`, nothing calls `migrate()`, and the `schema_migrations` ledger is never written. The acceptance below is met by the migrator's unit tests, not by the shipped server.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SchemaMigrator` now runs at boot on the fleet path (`ServerLauncher.migrateSchema`, `vellum.db.migrate` = migrate | verify | off), so `schema_migrations` records the version this database is at. It had never run anywhere: the fourteen `Jdbc*` stores each issued their own `CREATE TABLE IF NOT EXISTS` and nothing called `migrate()`. Those per-store statements remain, idempotent, behind the ledger; **the migrator does not yet replace them**, so this row's original wording still overstates what is true.
 - **Have → Need:** ~~`CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store~~ → ordered, tracked, versioned
   migrations. **Shipped** as `server/persistence/SchemaMigrator` + `server/persistence/VellumSchema`.
 - **Acceptance:**
@@ -162,7 +162,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `docs/tracing.md`.
 
 ### PROD-08 — Alerting / SLOs + security-event SIEM shipping — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SecurityEventShipper` is reached by no production file. `onKeyUsage` and `onAuthFailure` have no caller, so no denied key-open or auth failure reaches a SIEM.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SecurityEventShipper` is on the authentication path: a rejected login ships a `security.auth-failure` event alongside the ordinary audit record. **The key-usage half is still unreachable** — `onKeyUsage` has no source, because the launcher builds no keyring or cipher at all, so no `KeyUsageEvent` is ever produced by the shipped server.
 - **Need:** ~~Grafana + alerts~~, and security events shipped to a SIEM. **Shipped** as the `observability`
   metrics layer (`MetricsTracer` + `Histogram`) + deploy artifacts + `admin/audit/SecurityEventShipper`.
 - **Acceptance:**
@@ -179,7 +179,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is reached by no production file: nothing constructs or schedules it, so the shipped server prunes nothing.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is built by the launcher, run on demand as the `retention` and `orphan-gc` campaigns, and swept on a timer when `vellum.retention.interval` is set. **The cold-storage half is a stub**: the wired sink is `ArchiveSink.DISCARD`, so a prune deletes without archiving until a deployment supplies a durable sink — the option exists in the type, not in the configuration.
 - **Have → Need:** ~~`RetentionPolicy`/`retentionCandidates` *identify*~~ → a safe executor + orphan cleanup.
   **Shipped** as `admin/retention/RetentionExecutor` + `admin/retention/ArchiveSink`, plus a `PersistenceProvider.remove` primitive.
 - **Acceptance:**
@@ -211,7 +211,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/TenantLifecycleTest.java`, `docs/tenant-lifecycle.md`.
 
 ### PROD-11 — Admin job orchestration (campaigns) — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `CampaignRunner` is reached by no production file. Jobs can be created, listed and cancelled through `AdminControlApi`; nothing runs one.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `CampaignRunner` executes: `AdminControlApi.startCampaign` creates the job and puts the work-list through the runner's lease/checkpoint/retry/cancel/audit machinery. Two campaign types are registered (`retention`, `orphan-gc`). Before this the API could list and cancel jobs that nothing created and nothing ran.
 - **Need:** ~~tracked, resumable, idempotent jobs~~ for long-running fleet actions. **Shipped** as the
   `Job`/`JobStore`/`CampaignRunner` model with a fleet-durable `JdbcJobStore`.
 - **Acceptance:**
@@ -227,7 +227,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/{CampaignRunnerTest,JdbcJobStoreTest}.java`, `docs/campaigns.md`.
 
 ### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `Retry` and `CircuitBreaker` are reached by no production file. No DB or keyring/HSM call is wrapped in either, and `CircuitOpenException` is thrown by nothing.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `Retry` and `CircuitBreaker` guard connection acquisition through `ResilientDataSource`, wrapped around the datasource before any `Jdbc*` store is built (`vellum.db.resilience`). Wiring them exposed a defect in the breaker itself: `call` held the object's monitor across the guarded action, which would have serialized every database acquisition in the server — correct for its single-threaded unit test, wrong for its only real use. **The keyring/HSM half is not wired**, for the same reason as PROD-08: no keyring is built.
 - **Have → Need:** ~~throws / fail-closed~~ → transient-failure handling around DB and keyring/HSM.
   **Shipped** as the `resilience` package (`Retry`, `CircuitBreaker`, `ReloadableSslContext`).
 - **Acceptance:**
@@ -297,7 +297,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `chaos/ChaosFaultInjectionTest.java`, `server/ReadReplicaRoutingTest.java`, `docs/chaos-and-replicas.md`.
 
 ### PROD-16 — Governance: audit WORM/retention, data residency, legal hold — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `WormAuditLog` is reached by no production file: `ServerLauncher` wires `JdbcAuditLog` or `InMemoryAuditLog`, so the tamper-evidence and retention floor hold only in its own unit test.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `WormAuditLog` seals every audit event into a tamper-evident chain when `vellum.audit.worm.retention` is set, composed over the durable log rather than replacing it (the WORM log keeps records in this node's heap). `AdminControlApi.verifyAuditIntegrity` is the operator question it exists to answer, and legal holds are wired to the same registry the retention executor consults.
 - **Shipped** as the `governance` package (`WormAuditLog`, `ResidencyRegistry`, `LegalHoldRegistry`).
 - **Acceptance:**
   - [x] WORM/retention for the audit trails — `WormAuditLog`: append-only, SHA-256 hash-chained
@@ -335,7 +335,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `docs/supply-chain.md` (composes with `docs/deployment.md`).
 
 ### PROD-18 — Admin control UI / CLI — ✅ **DONE**
-> **Unwired** — pinned in [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `AdminCli` is reached by no production file and has no `main`, so there is no way to run the CLI this row describes.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `AdminCli` has a run loop (`AdminCli.run`) and the launcher starts it on stdin/stdout when `vellum.admin.console=true`. It previously had no `main`, no loop and no caller, so the CLI this row describes could not be run.
 - **Shipped** as `admin/AdminControlApi` + `admin/AdminCli` + `docs/admin-control.md`.
 - **Acceptance:**
   - [x] admin API (read + privileged command) with an operator auth tier and admin-action audit —

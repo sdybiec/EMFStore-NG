@@ -1,0 +1,500 @@
+package com.humanfactor.emf.repository.it.launch;
+
+import com.humanfactor.emf.repository.admin.AdminCli;
+import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.api.admin.JobStatus;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.launch.ServerLauncher;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.security.Credentials;
+import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+import javax.sql.DataSource;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Logger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * <b>The controls the production-readiness rows claim are installed by the composition root.</b>
+ *
+ * <p>Each test here corresponds to one row that was marked done while the control it cited was reached by nothing
+ * in the shipped server — found by {@code ProductionControlReachabilityTest} and wired in response. The
+ * distinction that makes these tests worth having is the one that defect class turns on: <b>every one of these
+ * controls already had a passing unit test</b>. A unit test constructs the control and exercises it, so it is
+ * green whether or not the server installs it. These tests never construct a control. They boot a node through
+ * {@link ServerLauncher} and look for the control's effect, so removing the wire from the launcher — which no
+ * unit test would notice — turns them red.
+ *
+ * <p>That is also why they assert on <em>observable behaviour</em> rather than on the launcher's structure. A test
+ * that checked "the launcher calls {@code new SchemaMigrator(...)}" would pass on a migrator that migrates
+ * nothing, which is a shape this repository has produced: the retention wire in this same change initially passed
+ * a null branch name, which resolves to no branch, prunes nothing, and audits a successful-looking sweep.
+ */
+class WiredProductionControlsTest {
+
+    private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
+
+    private static ServerLauncher.Config config(String jdbcUrl, Map<String, String> operations) {
+        var env = new java.util.LinkedHashMap<String, String>(Map.of(
+                "VELLUM_REPOSITORY_PORT", "0",
+                "VELLUM_ADMIN_PORT", "0",
+                "VELLUM_USERS", "admin:secret",
+                "VELLUM_OPERATORS", "admin"));
+        if (jdbcUrl != null) {
+            env.put("VELLUM_DB_URL", jdbcUrl);
+        }
+        env.putAll(operations);
+        return ServerLauncher.Config.fromEnvironment(env);
+    }
+
+    private static SessionId operator(ServerLauncher.Node node) {
+        return node.sessions().login(new Credentials("admin", "secret")).id();
+    }
+
+    // ---- PROD-02: the schema migrator runs ---------------------------------------------------------------
+
+    /**
+     * The migrator's ledger records what version this database is at. Before the wire, {@code schema_migrations}
+     * was written by nobody: the fourteen {@code Jdbc*} stores each issued their own {@code CREATE TABLE IF NOT
+     * EXISTS} and the "single source of truth" PROD-02 describes had never run against a live database.
+     */
+    @Test
+    void bootAppliesTheSchemaMigrationsAndRecordsThemInTheLedger() throws Exception {
+        String url = "jdbc:h2:mem:wired-migrate;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL(url);
+
+        try (ServerLauncher.Node ignored = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            List<Integer> applied = appliedVersions(ds);
+            assertFalse(applied.isEmpty(),
+                    "the schema_migrations ledger is empty: nothing ran the migrator at boot, so the schema is "
+                            + "whatever the per-store CREATE TABLE IF NOT EXISTS happened to leave");
+            assertEquals(applied.stream().sorted().toList(), applied.stream().distinct().sorted().toList(),
+                    "a version was recorded twice");
+        }
+    }
+
+    /** A second boot applies nothing new — the migrator is idempotent, and the wire must not re-run migrations. */
+    @Test
+    void aSecondBootAppliesNothingFurther() throws Exception {
+        String url = "jdbc:h2:mem:wired-migrate-twice;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL(url);
+
+        List<Integer> first;
+        try (ServerLauncher.Node ignored = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            first = appliedVersions(ds);
+        }
+        try (ServerLauncher.Node ignored = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            assertEquals(first, appliedVersions(ds), "the second boot changed the migration ledger");
+        }
+    }
+
+    private static List<Integer> appliedVersions(DataSource ds) throws SQLException {
+        List<Integer> versions = new java.util.ArrayList<>();
+        try (Connection c = ds.getConnection();
+             var st = c.prepareStatement("SELECT version FROM schema_migrations ORDER BY version");
+             var rs = st.executeQuery()) {
+            while (rs.next()) {
+                versions.add(rs.getInt(1));
+            }
+        }
+        return versions;
+    }
+
+    // ---- PROD-12: retry + circuit breaker on the datasource ----------------------------------------------
+
+    /**
+     * A datasource that refuses the first two acquisitions with a transient failure still boots a node. Without
+     * the retry the very first store to ask for a connection propagates the failure out of {@code launch}.
+     *
+     * <p>The failure injected is a {@link SQLTransientConnectionException} — the driver's own word for "try
+     * again" — because the retry is deliberately narrow. The next test pins the other half of that: a permanent
+     * failure is not retried, so a wrong password stays a fast, honest error instead of a slow one.
+     */
+    @Test
+    void aTransientDatabaseBlipAtBootIsRiddenOutRatherThanFatal() throws Exception {
+        String url = "jdbc:h2:mem:wired-resilience;DB_CLOSE_DELAY=-1";
+        JdbcDataSource real = new JdbcDataSource();
+        real.setURL(url);
+        FlakyDataSource flaky = new FlakyDataSource(real, 2, SQLTransientConnectionException::new);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), flaky)) {
+            assertNotNull(node);
+            assertTrue(flaky.failuresInjected() > 0,
+                    "the fault injector never fired, so this proves nothing about the retry");
+        }
+    }
+
+    /** A permanent failure is not retried into a slow death: boot fails, and it fails after one attempt. */
+    @Test
+    void aPermanentDatabaseFailureIsNotRetried() {
+        JdbcDataSource real = new JdbcDataSource();
+        real.setURL("jdbc:h2:mem:wired-permanent;DB_CLOSE_DELAY=-1");
+        FlakyDataSource flaky = new FlakyDataSource(real, Integer.MAX_VALUE,
+                m -> new SQLException(m, "28000")); // invalid authorization — never transient
+
+        assertThrows(RuntimeException.class,
+                () -> ServerLauncher.launch(config("jdbc:h2:mem:wired-permanent", Map.of()), flaky));
+        assertEquals(1, flaky.failuresInjected(),
+                "a non-transient failure was retried " + flaky.failuresInjected() + " times; the retryOn "
+                        + "predicate is the thing that keeps a refusal from being replayed");
+    }
+
+    /** Turning the control off must actually turn it off, or the config key is decorative. */
+    @Test
+    void resilienceCanBeTurnedOff() {
+        JdbcDataSource real = new JdbcDataSource();
+        real.setURL("jdbc:h2:mem:wired-noresilience;DB_CLOSE_DELAY=-1");
+        FlakyDataSource flaky = new FlakyDataSource(real, 2, SQLTransientConnectionException::new);
+
+        assertThrows(RuntimeException.class, () -> ServerLauncher.launch(
+                config("jdbc:h2:mem:wired-noresilience", Map.of("VELLUM_DB_RESILIENCE", "false")), flaky));
+    }
+
+    // ---- PROD-08: security events reach the audit trail --------------------------------------------------
+
+    /**
+     * A rejected login lands in the trail twice: as the ordinary {@code login-failure} audit record an operator
+     * reads, and as the {@code security.auth-failure} event a SIEM rule matches on. The shipper's own javadoc
+     * has always said "call {@code onAuthFailure} from the authentication path on a rejected login"; nothing did.
+     */
+    @Test
+    void aRejectedLoginShipsASecurityEvent() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            var client = repoClient(node);
+            assertThrows(RuntimeException.class, () -> client.login("admin", "wrong-password"));
+
+            List<AuditEvent> trail = node.admin().recentAudit(operator(node), 50);
+            assertTrue(trail.stream().anyMatch(e -> "login-failure".equals(e.action())),
+                    "the ordinary authentication audit record is missing, so this test is not observing the "
+                            + "login path at all: " + actions(trail));
+            assertTrue(trail.stream().anyMatch(e -> "security.auth-failure".equals(e.action())),
+                    "no security.auth-failure event: the SIEM shipper is not on the authentication path. "
+                            + "PROD-08 claims denied opens and auth failures are shipped; saw " + actions(trail));
+        }
+    }
+
+    private static List<String> actions(List<AuditEvent> trail) {
+        return trail.stream().map(AuditEvent::action).distinct().toList();
+    }
+
+    // ---- PROD-16: the WORM audit chain ------------------------------------------------------------------
+
+    /**
+     * With a retention floor configured, every audit event is additionally sealed into the tamper-evident chain
+     * and an operator can ask whether it is intact. Both halves matter: a chain nothing writes to verifies
+     * trivially, so the events are counted before the verdict is trusted.
+     */
+    @Test
+    void theWormChainSealsAuditEventsAndVerifies() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(null, Map.of("VELLUM_AUDIT_WORM_RETENTION", "30d")))) {
+            SessionId sid = operator(node);
+            node.admin().drainNode(sid); // an auditable operator action, so the chain has something in it
+
+            // The count comes first, and that ordering is the point. verifyIntegrity() answers true for an
+            // EMPTY chain — correctly, and uselessly. This test asserted only the verdict at first and stayed
+            // green with the sealing wire deleted from the launcher, because the chain it was verifying did not
+            // exist. A negative result needs a positive control in the same run.
+            assertTrue(node.admin().auditChainLength(sid) > 0,
+                    "the WORM chain is empty: audit events are not being sealed into it, so verifying it "
+                            + "proves nothing");
+            assertTrue(node.admin().verifyAuditIntegrity(sid), "the WORM chain does not verify");
+        }
+    }
+
+    /** Without the retention floor there is no chain, and asking is a configuration error rather than a lie. */
+    @Test
+    void withoutTheRetentionFloorThereIsNoChainToVerify() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            SessionId sid = operator(node);
+            assertThrows(RuntimeException.class, () -> node.admin().verifyAuditIntegrity(sid));
+        }
+    }
+
+    // ---- PROD-09 + PROD-11: campaigns run, and retention is one of them ----------------------------------
+
+    /**
+     * The campaign runner executes. Before the wire, {@code AdminControlApi} could list and cancel jobs that
+     * nothing created and nothing ran — a job viewer, not the orchestration PROD-11 claims.
+     *
+     * <p>The retention campaign is the work-list: it is also the only production call site of
+     * {@link com.humanfactor.emf.repository.admin.retention.RetentionExecutor}, so this covers PROD-09's executor
+     * at the same time. The assertion is on the job reaching {@code COMPLETED} over a non-empty work-list and on
+     * the executor's own audit records appearing — a campaign that completes zero items would otherwise satisfy
+     * "the runner ran".
+     */
+    @Test
+    void anOperatorCanRunTheRetentionCampaignAndItReachesTheExecutor() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            seedProject(node, "campaign-project");
+            SessionId sid = operator(node);
+
+            assertTrue(node.admin().campaignTypes(sid).contains("retention"),
+                    "no retention campaign registered: " + node.admin().campaignTypes(sid));
+
+            Job job = node.admin().startCampaign(sid, "retention");
+            assertEquals(JobStatus.COMPLETED, job.status(), "campaign did not complete: " + job.detail());
+            assertTrue(job.total() >= 1, "the campaign ran over an empty work-list, which proves nothing");
+            assertEquals(job.total(), job.completed(), "the campaign stopped short of its work-list");
+
+            List<AuditEvent> trail = node.admin().recentAudit(sid, 100);
+            assertTrue(trail.stream().anyMatch(e -> "campaign-start".equals(e.action())),
+                    "the runner did not audit a campaign start: " + actions(trail));
+            assertTrue(trail.stream().anyMatch(e -> "retention-execute".equals(e.action())),
+                    "the campaign completed without the retention executor running once — the step is wired to "
+                            + "something that does nothing. Saw " + actions(trail));
+        }
+    }
+
+    /**
+     * The retention campaign actually removes history. This is separate from the test above because the two
+     * fail for different reasons, and the second failure is the subtle one: {@code retention-execute} is audited
+     * whether or not anything was pruned, so a wire that resolves no branch — passing a null branch name, which
+     * {@code store.branch} answers null for — audits a clean, successful-looking sweep having removed nothing.
+     * The first version of this wire did exactly that, and only an assertion on {@code pruned=} caught it.
+     */
+    @Test
+    void theRetentionCampaignRemovesHistoryBeyondTheKeepWindow() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(null, Map.of("VELLUM_RETENTION_KEEP_VERSIONS", "1")))) {
+            var client = repoClient(node);
+            client.login("admin", "secret");
+            InMemoryProject project = new InMemoryProject();
+            ModelElementId book = ModelElementId.fromString("b0");
+            project.addElement(ModelElement.create(book, "Book"));
+            VersionId head = client.share("prunable", project, LOG);
+            for (int i = 0; i < 5; i++) {
+                head = client.commit("prunable", Branch.DEFAULT, head,
+                        new ChangePackage(List.of(new AttributeOperation(book, "title", null, "v" + i)), LOG), LOG);
+            }
+
+            SessionId sid = operator(node);
+            assertEquals(JobStatus.COMPLETED, node.admin().startCampaign(sid, "retention").status());
+
+            String detail = node.admin().recentAudit(sid, 100).stream()
+                    .filter(e -> "retention-execute".equals(e.action()))
+                    .map(AuditEvent::detail)
+                    .findFirst()
+                    .orElse("<no retention-execute event>");
+            assertTrue(detail.contains("pruned=") && !detail.contains("pruned=0"),
+                    "the retention pass removed nothing from a six-version history with keep=1. The executor "
+                            + "ran and audited a success; it just had no branch to prune. Detail: " + detail);
+        }
+    }
+
+    /** Orphan GC is the second registered campaign, and reaches the same executor by its other entry point. */
+    @Test
+    void theOrphanGcCampaignReachesTheExecutor() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            seedProject(node, "gc-project");
+            SessionId sid = operator(node);
+
+            Job job = node.admin().startCampaign(sid, "orphan-gc");
+            assertEquals(JobStatus.COMPLETED, job.status(), "campaign did not complete: " + job.detail());
+            assertTrue(node.admin().recentAudit(sid, 100).stream()
+                            .anyMatch(e -> "orphan-gc".equals(e.action())),
+                    "the orphan-gc campaign completed without the executor collecting anything");
+        }
+    }
+
+    /** An unknown campaign type is refused by name rather than silently doing nothing. */
+    @Test
+    void anUnknownCampaignTypeIsRefused() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            SessionId sid = operator(node);
+            assertThrows(IllegalArgumentException.class, () -> node.admin().startCampaign(sid, "no-such-campaign"));
+        }
+    }
+
+    // ---- PROD-18: the CLI runs ---------------------------------------------------------------------------
+
+    /**
+     * The CLI drives the booted node's own control surface from a stream of commands, which is what "CLI over the
+     * admin API" means and what could not be done: {@code AdminCli} had no {@code main}, no run loop, and no
+     * caller outside its own unit test.
+     */
+    @Test
+    void theAdminConsoleRunsCommandsAgainstTheBootedNode() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            String script = String.join("\n", "login admin secret", "status", "campaigns", "quit") + "\n";
+            ByteArrayOutputStream captured = new ByteArrayOutputStream();
+
+            new AdminCli(node.admin(), node.sessions()).run(
+                    new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)),
+                    new PrintStream(captured, true, StandardCharsets.UTF_8));
+
+            String out = captured.toString(StandardCharsets.UTF_8);
+            assertTrue(out.contains("logged in as admin"), out);
+            assertTrue(out.contains("node: state="), "the console did not reach the control surface: " + out);
+            assertTrue(out.contains("retention"), "the console did not see this node's campaigns: " + out);
+        }
+    }
+
+    /**
+     * The launcher starts the console when configured. The test above proves the CLI can drive a booted node;
+     * this one proves the <em>server</em> starts it, which is a separate claim and the one PROD-18 makes. The
+     * two were initially one test, and deleting the launcher's console wire left it green.
+     */
+    @Test
+    void theLauncherStartsTheConsoleWhenConfigured() throws Exception {
+        int before = consoleThreads();
+        try (ServerLauncher.Node ignored = ServerLauncher.launch(
+                config(null, Map.of("VELLUM_ADMIN_CONSOLE", "true")))) {
+            assertTrue(consoleThreads() > before,
+                    "no new " + ServerLauncher.ADMIN_CONSOLE_THREAD + " thread: vellum.admin.console=true did "
+                            + "not start the operator console");
+        }
+    }
+
+    /** ...and does not start it by default, or the key is not a choice. */
+    @Test
+    void theConsoleIsOffByDefault() throws Exception {
+        int before = consoleThreads();
+        try (ServerLauncher.Node ignored = ServerLauncher.launch(config(null, Map.of()))) {
+            assertEquals(before, consoleThreads(), "the operator console started without being asked for");
+        }
+    }
+
+    /**
+     * Counts console threads rather than asking whether one exists. A console parked in a blocking read of
+     * {@code System.in} does not wake when its node stops — stdin closes at process exit, not node shutdown —
+     * so a previously-started console is still around when the next test runs, and an absolute check reads that
+     * leftover as this launch's doing. The delta is the honest question: did *this* launch start one.
+     */
+    private static int consoleThreads() {
+        return (int) Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> ServerLauncher.ADMIN_CONSOLE_THREAD.equals(t.getName()))
+                .count();
+    }
+
+    /** Without a login the console refuses privileged commands — it adds no privilege of its own. */
+    @Test
+    void theConsoleAddsNoPrivilegeOfItsOwn() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of()))) {
+            ByteArrayOutputStream captured = new ByteArrayOutputStream();
+            new AdminCli(node.admin(), node.sessions()).run(
+                    new ByteArrayInputStream("drain\nquit\n".getBytes(StandardCharsets.UTF_8)),
+                    new PrintStream(captured, true, StandardCharsets.UTF_8));
+            assertTrue(captured.toString(StandardCharsets.UTF_8).contains("not logged in"),
+                    captured.toString(StandardCharsets.UTF_8));
+        }
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------------
+
+    /** Shares a small project so the retention and GC campaigns have a real work-list. */
+    private static void seedProject(ServerLauncher.Node node, String projectId) throws Exception {
+        var client = repoClient(node);
+        client.login("admin", "secret");
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("e1"), "Node"));
+        client.share(projectId, project, LOG);
+    }
+
+    private static RepositoryHttpClient repoClient(ServerLauncher.Node node) {
+        return new RepositoryHttpClient(
+                java.net.URI.create("http://localhost:" + node.repositoryPort()),
+                java.net.http.HttpClient.newHttpClient());
+    }
+
+    /**
+     * A datasource whose first {@code n} acquisitions fail with an injected {@link SQLException}. The counter is
+     * exposed so a test can assert the injector actually fired — a fault injector nobody checks is how a probe
+     * comes back green having proved nothing.
+     */
+    private static final class FlakyDataSource implements DataSource {
+
+        private final DataSource delegate;
+        private final int failFirst;
+        private final java.util.function.Function<String, SQLException> failure;
+        private final AtomicInteger injected = new AtomicInteger();
+
+        FlakyDataSource(DataSource delegate, int failFirst,
+                        java.util.function.Function<String, SQLException> failure) {
+            this.delegate = delegate;
+            this.failFirst = failFirst;
+            this.failure = failure;
+        }
+
+        int failuresInjected() {
+            return injected.get();
+        }
+
+        @Override
+        public Connection getConnection() throws SQLException {
+            if (injected.get() < failFirst) {
+                injected.incrementAndGet();
+                throw failure.apply("injected database failure");
+            }
+            return delegate.getConnection();
+        }
+
+        @Override
+        public Connection getConnection(String username, String password) throws SQLException {
+            return delegate.getConnection(username, password);
+        }
+
+        @Override
+        public PrintWriter getLogWriter() throws SQLException {
+            return delegate.getLogWriter();
+        }
+
+        @Override
+        public void setLogWriter(PrintWriter out) throws SQLException {
+            delegate.setLogWriter(out);
+        }
+
+        @Override
+        public void setLoginTimeout(int seconds) throws SQLException {
+            delegate.setLoginTimeout(seconds);
+        }
+
+        @Override
+        public int getLoginTimeout() throws SQLException {
+            return delegate.getLoginTimeout();
+        }
+
+        @Override
+        public Logger getParentLogger() {
+            return Logger.getLogger(FlakyDataSource.class.getName());
+        }
+
+        @Override
+        public <T> T unwrap(Class<T> iface) throws SQLException {
+            return delegate.unwrap(iface);
+        }
+
+        @Override
+        public boolean isWrapperFor(Class<?> iface) throws SQLException {
+            return delegate.isWrapperFor(iface);
+        }
+    }
+}

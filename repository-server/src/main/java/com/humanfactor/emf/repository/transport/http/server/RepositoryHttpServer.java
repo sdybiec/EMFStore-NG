@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.admin.audit.AuditLog;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
 import com.humanfactor.emf.repository.admin.health.ServerMetrics;
 import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.admin.audit.SecurityEventShipper;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.observability.PrometheusExporter;
 import com.humanfactor.emf.repository.observability.RequestCounters;
@@ -129,6 +130,7 @@ public final class RepositoryHttpServer {
     private com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer; // null ⇒ no op-latency metrics
     private NodeHealth health; // null ⇒ /healthz and /readyz disabled, no drain gating
     private AuditLog auditLog; // null ⇒ authentication outcomes (login success/failure/lockout) are not audited
+    private SecurityEventShipper securityEvents; // null ⇒ no SIEM security-event shipping
     private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
     private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
@@ -414,6 +416,17 @@ public final class RepositoryHttpServer {
      */
     public RepositoryHttpServer withAuditLog(AuditLog auditLog) {
         this.auditLog = auditLog;
+        return this;
+    }
+
+    /**
+     * Attaches the SIEM security-event shipper (production-readiness PROD-08), so a rejected login is forwarded
+     * as a {@code security.auth-failure} event on top of the ordinary audit record. Its javadoc has always said
+     * "call {@code onAuthFailure} from the authentication path on a rejected login"; this is that call site.
+     * Null (the default) leaves security-event shipping off.
+     */
+    public RepositoryHttpServer withSecurityEvents(SecurityEventShipper securityEvents) {
+        this.securityEvents = securityEvents;
         return this;
     }
 
@@ -1276,6 +1289,12 @@ public final class RepositoryHttpServer {
             String message = failed.getMessage();
             boolean locked = message != null && message.contains("locked");
             recordAuth(locked ? "login-locked" : "login-failure", username, message);
+            if (securityEvents != null) {
+                // ...and ship it as a SIEM-shaped security event, under the stable action name SIEM rules match
+                // on. The audit record above says what happened to an operator reading the trail; this one says
+                // it to the security team's alerting, which is what PROD-08 claims and what nothing did.
+                securityEvents.onAuthFailure(username, locked ? "account locked" : message);
+            }
             throw failed;
         }
     }

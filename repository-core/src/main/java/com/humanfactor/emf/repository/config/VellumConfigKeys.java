@@ -94,6 +94,14 @@ public final class VellumConfigKeys {
     // Crypto.
     public static final String KEYRING_MASTER = "vellum.keyring.master";         // secret
 
+    // Operations — the controls the production-readiness rows claim, wired at the composition root.
+    public static final String DB_MIGRATE = "vellum.db.migrate";
+    public static final String DB_RESILIENCE = "vellum.db.resilience";
+    public static final String AUDIT_WORM_RETENTION = "vellum.audit.worm.retention";
+    public static final String RETENTION_INTERVAL = "vellum.retention.interval";
+    public static final String RETENTION_KEEP_VERSIONS = "vellum.retention.keep-versions";
+    public static final String ADMIN_CONSOLE = "vellum.admin.console";
+
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
             ConfigKey.required(DB_URL, "JDBC URL of the shared store (omit for a standalone in-memory node)"),
@@ -154,5 +162,32 @@ public final class VellumConfigKeys {
                     "Tenant region pins, tenant=region,...; an unlisted tenant is servable anywhere"),
             ConfigKey.optional(GOVERNANCE_PROJECT_TENANTS, null,
                     "Project ownership, project=tenant,...; an unlisted project belongs to the default tenant"),
-            ConfigKey.secret(KEYRING_MASTER, "Master key protecting the tenant keyring")));
+            ConfigKey.secret(KEYRING_MASTER, "Master key protecting the tenant keyring"),
+            ConfigKey.optional(DB_MIGRATE, "migrate",
+                    "Schema handling at boot on the fleet path (PROD-02): migrate (default — apply every "
+                            + "pending migration, idempotent, safe when nodes race), verify (fail fast unless the "
+                            + "schema is exactly current, for deployments that migrate out of band), or off. Ignored "
+                            + "without a datasource."),
+            ConfigKey.optional(DB_RESILIENCE, "true",
+                    "Wrap the datasource's connection acquisition in bounded retry with exponential backoff plus a "
+                            + "circuit breaker (PROD-12), so a momentary database blip is ridden out and a sustained "
+                            + "outage fails fast instead of queueing every request onto a dead pool. Set false to "
+                            + "hand the raw pool to the stores."),
+            ConfigKey.optional(AUDIT_WORM_RETENTION, null,
+                    "Retention floor for the tamper-evident WORM audit chain (PROD-16), e.g. 2555d. Set it and "
+                            + "every audit event is additionally sealed into a hash chain that GET /admin/audit/"
+                            + "integrity verifies and that refuses to drop a record before its floor elapses or "
+                            + "while under legal hold. Absent (default) ⇒ the audit trail is the durable log alone."),
+            ConfigKey.optional(RETENTION_INTERVAL, null,
+                    "How often the node sweeps every project for prunable history and orphaned versions (PROD-09), "
+                            + "e.g. 24h. Each sweep archives then deletes, skipping anything a head still needs or "
+                            + "a legal hold covers, and audits every removal. Absent (default) ⇒ no scheduled "
+                            + "sweep; an operator can still run the retention campaign on demand."),
+            ConfigKey.optional(RETENTION_KEEP_VERSIONS, "50",
+                    "How many of a branch's most recent versions the scheduled sweep keeps before older interior "
+                            + "history becomes prunable. The root and the head are never selected."),
+            ConfigKey.optional(ADMIN_CONSOLE, "false",
+                    "Run the operator CLI (PROD-18) on this process's stdin/stdout after boot, so an attached "
+                            + "terminal (docker run -it, a systemd console) drives the same AdminControlApi the "
+                            + "admin port fronts, with the same operator auth and admin-action audit.")));
 }

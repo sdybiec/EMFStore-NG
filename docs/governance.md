@@ -23,6 +23,22 @@ and never removes one under legal hold. Survivors are re-sealed into a fresh con
 guarantee holds across a compliant purge. This is the audit-trail counterpart to the append-only version
 history: add and read, never quietly rewrite the past.
 
+### How the server installs it
+
+Set `vellum.audit.worm.retention` (e.g. `2555d`) and `ServerLauncher` seals every audit event into the chain,
+and `audit-verify` over the admin console or `AdminControlApi.verifyAuditIntegrity` asks whether it is intact.
+
+**It is composed over the durable audit log rather than replacing it.** `WormAuditLog` keeps its records in the
+node's heap, so making it *the* `AuditLog` would trade fleet-wide durability for tamper-evidence. The launcher
+wires `ShippingAuditLog(durable, worm::record)` instead — the JDBC (or in-memory) log stays the queryable
+record, and each event is additionally sealed. The consequence to know: **the chain is node-local and does not
+survive a restart**, so it evidences tampering within a node's lifetime, not across one. A durable WORM backing
+is the next piece of work here.
+
+Absent the key there is no chain at all, and `verifyAuditIntegrity` reports the missing configuration rather
+than returning a vacuous `true` — a chain with no records verifies, which is the answer to a question nobody
+should be asking.
+
 ## Data residency
 
 [`ResidencyRegistry`](../repository-server/src/main/java/com/humanfactor/emf/repository/governance/ResidencyRegistry.java) pins
@@ -87,6 +103,12 @@ holds.place("acme");   // now: retention skips acme's projects, delete("acme") i
 // ... litigation resolves ...
 holds.release("acme"); // retention/deletion re-enabled
 ```
+
+`ServerLauncher` builds one registry per node and hands it to both the retention executor and the WORM chain,
+so `hold` / `release` over the admin surface or the console reach both. The **tenant-deletion** row above is
+the exception and is still unwired: `TenantLifecycle` needs a keyring and an escrow vault, and the launcher
+builds neither, so crypto-shred is not reachable in the shipped server at all (PROD-10). A hold therefore stops
+retention and audit purges today, and there is nothing yet for it to stop on the deletion side.
 
 Legal hold sits **above** the erasure machinery: even Vellum's irreversible crypto-shred delete (PROD-10) and
 its re-baseline retention (PROD-09) yield to it. `GovernanceControlsTest` and `WormAuditLogTest` prove each

@@ -3,7 +3,10 @@ package com.humanfactor.emf.repository.admin;
 import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
 import com.humanfactor.emf.repository.api.admin.TenantStatus;
 import com.humanfactor.emf.repository.api.admin.Job;
+import com.humanfactor.emf.repository.admin.job.CampaignRunner;
 import com.humanfactor.emf.repository.admin.job.JobStore;
+import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
+import com.humanfactor.emf.repository.governance.WormAuditLog;
 import com.humanfactor.emf.repository.admin.event.AdminEvent;
 import com.humanfactor.emf.repository.admin.event.AdminEventBus;
 import com.humanfactor.emf.repository.admin.health.NodeHealth;
@@ -67,6 +70,20 @@ public final class AdminControlApi {
     private AclStore acl;               // per-project role grants (ACL administration)
     private MutableConfig runtimeConfig; // runtime-mutable config keys (retune without a restart)
     private LocalUserAdmin localUsers;  // local-provider user lifecycle (null unless vellum.auth.provider=local)
+    private CampaignRunner campaignRunner;  // null ⇒ jobs can be listed and cancelled but not started
+    private WormAuditLog worm;          // null ⇒ audit integrity is unverifiable
+    private LegalHoldRegistry legalHolds; // holds without the full tenant lifecycle
+
+    /** The campaign types this node can run: the work-list to cover, and the step to apply to each item. */
+    private final Map<String, Campaign> campaigns = new ConcurrentHashMap<>();
+
+    /**
+     * One runnable campaign type — what the work-list is, and what to do with each item. The work-list is
+     * computed at start rather than stored, so a campaign over "every project" covers the projects that exist
+     * when the operator starts it.
+     */
+    public record Campaign(java.util.function.Supplier<List<String>> workList, CampaignRunner.Step step) {
+    }
 
     /** The confirmation an operator must supply to restore over the durable store. */
     static final String RESTORE_CONFIRMATION = "restore";
@@ -90,6 +107,43 @@ public final class AdminControlApi {
 
     public AdminControlApi withJobs(JobStore jobs) {
         this.jobs = jobs;
+        return this;
+    }
+
+    /**
+     * Attaches the runner that <b>executes</b> campaigns, plus the campaign types this node can run and the
+     * work-list each covers.
+     *
+     * <p>Without this the API is a job <em>viewer</em>: {@link #listJobs} and {@link #cancelJob} read and
+     * interrupt jobs that nothing creates and nothing runs. PROD-11's acceptance is campaign orchestration, and
+     * the runner that provides it — lease, checkpoint, retry, cancel, audit — had no caller in the tree. This is
+     * the wire that lets {@link #startCampaign} put work through it.
+     */
+    public AdminControlApi withCampaigns(CampaignRunner runner, Map<String, Campaign> campaigns) {
+        this.campaignRunner = runner;
+        this.campaigns.clear();
+        this.campaigns.putAll(campaigns);
+        return this;
+    }
+
+    /**
+     * Attaches the tamper-evident WORM chain the audit trail is additionally sealed into, so an operator can
+     * ask {@link #verifyAuditIntegrity} whether the record has been altered. Optional: absent it, the audit
+     * trail is the durable log alone and integrity is unverifiable — which is what "WORM audit log" meant in
+     * practice while nothing wired one.
+     */
+    public AdminControlApi withWormAuditLog(WormAuditLog worm) {
+        this.worm = worm;
+        return this;
+    }
+
+    /**
+     * Attaches the legal-hold registry directly, for a node that enforces holds without the full tenant
+     * lifecycle (which needs a keyring and an escrow vault). {@link #placeLegalHold} prefers
+     * {@link #withTenants} when both are wired, so a deployment with tenant lifecycle behaves exactly as before.
+     */
+    public AdminControlApi withLegalHolds(LegalHoldRegistry holds) {
+        this.legalHolds = holds;
         return this;
     }
 
@@ -331,6 +385,65 @@ public final class AdminControlApi {
         emit("node", "drain", "<node>");
     }
 
+    /** The campaign types this node can run, sorted — what an operator may start (operator only). */
+    public List<String> campaignTypes(SessionId sid) {
+        requireOperator(sid);
+        return campaigns.keySet().stream().sorted().toList();
+    }
+
+    /**
+     * Starts campaign {@code type}, returning the job snapshot after the run. Creates the {@link Job} over the
+     * campaign's work-list, then puts it through the {@link CampaignRunner} — lease, per-item checkpoint,
+     * bounded retry, cancellation at each item boundary, and an audit record for start, each item, and the
+     * terminal outcome.
+     *
+     * <p><b>This runs the campaign on the calling thread</b>, so an operator invoking it over the admin port
+     * blocks until it finishes or is cancelled from another connection. That is deliberate for now: a campaign
+     * whose result the operator never sees is how PROD-11 got into its previous state. A deployment wanting
+     * fire-and-forget submits it from a scheduler; the runner is resumable either way.
+     */
+    public Job startCampaign(SessionId sid, String type) {
+        Session s = requireOperator(sid);
+        CampaignRunner runner = require(campaignRunner, "campaigns");
+        Campaign campaign = campaigns.get(type);
+        if (campaign == null) {
+            throw new IllegalArgumentException("unknown campaign type '" + type + "'; known: "
+                    + campaigns.keySet().stream().sorted().toList());
+        }
+        List<String> items = campaign.workList().get();
+        String jobId = type + "-" + clock.getAsLong();
+        require(jobs, "jobs").create(Job.pending(jobId, type, "<fleet>", items.size()));
+        record(s, "campaign-start", "job:" + jobId, "type=" + type + " items=" + items.size());
+        emit("job", "start", jobId);
+        return runner.run(jobId, items, campaign.step());
+    }
+
+    /**
+     * Whether the WORM audit chain is intact — every record still hashes to its recorded place, so no event has
+     * been edited, reordered, or removed (operator only). The point of a tamper-evident log is that somebody can
+     * ask; until this existed, {@code WormAuditLog.verifyIntegrity} had no caller outside its own unit test.
+     */
+    public boolean verifyAuditIntegrity(SessionId sid) {
+        Session s = requireOperator(sid);
+        boolean intact = require(worm, "worm-audit").verifyIntegrity();
+        record(s, "audit-verify", "<audit>", "intact=" + intact);
+        return intact;
+    }
+
+    /**
+     * How many records the WORM chain holds (operator only).
+     *
+     * <p>This exists because {@link #verifyAuditIntegrity} <b>answers true for an empty chain</b>, correctly and
+     * uselessly: nothing has been tampered with because nothing is there. A test that asserted only "the chain
+     * verifies" therefore stayed green with the sealing wire removed, which is how it was found. The count is
+     * the positive control — an operator, or a test, can establish that the thing being verified exists before
+     * trusting the verdict.
+     */
+    public int auditChainLength(SessionId sid) {
+        requireOperator(sid);
+        return require(worm, "worm-audit").sealed().size();
+    }
+
     /** Requests cancellation of a running campaign. */
     public void cancelJob(SessionId sid, String jobId) {
         Session s = requireOperator(sid);
@@ -363,16 +476,29 @@ public final class AdminControlApi {
         emit("tenant", "delete", tenant);
     }
 
+    /**
+     * Places a legal hold. Routed through the tenant lifecycle when one is wired (it holds the same registry),
+     * else directly onto a {@link #withLegalHolds registry} — so a node that enforces retention and holds
+     * without a keyring and escrow vault can still place one.
+     */
     public void placeLegalHold(SessionId sid, String tenant) {
         Session s = requireOperator(sid);
-        require(tenants, "tenants").placeLegalHold(tenant);
+        if (tenants != null) {
+            tenants.placeLegalHold(tenant);
+        } else {
+            require(legalHolds, "legal-holds").place(tenant);
+        }
         record(s, "legal-hold-place", tenant, "");
         emit("tenant", "hold", tenant);
     }
 
     public void releaseLegalHold(SessionId sid, String tenant) {
         Session s = requireOperator(sid);
-        require(tenants, "tenants").releaseLegalHold(tenant);
+        if (tenants != null) {
+            tenants.releaseLegalHold(tenant);
+        } else {
+            require(legalHolds, "legal-holds").release(tenant);
+        }
         record(s, "legal-hold-release", tenant, "");
         emit("tenant", "release", tenant);
     }

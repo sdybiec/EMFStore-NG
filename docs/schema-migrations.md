@@ -17,15 +17,20 @@ not ad-hoc `CREATE TABLE IF NOT EXISTS`. The migrations are the single source of
 
 ## Boot sequence
 
-Run migrations before serving traffic:
+`ServerLauncher` runs migrations at boot on the fleet path, before any `Jdbc*` store touches a table, and
+`vellum.db.migrate` selects how:
 
-```java
-new SchemaMigrator(dataSource).migrate();   // apply pending, or fail fast if the store is newer
-// ... then construct the RepositoryService and its Jdbc* collaborators against the migrated store.
+```
+vellum.db.migrate = migrate    # default — apply every pending migration (idempotent, safe when nodes race)
+vellum.db.migrate = verify     # refuse to boot unless the schema is exactly current (migrated out of band)
+vellum.db.migrate = off        # the deployment manages the schema entirely
 ```
 
-Or, if migrations are applied out of band (e.g. a separate deploy step), call `verify()` at boot so a node
-refuses to start against an unmigrated or newer schema.
+The key exists because this page previously described the boot sequence as a code sample and **nothing in the
+shipped server ran it**: the `Jdbc*` stores each issued their own `CREATE TABLE IF NOT EXISTS`, `migrate()` had
+no caller anywhere, and the `schema_migrations` ledger was never written. Those per-store statements are still
+there and still idempotent; what changed is that the ledger now records the schema version, so the
+newer-than-this-build refusal above can actually fire.
 
 ## Zero-downtime additive changes
 

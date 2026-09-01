@@ -65,6 +65,23 @@ executor.collectOrphans("proj"); // orphan GC only, e.g. on a schedule after cra
 - **orphan** rows from a simulated insert-before-advance crash are collected;
 - every pruned and GC'd version is **archived** and **audited**.
 
+## How the server runs it
+
+`ServerLauncher` builds the executor over the same store the commit path writes, with the node's audit log and
+the legal-hold registry attached. It runs two ways:
+
+- **on demand**, as the `retention` and `orphan-gc` campaigns (see [campaigns](campaigns.md));
+- **on a timer**, when `vellum.retention.interval` is set — one daemon thread, one project at a time, first run
+  one interval after boot so a restart loop cannot become a prune loop. A failure on one project is audited as
+  `retention-sweep-failed` and the sweep continues to the next.
+
+`vellum.retention.keep-versions` (default 50) sets how many recent versions of a branch are off the table before
+the safety rules above decide what of the rest can actually go.
+
+**The archive sink wired today is `ArchiveSink.DISCARD`**, so a prune deletes without cold storage. "Archive
+then delete" is the executor's contract and the type is there; supplying a durable sink is not yet reachable
+from configuration. Until it is, treat a scheduled sweep as irreversible.
+
 ## Caveats
 
 - Pruning truncates old history: `history()`/`getChanges()` over a pruned range stop at the re-baseline
