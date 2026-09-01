@@ -87,6 +87,7 @@ import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.persistence.CachingProviderFactory;
 import com.humanfactor.emf.repository.server.persistence.SnapshotCache;
 import com.humanfactor.emf.repository.observability.CacheStatsSource;
+import com.humanfactor.emf.repository.observability.PerformanceMetrics;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.JdbcSnapshotPolicy;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
@@ -1019,7 +1020,28 @@ public final class ServerLauncher {
         ConfigurableSnapshotPolicy snapshots = ds != null
                 ? new JdbcSnapshotPolicy(ds, config.snapshotInterval())
                 : new InMemorySnapshotPolicy(config.snapshotInterval());
-        RepositoryService repositoryService = new RepositoryService(new VersioningEngine(provider, snapshots));
+
+        // The spec §13.3 performance slice: replay depth, optimistic-commit contention, sync-lock
+        // grant/reject/hold/stale-break, and the snapshot-cache hit ratio. Every one of those recording call
+        // sites already existed, correct, guarded by `if (metrics != null)` -- and no production code ever
+        // constructed a PerformanceMetrics, so the guard was always false and the counters lived only in unit
+        // tests. Found while measuring PROD-06's follow-on.
+        //
+        // Four things have to agree for this to be worth anything: the engine records replay depth, the
+        // service records commits and stale-base rejections (and passes the same instance down to the lock
+        // manager), the cache is attached as a stats source, and the HTTP server exports it on /metrics.
+        // Any one of them missing leaves a scrape that renders zeroes -- and a dashboard reading zero lock
+        // rejections cannot tell "no contention" from "not measured".
+        PerformanceMetrics performanceMetrics = new PerformanceMetrics();
+        if (cache.cache() != null) {
+            performanceMetrics.trackSnapshotCache(cache.cache()::stats);
+        }
+        if (cache.profiler() != null) {
+            performanceMetrics.trackReuseDistance(cache.profiler());
+        }
+
+        VersioningEngine engine = new VersioningEngine(provider, snapshots).withMetrics(performanceMetrics);
+        RepositoryService repositoryService = new RepositoryService(engine).withMetrics(performanceMetrics);
         if (ds != null) {
             repositoryService.withCommitCoordinator(new JdbcCommitCoordinator(ds)); // fleet-safe commit ordering
             // ...and the two other fleet seams RepositoryService defaults to node-local implementations for.
@@ -1193,7 +1215,9 @@ public final class ServerLauncher {
                         ? new RepositoryHttpServer(secured, sessions, config.repositoryPort(),
                                 tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
                         : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
-        repository.withHealth(health).withMetricsTracer(metricsTracer); // sampled operation-latency histograms
+        repository.withHealth(health)
+                .withMetricsTracer(metricsTracer)          // sampled operation-latency histograms
+                .withPerformanceMetrics(performanceMetrics); // spec §13.3 replay/contention/lock/cache
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
         repository.withSecurityEvents(securityEvents); // ...and a rejected login also ships as a SIEM event
         repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)

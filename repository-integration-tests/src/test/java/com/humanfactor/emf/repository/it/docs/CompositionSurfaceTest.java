@@ -29,12 +29,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * a snapshot-cache tier that four documented config keys configured and nothing constructed, a
  * {@code LockManager} left at its node-local default so a {@code sync} lock was not honoured across a fleet,
  * and a {@code CommitTokenStore} left in-memory so exactly-once held per node. Two of those are correctness
- * claims, not tuning.
+ * claims, not tuning. It also held {@code PerformanceMetrics}, the spec §13.3 slice, whose recording call sites
+ * all existed behind {@code if (metrics != null)} guards that nothing ever made true.
  *
  * <p>So this is a pinned inventory rather than a filter, on the same terms as
  * {@code ProductionControlReachabilityTest}: <b>set equality</b>, so a newly-added builder that nothing calls
  * fails here on the day it is written, <em>and</em> paying off a declared entry fails until the entry is
  * deleted. A debt that can be silently inherited is not a debt anyone pays.
+ *
+ * <p><b>Known blind spot, stated rather than discovered later.</b> A call is matched by method <em>name</em>,
+ * not by receiver type — resolving receivers would need real type analysis, which a source scan does not have.
+ * So a builder counts as wired the moment <em>any</em> class's same-named builder is called: wiring
+ * {@code RepositoryService.withMetrics} makes {@code LockManager.withMetrics} and
+ * {@code RepositoryHttpServer.withMetrics} invisible here too, even though the launcher calls neither. The
+ * approximation only ever errs one way — it can call a gap wired, never call a wired thing a gap — so this
+ * guard has false negatives and no false positives. {@link #ambiguousBuilderNamesArePinned} keeps the set of
+ * names where that can happen visible, so the blind spot grows loudly instead of quietly. It is six names
+ * today — the first guess was one, which is why it is measured rather than asserted.
  *
  * <p>The declarations are split by kind on purpose. {@code BY_DESIGN} is a builder that should not be
  * launcher-driven — an alternative injection seam, or a collaborator a deployment supplies. {@code UNTUNED} is
@@ -57,12 +68,6 @@ class CompositionSurfaceTest {
         put("RepositoryHttpServer#withExecutor", Kind.BY_DESIGN,
                 "alternative to withWorkerThreads, which the launcher does call; an embedder supplying its own "
                         + "pool is choosing to own the lifecycle");
-        put("RepositoryHttpServer#withMetrics", Kind.BY_DESIGN,
-                "PerformanceMetrics is not constructed anywhere in production -- see the class note below");
-        put("RepositoryService#withMetrics", Kind.BY_DESIGN, "same PerformanceMetrics gap");
-        put("VersioningEngine#withMetrics", Kind.BY_DESIGN, "same PerformanceMetrics gap");
-        put("LockManager#withMetrics", Kind.BY_DESIGN,
-                "wired transitively by RepositoryService.withMetrics when that is set");
         put("RepositoryService#withConformance", Kind.BY_DESIGN, "test-conformance seam, not a deployment knob");
         put("RepositoryService#withConformanceFactory", Kind.BY_DESIGN, "test-conformance seam");
         put("RepositoryService#withValidator", Kind.BY_DESIGN,
@@ -115,6 +120,23 @@ class CompositionSurfaceTest {
     }
 
     /**
+     * The builder names defined on more than one class — the exact set where the name-based match above can
+     * call a gap wired. Pinned so that adding a same-named builder to a second class is a visible event.
+     */
+    private static final Set<String> AMBIGUOUS_NAMES = new TreeSet<>(List.of(
+            "withAllowedOrigins", "withHealth", "withLegalHolds", "withMetrics", "withNotifications",
+            "withTracer"));
+
+    @Test
+    void ambiguousBuilderNamesArePinned() throws IOException {
+        assertEquals(AMBIGUOUS_NAMES, namesDefinedOnMoreThanOneClass(),
+                "the set of builder names shared by more than one class has changed. Each such name is a place "
+                        + "where this test's name-based matching can report a builder as wired because a "
+                        + "DIFFERENT class's same-named builder is called. Adding one is allowed; leaving it "
+                        + "undeclared is how the blind spot grows unnoticed");
+    }
+
+    /**
      * The two kinds are held apart so the untuned list stays legible as a list of decisions not yet taken.
      * Fails if a declaration carries no reason.
      */
@@ -160,6 +182,22 @@ class CompositionSurfaceTest {
             }
         }
         return unwired;
+    }
+
+    /** {@code withX} names declared by two or more classes under repository-server. */
+    private static Set<String> namesDefinedOnMoreThanOneClass() throws IOException {
+        Map<String, Set<String>> byName = new LinkedHashMap<>();
+        for (Path java : sourcesUnder(repoRoot().resolve("repository-server/src/main/java"))) {
+            String cls = java.getFileName().toString().replace(".java", "");
+            Matcher def = DEFINITION.matcher(Files.readString(java, StandardCharsets.UTF_8));
+            while (def.find()) {
+                byName.computeIfAbsent(def.group(1), k -> new TreeSet<>()).add(cls);
+            }
+        }
+        return byName.entrySet().stream()
+                .filter(e -> e.getValue().size() > 1)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static List<Path> sourcesUnder(Path dir) throws IOException {

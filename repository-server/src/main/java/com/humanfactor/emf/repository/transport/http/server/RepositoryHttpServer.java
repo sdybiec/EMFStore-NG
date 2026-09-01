@@ -131,6 +131,7 @@ public final class RepositoryHttpServer {
     private NodeHealth health; // null ⇒ /healthz and /readyz disabled, no drain gating
     private AuditLog auditLog; // null ⇒ authentication outcomes (login success/failure/lockout) are not audited
     private SecurityEventShipper securityEvents; // null ⇒ no SIEM security-event shipping
+    private com.humanfactor.emf.repository.observability.PerformanceMetrics performanceMetrics; // null ⇒ §13.3 slice absent
     private Executor executor; // null ⇒ the JDK default (each exchange on the dispatcher thread)
     private ExecutorService ownedExecutor; // non-null ⇒ we created it and must shut it down on stop()
     private int gracefulStopSeconds; // seconds stop() waits for in-flight exchanges to finish
@@ -470,6 +471,21 @@ public final class RepositoryHttpServer {
     public RepositoryHttpServer withMetricsTracer(
             com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer) {
         this.metricsTracer = metricsTracer;
+        return this;
+    }
+
+    /**
+     * Exposes the spec §13.3 performance slice on {@code /metrics}: replay depth, optimistic-commit
+     * contention, sync-lock grant/reject/hold/stale-break, and the snapshot-cache hit ratio.
+     *
+     * <p>Wire the <em>same</em> {@link com.humanfactor.emf.repository.observability.PerformanceMetrics} into
+     * {@code RepositoryService.withMetrics} and {@code VersioningEngine.withMetrics} so the counters have a
+     * source. Attaching it here without those is an endpoint that renders zeroes forever — which is worse than
+     * absent, because a dashboard reading zero lock rejections cannot tell "no contention" from "not measured".
+     */
+    public RepositoryHttpServer withPerformanceMetrics(
+            com.humanfactor.emf.repository.observability.PerformanceMetrics performanceMetrics) {
+        this.performanceMetrics = performanceMetrics;
         return this;
     }
 
@@ -816,6 +832,9 @@ public final class RepositoryHttpServer {
         }
         if (metricsTracer != null) {
             metricsTracer.export(exporter); // PROD-08: operation latency histograms + error counters
+        }
+        if (performanceMetrics != null) {
+            performanceMetrics.export(exporter); // spec §13.3: replay depth, contention, locks, cache
         }
         if (loadShedder != null) {
             // PROD-14 autoscaling signals: in-flight, cap, saturation, and shed count.

@@ -27,14 +27,13 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire — the injections are replayable, and
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 35 rows that all still reproduce. The rows
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 40 rows that all still reproduce. The rows
 > below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
-> reading than its wording invites, a **Not yet true** note saying what is not. Three rows carry one
-> today: PROD-10's shred is real and durable, but escrow is not wired, there is no key rotation,
-> and the ACTIVE/SUSPENDED status map is node-local; PROD-08's `PerformanceMetrics` surface is built by no
-> production code; and PROD-06 lists seven settings that still have no config key. A `[x]` on this page means
-> the acceptance bullet is met; it does not license a broader claim than the bullet makes, and where the two
-> could be confused the row says so.
+> reading than its wording invites, a **Not yet true** note saying what is not. Two rows carry one today:
+> PROD-10's shred is real and durable, but escrow is not wired, there is no key rotation, and the
+> ACTIVE/SUSPENDED status map is node-local; and PROD-06 lists seven settings that still have no config key.
+> A `[x]` on this page means the acceptance bullet is met; it does not license a broader claim than the bullet
+> makes, and where the two could be confused the row says so.
 >
 > Wiring the eight did not finish the job. It left **four claims the rows made that were still not met** —
 > recorded here as residuals rather than quietly absorbed, because a finding that becomes an exemption is a
@@ -250,7 +249,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         thresholds — `docs/slos-and-alerting.md` (rejections excluded from the availability SLO);
   - [x] security events shipped to a SIEM — `SecurityEventShipper` forwards denied key-opens and auth failures
         as `AuditEvent`s through the existing `AuditSink`/`ShippingAuditLog` path; SIEM alerts on spikes.
-> **Not yet true:** `PerformanceMetrics` — the spec §13.3 surface carrying sync-lock grant/reject/hold, snapshot-cache hit rates and reuse distance — is **constructed by no production code**. Its `withMetrics` builders on `RepositoryService`, `VersioningEngine`, `LockManager` and `RepositoryHttpServer` are all uncalled, so those counters exist only in tests. Found while measuring PROD-06's follow-on and recorded here rather than absorbed there; the `/metrics` latency histograms and error counters (`MetricsTracer`) are wired and unaffected. `Node.cacheStats()` now exposes the cache half of it.
+> **Wiring (§13.3 slice)** — proven by [`PerformanceMetricsWiringTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/PerformanceMetricsWiringTest.java). `PerformanceMetrics` was **constructed by no production code**: every recording call site existed and was correct, each behind an `if (metrics != null)` guard nothing ever made true, so replay depth, optimistic-commit contention, sync-lock grant/reject/hold/stale-break and the cache hit ratio existed only in unit tests. Four wires now agree — the engine records replay depth, the service records commits and hands the same instance to its `LockManager`, the cache is attached as a stats source, and `RepositoryHttpServer.withPerformanceMetrics` exports it on `/metrics`. The tests assert on **values after driving the behaviour**, not on series being present: a scrape rendering `vellum_lock_acquires_rejected_total 0` is what a correctly-wired quiet server and a completely unwired one both produce.
 - **Depends on:** PROD-03 — done. **Refs:** `observability/{MetricsTracer,Histogram,PrometheusExporter}.java`,
   `admin/audit/SecurityEventShipper.java`, `transport/http/server/RepositoryHttpServer.withSecurityEvents`
   (the auth-failure call site), `crypto/AuditingTenantKeyring` (the key-usage source),
@@ -258,6 +257,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `crypto/{AuditingTenantKeyring,AuditingPayloadCipher,KeyUsageEvent,KeyUsageLog}.java` (the key-usage
   source, wired into the encrypting codec by `launch/ServerLauncher`),
   `it/launch/WiredProductionControlsTest.java`, `it/launch/CryptoShredTest.java`,
+  `observability/PerformanceMetrics.java` (+`RepositoryHttpServer.withPerformanceMetrics`),
+  `it/launch/PerformanceMetricsWiringTest.java`,
   `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
