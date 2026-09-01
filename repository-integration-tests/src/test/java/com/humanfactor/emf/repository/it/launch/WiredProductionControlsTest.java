@@ -178,6 +178,75 @@ class WiredProductionControlsTest {
                 config("jdbc:h2:mem:wired-noresilience", Map.of("VELLUM_DB_RESILIENCE", "false")), flaky));
     }
 
+    // ---- PROD-12: retry + circuit breaker on the keyring -------------------------------------------------
+
+    /**
+     * The other half of PROD-12's "DB <b>and keyring/HSM</b> calls", and the reason it needs its own test: the
+     * datasource guard does not cover it. {@code ResilientDataSource} retries {@code getConnection()} and stops
+     * there, deliberately, because replaying an arbitrary statement mid-transaction is not idempotent. The
+     * fault injected here is a <em>statement-level</em> failure on the salt query — the connection is handed
+     * over fine and the query is what fails, which is what a mid-flight failover looks like — so it lands in
+     * the gap the datasource guard leaves and only the keyring guard can close it.
+     *
+     * <p>The fault is armed after boot on purpose. Tenant provisioning reads the salt table through
+     * {@code keySalts.shredded}, which this guard does not sit in front of; injecting during boot would fail
+     * there and the test would go green or red for a reason that has nothing to do with what it claims.
+     */
+    @Test
+    void aTransientKeyringBlipIsRiddenOutRatherThanFailingTheWrite() throws Exception {
+        String url = "jdbc:h2:mem:wired-keyring-resilience;DB_CLOSE_DELAY=-1";
+        JdbcDataSource real = new JdbcDataSource();
+        real.setURL(url);
+        StatementFaultDataSource faults = new StatementFaultDataSource(real, "tenant_key_salts");
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, encrypted()), faults)) {
+            faults.arm(2); // exactly the two retries the guard has, so a third failure would still be fatal
+            assertNotNull(shareSeed(node),
+                    "a transient failure on the tenant-key-salt query failed the write: key acquisition is "
+                            + "not guarded, so a momentary blip in the salt store (or in an HSM behind the "
+                            + "same seam) surfaces as a failed share");
+            assertEquals(2, faults.injected(),
+                    "the fault injector fired " + faults.injected() + " times, not 2: the salt query is not "
+                            + "on the path this test thinks it is, so it proves nothing about the retry");
+        }
+    }
+
+    /** ...and with resilience off, the same blip is fatal — so the guard is what is doing the work above. */
+    @Test
+    void theKeyringGuardCanBeTurnedOff() throws Exception {
+        String url = "jdbc:h2:mem:wired-keyring-noresilience;DB_CLOSE_DELAY=-1";
+        JdbcDataSource real = new JdbcDataSource();
+        real.setURL(url);
+        StatementFaultDataSource faults = new StatementFaultDataSource(real, "tenant_key_salts");
+
+        var env = new java.util.LinkedHashMap<>(encrypted());
+        env.put("VELLUM_DB_RESILIENCE", "false");
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, env), faults)) {
+            faults.arm(1);
+            assertThrows(RuntimeException.class, () -> shareSeed(node),
+                    "the write survived a salt-store failure with resilience switched off, so the guard is "
+                            + "not what carried the test above");
+        }
+    }
+
+    /** The encryption-at-rest configuration a keyring needs to exist at all. */
+    private static Map<String, String> encrypted() {
+        return Map.of(
+                "VELLUM_KEYRING_MASTER", "test-master-secret-do-not-reuse",
+                "VELLUM_ENCRYPTION_AT_REST", "true",
+                "VELLUM_TENANTS", "acme",
+                "VELLUM_GOVERNANCE_PROJECT_TENANTS", "acmeDocs=acme");
+    }
+
+    /** Shares a project owned by {@code acme}, which is the first call to derive that tenant's key. */
+    private static VersionId shareSeed(ServerLauncher.Node node) {
+        RepositoryHttpClient c = repoClient(node);
+        c.login("admin", "secret");
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+        return c.share("acmeDocs", project, LOG);
+    }
+
     // ---- PROD-08: security events reach the audit trail --------------------------------------------------
 
     /**
@@ -485,6 +554,99 @@ class WiredProductionControlsTest {
         @Override
         public Logger getParentLogger() {
             return Logger.getLogger(FlakyDataSource.class.getName());
+        }
+
+        @Override
+        public <T> T unwrap(Class<T> iface) throws SQLException {
+            return delegate.unwrap(iface);
+        }
+
+        @Override
+        public boolean isWrapperFor(Class<?> iface) throws SQLException {
+            return delegate.isWrapperFor(iface);
+        }
+    }
+
+    /**
+     * Fails a <b>statement</b>, not a connection acquisition — the fault the datasource guard deliberately does
+     * not cover, and therefore the only kind that can tell whether the keyring is guarded. Connections are handed
+     * out normally and proxied; a {@code prepareStatement} whose SQL mentions {@code sqlContains} throws SQLSTATE
+     * {@code 08006} while the injector is armed, which is a driver saying "the link went away mid-query".
+     *
+     * <p>{@link #arm} rather than a fail-first count, because the interesting window opens after boot: the
+     * launcher reads the same table on an unguarded path while provisioning tenants, and a fault there would
+     * decide the test before the code under test ran.
+     */
+    private static final class StatementFaultDataSource implements DataSource {
+
+        private final DataSource delegate;
+        private final String sqlContains;
+        private final AtomicInteger remaining = new AtomicInteger();
+        private final AtomicInteger injected = new AtomicInteger();
+
+        StatementFaultDataSource(DataSource delegate, String sqlContains) {
+            this.delegate = delegate;
+            this.sqlContains = sqlContains;
+        }
+
+        /** Arms the injector to fail the next {@code count} matching statements. */
+        void arm(int count) {
+            remaining.set(count);
+            injected.set(0);
+        }
+
+        int injected() {
+            return injected.get();
+        }
+
+        @Override
+        public Connection getConnection() throws SQLException {
+            Connection real = delegate.getConnection();
+            return (Connection) java.lang.reflect.Proxy.newProxyInstance(
+                    Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
+                    (proxy, method, args) -> {
+                        if ("prepareStatement".equals(method.getName()) && args != null && args.length > 0
+                                && args[0] instanceof String sql && sql.contains(sqlContains)
+                                && remaining.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
+                            injected.incrementAndGet();
+                            throw new SQLException("injected statement failure", "08006");
+                        }
+                        try {
+                            return method.invoke(real, args);
+                        } catch (java.lang.reflect.InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+        }
+
+        @Override
+        public Connection getConnection(String username, String password) throws SQLException {
+            return delegate.getConnection(username, password);
+        }
+
+        @Override
+        public PrintWriter getLogWriter() throws SQLException {
+            return delegate.getLogWriter();
+        }
+
+        @Override
+        public void setLogWriter(PrintWriter out) throws SQLException {
+            delegate.setLogWriter(out);
+        }
+
+        @Override
+        public void setLoginTimeout(int seconds) throws SQLException {
+            delegate.setLoginTimeout(seconds);
+        }
+
+        @Override
+        public int getLoginTimeout() throws SQLException {
+            return delegate.getLoginTimeout();
+        }
+
+        @Override
+        public Logger getParentLogger() {
+            return Logger.getLogger(StatementFaultDataSource.class.getName());
         }
 
         @Override

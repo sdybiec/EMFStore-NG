@@ -337,6 +337,24 @@ control) and the key cannot be computed (the erasure) — and the end-to-end tes
 Removing the salt from the derivation left it passing. **"Unreadable because the store said no" is not the claim
 PROD-10 makes**, and separating the two needed a test at the level where they are separable.
 
+### 2.10 …or because it is constructed in the wrong order
+
+Building the keyring supplied the source PROD-08's key-usage signal had been missing, and the wire still emitted
+nothing. `AuditingTenantKeyring` was constructed from the raw keyring and the security-event shipper, correctly,
+two hundred lines *after* the encrypting codec that was supposed to use it — so the codec took the undecorated
+keyring, the decorator sat on a branch no `seal` or `open` entered, and `onKeyUsage` never fired.
+
+**Every check short of running the system agreed it was wired.** The class was referenced; the reference was in
+production code, not a test or a comment; the composition root read correctly top to bottom. The reachability
+guard was satisfied, and rightly so: it asks whether a control is *named* by the production tree, which this one
+was. So this is a third failure mode beside the two above — not "nothing calls it", not "nothing underneath it
+works", but **present, correct, and built too late to be used** — and it is the one that survives the most
+scrutiny, because everything about it looks right except the line number.
+
+Only a test that observes the control's *effect* finds it, which is the same instrument §3.3 already argues for
+and a sharper argument for it. A test asserting the launcher constructs an `AuditingTenantKeyring` would have
+passed throughout.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)

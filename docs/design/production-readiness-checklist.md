@@ -27,10 +27,20 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire. The rows below carry a **Wiring** note saying what is now true — **and, where
-> a claim is still not met, what is not.** Four such residuals are recorded: PROD-08's denied-key-open signal
-> and PROD-12's keyring half both need a keyring on a node that has one; PROD-09 archives to
-> `ArchiveSink.DISCARD`, so a prune deletes without cold storage; and PROD-02's migrator has not yet replaced
-> the per-store `CREATE TABLE IF NOT EXISTS`.
+> a claim is still not met, what is not.** Two residuals remain: PROD-09 archives to `ArchiveSink.DISCARD`, so
+> a prune deletes without cold storage, and PROD-02's migrator has not yet replaced the per-store
+> `CREATE TABLE IF NOT EXISTS`.
+>
+> Two of the original four are now closed, and the second one closed is worth recording because of *how* it
+> was dead. PROD-08's denied-key-open signal and PROD-12's keyring half both needed a keyring, which PROD-10's
+> work supplied — and PROD-08's wire was still emitting nothing afterwards. `AuditingTenantKeyring` was
+> constructed, correctly, from the raw keyring and the shipper; it was constructed two hundred lines *after*
+> the codec that would have used it, so the cipher path took the undecorated keyring and the decorator sat on
+> a branch no `seal` or `open` entered. Nothing short of running the system disagreed: the class was
+> referenced, the reference was in production code, the composition read correctly top to bottom, and the
+> reachability guard — which asks whether a control is *named* by the production tree — was satisfied. **A
+> control can be present, correct, and constructed in the wrong order.** That is a third failure mode beside
+> the two §2.9 of `testing-the-apparatus.md` already names, and only a test that observes the effect finds it.
 >
 > **Adding a row to this checklist now means adding a citation the build checks.** A control cited here and
 > reached by nothing fails `ProductionControlReachabilityTest` the day it is written.
@@ -187,7 +197,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `docs/tracing.md`.
 
 ### PROD-08 — Alerting / SLOs + security-event SIEM shipping — ✅ **DONE**
-> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SecurityEventShipper` is on the authentication path: a rejected login ships a `security.auth-failure` event alongside the ordinary audit record. **The key-usage half is still unreachable** — `onKeyUsage` has no source, because the launcher builds no keyring or cipher at all, so no `KeyUsageEvent` is ever produced by the shipped server.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SecurityEventShipper` is on the authentication path: a rejected login ships a `security.auth-failure` event alongside the ordinary audit record. The key-usage half is closed too: the encrypting codec is handed the *audited* keyring, so every seal and open writes a `KeyUsageEvent` and the shipper forwards the denials as `security.key-open-denied`, naming the tenant and the operation. That wire was dead twice — first for want of a keyring, then because `AuditingTenantKeyring` was constructed after the codec that would have used it, leaving a correct decorator on a path no cipher call took. `CryptoShredTest#aRefusedDecryptionIsShippedAsASecurityEvent` proves it, and its control pins that a *successful* read ships nothing — ship the successes and a SIEM rule on `security.key-open-denied` fires on ordinary traffic.
 - **Need:** ~~Grafana + alerts~~, and security events shipped to a SIEM. **Shipped** as the `observability`
   metrics layer (`MetricsTracer` + `Histogram`) + deploy artifacts + `admin/audit/SecurityEventShipper`.
 - **Acceptance:**
@@ -203,7 +213,10 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `admin/audit/SecurityEventShipper.java`, `transport/http/server/RepositoryHttpServer.withSecurityEvents`
   (the auth-failure call site), `crypto/AuditingTenantKeyring` (the key-usage source),
   `observability/MetricsTracerTest.java`, `admin/audit/SecurityEventShipperTest.java`,
-  `it/launch/WiredProductionControlsTest.java`, `deploy/observability/*`, `docs/slos-and-alerting.md`.
+  `crypto/{AuditingTenantKeyring,AuditingPayloadCipher,KeyUsageEvent,KeyUsageLog}.java` (the key-usage
+  source, wired into the encrypting codec by `launch/ServerLauncher`),
+  `it/launch/WiredProductionControlsTest.java`, `it/launch/CryptoShredTest.java`,
+  `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
 > **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is built by the launcher, run on demand as the `retention` and `orphan-gc` campaigns, and swept on a timer when `vellum.retention.interval` is set. **The cold-storage half is a stub**: the wired sink is `ArchiveSink.DISCARD`, so a prune deletes without archiving until a deployment supplies a durable sink — the option exists in the type, not in the configuration.
@@ -265,7 +278,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `docs/campaigns.md`.
 
 ### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning — ✅ **DONE**
-> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `Retry` and `CircuitBreaker` guard connection acquisition through `ResilientDataSource`, wrapped around the datasource before any `Jdbc*` store is built (`vellum.db.resilience`). Wiring them exposed a defect in the breaker itself: `call` held the object's monitor across the guarded action, which would have serialized every database acquisition in the server — correct for its single-threaded unit test, wrong for its only real use. **The keyring/HSM half is not wired**, for the same reason as PROD-08: no keyring is built.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `Retry` and `CircuitBreaker` guard connection acquisition through `ResilientDataSource`, wrapped around the datasource before any `Jdbc*` store is built (`vellum.db.resilience`). Wiring them exposed a defect in the breaker itself: `call` held the object's monitor across the guarded action, which would have serialized every database acquisition in the server — correct for its single-threaded unit test, wrong for its only real use. The keyring/HSM half is wired too, as `ResilientTenantKeyring` around key acquisition, on its own breaker so a failing HSM does not trip the database's. It closes a gap the datasource guard leaves by design: `ResilientDataSource` retries `getConnection()` and stops, because replaying a statement mid-transaction is not idempotent, while deriving a key is — so a statement-level failure on the salt query is ridden out only by this guard. Building it surfaced the property that decides whether it helps or harms: **a refusal is not a failure.** A `CipherException` — a crypto-shredded tenant — is the keyring answering no, and counting it toward the breaker would let one completed deletion, polled by clients that have not noticed, open the circuit for every other tenant on the node.
 - **Have → Need:** ~~throws / fail-closed~~ → transient-failure handling around DB and keyring/HSM.
   **Shipped** as the `resilience` package (`Retry`, `CircuitBreaker`, `ReloadableSslContext`).
 - **Acceptance:**
@@ -279,8 +292,9 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         `commit.criticalSection` latency, validate connections, tie pool health to the `db` readiness probe).
 - **Refs:** `resilience/{Retry,CircuitBreaker,CircuitOpenException,ReloadableSslContext}.java`,
   `server/persistence/ResilientDataSource.java` (the DB call site, ahead of every `Jdbc*` store),
-  `resilience/{RetryTest,CircuitBreakerTest}.java`, `transport/TlsRotationTest.java`,
-  `it/launch/WiredProductionControlsTest.java`, `docs/resilience.md`.
+  `server/crypto/ResilientTenantKeyring.java` (the keyring call site, around key acquisition),
+  `resilience/{RetryTest,CircuitBreakerTest}.java`, `server/crypto/ResilientTenantKeyringTest.java`,
+  `transport/TlsRotationTest.java`, `it/launch/WiredProductionControlsTest.java`, `docs/resilience.md`.
 
 ### PROD-13 — API docs (OpenAPI) + deploy artifacts — ✅ **DONE**
 - **Need:** ~~an OpenAPI spec + reproducible deploy artifacts~~. **Shipped** as `deploy/api/openapi.yaml`,

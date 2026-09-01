@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.crypto.DerivedTenantKeyring;
 import com.humanfactor.emf.repository.server.crypto.InMemoryTenantKeySalts;
 import com.humanfactor.emf.repository.server.crypto.JdbcTenantKeySalts;
+import com.humanfactor.emf.repository.server.crypto.ResilientTenantKeyring;
 import com.humanfactor.emf.repository.server.crypto.TenantKeySalts;
 import com.humanfactor.emf.repository.governance.WormAuditLog;
 import com.humanfactor.emf.repository.server.persistence.ResilientDataSource;
@@ -831,8 +832,18 @@ public final class ServerLauncher {
         // secret is configured; without one there is no keyring and no crypto-shred.
         TenantKeySalts keySalts = ds != null ? new JdbcTenantKeySalts(ds) : new InMemoryTenantKeySalts();
         String master = config.keyringMaster();
-        TenantKeyring keyring = master == null || master.isBlank() ? null
+        TenantKeyring derivedKeyring = master == null || master.isBlank() ? null
                 : new DerivedTenantKeyring(master.getBytes(StandardCharsets.UTF_8), keySalts);
+
+        // ...guarded by retry + a circuit breaker (PROD-12's keyring half, the counterpart to
+        // ResilientDataSource). Key acquisition is idempotent, so a reachability blip in the salt store or in
+        // whatever HSM sits behind this seam is ridden out rather than surfacing as a failed checkout; a
+        // sustained outage opens the breaker and fails fast on its own circuit, not the database's. Crypto
+        // stays fail-closed: a refused key -- a shredded tenant -- is never retried and, just as importantly,
+        // never counted as a dependency failure, or one deleted tenant's stale clients would open the breaker
+        // for every other tenant on the node.
+        TenantKeyring keyring = derivedKeyring == null || !ops.dbResilience() ? derivedKeyring
+                : new ResilientTenantKeyring(derivedKeyring);
 
         // Legal holds (PROD-16): one registry shared by the audit chain's retention floor and the retention
         // executor, so a hold placed by an operator stops both a WORM purge and a history prune.

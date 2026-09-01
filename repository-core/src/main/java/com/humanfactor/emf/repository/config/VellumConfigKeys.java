@@ -171,10 +171,13 @@ public final class VellumConfigKeys {
                             + "schema is exactly current, for deployments that migrate out of band), or off. Ignored "
                             + "without a datasource."),
             ConfigKey.optional(DB_RESILIENCE, "true",
-                    "Wrap the datasource's connection acquisition in bounded retry with exponential backoff plus a "
-                            + "circuit breaker (PROD-12), so a momentary database blip is ridden out and a sustained "
-                            + "outage fails fast instead of queueing every request onto a dead pool. Set false to "
-                            + "hand the raw pool to the stores."),
+                    "Wrap the datasource's connection acquisition, and the keyring's key acquisition, in bounded "
+                            + "retry with exponential backoff plus a circuit breaker (PROD-12), so a momentary blip "
+                            + "is ridden out and a sustained outage fails fast instead of queueing every request "
+                            + "onto a dead dependency. The two have separate breakers, so a failing keyring does not "
+                            + "trip the database's. Crypto stays fail-closed either way: a refused key is never "
+                            + "retried, and never counted as a failure. Set false to hand the raw pool to the "
+                            + "stores and the raw keyring to the cipher."),
             ConfigKey.optional(AUDIT_WORM_RETENTION, null,
                     "Retention floor for the tamper-evident WORM audit chain (PROD-16), e.g. 2555d. Set it and "
                             + "every audit event is additionally sealed into a hash chain that GET /admin/audit/"
