@@ -1,12 +1,52 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The Vellum database schema as an ordered list of {@link Migration}s (production-readiness PROD-02) — the
- * single source of truth run by {@link SchemaMigrator}, replacing the per-store {@code CREATE TABLE IF NOT
- * EXISTS}. V1 is the baseline (every table the {@code Jdbc*} stores use); later versions are <b>additive</b>
- * so a rolling upgrade stays zero-downtime — old nodes ignore new columns, new nodes populate them.
+ * <b>The Vellum database schema — every table, in one place</b> (production-readiness PROD-02).
+ *
+ * <p>Two things read this class, and they must never disagree:
+ *
+ * <ul>
+ *   <li>{@link SchemaMigrator} runs {@link #MIGRATIONS} as an ordered, tracked sequence, so a deployment can
+ *       migrate ahead of a rollout or out of band;</li>
+ *   <li>each {@code Jdbc*} store calls {@link #ensure} for the table it owns, so constructing a store against
+ *       a bare datasource still works — which the SDK's public API allows and a great many tests do.</li>
+ * </ul>
+ *
+ * <h2>What was wrong, and why it was invisible</h2>
+ * Both entry points existed before this. They just did not share a definition: fourteen stores each carried
+ * their own {@code CREATE TABLE IF NOT EXISTS}, and {@link #MIGRATIONS} described <b>eight fewer tables than
+ * the server writes to</b> — {@code acl}, {@code admin_events}, {@code audit_log}, {@code credentials},
+ * {@code jobs}, {@code login_throttle}, {@code presence_updates}, {@code project_snapshot_interval} — plus a
+ * {@code projects.content_type} column no migration ever added.
+ *
+ * <p>Nothing surfaced it, because on every ordinary boot the stores create their own tables and the migrator's
+ * incomplete definition is never the thing that has to be right. The one configuration where it <em>is</em>
+ * the thing that has to be right is exactly the one PROD-02 exists for: {@code vellum.db.migrate=verify}, for
+ * "deployments that migrate out of band". A schema built only from {@code MIGRATIONS} was missing a third of
+ * itself, and {@link SchemaMigrator#verify()} passed anyway — it compares a ledger version number and never
+ * looks at a table. So the check that was supposed to catch a wrong schema could not see the schema.
+ *
+ * <p>The fix is one definition with two callers, not a deletion. Deleting the stores' DDL would break every
+ * caller who constructs a store directly, so instead {@link #ensure} runs <em>these</em> statements and the
+ * per-store copies are gone. Two guards keep it that way: {@code SchemaSourceOfTruthTest} fails the build if a
+ * {@code CREATE TABLE} appears in any production file but this one, and
+ * {@code WiredProductionControlsTest#aMigratedSchemaNeedsNothingFurtherFromTheStores} boots a node against a
+ * migrator-built schema and fails if any store creates a table the migrator did not — naming it.
+ *
+ * <h2>Adding a table or column</h2>
+ * Add its statements to {@link #TABLE_DDL} (the current shape, CREATE first then additive ALTERs), add a new
+ * numbered {@link Migration} that applies them, and list the table in {@link #TABLES}. Never edit an applied
+ * migration: {@code V1} below is the historical baseline and its text is fixed, which is why {@code projects}
+ * reaches its present shape through {@code V3} and {@code V5} rather than by rewriting {@code V1}.
  */
 public final class VellumSchema {
 
@@ -22,11 +62,91 @@ public final class VellumSchema {
             "identity_quota", "tenant_quota", "project_quota", "branch_quota",
             "role_quota", "op_type_quota", "metamodel_type_quota");
 
-    /** Every table a fully-migrated schema contains. */
-    public static final List<String> TABLES = List.of(
+    /** The tables the V1 baseline created, in its order. Its statements are frozen; see the class javadoc. */
+    private static final List<String> V1_TABLES = List.of(
             "projects", "versions", "branches", "commit_latch", "locks", "commit_tokens", "sessions",
-            "windowed_quota", "identity_quota", "tenant_quota", "project_quota", "branch_quota",
-            "role_quota", "op_type_quota", "metamodel_type_quota", "tenant_key_salts");
+            "windowed_quota");
+
+    /** The tables V5 added, having been created only by their stores until then. */
+    private static final List<String> V5_TABLES = List.of(
+            "acl", "admin_events", "audit_log", "credentials", "jobs", "login_throttle",
+            "presence_updates", "project_snapshot_interval");
+
+    /**
+     * Every statement that brings one table to its <b>current</b> shape: the {@code CREATE} first, then any
+     * additive {@code ALTER}s. All idempotent, so running the list against an already-current table is a no-op
+     * and {@link #ensure} is safe to call on every store construction.
+     */
+    private static final Map<String, List<String>> TABLE_DDL = tableDdl();
+
+    private static Map<String, List<String>> tableDdl() {
+        Map<String, List<String>> ddl = new LinkedHashMap<>();
+        ddl.put("projects", List.of(
+                "CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY)",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR",   // ADR 0008
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR")); // ADR 0014
+        ddl.put("versions", List.of(
+                "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BLOB, "
+                        + "PRIMARY KEY (project, id))",
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT"));
+        ddl.put("branches", List.of(
+                "CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
+                        + "PRIMARY KEY (project, name))"));
+        ddl.put("commit_latch", List.of(
+                "CREATE TABLE IF NOT EXISTS commit_latch (project VARCHAR PRIMARY KEY)"));
+        ddl.put("locks", List.of(
+                "CREATE TABLE IF NOT EXISTS locks (project VARCHAR PRIMARY KEY, owner VARCHAR, "
+                        + "expires_at BIGINT, token_id BIGINT)"));
+        ddl.put("commit_tokens", List.of(
+                "CREATE TABLE IF NOT EXISTS commit_tokens (project VARCHAR, token VARCHAR, "
+                        + "version_data BLOB, PRIMARY KEY (project, token))"));
+        ddl.put("sessions", List.of(
+                "CREATE TABLE IF NOT EXISTS sessions (id VARCHAR PRIMARY KEY, username VARCHAR, "
+                        + "issued_at BIGINT, expires_at BIGINT)"));
+        ddl.put("windowed_quota", List.of(
+                "CREATE TABLE IF NOT EXISTS windowed_quota (subject VARCHAR PRIMARY KEY, window_start BIGINT, "
+                        + "committed_commits BIGINT, committed_ops BIGINT, reserved_commits BIGINT, "
+                        + "reserved_ops BIGINT)"));
+        for (String table : QUOTA_TABLES) {
+            ddl.put(table, List.of("CREATE TABLE IF NOT EXISTS " + table + " " + QUOTA_COLS));
+        }
+        ddl.put("tenant_key_salts", List.of(
+                "CREATE TABLE IF NOT EXISTS tenant_key_salts ("
+                        + "tenant VARCHAR PRIMARY KEY, salt BLOB, shredded_at BIGINT)"));
+        ddl.put("acl", List.of(
+                "CREATE TABLE IF NOT EXISTS acl (project_id VARCHAR, username VARCHAR, role VARCHAR, "
+                        + "PRIMARY KEY (project_id, username))"));
+        ddl.put("admin_events", List.of(
+                "CREATE TABLE IF NOT EXISTS admin_events (seq BIGINT AUTO_INCREMENT PRIMARY KEY, "
+                        + "kind VARCHAR, action VARCHAR, target VARCHAR, created_at BIGINT)"));
+        ddl.put("audit_log", List.of(
+                "CREATE TABLE IF NOT EXISTS audit_log (seq BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, "
+                        + "actor VARCHAR, ts BIGINT, action VARCHAR, target VARCHAR, detail VARCHAR, "
+                        + "trace_id VARCHAR)",
+                // For a trail created before the trace_id column existed; a no-op on a fresh table.
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS trace_id VARCHAR"));
+        ddl.put("credentials", List.of(
+                "CREATE TABLE IF NOT EXISTS credentials (username VARCHAR PRIMARY KEY, verifier VARCHAR, "
+                        + "enabled BOOLEAN)"));
+        ddl.put("jobs", List.of(
+                "CREATE TABLE IF NOT EXISTS jobs (id VARCHAR PRIMARY KEY, type VARCHAR, target VARCHAR, "
+                        + "status VARCHAR, total INT, completed INT, cancel_requested BOOLEAN, detail VARCHAR, "
+                        + "owner VARCHAR, lease_expiry BIGINT)"));
+        ddl.put("login_throttle", List.of(
+                "CREATE TABLE IF NOT EXISTS login_throttle (subject VARCHAR PRIMARY KEY, failures INT, "
+                        + "locked_until BIGINT)"));
+        ddl.put("presence_updates", List.of(
+                "CREATE TABLE IF NOT EXISTS presence_updates (seq BIGINT AUTO_INCREMENT PRIMARY KEY, "
+                        + "origin VARCHAR, project VARCHAR, kind VARCHAR, username VARCHAR, "
+                        + "structure_node VARCHAR, since_millis BIGINT, created_at BIGINT)"));
+        ddl.put("project_snapshot_interval", List.of(
+                "CREATE TABLE IF NOT EXISTS project_snapshot_interval "
+                        + "(project VARCHAR PRIMARY KEY, interval_n INT)"));
+        return Map.copyOf(ddl);
+    }
+
+    /** Every table a fully-migrated schema contains. */
+    public static final List<String> TABLES = List.copyOf(TABLE_DDL.keySet());
 
     public static final List<Migration> MIGRATIONS = List.of(
             baselineV1(),
@@ -41,29 +161,62 @@ public final class VellumSchema {
             // is enabled. `shredded_at` non-null is the crypto-shred tombstone -- the row survives the shred on
             // purpose, so a destroyed tenant can never be handed a fresh salt and quietly become readable again.
             Migration.sql(4, "add tenant_key_salts for derived, shreddable tenant data keys",
-                    "CREATE TABLE IF NOT EXISTS tenant_key_salts ("
-                            + "tenant VARCHAR PRIMARY KEY, salt BLOB, shredded_at BIGINT)"));
+                    TABLE_DDL.get("tenant_key_salts").toArray(new String[0])),
+            // V5: the eight tables the migrator never described, and the projects.content_type column no
+            // migration ever added (ADR 0014). Until now these existed only because each store created its own
+            // on construction, so a schema built by migration alone -- the vellum.db.migrate=verify path -- was
+            // missing them. Every statement is idempotent, so this applies cleanly to a database that already
+            // has them from a store, which is every existing deployment.
+            Migration.sql(5, "add the store-created tables the migrator never described",
+                    v5Statements()));
 
     private static Migration baselineV1() {
-        List<String> stmts = new java.util.ArrayList<>(List.of(
-                "CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY)",
-                "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BLOB, "
-                        + "PRIMARY KEY (project, id))",
-                "CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
-                        + "PRIMARY KEY (project, name))",
-                "CREATE TABLE IF NOT EXISTS commit_latch (project VARCHAR PRIMARY KEY)",
-                "CREATE TABLE IF NOT EXISTS locks (project VARCHAR PRIMARY KEY, owner VARCHAR, "
-                        + "expires_at BIGINT, token_id BIGINT)",
-                "CREATE TABLE IF NOT EXISTS commit_tokens (project VARCHAR, token VARCHAR, "
-                        + "version_data BLOB, PRIMARY KEY (project, token))",
-                "CREATE TABLE IF NOT EXISTS sessions (id VARCHAR PRIMARY KEY, username VARCHAR, "
-                        + "issued_at BIGINT, expires_at BIGINT)",
-                "CREATE TABLE IF NOT EXISTS windowed_quota (subject VARCHAR PRIMARY KEY, window_start BIGINT, "
-                        + "committed_commits BIGINT, committed_ops BIGINT, reserved_commits BIGINT, "
-                        + "reserved_ops BIGINT)"));
+        List<String> stmts = new ArrayList<>();
+        for (String table : V1_TABLES) {
+            stmts.add(TABLE_DDL.get(table).get(0)); // the CREATE only; later columns arrive by later versions
+        }
         for (String table : QUOTA_TABLES) {
-            stmts.add("CREATE TABLE IF NOT EXISTS " + table + " " + QUOTA_COLS);
+            stmts.add(TABLE_DDL.get(table).get(0));
         }
         return Migration.sql(1, "baseline schema", stmts.toArray(new String[0]));
+    }
+
+    private static String[] v5Statements() {
+        List<String> stmts = new ArrayList<>();
+        for (String table : V5_TABLES) {
+            stmts.addAll(TABLE_DDL.get(table));
+        }
+        stmts.add("ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR");
+        return stmts.toArray(new String[0]);
+    }
+
+    /**
+     * Creates {@code tables} if they are absent, bringing each to its current shape — the entry point a
+     * {@code Jdbc*} store calls for the table it owns, so a store constructed against a bare datasource works
+     * without a migration having been run. Idempotent, and it issues the <em>same</em> statements
+     * {@link #MIGRATIONS} does, which is the whole point: a store and the migrator cannot describe a table
+     * differently because there is only one description.
+     *
+     * @throws IllegalArgumentException for a table this schema does not define — a store naming a table the
+     *         migrator has never heard of is the defect this class exists to prevent, so it fails loudly
+     *         rather than falling back to creating something undocumented.
+     */
+    public static void ensure(DataSource dataSource, String... tables) {
+        List<String> statements = new ArrayList<>();
+        for (String table : tables) {
+            List<String> ddl = TABLE_DDL.get(table);
+            if (ddl == null) {
+                throw new IllegalArgumentException("no schema definition for table '" + table
+                        + "'; add it to VellumSchema.TABLE_DDL and a numbered migration");
+            }
+            statements.addAll(ddl);
+        }
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            for (String sql : statements) {
+                s.execute(sql);
+            }
+        } catch (SQLException e) {
+            throw new SchemaMigrationException("creating " + String.join(", ", tables) + " failed", e);
+        }
     }
 }

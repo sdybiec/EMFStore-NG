@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.security.server;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionStore;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -24,8 +25,7 @@ public final class JdbcSessionStore implements SessionStore {
 
     public JdbcSessionStore(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS sessions (id VARCHAR PRIMARY KEY, username VARCHAR, "
-                + "issued_at BIGINT, expires_at BIGINT)");
+        VellumSchema.ensure(dataSource, "sessions");
     }
 
     @Override
@@ -95,15 +95,6 @@ public final class JdbcSessionStore implements SessionStore {
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc session deleteByUser failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc session store DDL failed", e);
         }
     }
 }

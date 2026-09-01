@@ -11,6 +11,8 @@ import com.humanfactor.emf.repository.launch.ServerLauncher;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.server.persistence.SchemaMigrator;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
@@ -127,6 +129,91 @@ class WiredProductionControlsTest {
             }
         }
         return versions;
+    }
+
+    /**
+     * <b>A schema built by the migrator alone is complete.</b> Migrate an empty database, record every table,
+     * then boot a node and exercise it — and no table may appear that the migrator did not create.
+     *
+     * <p>This is the check PROD-02's "single source of truth" always meant and never had. Until it was written,
+     * {@code VellumSchema.MIGRATIONS} described eight fewer tables than the server writes to — {@code acl},
+     * {@code admin_events}, {@code audit_log}, {@code credentials}, {@code jobs}, {@code login_throttle},
+     * {@code presence_updates}, {@code project_snapshot_interval} — plus a {@code projects.content_type} column
+     * no migration added. It never showed, because each store creates its own tables on construction, so the
+     * migrator's incompleteness was invisible on every ordinary boot. It is <em>not</em> invisible on the path
+     * the row exists for: {@code vellum.db.migrate=verify}, for deployments that migrate out of band, where
+     * {@code SchemaMigrator.verify()} passes by comparing a ledger version number without looking at one table.
+     *
+     * <p>The assertion is a set difference rather than a count, so a failure names the table that is missing
+     * from the migrations instead of saying a number changed.
+     */
+    @Test
+    void aMigratedSchemaNeedsNothingFurtherFromTheStores() throws Exception {
+        String url = "jdbc:h2:mem:wired-schema-complete;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL(url);
+
+        assertTrue(new SchemaMigrator(ds).migrate() > 0, "the migrator applied nothing to an empty database");
+        java.util.Set<String> afterMigration = tableNames(ds);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of(
+                "VELLUM_DB_MIGRATE", "verify",
+                "VELLUM_RETENTION_KEEP_VERSIONS", "1")), ds)) {
+            seedProject(node, "schema-project");
+            SessionId sid = operator(node);
+            node.admin().startCampaign(sid, "retention");       // jobs
+            node.admin().recentAudit(sid, 10);                  // audit_log
+            var client = repoClient(node);
+            client.login("admin", "secret");                    // sessions, login_throttle
+            assertThrows(RuntimeException.class, () -> client.login("admin", "nope"));
+        }
+
+        java.util.Set<String> afterUse = new java.util.TreeSet<>(tableNames(ds));
+        afterUse.removeAll(afterMigration);
+        assertEquals(java.util.Set.of(), afterUse,
+                "these tables were created by a store after the schema had been migrated, so a deployment that "
+                        + "migrates out of band gets a schema missing them and vellum.db.migrate=verify passes "
+                        + "anyway. Add them to VellumSchema and a numbered migration");
+    }
+
+    /**
+     * The migrations create every table {@code VellumSchema.TABLES} names. Separate from the test above so the
+     * two fail for their own reasons: this one says the migration set is internally complete, that one says
+     * nothing outside it creates a table. A table declared but never migrated fails here, on its own message.
+     */
+    @Test
+    void everyDeclaredTableIsCreatedByAMigration() throws Exception {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:wired-schema-declared;DB_CLOSE_DELAY=-1");
+        new SchemaMigrator(ds).migrate();
+
+        java.util.Set<String> created = tableNames(ds);
+        assertEquals(java.util.Set.of(), VellumSchema.TABLES.stream()
+                        .filter(t -> !created.contains(t))
+                        .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new)),
+                "VellumSchema.TABLES names tables its own migrations do not create, so a deployment that "
+                        + "migrates out of band never gets them");
+    }
+
+    /** An unknown table fails loudly rather than creating something no migration describes. */
+    @Test
+    void ensureRefusesATableTheSchemaDoesNotDefine() {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:wired-schema-unknown;DB_CLOSE_DELAY=-1");
+        assertThrows(IllegalArgumentException.class, () -> VellumSchema.ensure(ds, "not_a_vellum_table"),
+                "a store could create a table the migrator has never heard of, which is the whole defect");
+    }
+
+    private static java.util.Set<String> tableNames(DataSource ds) throws SQLException {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        try (Connection c = ds.getConnection();
+             var rs = c.getMetaData().getTables(null, null, "%", new String[]{"TABLE"})) {
+            while (rs.next()) {
+                names.add(rs.getString("TABLE_NAME").toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        names.remove("schema_migrations"); // the migrator's own ledger, created before any migration runs
+        return names;
     }
 
     // ---- PROD-12: retry + circuit breaker on the datasource ----------------------------------------------

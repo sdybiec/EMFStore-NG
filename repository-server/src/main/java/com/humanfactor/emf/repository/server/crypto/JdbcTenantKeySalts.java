@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.crypto;
 
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import javax.sql.DataSource;
 import java.security.SecureRandom;
 import java.sql.Connection;
@@ -32,8 +33,7 @@ public final class JdbcTenantKeySalts implements TenantKeySalts {
     public JdbcTenantKeySalts(DataSource dataSource) {
         this.dataSource = dataSource;
         // Idempotent, matching every other Jdbc* store; SchemaMigrator's V4 owns the canonical definition.
-        exec("CREATE TABLE IF NOT EXISTS tenant_key_salts ("
-                + "tenant VARCHAR PRIMARY KEY, salt BLOB, shredded_at BIGINT)");
+        VellumSchema.ensure(dataSource, "tenant_key_salts");
     }
 
     /** What the store holds for a tenant: a live salt, a shred tombstone, or nothing. */
@@ -123,14 +123,6 @@ public final class JdbcTenantKeySalts implements TenantKeySalts {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("reading the tenant key salt failed for " + tenant, e);
-        }
-    }
-
-    private void exec(String sql) {
-        try (Connection c = dataSource.getConnection(); var st = c.createStatement()) {
-            st.execute(sql);
-        } catch (SQLException e) {
-            throw new IllegalStateException("tenant key salt store DDL failed", e);
         }
     }
 }

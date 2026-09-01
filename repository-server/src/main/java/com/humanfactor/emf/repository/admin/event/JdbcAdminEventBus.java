@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.admin.event;
 
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -53,8 +54,7 @@ public final class JdbcAdminEventBus implements AdminEventBus, AutoCloseable {
         this.dataSource = dataSource;
         this.retentionMillis = retentionMillis;
         this.clock = clock;
-        exec("CREATE TABLE IF NOT EXISTS admin_events (seq BIGINT AUTO_INCREMENT PRIMARY KEY, "
-                + "kind VARCHAR, action VARCHAR, target VARCHAR, created_at BIGINT)");
+        VellumSchema.ensure(dataSource, "admin_events");
         this.lastSeq.set(currentMaxSeq()); // tail only NEW events, never replay history on start
         AtomicInteger n = new AtomicInteger();
         this.poller = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -135,15 +135,6 @@ public final class JdbcAdminEventBus implements AdminEventBus, AutoCloseable {
             return rs.next() ? rs.getLong(1) : 0;
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc admin-event init failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc admin-event store DDL failed", e);
         }
     }
 

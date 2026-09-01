@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.commit;
 
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -26,7 +27,7 @@ public final class JdbcCommitCoordinator implements CommitCoordinator {
 
     public JdbcCommitCoordinator(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS commit_latch (project VARCHAR PRIMARY KEY)");
+        VellumSchema.ensure(dataSource, "commit_latch");
     }
 
     @Override
@@ -83,15 +84,6 @@ public final class JdbcCommitCoordinator implements CommitCoordinator {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("commit latch check failed for " + projectId, e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc commit coordinator DDL failed", e);
         }
     }
 }

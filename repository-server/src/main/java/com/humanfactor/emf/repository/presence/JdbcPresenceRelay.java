@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.presence;
 
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -57,9 +58,7 @@ public final class JdbcPresenceRelay implements PresenceRelay, AutoCloseable {
         this.dataSource = dataSource;
         this.retentionMillis = retentionMillis;
         this.clock = clock;
-        exec("CREATE TABLE IF NOT EXISTS presence_updates (seq BIGINT AUTO_INCREMENT PRIMARY KEY, "
-                + "origin VARCHAR, project VARCHAR, kind VARCHAR, username VARCHAR, structure_node VARCHAR, "
-                + "since_millis BIGINT, created_at BIGINT)");
+        VellumSchema.ensure(dataSource, "presence_updates");
         this.lastSeq.set(currentMaxSeq()); // tail only NEW updates, never replay history on start
         AtomicInteger n = new AtomicInteger();
         this.poller = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -155,15 +154,6 @@ public final class JdbcPresenceRelay implements PresenceRelay, AutoCloseable {
             return rs.next() ? rs.getLong(1) : 0;
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc presence init failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc presence store DDL failed", e);
         }
     }
 

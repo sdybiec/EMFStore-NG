@@ -27,11 +27,10 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire. The rows below carry a **Wiring** note saying what is now true — **and, where
-> a claim is still not met, what is not.** One residual remains: PROD-02's migrator has not yet replaced
-> the per-store `CREATE TABLE IF NOT EXISTS`.
+> a claim is still not met, what is not.** No residual remains: all four are closed, and the last two
+> are recorded below because of what closing them found.
 >
-> Three of the original four are now closed, and two of them are worth recording. The first because of
-> *how* it was dead. PROD-08's denied-key-open signal and PROD-12's keyring half both needed a keyring, which PROD-10's
+> The first because of *how* it was dead. PROD-08's denied-key-open signal and PROD-12's keyring half both needed a keyring, which PROD-10's
 > work supplied — and PROD-08's wire was still emitting nothing afterwards. `AuditingTenantKeyring` was
 > constructed, correctly, from the raw keyring and the shipper; it was constructed two hundred lines *after*
 > the codec that would have used it, so the cipher path took the undecorated keyring and the decorator sat on
@@ -50,6 +49,14 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > archive is ciphertext exactly when the store was. **A row can be broken by a change that is entirely inside
 > another row.** Neither row's tests would have caught it; the test that does
 > (`FileArchiveSinkTest#aShreddedTenantsArchiveCannotBeRestored`) had to be written across the seam.
+>
+> The third because the check that was supposed to catch it could not see it. PROD-02's migration set
+> described eight fewer tables than the server writes to, plus a column no migration added. That is
+> invisible on every ordinary boot, because each store creates its own tables; it matters only on the one
+> path the row exists to support — `vellum.db.migrate=verify`, for deployments that migrate out of band —
+> and there `SchemaMigrator.verify()` passed anyway, because **it compares a ledger version number and
+> never looks at a table**. A guard that reads a claim's bookkeeping rather than the thing claimed will
+> report health right up until the moment it is the only thing standing between you and the defect.
 >
 > **Adding a row to this checklist now means adding a citation the build checks.** A control cited here and
 > reached by nothing fails `ProductionControlReachabilityTest` the day it is written.
@@ -101,20 +108,26 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `server/JdbcPersistenceProviderTest.reencodeMigratesLegacyBlobsToTheBinaryFormat`.
 
 ### PROD-02 — Versioned DB schema migrations — ✅ **DONE**
-> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SchemaMigrator` now runs at boot on the fleet path (`ServerLauncher.migrateSchema`, `vellum.db.migrate` = migrate | verify | off), so `schema_migrations` records the version this database is at. It had never run anywhere: the fourteen `Jdbc*` stores each issued their own `CREATE TABLE IF NOT EXISTS` and nothing called `migrate()`. Those per-store statements remain, idempotent, behind the ledger; **the migrator does not yet replace them**, so this row's original wording still overstates what is true.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `SchemaMigrator` now runs at boot on the fleet path (`ServerLauncher.migrateSchema`, `vellum.db.migrate` = migrate | verify | off), so `schema_migrations` records the version this database is at. It had never run anywhere: the fourteen `Jdbc*` stores each issued their own `CREATE TABLE IF NOT EXISTS` and nothing called `migrate()`. Those per-store statements are gone: every store now calls `VellumSchema.ensure` for the table it owns, so the migrator and a directly-constructed store issue the *same* statements and cannot drift. Closing that also exposed what the split had been hiding — `MIGRATIONS` described **eight fewer tables than the server writes to** (`acl`, `admin_events`, `audit_log`, `credentials`, `jobs`, `login_throttle`, `presence_updates`, `project_snapshot_interval`) plus a `projects.content_type` column no migration added. V5 adds them.
 - **Have → Need:** ~~`CREATE TABLE IF NOT EXISTS` in every `Jdbc*` store~~ → ordered, tracked, versioned
   migrations. **Shipped** as `server/persistence/SchemaMigrator` + `server/persistence/VellumSchema`.
 - **Acceptance:**
-  - [x] a `schema_migrations` ledger + ordered migrations — V1 baseline covers all 15 tables
-        (`projects`/`versions`/`branches`, `commit_latch`, `locks`, `commit_tokens`, `sessions`, and every
-        `*_quota`), V2 is an additive example;
+  - [x] a `schema_migrations` ledger + ordered migrations — V1 baseline covers the 15 tables it was
+        written for (`projects`/`versions`/`branches`, `commit_latch`, `locks`, `commit_tokens`,
+        `sessions`, and every `*_quota`), V2/V3 are additive columns, V4 adds `tenant_key_salts`, and
+        V5 adds the eight tables only their stores had been creating. **Every table is now created by a
+        migration**, held by `WiredProductionControlsTest#everyDeclaredTableIsCreatedByAMigration` and
+        `#aMigratedSchemaNeedsNothingFurtherFromTheStores`;
   - [x] `migrate()` idempotent; `verify()` fails fast on an unmigrated schema; a **newer** schema is refused
         (older node vs newer store); tested against a populated DB;
-  - [x] documented zero-downtime additive path — `docs/schema-migrations.md` (V2 = nullable `versions.seq`).
+  - [x] documented zero-downtime additive path — `docs/schema-migrations.md` (V2 = nullable `versions.seq`);
+  - [x] one source of truth — every `CREATE TABLE` in the production tree lives in `VellumSchema`,
+        enforced by `SchemaSourceOfTruthTest`, and a store asking `ensure` for an undeclared table is
+        refused rather than quietly creating something no migration describes.
 - **Refs:** `server/persistence/{SchemaMigrator,Migration,VellumSchema,SchemaMigrationException}.java`,
   `launch/ServerLauncher.migrateSchema` (boot wiring, `vellum.db.migrate`),
-  `server/SchemaMigratorTest.java`, `it/launch/WiredProductionControlsTest.java`, `docs/schema-migrations.md`.
-- **Follow-on (not blocking):** have the `Jdbc*` stores rely on the migrator instead of self-creating tables.
+  `server/SchemaMigratorTest.java`, `it/launch/WiredProductionControlsTest.java`,
+  `it/docs/SchemaSourceOfTruthTest.java`, `docs/schema-migrations.md`.
 
 ### PROD-03 — Structured logging + correlation ids — ✅ **DONE**
 - **Have → Need:** ~~*no logging framework*~~ → slf4j + JSON logs, a correlation id threaded gateway → commit

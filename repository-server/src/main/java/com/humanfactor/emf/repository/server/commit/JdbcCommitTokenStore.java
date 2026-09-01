@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server.commit;
 
 import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.protocol.CommitToken;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import com.humanfactor.emf.repository.version.Version;
 
 import javax.sql.DataSource;
@@ -26,8 +27,7 @@ public final class JdbcCommitTokenStore implements CommitTokenStore {
 
     public JdbcCommitTokenStore(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS commit_tokens (project VARCHAR, token VARCHAR, "
-                + "version_data BLOB, PRIMARY KEY (project, token))");
+        VellumSchema.ensure(dataSource, "commit_tokens");
     }
 
     @Override
@@ -76,15 +76,6 @@ public final class JdbcCommitTokenStore implements CommitTokenStore {
             return (Version) in.readObject();
         } catch (Exception e) {
             throw new PersistenceException("deserialize commit-token version", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc commit-token store DDL failed", e);
         }
     }
 }

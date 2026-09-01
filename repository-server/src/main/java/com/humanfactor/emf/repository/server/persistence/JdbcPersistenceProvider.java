@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -59,14 +60,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     private void init() {
-        exec("CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY, metamodel VARCHAR)");
-        exec("ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR"); // ADR 0008; for a pre-existing db
-        exec("ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR"); // ADR 0014; additive column
-
-        exec("CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BLOB, "
-                + "PRIMARY KEY (project, id))");
-        exec("CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
-                + "PRIMARY KEY (project, name))");
+        VellumSchema.ensure(dataSource, "projects", "versions", "branches");
     }
 
     @Override
@@ -401,15 +395,6 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
             }
         } catch (SQLException e) {
             throw fail("query", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw fail("ddl", e);
         }
     }
 

@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.security.server;
 
 import com.humanfactor.emf.repository.security.LoginBackoff;
 import com.humanfactor.emf.repository.security.LoginThrottle;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -40,8 +41,7 @@ public final class JdbcLoginThrottle implements LoginThrottle {
         this.baseLockoutMillis = baseLockoutMillis;
         this.maxLockoutMillis = Math.max(baseLockoutMillis, maxLockoutMillis);
         this.clockMillis = clockMillis;
-        exec("CREATE TABLE IF NOT EXISTS login_throttle (subject VARCHAR PRIMARY KEY, failures INT, "
-                + "locked_until BIGINT)");
+        VellumSchema.ensure(dataSource, "login_throttle");
     }
 
     @Override
@@ -106,15 +106,6 @@ public final class JdbcLoginThrottle implements LoginThrottle {
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc login throttle recordSuccess failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc login throttle DDL failed", e);
         }
     }
 }

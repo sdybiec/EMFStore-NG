@@ -28,9 +28,36 @@ vellum.db.migrate = off        # the deployment manages the schema entirely
 
 The key exists because this page previously described the boot sequence as a code sample and **nothing in the
 shipped server ran it**: the `Jdbc*` stores each issued their own `CREATE TABLE IF NOT EXISTS`, `migrate()` had
-no caller anywhere, and the `schema_migrations` ledger was never written. Those per-store statements are still
-there and still idempotent; what changed is that the ledger now records the schema version, so the
-newer-than-this-build refusal above can actually fire.
+no caller anywhere, and the `schema_migrations` ledger was never written.
+
+## One definition, two callers
+
+Every `CREATE TABLE` in the production tree lives in `VellumSchema`. Two things run those statements:
+`SchemaMigrator` applies them as ordered, tracked migrations, and each `Jdbc*` store calls
+`VellumSchema.ensure(dataSource, "<its table>")` on construction, so building a store against a bare
+datasource still works — which the public API allows and a great many tests do. They cannot describe a table
+differently, because there is only one description. `ensure` **refuses** a table the schema does not declare,
+rather than creating something no migration describes.
+
+Deleting the stores' DDL outright would have been the tidier-sounding change and a breaking one; this is the
+same guarantee without the break. Two tests hold it: `SchemaSourceOfTruthTest` fails the build if a
+`CREATE TABLE` appears in any production file but `VellumSchema`, and
+`WiredProductionControlsTest#aMigratedSchemaNeedsNothingFurtherFromTheStores` migrates an empty database,
+boots a node against it, and names any table a store creates that the migrator did not.
+
+### What the split was hiding
+
+Until the definitions were joined, `MIGRATIONS` described **eight fewer tables than the server writes to** —
+`acl`, `admin_events`, `audit_log`, `credentials`, `jobs`, `login_throttle`, `presence_updates`,
+`project_snapshot_interval` — plus a `projects.content_type` column no migration ever added. On an ordinary
+boot that is invisible, because each store creates its own tables and the migrator's incompleteness is never
+the thing that has to be right.
+
+It is not invisible on `vellum.db.migrate=verify`, the one configuration this whole mechanism exists for. A
+schema built out of band from `MIGRATIONS` alone was missing a third of itself — and `verify()` passed, because
+it compares the ledger's version number and never looks at a table. The check that was supposed to catch a
+wrong schema could not see the schema. `V5` adds the missing tables and the missing column, and the two tests
+above are what make the completeness a property of the build rather than of this paragraph.
 
 ## Zero-downtime additive changes
 

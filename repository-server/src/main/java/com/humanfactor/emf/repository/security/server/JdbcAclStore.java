@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.security.server;
 import com.humanfactor.emf.repository.security.AclStore;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.InMemoryAclStore;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -28,8 +29,7 @@ public final class JdbcAclStore implements AclStore {
 
     public JdbcAclStore(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS acl (project_id VARCHAR, username VARCHAR, role VARCHAR, "
-                + "PRIMARY KEY (project_id, username))");
+        VellumSchema.ensure(dataSource, "acl");
     }
 
     @Override
@@ -108,15 +108,6 @@ public final class JdbcAclStore implements AclStore {
             ps.setString(1, projectId);
             ps.setString(2, username);
             ps.executeUpdate();
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc acl store DDL failed", e);
         }
     }
 }

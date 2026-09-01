@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.security.server;
 
 import com.humanfactor.emf.repository.security.CredentialStore;
 import com.humanfactor.emf.repository.security.StoredCredential;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -25,8 +26,7 @@ public final class JdbcCredentialStore implements CredentialStore {
 
     public JdbcCredentialStore(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS credentials (username VARCHAR PRIMARY KEY, verifier VARCHAR, "
-                + "enabled BOOLEAN)");
+        VellumSchema.ensure(dataSource, "credentials");
     }
 
     @Override
@@ -100,14 +100,5 @@ public final class JdbcCredentialStore implements CredentialStore {
             throw new IllegalStateException("jdbc credential list failed", e);
         }
         return out;
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc credential store DDL failed", e);
-        }
     }
 }

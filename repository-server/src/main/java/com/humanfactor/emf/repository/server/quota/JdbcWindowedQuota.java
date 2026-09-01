@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server.quota;
 
 import com.humanfactor.emf.repository.api.quota.WindowedQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -68,8 +69,7 @@ public final class JdbcWindowedQuota implements CommitQuota {
         this.maxOperations = maxOperations;
         this.windowMillis = windowMillis;
         this.clock = clock;
-        exec("CREATE TABLE IF NOT EXISTS windowed_quota (subject VARCHAR PRIMARY KEY, window_start BIGINT, "
-                + "committed_commits BIGINT, committed_ops BIGINT, reserved_commits BIGINT, reserved_ops BIGINT)");
+        VellumSchema.ensure(dataSource, "windowed_quota");
     }
 
     public static JdbcWindowedQuota ofMaxOperationsPerWindow(DataSource ds, long maxOperations, long windowMillis) {
@@ -272,15 +272,6 @@ public final class JdbcWindowedQuota implements CommitQuota {
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc windowed quota settlement failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc windowed quota DDL failed", e);
         }
     }
 }

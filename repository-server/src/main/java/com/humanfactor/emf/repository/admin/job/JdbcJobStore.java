@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.admin.job;
 
 import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.api.admin.JobStatus;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -26,9 +27,7 @@ public final class JdbcJobStore implements JobStore {
 
     public JdbcJobStore(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS jobs (id VARCHAR PRIMARY KEY, type VARCHAR, target VARCHAR, "
-                + "status VARCHAR, total INT, completed INT, cancel_requested BOOLEAN, detail VARCHAR, "
-                + "owner VARCHAR, lease_expiry BIGINT)");
+        VellumSchema.ensure(dataSource, "jobs");
     }
 
     @Override
@@ -173,14 +172,5 @@ public final class JdbcJobStore implements JobStore {
                 JobStatus.valueOf(rs.getString("status")), rs.getInt("total"), rs.getInt("completed"),
                 rs.getBoolean("cancel_requested"), rs.getString("detail"), rs.getString("owner"),
                 rs.getLong("lease_expiry"));
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc job store DDL failed", e);
-        }
     }
 }

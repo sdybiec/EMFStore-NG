@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.server.snapshot;
 
 import com.humanfactor.emf.repository.server.persistence.PersistenceException;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -38,7 +39,7 @@ public final class JdbcSnapshotPolicy implements ConfigurableSnapshotPolicy {
         this.defaultInterval = Math.max(1, defaultInterval);
         this.cacheTtlMillis = Math.max(0, cacheTtlMillis);
         this.clock = clock;
-        exec("CREATE TABLE IF NOT EXISTS project_snapshot_interval (project VARCHAR PRIMARY KEY, interval_n INT)");
+        VellumSchema.ensure(dataSource, "project_snapshot_interval");
     }
 
     @Override
@@ -112,15 +113,6 @@ public final class JdbcSnapshotPolicy implements ConfigurableSnapshotPolicy {
             }
         } catch (SQLException e) {
             throw new PersistenceException("jdbc snapshot-interval read failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new PersistenceException("jdbc snapshot-policy DDL failed", e);
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.server.lock;
 
 import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -28,8 +29,7 @@ public final class JdbcLockStore implements LockStore {
 
     public JdbcLockStore(DataSource dataSource) {
         this.dataSource = dataSource;
-        exec("CREATE TABLE IF NOT EXISTS locks (project VARCHAR PRIMARY KEY, owner VARCHAR, "
-                + "expires_at BIGINT, token_id BIGINT)");
+        VellumSchema.ensure(dataSource, "locks");
     }
 
     @Override
@@ -136,15 +136,6 @@ public final class JdbcLockStore implements LockStore {
             ps.setLong(3, tokenId);
             ps.setString(4, projectId);
             ps.executeUpdate();
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc lock store DDL failed", e);
         }
     }
 }

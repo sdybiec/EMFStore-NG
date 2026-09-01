@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.server.quota;
 
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -45,8 +46,7 @@ final class JdbcKeyedQuota implements CommitQuota {
         this.table = table;
         this.subjectNoun = subjectNoun;
         this.onExceeded = onExceeded;
-        exec("CREATE TABLE IF NOT EXISTS " + table + " (subject VARCHAR PRIMARY KEY, "
-                + "committed_commits BIGINT, committed_ops BIGINT, reserved_commits BIGINT, reserved_ops BIGINT)");
+        VellumSchema.ensure(dataSource, table);
     }
 
     /**
@@ -241,15 +241,6 @@ final class JdbcKeyedQuota implements CommitQuota {
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc quota settlement failed", e);
-        }
-    }
-
-    private void exec(String ddl) {
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(ddl)) {
-            ps.execute();
-        } catch (SQLException e) {
-            throw new IllegalStateException("jdbc quota DDL failed", e);
         }
     }
 }
