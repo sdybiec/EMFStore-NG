@@ -6,10 +6,34 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
 > risks and are deep-dived in the assessment note. **All 18 production-readiness items (P0 + P1 + P2) are
-> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed, and **all 57
-> acceptance criteria beneath them are `[x]`**. The last outstanding one was the reproducible/container build
-> under PROD-18, which the audit sweep had downgraded to `[~]` because `deploy/Dockerfile` could not build the
-> reactor and the jars were not timestamp-normalised; both are fixed and guarded.
+> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed, and all 57
+> acceptance criteria beneath them are `[x]`.
+
+> ### ⚠️ What "done" was found to mean, and what it means now
+>
+> A reachability audit asked a question this checklist had never been asked: **for each row marked done, does
+> the shipped server actually reach the classes the row cites as evidence?** For eight of them it did not.
+> `SchemaMigrator` had never run against a live database; `SecurityEventShipper.onAuthFailure` had no caller;
+> `RetentionExecutor` was never constructed, so nothing was ever pruned; `CampaignRunner` never ran a campaign;
+> `Retry` and `CircuitBreaker` guarded no call; `WormAuditLog` was never the audit log; `AdminCli` had no
+> `main`; and `TenantLifecycle` — with it, PROD-10's whole crypto-shred story — was unreachable.
+>
+> Every acceptance box was legitimately `[x]`: each control existed and each had a passing unit test. **A unit
+> test constructs its own subject, so it is green whether or not the shipped system installs the control** —
+> the passing test and the unreachable component are the same observation. That is the gap this checklist could
+> not see, and it is now held by
+> [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java),
+> which fails the build if a row cites a class no other production file reaches.
+>
+> All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
+> falsified by deleting its wire. The rows below carry a **Wiring** note saying what is now true — **and, where
+> a claim is still not met, what is not.** Four such residuals are recorded: PROD-08's denied-key-open signal
+> and PROD-12's keyring half both need a keyring on a node that has one; PROD-09 archives to
+> `ArchiveSink.DISCARD`, so a prune deletes without cold storage; and PROD-02's migrator has not yet replaced
+> the per-store `CREATE TABLE IF NOT EXISTS`.
+>
+> **Adding a row to this checklist now means adding a citation the build checks.** A control cited here and
+> reached by nothing fails `ProductionControlReachabilityTest` the day it is written.
 
 **Filed as GitHub issues** [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) (the id maps directly:
 `PROD-NN` = issue `#NN`). Track status on the issues; this table is the index.
@@ -69,7 +93,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         (older node vs newer store); tested against a populated DB;
   - [x] documented zero-downtime additive path — `docs/schema-migrations.md` (V2 = nullable `versions.seq`).
 - **Refs:** `server/persistence/{SchemaMigrator,Migration,VellumSchema,SchemaMigrationException}.java`,
-  `server/SchemaMigratorTest.java`, `docs/schema-migrations.md`.
+  `launch/ServerLauncher.migrateSchema` (boot wiring, `vellum.db.migrate`),
+  `server/SchemaMigratorTest.java`, `it/launch/WiredProductionControlsTest.java`, `docs/schema-migrations.md`.
 - **Follow-on (not blocking):** have the `Jdbc*` stores rely on the migrator instead of self-creating tables.
 
 ### PROD-03 — Structured logging + correlation ids — ✅ **DONE**
@@ -175,8 +200,10 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] security events shipped to a SIEM — `SecurityEventShipper` forwards denied key-opens and auth failures
         as `AuditEvent`s through the existing `AuditSink`/`ShippingAuditLog` path; SIEM alerts on spikes.
 - **Depends on:** PROD-03 — done. **Refs:** `observability/{MetricsTracer,Histogram,PrometheusExporter}.java`,
-  `admin/audit/SecurityEventShipper.java`, `observability/MetricsTracerTest.java`, `admin/audit/SecurityEventShipperTest.java`,
-  `deploy/observability/*`, `docs/slos-and-alerting.md`.
+  `admin/audit/SecurityEventShipper.java`, `transport/http/server/RepositoryHttpServer.withSecurityEvents`
+  (the auth-failure call site), `crypto/AuditingTenantKeyring` (the key-usage source),
+  `observability/MetricsTracerTest.java`, `admin/audit/SecurityEventShipperTest.java`,
+  `it/launch/WiredProductionControlsTest.java`, `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
 > **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is built by the launcher, run on demand as the `retention` and `orphan-gc` campaigns, and swept on a timer when `vellum.retention.interval` is set. **The cold-storage half is a stub**: the wired sink is `ArchiveSink.DISCARD`, so a prune deletes without archiving until a deployment supplies a durable sink — the option exists in the type, not in the configuration.
@@ -193,7 +220,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         `InMemoryArchiveSink` reference), every removal an `AuditEvent`.
 - **Depends on:** PROD-02 — done. **Refs:** `admin/{RetentionExecutor,ArchiveSink,InMemoryArchiveSink}.java`,
   `server/persistence/PersistenceProvider.remove` (InMemory + Jdbc), `server/codec/IntegrityVerifier` (snapshot-aware root),
-  `admin/RetentionExecutorTest.java`, `docs/retention.md`.
+  `launch/ServerLauncher` (the `retention`/`orphan-gc` campaigns + the `vellum.retention.interval` sweep),
+  `admin/RetentionExecutorTest.java`, `it/launch/WiredProductionControlsTest.java`, `docs/retention.md`.
 
 ### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred) — ✅ **DONE**
 > **Wiring** — proven by [`CryptoShredTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/CryptoShredTest.java) and [`DerivedTenantKeyringTest`](../../repository-server/src/test/java/com/humanfactor/emf/repository/server/crypto/DerivedTenantKeyringTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `TenantLifecycle` is on `AdminControlApi`, `requireWritable` is on the secured service's one write gate, and delete is a real crypto-shred. **Three things had to be built before the shred could mean anything**, because the row was ticked while none of them existed: nothing constructed a keyring; every keyring in the tree held its keys in a map, so a shred lasted until the next restart and a restart erased every tenant anyway; and nothing sealed a single byte with a tenant key, so destroying one erased nothing. `DerivedTenantKeyring` derives each key from `vellum.keyring.master` and a per-tenant salt in `tenant_key_salts` — durable across restarts, and **underivable by the holder of the master secret once the salt is destroyed**, which is the difference between erasure and bookkeeping. Enable the sealing with `vellum.encryption.at-rest`.
@@ -210,7 +238,13 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] documented caveat: unencrypted/shared-key data has no crypto-shred path — `docs/tenant-lifecycle.md`.
 - **Depends on:** PROD-05, PROD-11 — both done. **Refs:** `admin/{TenantLifecycle,TenantStatus,TenantNotWritableException}.java`,
   `crypto/{TenantKeyring.shred,InMemoryTenantKeyring.shred,AuditingTenantKeyring.shred,EscrowVault.destroy,InMemoryEscrowVault.destroy}`,
-  `admin/TenantLifecycleTest.java`, `docs/tenant-lifecycle.md`.
+  `server/crypto/{DerivedTenantKeyring,TenantKeySalts,JdbcTenantKeySalts,InMemoryTenantKeySalts,ShreddedTenantException}.java`
+  (the durable, shreddable keyring the crypto-shred claim needs),
+  `server/SecuredRepositoryService.withTenantLifecycle` (the `requireWritable` write gate),
+  `server/codec/EncryptingVersionCodec` (wired by `vellum.encryption.at-rest`, so there is ciphertext to strand),
+  `server/persistence/VellumSchema` V4 (`tenant_key_salts`),
+  `admin/TenantLifecycleTest.java`, `server/crypto/DerivedTenantKeyringTest.java`,
+  `it/launch/CryptoShredTest.java`, `docs/tenant-lifecycle.md`.
 
 ### PROD-11 — Admin job orchestration (campaigns) — ✅ **DONE**
 > **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `CampaignRunner` executes: `AdminControlApi.startCampaign` creates the job and puts the work-list through the runner's lease/checkpoint/retry/cancel/audit machinery. Two campaign types are registered (`retention`, `orphan-gc`). Before this the API could list and cancel jobs that nothing created and nothing ran.
@@ -226,7 +260,9 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] operator-visible status + cancel — `JobStore.list`/`find` and `requestCancel` (observed at the next
         item boundary).
 - **Refs:** `admin/{Job,JobStatus,JobStore,InMemoryJobStore,JdbcJobStore,CampaignRunner}.java`,
-  `admin/{CampaignRunnerTest,JdbcJobStoreTest}.java`, `docs/campaigns.md`.
+  `admin/AdminControlApi.startCampaign` (+`withCampaigns`), `admin/AdminCli` (`campaigns`, `campaign-run`),
+  `admin/{CampaignRunnerTest,JdbcJobStoreTest}.java`, `it/launch/WiredProductionControlsTest.java`,
+  `docs/campaigns.md`.
 
 ### PROD-12 — Resilience: retry/backoff/breakers, TLS/cert lifecycle, pool tuning — ✅ **DONE**
 > **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `Retry` and `CircuitBreaker` guard connection acquisition through `ResilientDataSource`, wrapped around the datasource before any `Jdbc*` store is built (`vellum.db.resilience`). Wiring them exposed a defect in the breaker itself: `call` held the object's monitor across the guarded action, which would have serialized every database acquisition in the server — correct for its single-threaded unit test, wrong for its only real use. **The keyring/HSM half is not wired**, for the same reason as PROD-08: no keyring is built.
@@ -242,7 +278,9 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] connection-pool sizing/health documented and tuned — `docs/resilience.md` (size from
         `commit.criticalSection` latency, validate connections, tie pool health to the `db` readiness probe).
 - **Refs:** `resilience/{Retry,CircuitBreaker,CircuitOpenException,ReloadableSslContext}.java`,
-  `resilience/{RetryTest,CircuitBreakerTest}.java`, `transport/TlsRotationTest.java`, `docs/resilience.md`.
+  `server/persistence/ResilientDataSource.java` (the DB call site, ahead of every `Jdbc*` store),
+  `resilience/{RetryTest,CircuitBreakerTest}.java`, `transport/TlsRotationTest.java`,
+  `it/launch/WiredProductionControlsTest.java`, `docs/resilience.md`.
 
 ### PROD-13 — API docs (OpenAPI) + deploy artifacts — ✅ **DONE**
 - **Need:** ~~an OpenAPI spec + reproducible deploy artifacts~~. **Shipped** as `deploy/api/openapi.yaml`,
@@ -322,7 +360,9 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `governance/{WormAuditLogTest,GovernanceControlsTest}.java`, `server/SecuredRepositoryService.guard`
   (+`withResidency`), `server/SecuredResidencyEnforcementTest.java`, `launch/ServerLauncher` (config wiring),
   `admin/retention/RetentionExecutor.withLegalHolds`, `admin/tenant/TenantLifecycle` (shared registry),
-  `docs/governance.md`.
+  `admin/audit/ShippingAuditLog` (the chain is composed over the durable log, not substituted for it),
+  `admin/AdminControlApi.verifyAuditIntegrity` (+`auditChainLength`), `admin/AdminCli` (`audit-verify`),
+  `it/launch/WiredProductionControlsTest.java`, `docs/governance.md`.
 
 ### PROD-17 — Supply chain: SBOM, artifact signing, dependency/vuln scan — ✅ **DONE**
 - **Shipped** as the `supply-chain` CI workflow + a CI-only SBOM Maven profile + `docs/supply-chain.md`.
@@ -350,4 +390,6 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   - [x] a thin control UI last — documented as a thin client over `AdminControlApi` (presentation only, same
         auth + audit).
 - **Depends on:** PROD-11, PROD-13 — both done. **Refs:** `admin/{AdminControlApi,AdminCli}.java`,
-  `admin/{AdminControlApiTest,AdminCliTest}.java`, `docs/admin-control.md`.
+  `admin/AdminCli.run` (the stdin/stdout loop), `launch/ServerLauncher.ADMIN_CONSOLE_THREAD`
+  (started by `vellum.admin.console`), `admin/{AdminControlApiTest,AdminCliTest}.java`,
+  `it/launch/WiredProductionControlsTest.java`, `docs/admin-control.md`.
