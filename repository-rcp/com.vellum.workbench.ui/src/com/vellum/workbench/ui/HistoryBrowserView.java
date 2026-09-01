@@ -385,7 +385,21 @@ public final class HistoryBrowserView extends ViewPart {
         applyRows();
     }
 
-    /** Whether an element scope is currently active (drives the clear action's visibility). */
+    /**
+     * Whether an element scope is currently active.
+     *
+     * <p><b>Nothing calls this.</b> It read "drives the clear action's visibility", which was not true: the
+     * {@code clearElementScope} handler carries no {@code enabledWhen} or {@code visibleWhen} in {@code plugin.xml}
+     * (unlike, say, {@code commit}), and its menu contribution carries none either — so <em>Show All Versions</em> is
+     * offered whether or not a scope is set, and picking it when none is set runs {@link #clearScope()} as the no-op
+     * its handler documents. Harmless, and still a claim about behaviour with no call site behind it; a sweep for
+     * public methods nothing calls is what surfaced it.
+     *
+     * <p>Left as a predicate rather than wired, deliberately: hiding the action and greying it out are different
+     * choices with different feels, this plugin uses {@code enabledWhen} elsewhere while the sentence above said
+     * <em>visibility</em>, and the on-screen result of either is not exercised by any headless build here. The
+     * predicate is correct and ready for whichever a person picks.
+     */
     public boolean isElementScoped() {
         return elementScope != null;
     }

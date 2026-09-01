@@ -9,8 +9,15 @@ import org.eclipse.ui.preferences.ScopedPreferenceStore;
  * The Vellum Workbench's persisted preferences (drill-down {@code vellum-rcp-preferences.md}). A single instance-scoped
  * ({@link InstanceScope}, i.e. per-workspace) store keyed on this bundle, so values survive restarts; defaults live in
  * {@link org.eclipse.core.runtime.preferences.DefaultScope} (seeded by {@link VellumPreferenceInitializer}) so
- * <em>Restore&nbsp;Defaults</em> works and every read falls back cleanly. The typed {@code getX()} accessors are the
- * single way the rest of the workbench reads a setting — no code reads the store by raw key.
+ * <em>Restore&nbsp;Defaults</em> works and every read falls back cleanly. The typed {@code getX()}/{@code setX()}
+ * accessors are the single way the rest of the workbench reads or writes a setting: no code outside this class and
+ * {@link VellumPreferenceInitializer} (which must seed defaults through the store itself) pairs {@link #store()} with
+ * a key constant. {@code VellumPreferencesRawKeyAccessTest} enforces that.
+ *
+ * <p>It is a test rather than a sentence because the sentence was here, as a claim, while six raw-key reads were live.
+ * Two of them were the only readers of their setting, which left {@link #isRealtimeEnabled()} and {@link #getAdmission()}
+ * with no callers at all — and that is how the drift surfaced: a sweep for public methods nothing calls. An orphaned
+ * accessor is what a bypassed one looks like from outside.
  *
  * <p>Never stored here: secrets. The default {@link #SERVER_USER username} is a convenience, but a password is only
  * ever kept (when the user opts in via {@link #REMEMBER_PASSWORD}) in the platform's encrypted secure storage, never in
@@ -104,7 +111,7 @@ public final class VellumPreferences {
         STORE.removePropertyChangeListener(listener);
     }
 
-    // ---- typed accessors: the only way callers read settings ----
+    // ---- typed accessors: the only way callers read or write settings ----
 
     public static String getHost() { return STORE.getString(SERVER_HOST); }
 
@@ -113,6 +120,17 @@ public final class VellumPreferences {
     public static boolean isTls() { return STORE.getBoolean(SERVER_TLS); }
 
     public static String getUser() { return STORE.getString(SERVER_USER); }
+
+    /**
+     * Persists the connection a successful Connect used, so the next one prefills it. Never the password — that goes
+     * to the platform's encrypted secure storage, and only when {@link #REMEMBER_PASSWORD} is on.
+     */
+    public static void setConnection(String host, int port, boolean tls, String user) {
+        STORE.setValue(SERVER_HOST, host == null ? "" : host);
+        STORE.setValue(SERVER_PORT, port);
+        STORE.setValue(SERVER_TLS, tls);
+        STORE.setValue(SERVER_USER, user == null ? "" : user);
+    }
 
     public static int getConnectTimeoutMs() { return STORE.getInt(CONNECT_TIMEOUT_MS); }
 
@@ -124,6 +142,9 @@ public final class VellumPreferences {
     public static String getPlaintextPolicy() { return STORE.getString(CONNECT_PLAINTEXT_POLICY); }
 
     public static boolean isRealtimeEnabled() { return STORE.getBoolean(REALTIME_ENABLED); }
+
+    /** Persists the realtime toggle, so the choice survives a restart (reconciled at {@code postStartup}). */
+    public static void setRealtimeEnabled(boolean enabled) { STORE.setValue(REALTIME_ENABLED, enabled); }
 
     public static String getAdmission() { return STORE.getString(REALTIME_ADMISSION); }
 

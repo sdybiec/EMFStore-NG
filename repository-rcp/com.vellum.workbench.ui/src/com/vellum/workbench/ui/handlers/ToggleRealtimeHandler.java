@@ -18,7 +18,7 @@ public final class ToggleRealtimeHandler extends AbstractHandler {
     public Object execute(ExecutionEvent event) throws ExecutionException {
         boolean enabled = !HandlerUtil.toggleCommandState(event.getCommand()); // toggleCommandState returns the old value
         AutoUpdateService.get().setEnabled(enabled);
-        VellumPreferences.store().setValue(VellumPreferences.REALTIME_ENABLED, enabled);
+        VellumPreferences.setRealtimeEnabled(enabled);
         return null;
     }
 }

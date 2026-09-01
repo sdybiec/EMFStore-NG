@@ -5213,14 +5213,65 @@ classifier was wrong in a way visible only in its detailed output and invisible 
 criterion 1's proxy and the falsification harness's swallowed build failure. The summary line is where a broken
 instrument looks most convincing.
 
-**Triage of the 27.** Most are legitimate, and saying so precisely is the point:
+**Triage of the 27.** Most are legitimate, and saying so precisely is the point. The categories below are the result
+of asking one question of each candidate — *does anything claim a behaviour that depends on this running?* — and
+answering it from the tree rather than from the method's shape. Each row was checked; the "why it is fine" column is
+the evidence, not a reassurance:
 
-| Category | Count | Examples |
-| --- | --- | --- |
-| Framework or interop dispatch — called, but never from Java source | 3 | `PresenceEndpoint.onMessage` (`@OnWebSocketMessage`), `JsRepositoryEndpoint.sequenceAsInt` (`@JsOverlay`), `EXTLibraryEditor.getAdapterFactory` (`@generated`) |
-| Fluent configuration deliberately offered to embedders | 3 | `LocalServer.withPort`, `RepositoryService.withTagStore` / `withValidator` |
-| Accessors on value, preference and diagnostic types | ~18 | `Snapshot.stateOwned`, `EditSessionHost.maxSessions`, `RecordingTracer.spans`, the `VellumEngineProto` demos |
-| **A control the documentation said was running** | **1** | `ResidencyRegistry.requireServable` |
+| Category | Count | Why it is fine | Examples |
+| --- | --- | --- | --- |
+| Framework or interop dispatch | 3 | the annotation is the call site | `PresenceEndpoint.onMessage` (`@OnWebSocketMessage`), `JsRepositoryEndpoint.sequenceAsInt` (`@JsOverlay`), `EXTLibraryEditor.getAdapterFactory` (`@generated`) |
+| Fluent configuration offered to embedders | 3 | the control it configures is on by default — `RepositoryService.validator` is initialised to `new CommitValidator()` and runs at the commit path's §14.1 line, so nobody calling `withValidator` leaves nothing disabled | `LocalServer.withPort`, `RepositoryService.withTagStore` / `withValidator` |
+| Redundant accessors — the same fact is reachable another way | ~17 | the live path uses the other route: tests assert through `InMemoryArchiveSink.contains`, not `archivedFor`; `EditSessionHost` enforces its cap off the field, not `maxSessions()`; EMF dispatches on `VellumModelUri.SCHEME`, not `isVellumUri`; the collision suggestion travels in the exception's own message, not `suggestedName()`; `CommitVerifier.verify` returns the `CommitTrust` that `isTrusted` wraps | `Snapshot.stateOwned`, `RecordingTracer.spans`, `TenantLifecycle.underLegalHold`, the `VellumEngineProto` demos |
+| **A destructive verb with neither caller nor test** | **1** | — | `VellumEmfEditingSession.revertToBase` |
+| **A stated invariant that had stopped holding** | **2** | — | `VellumPreferences.isRealtimeEnabled` / `getAdmission` |
+| **A claim about behaviour with no call site** | **1** | — | `HistoryBrowserView.isElementScoped` |
+| **A control the documentation said was running** | **1** | — | `ResidencyRegistry` (surfaced via `regionOf`) |
+
+Four findings in twenty-seven, and they are four different defects, not four instances of one. The three new ones are
+below; the residency one follows.
+
+#### The orphaned accessor as the visible corner of a broken rule
+
+`VellumPreferences` is the workbench's preference layer, and its class javadoc stated a rule: *"The typed `getX()`
+accessors are the single way the rest of the workbench reads a setting — no code reads the store by raw key."* Six
+raw-key reads were live, across three files.
+
+What makes this worth recording is **how partial the scan's view of it was**. It surfaced two candidates —
+`isRealtimeEnabled` and `getAdmission` — because those two settings had exactly one reader each, and that reader went
+around the accessor, leaving it with *zero* callers. The other four raw-key reads, all in `ConnectDialog`, were
+invisible: `getHost()` and its siblings still had callers elsewhere, so nothing looked dead. **A dead-code sweep sees a
+bypassed accessor only where the bypass is total.** Following the invariant the two orphans belonged to is what found
+the rest — which is the general move, and cheap: *a dead public method is often the visible corner of a rule that has
+stopped holding, so read the rule, not just the method.*
+
+The fix routes all six reads (and the five raw-key writes, which needed two new typed setters) through the accessors,
+and replaces the sentence with `VellumPreferencesRawKeyAccessTest`. That guard lives in `repository-integration-tests`,
+not in the RCP bundle, for a reason worth stating: `repository-rcp` is Tycho and builds only under the `tycho` profile
+against a pinned target platform, so a guard placed there would not run in the ordinary reactor — **the same failure
+mode as having no guard.** It reads the bundle's sources as text, the way the doc guards beside it read Markdown.
+Falsified by restoring one raw-key read: *`[WorkbenchBootstrap.java: .getBoolean(VellumPreferences.REALTIME_ENABLED)]`*.
+
+#### A javadoc that described wiring nobody had done
+
+`HistoryBrowserView.isElementScoped()` carried *"drives the clear action's visibility"*. It drives nothing: the
+`clearElementScope` handler has no `enabledWhen` and no `visibleWhen` in `plugin.xml` — unlike `commit`, two entries
+below it, which has one — and its menu contribution has none either. *Show All Versions* is offered whether or not a
+scope is set, and choosing it when none is set runs the no-op its handler already documents.
+
+Harmless, and still exactly the residency shape at smaller scale: a predicate that exists, is correct, and is wired to
+nothing, described in the present tense. **The claim was corrected rather than the wiring added**, deliberately: hiding
+an action and greying it out are different choices with different feels, this plugin uses `enabledWhen` elsewhere while
+the sentence said *visibility*, and neither outcome is exercised by any headless build here — so this one is a person's
+call, and the javadoc now says so instead of implying it is already made.
+
+#### A destructive verb nothing had ever run
+
+`VellumEmfEditingSession.revertToBase()` throws away every pending local edit. It had **no caller and no test** —
+its siblings `undo` and `redo` are both exercised in the same smoke test. It is offered SDK surface, which is a reason
+it needs a test, not a reason it can go without one: **no production caller means nothing else will notice if it stops
+working.** Now covered, and falsified by swapping `space.revert()` for `space.canonizePending()` — a plausible slip
+rather than a deletion, and the assertion catches it: *expected `[]` but was `[Attr(book, title: null→second)]`.*
 
 **The finding.** `ResidencyRegistry` is referenced by exactly one file in the entire tree —
 `GovernanceControlsTest` — and by no production code at all. Meanwhile `docs/governance.md` read

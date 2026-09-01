@@ -38,11 +38,10 @@ public final class ConnectDialog extends TitleAreaDialog {
 
     public ConnectDialog(Shell parentShell) {
         super(parentShell);
-        var prefs = VellumPreferences.store();
-        host = prefs.getString(VellumPreferences.SERVER_HOST);
-        port = prefs.getInt(VellumPreferences.SERVER_PORT);
-        tls = prefs.getBoolean(VellumPreferences.SERVER_TLS);
-        user = prefs.getString(VellumPreferences.SERVER_USER);
+        host = VellumPreferences.getHost();
+        port = VellumPreferences.getPort();
+        tls = VellumPreferences.isTls();
+        user = VellumPreferences.getUser();
         if (VellumPreferences.isRememberPassword()) {
             String remembered = EquinoxSecureCredentialStore.get().loadPassword(host, port, user);
             if (remembered != null) {
@@ -132,11 +131,7 @@ public final class ConnectDialog extends TitleAreaDialog {
         password = passwordText.getText();
 
         // Remember the server (not the password) so the next Connect prefills it.
-        var prefs = VellumPreferences.store();
-        prefs.setValue(VellumPreferences.SERVER_HOST, host);
-        prefs.setValue(VellumPreferences.SERVER_PORT, port);
-        prefs.setValue(VellumPreferences.SERVER_TLS, tls);
-        prefs.setValue(VellumPreferences.SERVER_USER, user);
+        VellumPreferences.setConnection(host, port, tls, user);
 
         super.okPressed();
     }

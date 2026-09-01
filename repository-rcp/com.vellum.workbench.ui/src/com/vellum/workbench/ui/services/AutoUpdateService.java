@@ -158,7 +158,7 @@ public final class AutoUpdateService {
      * immediately, the historical behaviour.
      */
     private static UpdateAdmission admissionFromPreferences() {
-        String mode = VellumPreferences.store().getString(VellumPreferences.REALTIME_ADMISSION);
+        String mode = VellumPreferences.getAdmission();
         return "defer".equals(mode) ? new DeferWhileDirtyGuard() : UpdateAdmission.applyImmediately();
     }
 

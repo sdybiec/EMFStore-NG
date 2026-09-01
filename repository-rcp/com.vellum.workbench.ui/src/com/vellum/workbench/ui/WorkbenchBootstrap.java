@@ -89,7 +89,7 @@ public final class WorkbenchBootstrap {
             WorkbenchSession.setWorkspaceView(model);
         }
         if (enabled.contains(Capability.AUTO_UPDATE)) {
-            boolean realtime = VellumPreferences.store().getBoolean(VellumPreferences.REALTIME_ENABLED);
+            boolean realtime = VellumPreferences.isRealtimeEnabled();
             AutoUpdateService.get().setEnabled(realtime);
             AutoUpdateService.get().start();
             syncRealtimeToggleState(realtime);

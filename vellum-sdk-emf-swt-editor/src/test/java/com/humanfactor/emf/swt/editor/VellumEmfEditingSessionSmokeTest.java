@@ -155,6 +155,27 @@ class VellumEmfEditingSessionSmokeTest {
         return lib;
     }
 
+    /**
+     * {@code revertToBase} discards every pending edit, and is the one destructive verb on this class.
+     *
+     * <p>Written because a sweep for public methods with no call site found it had neither a caller nor a test — an
+     * SDK verb that throws away a user's uncommitted work, and nothing anywhere had ever run it. Its two siblings
+     * ({@code undo}, {@code redo}) are exercised above. The gap is the point: <b>a capability offered to embedders is
+     * still shipped code</b>, and "no production caller" is a reason it needs a test, not a reason it can go without
+     * one — nothing else will notice if it stops working.
+     */
+    @Test
+    void revertToBaseDiscardsEveryPendingEdit() {
+        session.commandStack().execute(SetCommand.create(session.editingDomain(), book(), title, "first"));
+        session.commandStack().execute(SetCommand.create(session.editingDomain(), book(), title, "second"));
+        assertFalse(space.pendingOperations().isEmpty(), "the two edits should be pending before the revert");
+
+        session.revertToBase();
+
+        assertEquals(List.of(), space.pendingOperations(), "revertToBase must leave nothing pending");
+        assertFalse(space.hasPendingOperations(), "and the project must no longer report itself dirty");
+    }
+
     /** A HistoryGateway that returns a fixed change set for {@code changesBetween}; the rest is unused here. */
     private record FakeHistory(List<AbstractOperation> changes) implements HistoryGateway {
         @Override
