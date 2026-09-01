@@ -27,12 +27,11 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire. The rows below carry a **Wiring** note saying what is now true — **and, where
-> a claim is still not met, what is not.** Two residuals remain: PROD-09 archives to `ArchiveSink.DISCARD`, so
-> a prune deletes without cold storage, and PROD-02's migrator has not yet replaced the per-store
-> `CREATE TABLE IF NOT EXISTS`.
+> a claim is still not met, what is not.** One residual remains: PROD-02's migrator has not yet replaced
+> the per-store `CREATE TABLE IF NOT EXISTS`.
 >
-> Two of the original four are now closed, and the second one closed is worth recording because of *how* it
-> was dead. PROD-08's denied-key-open signal and PROD-12's keyring half both needed a keyring, which PROD-10's
+> Three of the original four are now closed, and two of them are worth recording. The first because of
+> *how* it was dead. PROD-08's denied-key-open signal and PROD-12's keyring half both needed a keyring, which PROD-10's
 > work supplied — and PROD-08's wire was still emitting nothing afterwards. `AuditingTenantKeyring` was
 > constructed, correctly, from the raw keyring and the shipper; it was constructed two hundred lines *after*
 > the codec that would have used it, so the cipher path took the undecorated keyring and the decorator sat on
@@ -41,6 +40,16 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > reachability guard — which asks whether a control is *named* by the production tree — was satisfied. **A
 > control can be present, correct, and constructed in the wrong order.** That is a third failure mode beside
 > the two §2.9 of `testing-the-apparatus.md` already names, and only a test that observes the effect finds it.
+>
+> The second because of what closing it nearly broke. PROD-09's cold-storage sink had to be written, and the
+> obvious sink — one that writes each pruned version in a plain, self-contained form so the archive is
+> readable without the server — would have made **PROD-10's erasure claim false**: every pruned version
+> becomes a plaintext copy of the tenant's history sitting outside the reach of the crypto-shred. Both rows
+> would still have read as done, and the thing making one of them false would have been a reasonable-looking
+> decision in the other's component. `FileArchiveSink` therefore writes through the store's own codec, so the
+> archive is ciphertext exactly when the store was. **A row can be broken by a change that is entirely inside
+> another row.** Neither row's tests would have caught it; the test that does
+> (`FileArchiveSinkTest#aShreddedTenantsArchiveCannotBeRestored`) had to be written across the seam.
 >
 > **Adding a row to this checklist now means adding a citation the build checks.** A control cited here and
 > reached by nothing fails `ProductionControlReachabilityTest` the day it is written.
@@ -219,7 +228,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `deploy/observability/*`, `docs/slos-and-alerting.md`.
 
 ### PROD-09 — Retention execution + orphan-version GC — ✅ **DONE**
-> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is built by the launcher, run on demand as the `retention` and `orphan-gc` campaigns, and swept on a timer when `vellum.retention.interval` is set. **The cold-storage half is a stub**: the wired sink is `ArchiveSink.DISCARD`, so a prune deletes without archiving until a deployment supplies a durable sink — the option exists in the type, not in the configuration.
+> **Wiring** — proven by [`WiredProductionControlsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/WiredProductionControlsTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `RetentionExecutor` is built by the launcher, run on demand as the `retention` and `orphan-gc` campaigns, and swept on a timer when `vellum.retention.interval` is set. The cold-storage half is wired too: set `vellum.retention.archive.dir` and each pruned version is written to `<dir>/<project>/<versionId>.vv` before it is deleted, through the store's own codec — so with encryption at rest the archive is ciphertext and a crypto-shred makes it unreadable, rather than a plaintext recovery path around PROD-10's erasure. Absent, the sink discards, which is now a documented default rather than the only behaviour.
 - **Have → Need:** ~~`RetentionPolicy`/`retentionCandidates` *identify*~~ → a safe executor + orphan cleanup.
   **Shipped** as `admin/retention/RetentionExecutor` + `admin/retention/ArchiveSink`, plus a `PersistenceProvider.remove` primitive.
 - **Acceptance:**
@@ -231,10 +240,11 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         versions reachable from no head, run on the **post-prune** graph (also collects prune-stranded roots);
   - [x] cold-storage/archival option; every prune audited — `ArchiveSink` (archive-then-delete;
         `InMemoryArchiveSink` reference), every removal an `AuditEvent`.
-- **Depends on:** PROD-02 — done. **Refs:** `admin/{RetentionExecutor,ArchiveSink,InMemoryArchiveSink}.java`,
+- **Depends on:** PROD-02 — done. **Refs:** `admin/{RetentionExecutor,ArchiveSink,InMemoryArchiveSink,FileArchiveSink}.java`,
   `server/persistence/PersistenceProvider.remove` (InMemory + Jdbc), `server/codec/IntegrityVerifier` (snapshot-aware root),
   `launch/ServerLauncher` (the `retention`/`orphan-gc` campaigns + the `vellum.retention.interval` sweep),
-  `admin/RetentionExecutorTest.java`, `it/launch/WiredProductionControlsTest.java`, `docs/retention.md`.
+  `admin/RetentionExecutorTest.java`, `admin/retention/FileArchiveSinkTest.java`,
+  `it/launch/WiredProductionControlsTest.java`, `docs/retention.md`.
 
 ### PROD-10 — Tenant lifecycle (provision / suspend / delete via crypto-shred) — ✅ **DONE**
 > **Wiring** — proven by [`CryptoShredTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/CryptoShredTest.java) and [`DerivedTenantKeyringTest`](../../repository-server/src/test/java/com/humanfactor/emf/repository/server/crypto/DerivedTenantKeyringTest.java), held by [`ProductionControlReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/ProductionControlReachabilityTest.java). `TenantLifecycle` is on `AdminControlApi`, `requireWritable` is on the secured service's one write gate, and delete is a real crypto-shred. **Three things had to be built before the shred could mean anything**, because the row was ticked while none of them existed: nothing constructed a keyring; every keyring in the tree held its keys in a map, so a shred lasted until the next restart and a restart erased every tenant anyway; and nothing sealed a single byte with a tenant key, so destroying one erased nothing. `DerivedTenantKeyring` derives each key from `vellum.keyring.master` and a per-tenant salt in `tenant_key_salts` — durable across restarts, and **underivable by the holder of the master secret once the salt is destroyed**, which is the difference between erasure and bookkeeping. Enable the sealing with `vellum.encryption.at-rest`.

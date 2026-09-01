@@ -100,6 +100,7 @@ public final class VellumConfigKeys {
     public static final String AUDIT_WORM_RETENTION = "vellum.audit.worm.retention";
     public static final String RETENTION_INTERVAL = "vellum.retention.interval";
     public static final String RETENTION_KEEP_VERSIONS = "vellum.retention.keep-versions";
+    public static final String RETENTION_ARCHIVE_DIR = "vellum.retention.archive.dir";
     public static final String ADMIN_CONSOLE = "vellum.admin.console";
     public static final String ENCRYPTION_AT_REST = "vellum.encryption.at-rest";
     public static final String TENANTS = "vellum.tenants";
@@ -191,6 +192,13 @@ public final class VellumConfigKeys {
             ConfigKey.optional(RETENTION_KEEP_VERSIONS, "50",
                     "How many of a branch's most recent versions the scheduled sweep keeps before older interior "
                             + "history becomes prunable. The root and the head are never selected."),
+            ConfigKey.optional(RETENTION_ARCHIVE_DIR, null,
+                    "Directory a prune archives each version into before deleting it (PROD-09) -- point it at a "
+                            + "mounted object-storage bucket, a WORM volume or an NFS export for cold storage. "
+                            + "Versions are written in exactly the form the live store held them, so with "
+                            + "encryption at rest the archive is ciphertext and a crypto-shred makes it "
+                            + "unreadable too -- a plaintext archive would be a recovery path around the shred. "
+                            + "Absent (default) => a prune deletes without archiving."),
             ConfigKey.optional(ENCRYPTION_AT_REST, "false",
                     "Seal every version with its project's tenant data key before it reaches the store (spec "
                             + "\u00a714.5), so the fleet database holds ciphertext and a tenant's history is "

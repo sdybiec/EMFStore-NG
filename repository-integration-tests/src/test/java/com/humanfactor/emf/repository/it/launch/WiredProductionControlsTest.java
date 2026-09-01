@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.sql.DataSource;
 import java.io.ByteArrayInputStream;
@@ -376,6 +377,70 @@ class WiredProductionControlsTest {
             assertTrue(detail.contains("pruned=") && !detail.contains("pruned=0"),
                     "the retention pass removed nothing from a six-version history with keep=1. The executor "
                             + "ran and audited a success; it just had no branch to prune. Detail: " + detail);
+        }
+    }
+
+    /**
+     * <b>A prune writes the pruned versions to cold storage.</b> PROD-09's third acceptance bullet is
+     * "cold-storage/archival option; every prune audited", and until now only the audited half was true of a
+     * running server: the launcher wired {@code ArchiveSink.DISCARD}, so every prune recorded an
+     * archive-then-delete whose archive discarded. That is a worse state than an unwired control, because the
+     * audit trail asserted the archiving had happened.
+     *
+     * <p>The assertion is on files existing on disk, not on the sink being constructed, and it counts them
+     * against what the audit says was pruned — an archive holding fewer versions than the trail claims is the
+     * same defect one size smaller.
+     */
+    @Test
+    void aPruneArchivesToTheConfiguredDirectoryBeforeDeleting(@TempDir java.nio.file.Path archiveDir)
+            throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(null, Map.of(
+                "VELLUM_RETENTION_KEEP_VERSIONS", "1",
+                "VELLUM_RETENTION_ARCHIVE_DIR", archiveDir.toString())))) {
+            var client = repoClient(node);
+            client.login("admin", "secret");
+            InMemoryProject project = new InMemoryProject();
+            ModelElementId book = ModelElementId.fromString("b0");
+            project.addElement(ModelElement.create(book, "Book"));
+            VersionId head = client.share("archivable", project, LOG);
+            for (int i = 0; i < 5; i++) {
+                head = client.commit("archivable", Branch.DEFAULT, head,
+                        new ChangePackage(List.of(new AttributeOperation(book, "title", null, "v" + i)), LOG), LOG);
+            }
+
+            SessionId sid = operator(node);
+            assertEquals(JobStatus.COMPLETED, node.admin().startCampaign(sid, "retention").status());
+
+            List<AuditEvent> trail = node.admin().recentAudit(sid, 200);
+            long removed = trail.stream()
+                    .filter(e -> "archivable".equals(e.target()))
+                    .filter(e -> "retention-prune".equals(e.action()) || "orphan-gc".equals(e.action()))
+                    .filter(e -> e.detail() != null && e.detail().startsWith("version="))
+                    .count();
+            assertTrue(removed > 0, "nothing was pruned, so this proves nothing about archiving");
+
+            long archived;
+            try (var files = java.nio.file.Files.walk(archiveDir)) {
+                archived = files.filter(java.nio.file.Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().endsWith(".vv"))
+                        .count();
+            }
+            assertEquals(removed, archived,
+                    "the audit trail records " + removed + " version(s) archived-then-deleted and cold storage "
+                            + "holds " + archived + ": the prune is deleting without archiving, and auditing "
+                            + "that it did not");
+        }
+    }
+
+    /** With no directory configured the sink discards — the documented default, asserted so it stays a choice. */
+    @Test
+    void withNoArchiveDirectoryConfiguredAPruneStillRuns() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(null, Map.of("VELLUM_RETENTION_KEEP_VERSIONS", "1")))) {
+            seedProject(node, "no-archive");
+            assertEquals(JobStatus.COMPLETED,
+                    node.admin().startCampaign(operator(node), "retention").status(),
+                    "an unconfigured archive turned a prune into a failure; absent means discard, not break");
         }
     }
 

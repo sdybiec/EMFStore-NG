@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.admin.audit.SecurityEventShipper;
 import com.humanfactor.emf.repository.admin.audit.ShippingAuditLog;
 import com.humanfactor.emf.repository.admin.job.CampaignRunner;
 import com.humanfactor.emf.repository.admin.retention.ArchiveSink;
+import com.humanfactor.emf.repository.admin.retention.FileArchiveSink;
 import com.humanfactor.emf.repository.admin.retention.RetentionExecutor;
 import com.humanfactor.emf.repository.admin.retention.RetentionPolicy;
 import com.humanfactor.emf.repository.api.admin.AuditEvent;
@@ -15,6 +16,7 @@ import com.humanfactor.emf.repository.crypto.AuditingTenantKeyring;
 import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
+import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.server.crypto.DerivedTenantKeyring;
 import com.humanfactor.emf.repository.server.crypto.InMemoryTenantKeySalts;
 import com.humanfactor.emf.repository.server.crypto.JdbcTenantKeySalts;
@@ -252,10 +254,12 @@ public final class ServerLauncher {
              * @param retentionIntervalMillis   scheduled prune/orphan sweep period, 0 = no sweep -- PROD-09
              * @param retentionKeepVersions how many recent versions a sweep keeps per branch -- PROD-09
              * @param adminConsole         run the operator CLI on stdin/stdout after boot -- PROD-18
+             * @param retentionArchiveDir  cold-storage directory a prune archives into, null = discard -- PROD-09
              */
             public record Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
                                      long retentionIntervalMillis, int retentionKeepVersions,
-                                     boolean adminConsole, boolean encryptionAtRest, List<String> tenants) {
+                                     boolean adminConsole, boolean encryptionAtRest, List<String> tenants,
+                                     String retentionArchiveDir) {
 
                 public Operations {
                     tenants = tenants == null ? List.of() : List.copyOf(tenants);
@@ -266,7 +270,7 @@ public final class ServerLauncher {
                  * encryption at rest, no provisioned tenants beyond the default.
                  */
                 public static Operations defaults() {
-                    return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of());
+                    return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of(), null);
                 }
 
                 /** The shape before encryption at rest and tenant provisioning were wired. */
@@ -274,7 +278,15 @@ public final class ServerLauncher {
                                   long retentionIntervalMillis, int retentionKeepVersions,
                                   boolean adminConsole) {
                     this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
-                            retentionKeepVersions, adminConsole, false, List.of());
+                            retentionKeepVersions, adminConsole, false, List.of(), null);
+                }
+
+                /** The shape before the retention archive had a destination and every prune discarded. */
+                public Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
+                                  long retentionIntervalMillis, int retentionKeepVersions,
+                                  boolean adminConsole, boolean encryptionAtRest, List<String> tenants) {
+                    this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
+                            retentionKeepVersions, adminConsole, encryptionAtRest, tenants, null);
                 }
             }
 
@@ -555,7 +567,9 @@ public final class ServerLauncher {
                             cfg.find(VellumConfigKeys.TENANTS).filter(v -> !v.isBlank())
                                     .map(v -> java.util.Arrays.stream(v.split(","))
                                             .map(String::trim).filter(s -> !s.isEmpty()).toList())
-                                    .orElse(List.of())));
+                                    .orElse(List.of()),
+                            cfg.find(VellumConfigKeys.RETENTION_ARCHIVE_DIR)
+                                    .filter(v -> !v.isBlank()).orElse(null)));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -884,7 +898,11 @@ public final class ServerLauncher {
                 : new AuditingTenantKeyring(keyring, securityEvents::onKeyUsage);
 
         // Persistence + the snapshot policy the versioning engine consults (durable overrides for a fleet).
+        // `storeCodec` is kept in a local because the retention archive must write versions in exactly the form
+        // the live store held them -- see FileArchiveSink on why a plaintext archive of an encrypted store is a
+        // recovery path around the PROD-10 shred.
         PersistenceProvider provider;
+        VersionCodec storeCodec = new BinaryVersionCodec();
         if (ds != null) {
             JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(ds);
             if (ops.encryptionAtRest()) {
@@ -897,8 +915,9 @@ public final class ServerLauncher {
                 // the shipper forwards the denials as security.key-open-denied — the SIEM signal PROD-08 names
                 // first. Handing the raw keyring here instead is a wire that looks complete and emits nothing:
                 // the decorator exists, is constructed, is correct, and sits on a path no cipher call takes.
-                jdbc.withCodec(new EncryptingVersionCodec(new BinaryVersionCodec(),
-                        requireKeyring(auditedKeyring), tenantOfProject));
+                storeCodec = new EncryptingVersionCodec(new BinaryVersionCodec(),
+                        requireKeyring(auditedKeyring), tenantOfProject);
+                jdbc.withCodec(storeCodec);
             }
             provider = jdbc;
         } else {
@@ -988,7 +1007,14 @@ public final class ServerLauncher {
         // History retention (PROD-09/16): archive-then-delete over the same store the commit path writes, with
         // every removal audited and anything under legal hold skipped. Built unconditionally — an operator can
         // run it on demand as a campaign — and additionally swept on a timer when one is configured.
-        RetentionExecutor retention = new RetentionExecutor(provider, ArchiveSink.DISCARD, audit)
+        // Cold storage (PROD-09's third bullet): a directory a prune archives into before deleting, written
+        // through the store's own codec so the archive is ciphertext whenever the store was. Without a
+        // configured directory the sink discards, which is what shipped -- an audit trail recording an
+        // archive-then-delete whose archive half did nothing.
+        ArchiveSink archive = ops.retentionArchiveDir() == null || ops.retentionArchiveDir().isBlank()
+                ? ArchiveSink.DISCARD
+                : new FileArchiveSink(java.nio.file.Path.of(ops.retentionArchiveDir()), storeCodec);
+        RetentionExecutor retention = new RetentionExecutor(provider, archive, audit)
                 .withLegalHolds(legalHolds);
 
         // Tenant lifecycle (PROD-10): provision / suspend / resume / crypto-shred delete, over the SAME legal

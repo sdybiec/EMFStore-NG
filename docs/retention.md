@@ -78,9 +78,25 @@ the legal-hold registry attached. It runs two ways:
 `vellum.retention.keep-versions` (default 50) sets how many recent versions of a branch are off the table before
 the safety rules above decide what of the rest can actually go.
 
-**The archive sink wired today is `ArchiveSink.DISCARD`**, so a prune deletes without cold storage. "Archive
-then delete" is the executor's contract and the type is there; supplying a durable sink is not yet reachable
-from configuration. Until it is, treat a scheduled sweep as irreversible.
+`vellum.retention.archive.dir` names the cold-storage destination. Set it and every pruned version is written
+to `<dir>/<project>/<versionId>.vv` — via a `.tmp` sibling and an atomic move, so a crash cannot leave a
+half-written archive the executor has already deleted the original for — before it is removed from the live
+store. Point it at a mounted object-storage bucket, a WORM volume or an NFS export. **Leave it unset and the
+sink discards**, so a scheduled sweep is irreversible; that is the default, and it is a choice rather than a
+limitation.
+
+### The archive holds what the store held
+
+[`FileArchiveSink`](../repository-server/src/main/java/com/humanfactor/emf/repository/admin/retention/FileArchiveSink.java)
+writes through the **same `VersionCodec` the live store uses**. With
+[encryption at rest](config-reference.md) on that means the archive is ciphertext sealed with the
+tenant's key, so a [crypto-shred](governance.md) makes the archive as unreadable as the live store.
+
+This is not an implementation detail. An archive written in a plain, self-contained form — the obvious choice,
+and the one that would make it readable without the server — turns every pruned version into a plaintext copy
+of the tenant's history sitting outside the reach of the shred. Retention and tenant deletion would each be
+correct on their own terms while the combination made the erasure a fiction. A prune must never create a
+recovery path that the tenant's key does not gate.
 
 ## Caveats
 
