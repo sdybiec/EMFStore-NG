@@ -52,7 +52,15 @@ that moment the apparatus has demonstrated it cannot produce a red at all, which
 which its greens are worthless.
 
 This repository already does this correctly in exactly one place: the Tier-WA torture harness's ddmin shrinker
-carries a fault-injection self-test. It is the right pattern and it is unreplicated.
+carries a fault-injection self-test. It is the right pattern, and §3.2 has since replicated it in the falsification
+runner.
+
+**The rule keeps earning itself.** The three falsifications written to check §3.4's guard were run with
+`-Dtest=<methodName>`, which Surefire matches against class names: nothing ran, and
+`-Dsurefire.failIfNoSpecifiedTests=false` — the flag §2.4 is about — turned that into a clean exit 0. Three
+"falsifications" printed no failure and proved nothing. What caught it was refusing a silent result: the probe
+should have printed a red and printed nothing at all, so the next step was to ask whether the run had happened,
+which it had not. **The tell is not that a check failed; it is that a check said nothing.**
 
 ### 2.3 Reachability is a property no component test can observe
 
@@ -196,13 +204,37 @@ Name it, so it stops being written only when someone notices. Two halves:
   system reaches.
 - **Ongoing**: a test per control that enters through the production composition root.
 
-### 3.4 An invocation inventory
+### 3.4 An invocation inventory — **built**
 
-Enumerate every runnable entry point — npm scripts, Maven profiles, environment-gated test classes, the
-`run-*.mjs` runners — and assert each is either invoked by some workflow or on an explicit, justified exclusion
-list. Tier 3 found four runners in no workflow; §2.4 found a job whose command could not work.
+[`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
+carries two rules, split because the population is:
+
+- **Invocation.** Every npm check script and every `run-*.mjs` browser runner must be reachable from a workflow —
+  transitively, since a workflow names the *script* and the script names the *file*. A script also counts as
+  covered when the runner it invokes is covered, so `test:wb` is not flagged for being the shorthand of the
+  `test:wb:soak` CI runs. Exemptions are declared in code with their reason: watch loops (which cannot be a CI
+  step) and the scaffolded starter templates (exercised through `vellum-create-app`'s `verify`, never in place).
+- **Declaration.** Every `@EnabledIf…` gate key must appear in the
+  [verification map](verification-map.md)'s gated table **with a test count that reconciles** against a static
+  count of the tests it gates. Today: `vellum.bench` 14, `vellum.torture` 11, `POSTGRES_URL` 5, all matching.
+
+**The fire rate was measured before the rule was trusted, and the first number was worthless**: 41 of 75 entry
+points (55%) unreferenced. That is a category error, not a finding, and it was two instrument bugs — runners
+scored 15/15 unreferenced because the workflow → script → file edge was not being followed, and gated test classes
+scored 18/19 because cost-gated tiers were being asked the wrong question. A third correction was to the *unit*:
+the map's column counts tests, not classes, and comparing against classes made two of three gates look wrong. The
+map was right both times.
+
+Falsified three ways: deleting the two workflow lines that invoke the WB/WC runners names all six affected entry
+points; changing the map's bench count to 12 reports *"the map says 12 test(s), the sources gate 14"*; and stopping
+the e2e scripts from naming their runners collapses the transitive edge to zero, which the third test exists to
+catch — an anti-vacuity guard for the resolution the first test depends on.
+
 [`SurefirePropertyNamesTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SurefirePropertyNamesTest.java)
-guards one property name; the general rule is that **CI commands are executed in smoke form, not linted.**
+guards the one property name that has already cost a gate. What remains unbuilt is the stronger rule: **CI commands
+executed in smoke form, not linted.** Maven profiles are also still out of scope — the three no workflow names
+(`swt`, `emf-regen`, `web-engine-proto`) each carry prose at the definition site saying they are deliberately
+by-hand, which is a weaker guarantee than a test and was not worth a rule that would fire on all three.
 
 ### 3.5 Skip and freshness accounting
 
