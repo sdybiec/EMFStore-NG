@@ -20,10 +20,22 @@
 set -euo pipefail
 
 # Web sessions only: a developer's machine manages its own ~/.m2 and node_modules, and installing into their
-# home directory uninvited would be a surprise.
+# home directory uninvited would be a surprise. Checked before going async, so a local run stays a silent no-op
+# rather than announcing a background job it is not going to run.
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
+
+# Run in the background so the session starts immediately. Everything below this line races with the first
+# turns of the session: a cold container needs ~2 minutes, and until it finishes a full `mvn test` can still
+# fail on the missing plugin and the npm scripts still have no node_modules. Both failures name themselves
+# clearly, and re-running the command once this has finished is the whole remedy.
+#
+# The timeout is generous on purpose — it is a ceiling, not a delay, and the measured worst case (~110s) was on
+# a fast link. Nothing is gained by cutting a slow container off halfway through an install.
+#
+# This JSON must be the first thing on stdout; the install output that follows is ordinary log.
+echo '{"async": true, "asyncTimeout": 600000}'
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 CAMBIUM_URL="https://github.com/sdybiec/EMF-Model-Evolution.git"

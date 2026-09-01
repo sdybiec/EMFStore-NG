@@ -84,7 +84,9 @@ That installs the plugin and its parent into `~/.m2` and the reactor builds from
 not per checkout** — a fresh CI runner or container starts with a cold `~/.m2` and needs it again, which is the
 usual reason a build that worked yesterday fails here today. In Claude Code on the web this is automatic:
 [`.claude/hooks/session-start.sh`](.claude/hooks/session-start.sh) runs it, and the browser-tier installs
-below, before the session starts.
+below, in the background as the session starts. It takes about two minutes on a cold container, so a build
+started in the first moments of a session can still hit the error above — re-run it once the hook reports
+finished.
 
 The two sides agree today without any coordination step: the three sample-tier poms name `4.2.0-SNAPSHOT`,
 and Cambium's `release.version` is `4.2.0`, so its default build produces exactly that. They can drift — if
