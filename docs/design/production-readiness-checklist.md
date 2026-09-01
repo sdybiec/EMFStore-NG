@@ -6,7 +6,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 > **P0 gates every release** — the two ⚠️ items (`PROD-01` blob format, `PROD-05` key DR) are the sharpest
 > risks and are deep-dived in the assessment note. **All 18 production-readiness items (P0 + P1 + P2) are
-> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed, and all 57
+> now ✅ done** — issues [#1–#18](https://github.com/sdybiec/EMFStore-NG/issues) closed, and all 58
 > acceptance criteria beneath them are `[x]`.
 
 > ### ⚠️ What "done" was found to mean, and what it means now
@@ -26,21 +26,35 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > which fails the build if a row cites a class no other production file reaches.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
-> falsified by deleting its wire. The rows below carry a **Wiring** note saying what is now true — **and, where
-> a claim is still not met, what is not.** No residual remains: all four are closed, and the last two
-> are recorded below because of what closing them found.
+> falsified by deleting its wire — the injections are replayable, and
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 30 rows that all still reproduce. The rows
+> below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
+> reading than its wording invites, a **Not yet true** note saying what is not. PROD-10 carries the one
+> such note today: its shred is real and durable, but escrow is not wired, there is no key rotation, and
+> the ACTIVE/SUSPENDED status map is node-local. A `[x]` on this page means the acceptance bullet is met;
+> it does not license a broader claim than the bullet makes, and where the two could be confused the row
+> says so.
 >
-> The first because of *how* it was dead. PROD-08's denied-key-open signal and PROD-12's keyring half both needed a keyring, which PROD-10's
-> work supplied — and PROD-08's wire was still emitting nothing afterwards. `AuditingTenantKeyring` was
+> Wiring the eight did not finish the job. It left **four claims the rows made that were still not met** —
+> recorded here as residuals rather than quietly absorbed, because a finding that becomes an exemption is a
+> finding that was wasted. They were PROD-08's denied-key-open signal, PROD-12's keyring guard, PROD-09's
+> cold storage, and PROD-02's per-store DDL. **All four are now closed as well**, on the same terms as the
+> eight: an effect-observing test each, and a replayable injection each. Three are worth recording here,
+> because each was a defect the guards already in place could not see.
+>
+> **The first because of *how* it was dead.** PROD-08's signal and PROD-12's keyring guard both needed a
+> keyring, which PROD-10's work supplied — and PROD-08's wire was still emitting nothing afterwards.
+> `AuditingTenantKeyring` was
 > constructed, correctly, from the raw keyring and the shipper; it was constructed two hundred lines *after*
 > the codec that would have used it, so the cipher path took the undecorated keyring and the decorator sat on
 > a branch no `seal` or `open` entered. Nothing short of running the system disagreed: the class was
 > referenced, the reference was in production code, the composition read correctly top to bottom, and the
 > reachability guard — which asks whether a control is *named* by the production tree — was satisfied. **A
-> control can be present, correct, and constructed in the wrong order.** That is a third failure mode beside
-> the two §2.9 of `testing-the-apparatus.md` already names, and only a test that observes the effect finds it.
+> control can be present, correct, and constructed in the wrong order.** Only a test that observes the effect
+> finds it; recorded as §2.10 of [`testing-the-apparatus.md`](testing-the-apparatus.md), beside the two
+> failure modes §2.9 and the reachability tier already name.
 >
-> The second because of what closing it nearly broke. PROD-09's cold-storage sink had to be written, and the
+> **The second because of what closing it nearly broke.** PROD-09's cold-storage sink had to be written, and the
 > obvious sink — one that writes each pruned version in a plain, self-contained form so the archive is
 > readable without the server — would have made **PROD-10's erasure claim false**: every pruned version
 > becomes a plaintext copy of the tenant's history sitting outside the reach of the crypto-shred. Both rows
@@ -50,7 +64,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > another row.** Neither row's tests would have caught it; the test that does
 > (`FileArchiveSinkTest#aShreddedTenantsArchiveCannotBeRestored`) had to be written across the seam.
 >
-> The third because the check that was supposed to catch it could not see it. PROD-02's migration set
+> **The third because the check that was supposed to catch it could not see it.** PROD-02's migration set
 > described eight fewer tables than the server writes to, plus a column no migration added. That is
 > invisible on every ordinary boot, because each store creates its own tables; it matters only on the one
 > path the row exists to support — `vellum.db.migrate=verify`, for deployments that migrate out of band —
