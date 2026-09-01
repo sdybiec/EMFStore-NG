@@ -181,4 +181,48 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     public void setBranchHead(String projectId, String branchName, VersionId head) {
         delegate.setBranchHead(projectId, branchName, head);
     }
+
+    // ---- the interface's default methods -------------------------------------------------------------------
+    // Delegated explicitly, every one of them. These are `default` on PersistenceProvider, so a decorator that
+    // omits one still COMPILES and silently answers the interface's empty default instead of the store's real
+    // value. That is what this class did: wrapping the provider dropped per-project metamodel content (ADR
+    // 0008/0014) and the whole metamodel catalog -- seven capabilities, no compiler error, no warning, and no
+    // failure until something actually asked. The gateway contract caught it the first time the cache was
+    // wired into a running server. `default` is what made the omission invisible; explicitness is the fix, and
+    // CachingProviderDelegationTest fails the build if a future default method is added and not delegated here.
+
+    @Override
+    public void setMetamodelContent(String projectId, byte[] ecore) {
+        delegate.setMetamodelContent(projectId, ecore);
+    }
+
+    @Override
+    public java.util.Optional<byte[]> metamodelContent(String projectId) {
+        return delegate.metamodelContent(projectId);
+    }
+
+    @Override
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        return delegate.putCatalogMetamodel(nsUri, ecore);
+    }
+
+    @Override
+    public java.util.Optional<byte[]> catalogMetamodel(String nsUri) {
+        return delegate.catalogMetamodel(nsUri);
+    }
+
+    @Override
+    public java.util.Optional<String> catalogMetamodelHash(String nsUri) {
+        return delegate.catalogMetamodelHash(nsUri);
+    }
+
+    @Override
+    public java.util.Set<String> catalogNsUris() {
+        return delegate.catalogNsUris();
+    }
+
+    @Override
+    public int retainCatalogMetamodels(java.util.Set<String> referencedNsUris) {
+        return delegate.retainCatalogMetamodels(referencedNsUris);
+    }
 }
