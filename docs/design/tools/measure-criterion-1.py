@@ -20,7 +20,9 @@ import re
 import sys
 from collections import defaultdict
 
-ROOT = "/home/user/EMFStore-NG"
+# The repository root, derived from this file's location (docs/design/tools/) rather than hard-coded:
+# a tool pinned to one machine's checkout path is a tool only one machine can run.
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SKIP_DIRS = {"target", "node_modules", ".git", "dist", "installers"}
 
 

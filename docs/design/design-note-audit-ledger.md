@@ -5260,10 +5260,42 @@ So **the documented-but-unreachable class is currently empty in this tree** — 
 and it is wired. That is a claim the tool can now actually make; before the corpus fix it could not have, because the
 one member was invisible to it.
 
-The general form is worth more than the fix: **an instrument that consumes its own reports has no fixed point.**
-Three earlier classifier bugs in this audit produced wrong numbers; this one produced numbers that got quieter each
-time the findings were written up, which is the failure mode that looks like progress — and its repair, left
-unchecked, would have produced a "documented controls" count that was 78% this file talking about itself.
+##### A third instance, found by writing the guard for the second
+
+The exclusion is now enforced by [`DeadApiScanLedgerExclusionTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/DeadApiScanLedgerExclusionTest.java),
+which runs the tool and asserts the *property* — every candidate flagged `[documented]` is named by some Markdown
+that is not the ledger — rather than checking the exclusion line is present, since a guard that retypes the fix
+cannot tell a working fix from a broken one. Its second test is the anti-vacuity half: the ledger must still name at
+least three current candidates, or the first assertion would hold no matter what the tool did.
+
+**Writing that guard reproduced the bug a third time.** Its javadoc names `maxSessions()` and `suggestedName()` to
+explain the history, and the next run stopped reporting them — because the scan regex-scanned *raw source*, so a
+`{@code foo()}` or `{@link #foo()}` in any comment counted as a call site. Javadoc naming methods is everywhere, so
+**the sweep had been under-reporting across the entire tree**, invisibly, with the docs-corpus bug masking it.
+Comments are now blanked before counting; strings are kept, since they carry reflective names.
+
+That fix then had to be falsified rather than trusted, and twice it needed correcting — an A/B of the candidate sets
+before and after is what caught both:
+
+- A first attempt let `'…'` match char literals unbounded, so a lone apostrophe in an English comment ("the client's
+  own") opened a match running to the next apostrophe, able to swallow real declarations. Both quote forms are now
+  bounded to one line.
+- With comments blanked, the crude interface-member skip — *scan from `interface` to the first `}`* — stopped being
+  terminated early by a stray `}` inside a javadoc, and began swallowing `JsRepositoryEndpoint.sequenceAsInt`, a
+  method on a class **nested inside** an interface. It had been correct only by accident. Replaced with a precise
+  test: skip a declaration that ends in `;` rather than `{`, which is what "the declaration IS the API" actually
+  means.
+
+The A/B is the method worth keeping. **"The number went down" is not evidence a scan improved**; only the set
+difference says which methods moved and why. Here it showed two restored and one wrongly lost, and the wrongly-lost
+one was the entire finding. Corrected, the sweep reports **25 candidates, 2 documented**, and loses nothing the
+previous version reported.
+
+The general form is worth more than any of the fixes: **an instrument that consumes its own reports has no fixed
+point.** Three earlier classifier bugs in this audit produced wrong numbers; this family produced numbers that got
+quieter each time the findings were written up, which is the failure mode that looks like progress. It recurred at
+three layers — prose counted as calls, the ledger counted as documentation, comments counted as calls — and each
+repair was found only by checking what the repair did, never by reading it.
 
 **Triage of the 27.** Most are legitimate, and saying so precisely is the point. The categories below are the result
 of asking one question of each candidate — *does anything claim a behaviour that depends on this running?* — and

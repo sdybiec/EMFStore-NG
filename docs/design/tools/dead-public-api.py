@@ -10,7 +10,12 @@ grepping per method, which is what makes this cheap enough to run.
 
 Excluded, with reasons, because each would be a false positive rather than a finding:
   @Override          the supertype declares it; the call site is on the interface
-  interface members  the declaration IS the API; an unimplemented one is a different question
+  bodiless decls     an abstract or interface method: the declaration IS the API, and an unimplemented
+                     one is a different question. Tested by "does it end in `;` rather than `{`", not by
+                     "is this file an interface" -- the old heuristic scanned to the first `}` and so
+                     swallowed methods on classes NESTED inside an interface, which have bodies and are
+                     ordinary code. It only stopped doing so by accident, because a `}` inside a javadoc
+                     happened to end its scan early; blanking comments exposed it.
   main / lifecycle   invoked by the JVM or a framework, never by name from source
   record accessors   generated, and named for the component
   reflective names   anything code or CONFIG mentions as a string literal (plugin.xml, .properties)
@@ -42,7 +47,9 @@ import re
 import sys
 from collections import Counter, defaultdict
 
-ROOT = "/home/user/EMFStore-NG"
+# The repository root, derived from this file's location (docs/design/tools/) rather than hard-coded:
+# a tool pinned to one machine's checkout path is a tool only one machine can run.
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SKIP = {"target", "node_modules", ".git", "dist", "installers", "generated-sources"}
 CODE = (".java", ".ts", ".tsx", ".js", ".mjs")
 # Config counts for reflective dispatch (a class or property named in plugin.xml IS wired), but not for calls.
@@ -64,6 +71,21 @@ def read(p):
     return open(p, encoding="utf-8", errors="replace").read()
 
 
+# String literals are kept (they carry reflective names); comments are blanked. A javadoc saying
+# `{@code foo()}` or `{@link #foo()}` is describing the method, not calling it -- and those are everywhere,
+# so counting them made this scan under-report across the whole tree. Strings are matched FIRST so that a
+# `//` inside "http://..." is not mistaken for a line comment.
+# Both quoted forms are bounded to one line, deliberately. Unbounded, a lone apostrophe in an English
+# comment ("the client's own") opens a char-literal match that runs to the next apostrophe -- swallowing
+# real code, declarations included. That is not hypothetical: it silently dropped JsRepositoryEndpoint
+# .sequenceAsInt from the candidate list, and an A/B against the previous behaviour is what caught it.
+COMMENT = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*", re.S)
+
+
+def code_only(t):
+    return COMMENT.sub(lambda m: m.group(0) if m.group(0)[0] in "\"'" else " ", t)
+
+
 def is_test(p):
     # The RCP tree is Tycho: its tests live in sibling BUNDLES named `*.tests/src/...`, not in a
     # `/src/test/` directory. Missing that counted 80-odd @Test methods as dead production API and put
@@ -76,7 +98,7 @@ def is_test(p):
 calls = Counter()
 refs = Counter()
 for p in walk(CODE):
-    t = read(p)
+    t = code_only(read(p))
     calls.update(re.findall(r"\b(\w+)\s*\(", t))
     refs.update(re.findall(r"::\s*(\w+)", t))
 
@@ -84,7 +106,7 @@ for p in walk(CODE):
 # method name is describing it, not wiring it.
 literals = set()
 for p in walk(CODE + CONFIG):
-    literals.update(re.findall(r'"(\w+)"', read(p)))
+    literals.update(re.findall(r'"(\w+)"', code_only(read(p))))
 
 # Docs are scored separately and reported, never subtracted: a candidate the prose names is the
 # "documented but unreachable" class, the finding this tool exists to produce.
@@ -103,6 +125,23 @@ DECL = re.compile(
     r"public\s+(?!class|interface|enum|record|@)(?:static\s+|final\s+|synchronized\s+|abstract\s+|default\s+)*"
     r"(?:<[^>]+>\s*)?(?P<type>[\w.<>,\[\]?\s]+?)\s+(?P<name>\w+)\s*\(", re.M)
 
+def is_bodiless(t, open_paren):
+    """True when the declaration at `open_paren` ends in `;` -- abstract, or an interface method."""
+    depth, i = 0, open_paren
+    while i < len(t):
+        if t[i] == "(":
+            depth += 1
+        elif t[i] == ")":
+            depth -= 1
+            if depth == 0:
+                rest = t[i + 1:i + 200].lstrip()
+                # `throws X;` still counts as bodiless.
+                rest = re.sub(r"^throws[\s\w.,]*", "", rest).lstrip()
+                return rest.startswith(";")
+        i += 1
+    return False
+
+
 LIFECYCLE = {"main", "run", "call", "close", "toString", "equals", "hashCode", "compareTo", "get", "accept",
              "apply", "test", "iterator", "start", "stop", "init", "destroy", "handle", "service"}
 
@@ -110,15 +149,14 @@ candidates = []
 for p in walk((".java",)):
     if is_test(p):
         continue
-    t = read(p)
-    in_interface = re.search(r"\b(?:public\s+)?interface\s+\w+", t) is not None
+    t = code_only(read(p))
     for m in DECL.finditer(t):
         name = m.group("name")
         if "@Override" in m.group("ann"):
             continue
         if name in LIFECYCLE or name in literals:
             continue
-        if in_interface and re.search(r"\binterface\s+\w+[^{]*\{[^}]*\b" + re.escape(name) + r"\s*\(", t, re.S):
+        if is_bodiless(t, m.end() - 1):
             continue
         # 1 == this declaration only.
         if calls[name] <= 1 and refs[name] == 0:
