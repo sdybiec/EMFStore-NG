@@ -82,7 +82,9 @@ mvn -f EMF-Model-Evolution/pom.xml -pl emf-codegen-maven-plugin -am install -Dsk
 
 That installs the plugin and its parent into `~/.m2` and the reactor builds from then on. It is **per machine,
 not per checkout** — a fresh CI runner or container starts with a cold `~/.m2` and needs it again, which is the
-usual reason a build that worked yesterday fails here today.
+usual reason a build that worked yesterday fails here today. In Claude Code on the web this is automatic:
+[`.claude/hooks/session-start.sh`](.claude/hooks/session-start.sh) runs it, and the browser-tier installs
+below, before the session starts.
 
 The two sides agree today without any coordination step: the three sample-tier poms name `4.2.0-SNAPSHOT`,
 and Cambium's `release.version` is `4.2.0`, so its default build produces exactly that. They can drift — if
@@ -100,7 +102,9 @@ mvn -pl repository-integration-tests -am test    # the full server + client + in
 
 The offline-first web client and its adapters ([ADR 0015](docs/adr/0015-vellum-in-the-browser-offline-first-spas.md))
 build with **Node 20 + npm**, outside the Maven reactor. `@vellum/client` is the base package the others link to
-(`file:` deps → its `dist/`), so build it first:
+(`file:` deps → its `dist/`), so build it first — a fresh checkout has no `node_modules` anywhere, so nothing
+here runs until it is installed ([the session hook](.claude/hooks/session-start.sh) does all ten packages
+automatically on the web):
 
 ```bash
 npm --prefix vellum-client-web install
