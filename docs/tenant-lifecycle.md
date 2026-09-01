@@ -28,16 +28,64 @@ It does two things and audits them:
    *real* deletion: an escrowed key is a recovery path, so leaving it would mean the tenant is recoverable
    and therefore not deleted.
 
-`TenantLifecycleTest` proves the whole chain: write encrypted history → delete → the history can no longer be
-read (`CipherException`) **and** escrow recovery has nothing to rebuild from. Data gone, recovery gone,
-log untouched.
+`TenantLifecycleTest` proves the chain against an injected keyring; `CryptoShredTest` proves it against a booted
+server — share a project owned by a tenant, commit, delete the tenant, and the history is unreadable while the
+rows sit untouched in the `versions` table.
+
+## Turning it on
+
+```
+vellum.keyring.master     = <secret>     # prefer VELLUM_SECRET_VELLUM_KEYRING_MASTER
+vellum.encryption.at-rest = true         # seal every version with its project's tenant key
+vellum.tenants            = acme,euCo    # provisioned ACTIVE at boot
+vellum.governance.project-tenants = acmeDocs=acme,euCoDocs=euCo
+```
+
+Then `suspend` / `resume` / `hold` / `release` / `delete` over the admin surface or the console. **Switch
+encryption on at provisioning time, not on a populated store**: enabling it over existing plaintext makes that
+plaintext unreadable, and disabling it over ciphertext does the same.
+
+### Where the keys live, and why it matters
+
+Keys are **derived**, not stored: `HKDF(master, salt, tenant)`, where the salt is a per-tenant random value in
+the `tenant_key_salts` table. Both halves are load-bearing, and the design is the way it is because either one
+alone fails:
+
+- **keys in memory** — which is what every `TenantKeyring` in this repository did before
+  [`DerivedTenantKeyring`](../repository-server/src/main/java/com/humanfactor/emf/repository/server/crypto/DerivedTenantKeyring.java)
+  — means a restart erases every tenant, so encryption at rest over a durable store is a data-loss feature, and
+  a shred lasts only until the next boot;
+- **keys derived from the master alone** would be durable and would make the shred a fiction: whoever holds the
+  master could reconstruct what was supposedly destroyed.
+
+Destroying the salt is therefore the erasure. The row is not deleted — it is tombstoned, so a tenant listed
+again in `vellum.tenants` after a delete is **not** re-provisioned, and cannot come back as a live, empty tenant
+sitting on history nothing can open.
+
+**Escrow is not wired**, and for this keyring it is inapplicable rather than missing: a derived key has no
+wrapped copy to deposit, so there is none to destroy. The recovery inputs are the master secret and the salt,
+and escrowing a copy of a derived key would re-introduce exactly the recovery path a shred removes. Point 2
+above describes the `InMemoryTenantKeyring` path, which the shipped server does not use.
+
+**There is no key rotation**, so one generation per tenant. Rotating a derived key means versioning the salt and
+re-encoding history; a deployment needing it supplies its own `TenantKeyring` over a KMS.
 
 ## Guardrails on delete
 
 - **Irreversibility confirmation** — `delete(tenant, confirmation)` refuses unless `confirmation` equals the
   tenant id, a deliberate acknowledgement that this cannot be undone.
 - **Legal hold** — `placeLegalHold(tenant)` refuses deletion until `releaseLegalHold(tenant)`; the retention
-  window for litigation or compliance.
+  window for litigation or compliance. The launcher shares one `LegalHoldRegistry` with history retention and
+  the WORM audit chain, so a hold placed here stops all three.
+- **Suspend blocks writes and still serves reads** — the `requireWritable` guard sits on the secured service's
+  single write gate. A suspended tenant's projects refuse commits with `TenantNotWritableException`; reads keep
+  working, because suspend is "block writes, keep data" rather than a blackout. A *deleted* tenant needs no read
+  gate: its history is ciphertext under a key that no longer exists, so the read fails at the layer that
+  actually enforces the erasure.
+
+**The lifecycle's status map is node-local and does not survive a restart.** The shred does — it is a row in the
+database — but ACTIVE/SUSPENDED is per-process, so a restarted node re-provisions the tenants named in
+`vellum.tenants` as ACTIVE and forgets a suspension. Durable lifecycle status is not yet built.
 - **Idempotent** — deleting an already-deleted tenant is a no-op.
 
 ## Provision & suspend

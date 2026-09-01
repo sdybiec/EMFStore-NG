@@ -22,6 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Versioned schema migrations (PROD-02): ordered, tracked, idempotent, and fail-fast. */
 class SchemaMigratorTest {
 
+    /**
+     * The highest known schema version, read from the schema rather than restated here. Every one of these
+     * assertions was a literal 3, so adding the PROD-10 tenant_key_salts migration turned four green tests red
+     * without any of them being about the thing that changed -- a pin on a number nobody meant to freeze.
+     */
+    private static final int LATEST =
+            VellumSchema.MIGRATIONS.get(VellumSchema.MIGRATIONS.size() - 1).version();
+
     private static final AtomicInteger DB = new AtomicInteger();
     private JdbcDataSource ds;
 
@@ -37,7 +45,7 @@ class SchemaMigratorTest {
         int applied = migrator.migrate();
 
         assertEquals(VellumSchema.MIGRATIONS.size(), applied);
-        assertEquals(3, migrator.currentVersion());
+        assertEquals(LATEST, migrator.currentVersion());
         for (String table : SchemaMigrator.tables()) {
             assertTrue(tableExists(table), "missing table: " + table);
         }
@@ -48,9 +56,9 @@ class SchemaMigratorTest {
     @Test
     void migrationIsIdempotent() {
         SchemaMigrator migrator = new SchemaMigrator(ds);
-        assertEquals(3, migrator.migrate()); // v1 + v2 + v3
+        assertEquals(VellumSchema.MIGRATIONS.size(), migrator.migrate()); // every version, in order
         assertEquals(0, migrator.migrate()); // nothing left to apply
-        assertEquals(3, migrator.currentVersion());
+        assertEquals(LATEST, migrator.currentVersion());
     }
 
     @Test
@@ -60,10 +68,10 @@ class SchemaMigratorTest {
         assertEquals(1, v1Only.migrate());
         assertEquals(1, v1Only.currentVersion());
 
-        // ...then a newer build with V1+V2+V3 applies just the additive V2 and V3.
+        // ...then a newer build applies just the additive migrations above V1.
         SchemaMigrator full = new SchemaMigrator(ds);
-        assertEquals(2, full.migrate());
-        assertEquals(3, full.currentVersion());
+        assertEquals(VellumSchema.MIGRATIONS.size() - 1, full.migrate());
+        assertEquals(LATEST, full.currentVersion());
         assertTrue(columnExists("versions", "seq"));
     }
 
@@ -89,7 +97,7 @@ class SchemaMigratorTest {
         // A store creates its table via CREATE TABLE IF NOT EXISTS; migrate must not choke on it.
         new JdbcPersistenceProvider(ds); // creates projects/versions/branches
         SchemaMigrator migrator = new SchemaMigrator(ds);
-        assertEquals(3, migrator.migrate()); // still records every version, DDL is idempotent
+        assertEquals(VellumSchema.MIGRATIONS.size(), migrator.migrate()); // every version; DDL is idempotent
         migrator.verify();
     }
 

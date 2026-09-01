@@ -56,7 +56,8 @@ public final class SecuredRepositoryService {
     private IdentityQuota identityQuota = new UnlimitedIdentityQuota();
     private CommitQuota tenantQuota = new UnlimitedCommitQuota();
     private TenantResolver tenantResolver = new SingleTenantResolver();
-    private ResidencyRegistry residency;                       // null = residency enforcement off
+    private ResidencyRegistry residency;
+    private com.humanfactor.emf.repository.admin.tenant.TenantLifecycle tenants; // null ⇒ no lifecycle gate
     private java.util.function.Function<String, String> tenantOfProject;
     private CommitQuota projectQuota = new UnlimitedCommitQuota();
     private CommitQuota branchQuota = new UnlimitedCommitQuota();
@@ -125,6 +126,24 @@ public final class SecuredRepositoryService {
     public SecuredRepositoryService withResidency(ResidencyRegistry residency,
                                                   java.util.function.Function<String, String> tenantOfProject) {
         this.residency = Objects.requireNonNull(residency, "residency");
+        this.tenantOfProject = Objects.requireNonNull(tenantOfProject, "tenantOfProject");
+        return this;
+    }
+
+    /**
+     * Enforces the tenant lifecycle on the write path (production-readiness PROD-10): a commit, share, branch
+     * or delete against a project whose tenant is {@code SUSPENDED} or {@code DELETED} is refused with
+     * {@link com.humanfactor.emf.repository.admin.tenant.TenantNotWritableException}.
+     *
+     * <p>PROD-10's acceptance names this guard and the exception by name, and
+     * {@code TenantNotWritableException}'s own javadoc says "wire {@code TenantLifecycle.requireWritable} into
+     * the write path". Nothing did: the method had no caller anywhere in the tree, so suspending a tenant
+     * changed a status field and nothing else.
+     */
+    public SecuredRepositoryService withTenantLifecycle(
+            com.humanfactor.emf.repository.admin.tenant.TenantLifecycle tenants,
+            java.util.function.Function<String, String> tenantOfProject) {
+        this.tenants = Objects.requireNonNull(tenants, "tenants");
         this.tenantOfProject = Objects.requireNonNull(tenantOfProject, "tenantOfProject");
         return this;
     }
@@ -707,7 +726,28 @@ public final class SecuredRepositoryService {
         Session session = sessions.resolve(sid);
         authorization.authorize(session, projectId, action);
         requireResidency(projectId);
+        requireTenantWritable(projectId, action);
         return session;
+    }
+
+    /**
+     * Refuses a write to a project whose tenant is suspended or deleted (PROD-10), with
+     * {@link com.humanfactor.emf.repository.admin.tenant.TenantNotWritableException}. A no-op unless
+     * {@link #withTenantLifecycle} was called, and a no-op for a tenant the lifecycle has never seen, so an
+     * unconfigured server behaves exactly as before.
+     *
+     * <p><b>Reads are deliberately still served.</b> Suspend is described as "block writes, keep data" — a
+     * billing or compliance hold, not a blackout — so a suspended tenant can still be read while its writes
+     * are refused. A <em>deleted</em> tenant needs no read gate here: its history is ciphertext under a key
+     * that no longer exists, so a read fails on its own, at the layer that actually enforces the erasure.
+     */
+    private void requireTenantWritable(String projectId, Action action) {
+        if (tenants != null && action != Action.READ) {
+            String tenant = tenantOfProject.apply(projectId);
+            if (tenants.status(tenant) != null) {
+                tenants.requireWritable(tenant);
+            }
+        }
     }
 
     /**

@@ -26,7 +26,7 @@ public final class VellumSchema {
     public static final List<String> TABLES = List.of(
             "projects", "versions", "branches", "commit_latch", "locks", "commit_tokens", "sessions",
             "windowed_quota", "identity_quota", "tenant_quota", "project_quota", "branch_quota",
-            "role_quota", "op_type_quota", "metamodel_type_quota");
+            "role_quota", "op_type_quota", "metamodel_type_quota", "tenant_key_salts");
 
     public static final List<Migration> MIGRATIONS = List.of(
             baselineV1(),
@@ -35,7 +35,14 @@ public final class VellumSchema {
             Migration.sql(2, "add nullable versions.seq for the history projection",
                     "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT"),
             Migration.sql(3, "add nullable projects.metamodel for the per-project metamodel id (ADR 0008)",
-                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR"));
+                    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR"),
+            // V4: the per-tenant key salt a data key is derived from (PROD-10). Additive, so a rolling upgrade
+            // is unaffected: an older node ignores the table, a newer one uses it only when encryption at rest
+            // is enabled. `shredded_at` non-null is the crypto-shred tombstone -- the row survives the shred on
+            // purpose, so a destroyed tenant can never be handed a fresh salt and quietly become readable again.
+            Migration.sql(4, "add tenant_key_salts for derived, shreddable tenant data keys",
+                    "CREATE TABLE IF NOT EXISTS tenant_key_salts ("
+                            + "tenant VARCHAR PRIMARY KEY, salt BLOB, shredded_at BIGINT)"));
 
     private static Migration baselineV1() {
         List<String> stmts = new java.util.ArrayList<>(List.of(

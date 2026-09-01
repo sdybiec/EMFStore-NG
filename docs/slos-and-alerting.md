@@ -76,15 +76,11 @@ which turns the two security signals a security team pages on into audit events 
 WORM chain when one is configured, and in whatever the deployment ships that trail onward to. No separate SIEM
 destination has to be configured for the events to exist.
 
-**The denied-key-open half is not reachable.** `onKeyUsage` needs a `KeyUsageEvent`, which only an
-`AuditingTenantKeyring` / `AuditingPayloadCipher` produces, and `ServerLauncher` builds no keyring or cipher at
-all — the encryption seam exists and the shipped server does not use it. So the first bullet above describes a
-signal this server cannot currently emit. Wiring it is a keyring problem, not a shipper problem:
-
-```java
-// what a deployment that wires the keyring would add
-keyUsageLog.onEvent(security::onKeyUsage);            // forward denied key-opens
-```
+The **denied-key-open** half is live too, once a keyring exists: with `vellum.keyring.master` set, the launcher
+wraps the tenant keyring in an `AuditingTenantKeyring` whose `KeyUsageLog` is `security::onKeyUsage`, so every
+refused seal or open is forwarded as `security.key-open-denied`. It only fires where there are keys to refuse —
+a node with no master secret and no encryption at rest produces no key-usage events at all, because it performs
+no key operations.
 
 The SIEM alerts on **spikes** — a burst of denied opens, or an auth-failure surge — rather than single
 events (see the `vellum-security` rule group). Details carry ids and reasons only, never a secret or model

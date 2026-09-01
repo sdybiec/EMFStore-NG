@@ -10,7 +10,15 @@ import com.humanfactor.emf.repository.admin.retention.ArchiveSink;
 import com.humanfactor.emf.repository.admin.retention.RetentionExecutor;
 import com.humanfactor.emf.repository.admin.retention.RetentionPolicy;
 import com.humanfactor.emf.repository.api.admin.AuditEvent;
+import com.humanfactor.emf.repository.admin.tenant.TenantLifecycle;
+import com.humanfactor.emf.repository.crypto.AuditingTenantKeyring;
+import com.humanfactor.emf.repository.crypto.TenantKeyring;
 import com.humanfactor.emf.repository.governance.LegalHoldRegistry;
+import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
+import com.humanfactor.emf.repository.server.crypto.DerivedTenantKeyring;
+import com.humanfactor.emf.repository.server.crypto.InMemoryTenantKeySalts;
+import com.humanfactor.emf.repository.server.crypto.JdbcTenantKeySalts;
+import com.humanfactor.emf.repository.server.crypto.TenantKeySalts;
 import com.humanfactor.emf.repository.governance.WormAuditLog;
 import com.humanfactor.emf.repository.server.persistence.ResilientDataSource;
 import com.humanfactor.emf.repository.server.persistence.SchemaMigrator;
@@ -198,7 +206,25 @@ public final class ServerLauncher {
             String hessianTlsKeystore,
             String hessianTlsPassword,
             int jdbcPoolSize,
+            String keyringMaster,
             Tuning tuning) {
+
+        /**
+         * The shape before the tenant keyring was wired. {@code keyringMaster} joins the datasource and TLS
+         * passwords this record already carries; a config built without it gets no keyring, and therefore no
+         * encryption at rest and no crypto-shred.
+         */
+        public Config(int repositoryPort, int adminPort, int hessianPort, String jdbcUrl, String jdbcUser,
+                      String jdbcPassword, Map<String, String> users, Set<String> operators, Auth auth,
+                      Long identityMaxCommits, Long identityMaxOperations, int snapshotInterval,
+                      int workerThreads, String adminTlsKeystore, String adminTlsPassword,
+                      String repositoryTlsKeystore, String repositoryTlsPassword, String hessianTlsKeystore,
+                      String hessianTlsPassword, int jdbcPoolSize, Tuning tuning) {
+            this(repositoryPort, adminPort, hessianPort, jdbcUrl, jdbcUser, jdbcPassword, users, operators, auth,
+                    identityMaxCommits, identityMaxOperations, snapshotInterval, workerThreads, adminTlsKeystore,
+                    adminTlsPassword, repositoryTlsKeystore, repositoryTlsPassword, hessianTlsKeystore,
+                    hessianTlsPassword, jdbcPoolSize, null, tuning);
+        }
 
         /**
          * The runtime-mutable overload knobs ({@code null} field ⇒ that protection is off). Seeded from
@@ -228,11 +254,26 @@ public final class ServerLauncher {
              */
             public record Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
                                      long retentionIntervalMillis, int retentionKeepVersions,
-                                     boolean adminConsole) {
+                                     boolean adminConsole, boolean encryptionAtRest, List<String> tenants) {
 
-                /** Migrations on, DB resilience on, no WORM chain, no scheduled sweep, no console. */
+                public Operations {
+                    tenants = tenants == null ? List.of() : List.copyOf(tenants);
+                }
+
+                /**
+                 * Migrations on, DB resilience on, no WORM chain, no scheduled sweep, no console, no
+                 * encryption at rest, no provisioned tenants beyond the default.
+                 */
                 public static Operations defaults() {
-                    return new Operations("migrate", true, 0L, 0L, 50, false);
+                    return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of());
+                }
+
+                /** The shape before encryption at rest and tenant provisioning were wired. */
+                public Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
+                                  long retentionIntervalMillis, int retentionKeepVersions,
+                                  boolean adminConsole) {
+                    this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
+                            retentionKeepVersions, adminConsole, false, List.of());
                 }
             }
 
@@ -508,7 +549,12 @@ public final class ServerLauncher {
                                             java.time.Duration.ZERO).toMillis())
                                     .orElse(0L),
                             cfg.getInt(VellumConfigKeys.RETENTION_KEEP_VERSIONS, 50),
-                            cfg.getBoolean(VellumConfigKeys.ADMIN_CONSOLE, false)));
+                            cfg.getBoolean(VellumConfigKeys.ADMIN_CONSOLE, false),
+                            cfg.getBoolean(VellumConfigKeys.ENCRYPTION_AT_REST, false),
+                            cfg.find(VellumConfigKeys.TENANTS).filter(v -> !v.isBlank())
+                                    .map(v -> java.util.Arrays.stream(v.split(","))
+                                            .map(String::trim).filter(s -> !s.isEmpty()).toList())
+                                    .orElse(List.of())));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -530,6 +576,7 @@ public final class ServerLauncher {
                     cfg.find(VellumConfigKeys.HESSIAN_TLS_KEYSTORE).orElse(null),
                     secretOrPlain(cfg, VellumConfigKeys.HESSIAN_TLS_PASSWORD),
                     cfg.getInt(VellumConfigKeys.DB_POOL_SIZE, 10),
+                    secretOrPlain(cfg, VellumConfigKeys.KEYRING_MASTER),
                     tuning);
         }
 
@@ -772,10 +819,45 @@ public final class ServerLauncher {
                 ? new SessionManager(auth, new JdbcSessionStore(ds))
                 : new SessionManager(auth);
 
+        // Project -> tenant, the one mapping residency, encryption at rest and the tenant lifecycle all
+        // resolve through, so a project cannot be in one tenant for one control and another for the next.
+        Map<String, String> projectTenants = parsePairs(config.tuning().projectTenants());
+        java.util.function.Function<String, String> tenantOfProject =
+                projectId -> projectTenants.getOrDefault(projectId, SingleTenantResolver.DEFAULT_TENANT);
+
+        // The tenant keyring (PROD-10). Keys are derived from the master secret and a per-tenant salt, so they
+        // survive a restart and a crypto-shred destroys them for good -- see DerivedTenantKeyring for why both
+        // halves are needed and why every keyring that came before had neither. Built only when a master
+        // secret is configured; without one there is no keyring and no crypto-shred.
+        TenantKeySalts keySalts = ds != null ? new JdbcTenantKeySalts(ds) : new InMemoryTenantKeySalts();
+        String master = config.keyringMaster();
+        TenantKeyring keyring = master == null || master.isBlank() ? null
+                : new DerivedTenantKeyring(master.getBytes(StandardCharsets.UTF_8), keySalts);
+
         // Persistence + the snapshot policy the versioning engine consults (durable overrides for a fleet).
-        PersistenceProvider provider = ds != null
-                ? new JdbcPersistenceProvider(ds)
-                : new InMemoryPersistenceProvider();
+        PersistenceProvider provider;
+        if (ds != null) {
+            JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(ds);
+            if (ops.encryptionAtRest()) {
+                // Every version is sealed with its project's tenant key on the way to the `data` column, so the
+                // database holds ciphertext and a tenant's history is readable only with that tenant's key.
+                // This is what makes the PROD-10 shred an erasure: without it, destroying a key removes the
+                // ability to decrypt nothing at all, and `delete` is a status change with an audit record.
+                jdbc.withCodec(new EncryptingVersionCodec(new BinaryVersionCodec(),
+                        requireKeyring(keyring), tenantOfProject));
+            }
+            provider = jdbc;
+        } else {
+            // The in-memory provider holds Version objects, not bytes, so there is nothing at rest to seal.
+            // Refusing rather than silently ignoring the flag: "encryption at rest is on" must not be a
+            // sentence an operator can believe about a node that is not encrypting anything.
+            if (ops.encryptionAtRest()) {
+                throw new IllegalArgumentException(VellumConfigKeys.ENCRYPTION_AT_REST
+                        + " requires a datasource: the in-memory provider stores objects, not bytes, so there "
+                        + "is nothing at rest to encrypt");
+            }
+            provider = new InMemoryPersistenceProvider();
+        }
         ConfigurableSnapshotPolicy snapshots = ds != null
                 ? new JdbcSnapshotPolicy(ds, config.snapshotInterval())
                 : new InMemorySnapshotPolicy(config.snapshotInterval());
@@ -811,7 +893,7 @@ public final class ServerLauncher {
         if (identityQuota != null) {
             secured.withIdentityQuota(identityQuota);
         }
-        wireResidency(secured, config.tuning());
+        wireResidency(secured, config.tuning(), tenantOfProject);
 
         // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
         NodeHealth health = new NodeHealth().addReadinessProbe(HealthProbe.of("store", provider::projectIds));
@@ -861,6 +943,13 @@ public final class ServerLauncher {
         // produces a KeyUsageEvent for onKeyUsage to forward (see docs/design/production-readiness-checklist.md).
         SecurityEventShipper securityEvents = new SecurityEventShipper(audit::record);
 
+        // ...and the key-usage half, now that a keyring exists to produce the events. AuditingTenantKeyring
+        // writes a KeyUsageEvent for every seal and open; the shipper forwards only the denials, which is the
+        // wrong-key / tampered-blob signal a SIEM pages on. This is the source PROD-08's first bullet needed
+        // and did not have: onKeyUsage was reachable code with nothing upstream of it.
+        TenantKeyring auditedKeyring = keyring == null ? null
+                : new AuditingTenantKeyring(keyring, securityEvents::onKeyUsage);
+
         // Campaign jobs: durable + fleet-coordinated over the DB (a job survives restart and only one node
         // runs it), else this node's memory.
         JobStore jobs = ds != null ? new JdbcJobStore(ds) : new InMemoryJobStore();
@@ -879,6 +968,32 @@ public final class ServerLauncher {
         // run it on demand as a campaign — and additionally swept on a timer when one is configured.
         RetentionExecutor retention = new RetentionExecutor(provider, ArchiveSink.DISCARD, audit)
                 .withLegalHolds(legalHolds);
+
+        // Tenant lifecycle (PROD-10): provision / suspend / resume / crypto-shred delete, over the SAME legal
+        // hold registry retention and the audit chain consult, so one hold means one thing everywhere. Built
+        // only with a keyring -- delete is a crypto-shred, and a lifecycle whose delete cannot destroy a key
+        // would be a status change wearing the word "erasure".
+        TenantLifecycle tenants = auditedKeyring == null ? null
+                : new TenantLifecycle(auditedKeyring, null, audit, legalHolds);
+        if (tenants != null) {
+            for (String tenant : ops.tenants()) {
+                // A shredded tenant is NOT re-provisioned, however it is still listed in vellum.tenants. Its
+                // status map is node-local and does not survive a restart, but its shred does; provisioning it
+                // ACTIVE again would present a live tenant over history no key can open, which reads to an
+                // operator as "the delete did not work" and to a write as a crash deep in the cipher.
+                if (keySalts.shredded(tenant)) {
+                    audit.record(new AuditEvent("tenant-admin", System.currentTimeMillis(),
+                            "tenant-provision-refused", tenant, "crypto-shredded; not re-provisioned"));
+                    continue;
+                }
+                tenants.provision(tenant, t -> { });
+            }
+            // The write-path guard PROD-10 claims and nothing installed: a suspended or deleted tenant's
+            // projects refuse writes with TenantNotWritableException. It goes on the secured service, which
+            // funnels every project-scoped verb through one gate -- the same reasoning as residency, and for
+            // the same reason: a per-verb list is a list that has to agree with the verb set.
+            secured.withTenantLifecycle(tenants, tenantOfProject);
+        }
 
         // Campaign execution (PROD-11). The runner supplies the lease, the per-item checkpoint, the bounded
         // retry, cancellation and the audit trail; these are the work-lists this node knows how to put through
@@ -906,6 +1021,9 @@ public final class ServerLauncher {
                 .withMutableConfig(runtimeConfig);
         if (worm != null) {
             adminApi.withWormAuditLog(worm); // so `audit-verify` can ask whether the chain is intact
+        }
+        if (tenants != null) {
+            adminApi.withTenants(tenants); // tenant-status / suspend / resume / delete / hold reach a real one
         }
         if (aclStore != null) {
             adminApi.withAcl(aclStore); // the SAME ACL the authorization strategy enforces
@@ -1408,15 +1526,27 @@ public final class ServerLauncher {
      * "this whole node serves one tenant, pinned to eu-west" — needs only the region and one pin. A
      * multi-tenant fleet lists the projects it owns.
      */
-    private static void wireResidency(SecuredRepositoryService secured, Config.Tuning tuning) {
+    private static void wireResidency(SecuredRepositoryService secured, Config.Tuning tuning,
+                                      java.util.function.Function<String, String> tenantOfProject) {
         if (tuning.region() == null) {
             return;
         }
         ResidencyRegistry residency = new ResidencyRegistry(tuning.region());
         parsePairs(tuning.tenantRegions()).forEach(residency::pin);
-        Map<String, String> projectTenants = parsePairs(tuning.projectTenants());
-        secured.withResidency(residency,
-                projectId -> projectTenants.getOrDefault(projectId, SingleTenantResolver.DEFAULT_TENANT));
+        // The SAME project->tenant resolver encryption at rest and the tenant lifecycle use. Three controls
+        // disagreeing about which tenant owns a project would be three different answers to "whose data is
+        // this", which is the one question all of them exist to answer.
+        secured.withResidency(residency, tenantOfProject);
+    }
+
+    /** The keyring, or a boot failure naming the key that would supply one. */
+    private static TenantKeyring requireKeyring(TenantKeyring keyring) {
+        if (keyring == null) {
+            throw new IllegalArgumentException(VellumConfigKeys.ENCRYPTION_AT_REST + " requires "
+                    + VellumConfigKeys.KEYRING_MASTER + ": without a master secret there is no tenant key to "
+                    + "seal with, and no key to destroy on a crypto-shred delete");
+        }
+        return keyring;
     }
 
     /** {@code a=1,b=2} into a map; blank or null is empty. Entries without an {@code =} are ignored. */

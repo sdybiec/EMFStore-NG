@@ -101,6 +101,8 @@ public final class VellumConfigKeys {
     public static final String RETENTION_INTERVAL = "vellum.retention.interval";
     public static final String RETENTION_KEEP_VERSIONS = "vellum.retention.keep-versions";
     public static final String ADMIN_CONSOLE = "vellum.admin.console";
+    public static final String ENCRYPTION_AT_REST = "vellum.encryption.at-rest";
+    public static final String TENANTS = "vellum.tenants";
 
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
@@ -186,6 +188,22 @@ public final class VellumConfigKeys {
             ConfigKey.optional(RETENTION_KEEP_VERSIONS, "50",
                     "How many of a branch's most recent versions the scheduled sweep keeps before older interior "
                             + "history becomes prunable. The root and the head are never selected."),
+            ConfigKey.optional(ENCRYPTION_AT_REST, "false",
+                    "Seal every version with its project's tenant data key before it reaches the store (spec "
+                            + "\u00a714.5), so the fleet database holds ciphertext and a tenant's history is "
+                            + "readable only with that tenant's key -- which is what makes the PROD-10 "
+                            + "crypto-shred delete an erasure rather than a status change. Requires "
+                            + "vellum.keyring.master; keys are derived from it and a per-tenant salt held in "
+                            + "tenant_key_salts, so they survive a restart and are destroyed for good by a "
+                            + "shred. IRREVERSIBLE DIRECTION OF TRAVEL: enabling it over a store that already "
+                            + "holds plaintext versions makes those versions unreadable, and disabling it over "
+                            + "a store that holds ciphertext does the same, so switch it on at provisioning "
+                            + "time, not on a populated store."),
+            ConfigKey.optional(TENANTS, null,
+                    "Tenants to provision at boot, comma-separated (e.g. acme,euCo). Each is registered ACTIVE "
+                            + "with the tenant lifecycle (PROD-10) so it can be suspended, resumed, held and "
+                            + "deleted from the admin surface, and so a suspended tenant's projects refuse "
+                            + "writes. Absent, only the default tenant exists."),
             ConfigKey.optional(ADMIN_CONSOLE, "false",
                     "Run the operator CLI (PROD-18) on this process's stdin/stdout after boot, so an attached "
                             + "terminal (docker run -it, a systemd console) drives the same AdminControlApi the "

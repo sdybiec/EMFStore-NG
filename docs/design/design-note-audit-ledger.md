@@ -5641,3 +5641,68 @@ properties of the composition, and the composition is a thing you have to build 
 The corollary, which is why the manifest gained eight rows: **wiring a control is a change that needs falsifying
 like any other**. Each wire was deleted from the launcher and the corresponding test watched to go red for the
 right reason. Two of the eight only fail for the right reason because of the fixes above.
+
+## Crypto-shred, and a control whose own foundation was missing
+
+PROD-10's headline is the most quotable claim in the checklist: Vellum's history is append-only, so a tenant is
+erased by destroying its keys rather than by rewriting the log. Wiring it produced the sharpest instance yet of
+the pattern this ledger keeps recording — **the row was ticked while every part the claim rests on was absent.**
+
+- Nothing in the shipped server constructed a `TenantKeyring`. The encryption seam existed and was unused.
+- Nothing sealed a byte with a tenant key. `EncryptingVersionCodec` had no production caller, so the `versions`
+  table held plaintext — and destroying the key to plaintext erases nothing.
+- `TenantLifecycle` had no caller, so `delete` was unreachable.
+- `requireWritable` had no caller either, so "suspend blocks writes" blocked nothing.
+
+The reachability tier could not see any of it. `TenantLifecycle` **passes** that check, because
+`AdminControlApi` declares a field of that type — non-isolation is not reachability, exactly as the tier's own
+javadoc says, and here is the case that proves the limit is not theoretical.
+
+### Every keyring in the tree was unshreddable and undurable at once
+
+The blocker was not wiring. It was that no keyring in the repository could support the claim, and the reason is
+worth stating precisely, because it is a design tension rather than an oversight. Crypto-shred needs two
+properties that pull against each other:
+
+- the key must **survive a restart**, or encryption at rest destroys the store by accident rather than by
+  decision;
+- the key must become **unrecoverable on demand**, or delete is a status change.
+
+`InMemoryTenantKeyring`, `HsmTenantKeyring` over `SoftHsmDevice` — all of them hold keys in a
+`ConcurrentHashMap`, which fails both at once: a reboot erases every tenant, and a shred lasts until the next
+one. That is why encryption at rest had never been switched on: doing so over a durable store would have been a
+data-loss feature. **The control could not be wired because the thing underneath it did not work**, and nothing
+said so, because nothing had tried.
+
+The obvious fix is the wrong one. Deriving each tenant key from a master secret fixes durability and quietly
+destroys the shred: the "destroyed" key stays reconstructible by whoever holds the master, which is precisely
+the person a regulator asking about erasure has in mind. `DerivedTenantKeyring` splits the derivation —
+`HKDF(master, per-tenant salt, tenant)` — and puts the salt in a durable table. The key is reproducible while
+the salt exists and gone for good when it does not, and the master alone is not enough.
+
+### The falsification found the test proving the wrong half
+
+Six probes, and the one that mattered came back **green**: removing the salt from the derivation left the
+end-to-end shred test passing. The reason is instructive. A shredded tenant is unreadable for *two independent*
+reasons — the salt store refuses to hand out a salt (an access control), and the key genuinely cannot be
+computed (the erasure). Dropping the salt from the derivation leaves the first intact, so the integration test
+never noticed that the second was gone.
+
+**"Unreadable because the store said no" and "unreadable because the key cannot be computed" are not the same
+claim, and only one of them is what PROD-10 sells.** The first is a check an attacker holding the database and
+the master secret walks around. `DerivedTenantKeyringTest.adifferentSaltYieldsAKeyThatCannotOpenTheOthersCiphertext`
+is the test that distinguishes them, and it exists only because the probe embarrassed the one that did not.
+
+A second probe came back `WRONG-REASON` and was my error, not the code's: the injected SQL bound its parameters
+in the wrong order, so it failed on a type error rather than on the missing tombstone. A probe that fails for
+its own reasons proves as little as one that passes.
+
+The HKDF is checked against RFC 5869's first test vector rather than only against itself. A hand-rolled KDF that
+agrees with its own output on two runs has been tested for determinism, not for correctness.
+
+### The rule
+
+**A control can be unreachable because nothing calls it, or because nothing underneath it works; the second is
+invisible to every check that looks for call sites.** The reachability tier finds the first. Only trying to
+install the control finds the second — and the installation is where you discover that the seam it plugs into
+was never load-bearing.

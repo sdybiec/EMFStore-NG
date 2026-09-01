@@ -309,10 +309,33 @@ PROD-09's cold storage is `ArchiveSink.DISCARD`, so a prune deletes without arch
 is the point — the failure mode this tier exists for is a row that reads as done while a control it cites is not
 installed.
 
-**The tier's stated limit is not theoretical, and the same pass demonstrated it.** `TenantLifecycle` passes the
-reachability check because `AdminControlApi` holds a field of that type, and the launcher never builds one — so
-PROD-10's tenant provision, suspend and crypto-shred are cited, tested, and unreachable. Non-isolation is not
+**The tier's stated limit is not theoretical, and the same pass demonstrated it.** `TenantLifecycle` passed the
+reachability check because `AdminControlApi` holds a field of that type, while the launcher never built one — so
+PROD-10's tenant provision, suspend and crypto-shred were cited, tested, and unreachable. Non-isolation is not
 reachability, and the general form of the second half is still unbuilt.
+
+That row has since been wired too ([`CryptoShredTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/CryptoShredTest.java)),
+and doing so turned up a failure mode this note had not named:
+
+### 2.9 A control can be unreachable because nothing underneath it works
+
+PROD-10 could not be wired at all until a new keyring was built, because **every `TenantKeyring` in the
+repository held its keys in a map**. That fails the two properties crypto-shred needs at once — a key must
+survive a restart, or encryption at rest destroys the store by accident; and it must become unrecoverable on
+demand, or delete is a status change. A map-backed keyring gives neither: a reboot erases every tenant, and a
+shred lasts until the next one. Which is why encryption at rest had never been switched on, and why destroying a
+key erased nothing: the store held plaintext.
+
+None of that is visible to a reachability check, which asks who calls a class, not whether the class could do
+its job if called. **Only attempting the installation finds it** — and what it finds is not a missing wire but a
+seam that was never load-bearing. The instrument for this defect class is building the thing, and the cost of
+not building it is that the row reads as done for as long as nobody tries.
+
+The falsification of the fix makes the same point one level in. Six probes; the one that mattered came back
+green, because a shredded tenant is unreadable for two independent reasons — the salt store refuses (an access
+control) and the key cannot be computed (the erasure) — and the end-to-end test could not tell them apart.
+Removing the salt from the derivation left it passing. **"Unreadable because the store said no" is not the claim
+PROD-10 makes**, and separating the two needed a test at the level where they are separable.
 
 ### 3.4 An invocation inventory — **built**
 
