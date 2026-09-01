@@ -27,11 +27,13 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire — the injections are replayable, and
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 43 rows that all still reproduce. The rows
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 50 rows that all still reproduce. The rows
 > below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
-> reading than its wording invites, a **Not yet true** note saying what is not. Two rows carry one today:
-> PROD-10's shred is real, durable and now fleet-wide, but escrow is inapplicable to a derived key and key
-> rotation is a deliberate non-goal; and PROD-06 lists seven settings that still have no config key.
+> reading than its wording invites, a **Not yet true** note saying what is not. **Both residuals this section
+> named are now closed**: PROD-10's tenant status is durable and fleet-wide, and PROD-06's seven untuned
+> settings have config keys. What remains under those headings is narrower and of a different kind — escrow is
+> inapplicable to a derived key rather than unmet, key rotation is a deliberate non-goal, and one link in the
+> drain's wiring is held by a source assertion because no effect test can reach it. Each says so where it sits.
 > A `[x]` on this page means the acceptance bullet is met; it does not license a broader claim than the bullet
 > makes, and where the two could be confused the row says so.
 >
@@ -200,7 +202,11 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 
 ### PROD-06 — Configuration + secrets management — ✅ **DONE**
 > **Wiring** — proven by [`SnapshotCacheWiringTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/SnapshotCacheWiringTest.java) and [`FleetSeamsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/FleetSeamsTest.java), held by [`CompositionSurfaceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/CompositionSurfaceTest.java). The follow-on this row carried — "wire the existing `withX` builders to read from `Config`" — was closed by first **measuring** it: 69 builders, 35 called by the launcher. The gap was not a list of missing knobs. It held a snapshot-cache tier that four documented `vellum.cache.*` keys configured and **nothing constructed**, and two seams left at node-local defaults so that a `sync` lock was not honoured across a fleet (§7.3, §14.8) and exactly-once commit held per node rather than per fleet (§14.3) — with the `locks` and `commit_tokens` tables written by nobody since V1. All three are wired; the remaining unwired builders are declared by kind, with reasons, and pinned by set equality. Wiring the cache also **opened a hole in PROD-10** and `CryptoShredTest` caught it immediately: the cache holds decoded versions, so a crypto-shredded tenant's history stayed readable from memory after its key was destroyed. A shred now evicts the tenant's projects (`SnapshotCache.invalidateProject`).
-> **Not yet true:** seven `withX` settings still have no config key and are reachable only by an embedder (node-drain timeout, the SSE stream cap, two stream/socket re-authorization intervals, the campaign lease and retry budget, and read-repair). They are declared in `CompositionSurfaceTest` as `UNTUNED` with reasons rather than left to be rediscovered.
+> **The seven untuned settings now have keys**, and the `UNTUNED` list is empty. They were the node-drain timeout, the SSE follower budget, the two stream/socket re-authorization intervals, the campaign lease and retry budget, and read-repair — each a real knob on a shipped component that only an embedder constructing the component itself could reach, which for anyone deploying the server made them constants wearing the shape of settings. Now `vellum.drain.timeout`, `vellum.events.max-streams`, `vellum.events.reauthorization-interval` (one key for both transports, so a window cannot be tightened on SSE and left open on WebSocket), `vellum.campaign.lease`, `vellum.campaign.max-attempts` and `vellum.store.reencode-on-read`, proven by effect in [`TunableSettingsWiringTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/TunableSettingsWiringTest.java) with a control apiece.
+>
+> **Three of them changed the shape of the work, and each is a reminder that "add a config key" is not always a small job.** The drain lives on *two* classes: `RepositoryHttpServer.withGracefulStopSeconds` is the call a reader of the launcher sees, and under the default Jetty provider it does nothing, because that object is handler-only and Jetty holds the socket — so `JettyHttpServer` grew its own drain and the launcher sets both, or the key would have read as configured and severed every request anyway (§2.10 again). The campaign lease and retry budget were **unobservable**: `finish` zeroes `jobs.lease_expiry` and the attempt count appeared nowhere, so no test could distinguish a budget of 1 from a budget of 5. Rather than settle for asserting the launcher constructs a runner, `CampaignRunner` now reports the lease in its start record and the attempts in its failure — information an operator watching a stuck or failing campaign wants regardless. **A setting nothing can observe is a setting nothing can test**; the fix is to make it observable, not to lower the standard of proof.
+>
+> **Not yet true:** that the launcher passes the drain to the *Jetty* servers is the one edge no effect test reaches — no request a launched node serves holds a Jetty handler for seconds — and `CompositionSurfaceTest` cannot see it either, since `withGracefulStopSeconds` is now defined on two classes and that guard matches by name. It is held by a narrow source assertion, declared in `TunableSettingsWiringTest` as the weak check it is.
 - **Have → Need:** ~~Java `withX` builders only~~ → external config with precedence + startup validation, and
   a secrets backend. **Shipped** as the `config` package.
 - **Acceptance:**
@@ -212,8 +218,10 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 - **Refs:** `config/{Config,ConfigSource,SecretsProvider,ConfigKey,ConfigSchema,VellumConfigKeys}.java`,
   `config/ConfigTest.java`, `server/persistence/CachingProviderFactory` (+`Settings`/`settingsFrom`),
   `launch/ServerLauncher` (the cache assembly, `withLockManager`, `withCommitTokenStore`, `Node.cacheStats`),
-  `it/launch/{SnapshotCacheWiringTest,FleetSeamsTest}.java`,
-  `it/docs/CompositionSurfaceTest.java`, `docs/config-reference.md`.
+  `it/launch/{SnapshotCacheWiringTest,FleetSeamsTest,TunableSettingsWiringTest}.java`,
+  `launch/ServerLauncher.Config.Tuning.Operations.Tunables` (the six settings that had a builder and no key),
+  `transport/jetty/JettyHttpServer.withGracefulStopSeconds`, `admin/job/CampaignRunner` (lease + attempts now
+  reported, so they can be observed), `it/docs/CompositionSurfaceTest.java`, `docs/config-reference.md`.
 
 ---
 

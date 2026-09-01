@@ -105,6 +105,15 @@ public final class VellumConfigKeys {
     public static final String ENCRYPTION_AT_REST = "vellum.encryption.at-rest";
     public static final String TENANTS = "vellum.tenants";
 
+    // Settings that had a `withX` builder and no key, so only an embedder could reach them. Each one was
+    // declared UNTUNED in CompositionSurfaceTest with its reason; these are those decisions, taken.
+    public static final String DRAIN_TIMEOUT = "vellum.drain.timeout";
+    public static final String EVENTS_MAX_STREAMS = "vellum.events.max-streams";
+    public static final String EVENTS_REAUTHORIZATION_INTERVAL = "vellum.events.reauthorization-interval";
+    public static final String CAMPAIGN_LEASE = "vellum.campaign.lease";
+    public static final String CAMPAIGN_MAX_ATTEMPTS = "vellum.campaign.max-attempts";
+    public static final String STORE_REENCODE_ON_READ = "vellum.store.reencode-on-read";
+
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
             ConfigKey.required(DB_URL, "JDBC URL of the shared store (omit for a standalone in-memory node)"),
@@ -218,5 +227,40 @@ public final class VellumConfigKeys {
             ConfigKey.optional(ADMIN_CONSOLE, "false",
                     "Run the operator CLI (PROD-18) on this process's stdin/stdout after boot, so an attached "
                             + "terminal (docker run -it, a systemd console) drives the same AdminControlApi the "
-                            + "admin port fronts, with the same operator auth and admin-action audit.")));
+                            + "admin port fronts, with the same operator auth and admin-action audit."),
+            ConfigKey.optional(DRAIN_TIMEOUT, "0s",
+                    "How long a shutdown waits for in-flight requests to finish before forcing sockets closed "
+                            + "(PROD-04, spec §14.7), e.g. 30s. This is the setting that makes a rolling "
+                            + "deploy invisible to clients: the default of 0s severs whatever is in flight, "
+                            + "which for a large commit is a client-visible failure on every node restart. Size "
+                            + "it above your slowest ordinary request and below your orchestrator's kill "
+                            + "deadline -- past that the platform sends SIGKILL and the drain is moot."),
+            ConfigKey.optional(EVENTS_MAX_STREAMS, "256",
+                    "How many version-event SSE streams this node admits at once (PROD-14) -- the explicit "
+                            + "follower budget. Streams have their own executor and permits, so this does not "
+                            + "come out of vellum.worker.threads or the load shedder. Subscribing past it is "
+                            + "refused with 503 + Retry-After; watch vellum_event_streams_open against it."),
+            ConfigKey.optional(EVENTS_REAUTHORIZATION_INTERVAL, "20s",
+                    "How often an already-open event stream or presence socket re-runs the authorization gate "
+                            + "that admitted it -- the window in which a session that has expired or been logged "
+                            + "out keeps receiving. Revocation of a role does not wait for this: it is pushed and "
+                            + "severs the connection at once, so this covers only what nothing can announce. One "
+                            + "key drives both transports deliberately, because an operator who tightened the "
+                            + "window on SSE and left it open on WebSocket would have tightened nothing."),
+            ConfigKey.optional(CAMPAIGN_LEASE, "30s",
+                    "How long a node's claim on a campaign (PROD-11) stays valid between checkpoints. Another "
+                            + "node takes over an expired lease, so this is the delay before a crashed node's "
+                            + "campaign resumes -- and the window in which a merely SLOW node can have its "
+                            + "in-progress item taken. Set it above the slowest single item, not the slowest "
+                            + "campaign: it is renewed at every checkpoint."),
+            ConfigKey.optional(CAMPAIGN_MAX_ATTEMPTS, "3",
+                    "How many times a campaign tries one item before recording it as failed and moving on "
+                            + "(PROD-11) -- 1 try plus N-1 retries. A campaign never abandons the run for one "
+                            + "bad item; this bounds how long it dwells on it."),
+            ConfigKey.optional(STORE_REENCODE_ON_READ, "false",
+                    "Rewrite a version in the current blob format when a read finds it in an older one "
+                            + "(PROD-01) -- lazy, traffic-driven format migration, so warm history converges "
+                            + "without a maintenance window. Off by default because it turns reads into writes: "
+                            + "enable it deliberately during a format rollout, and note that cold history is "
+                            + "never reached this way and still needs a campaign.")));
 }

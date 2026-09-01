@@ -235,6 +235,14 @@ class CryptoShredTest {
      * assertion pinned. With {@code tenant_status} durable (see {@code TenantSuspensionDurabilityTest}) the node
      * says DELETED, which is the answer an operator asking after a tenant they destroyed should get — "no such
      * tenant" and "that tenant is destroyed" are different facts, and only one of them is true here.
+     *
+     * <p><b>Which half of this test catches a broken tombstone moved too, and that is worth knowing.</b> Boot
+     * refuses a shredded tenant on the salt tombstone, and then separately declines to provision a tenant it
+     * already knows. While status was node-local, breaking the tombstone let the second boot provision
+     * {@code acme} ACTIVE again and the status assertion caught it. Now the durable DELETED stops the
+     * re-provision by itself, so a broken tombstone surfaces on the <em>audit</em> assertion instead: the tenant
+     * is still absent-as-deleted, and nothing records why. Both assertions still earn their place — they simply
+     * no longer catch the same defect, which is why this test's falsification row names the audit message.
      */
     @Test
     void aShreddedTenantIsNotResurrectedByRelistingIt() throws Exception {

@@ -266,15 +266,50 @@ public final class ServerLauncher {
              * @param adminConsole         run the operator CLI on stdin/stdout after boot -- PROD-18
              * @param retentionArchiveDir  cold-storage directory a prune archives into, null = discard -- PROD-09
              * @param caching              the vellum.cache.* snapshot-cache tier -- PROD-06
+             * @param tunables             the settings that had a builder and no key -- PROD-06
              */
             public record Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
                                      long retentionIntervalMillis, int retentionKeepVersions,
                                      boolean adminConsole, boolean encryptionAtRest, List<String> tenants,
-                                     String retentionArchiveDir, CachingProviderFactory.Settings caching) {
+                                     String retentionArchiveDir, CachingProviderFactory.Settings caching,
+                                     Tunables tunables) {
+
+                /**
+                 * <b>The settings that had a {@code withX} builder and no config key.</b> Each was a real knob on
+                 * a shipped component, reachable only by an embedder that constructed the component itself — so
+                 * for anyone deploying the server they were constants wearing the shape of settings. They were
+                 * declared, with reasons, as {@code UNTUNED} in {@code CompositionSurfaceTest}; this record is
+                 * those decisions taken, and the declarations are gone.
+                 *
+                 * <p>Grouped rather than added to {@link Operations} field by field for the reason that record
+                 * already exists: every widening breaks construction sites that predate it, and six more
+                 * components would be six more compatibility overloads.
+                 *
+                 * <p>{@code reauthorizationIntervalMillis} drives <em>both</em> the SSE stream gate and the
+                 * presence socket gate on purpose. They answer the same question for two transports, and an
+                 * operator who tightened one and left the other would have tightened nothing.
+                 *
+                 * @param drainTimeoutSeconds  shutdown's wait for in-flight requests, 0 = sever at once -- PROD-04
+                 * @param maxEventStreams      concurrent SSE follower budget on this node -- PROD-14
+                 * @param reauthorizationIntervalMillis  how often an open stream/socket re-checks authorization
+                 * @param campaignLeaseMillis  a node's claim on a campaign between checkpoints -- PROD-11
+                 * @param campaignMaxAttempts  tries per campaign item, 1 try + N-1 retries -- PROD-11
+                 * @param reencodeOnRead       rewrite an old-format version when a read finds one -- PROD-01
+                 */
+                public record Tunables(int drainTimeoutSeconds, int maxEventStreams,
+                                       long reauthorizationIntervalMillis, long campaignLeaseMillis,
+                                       int campaignMaxAttempts, boolean reencodeOnRead) {
+
+                    /** Every component's own default, so an embedder that names none is unaffected. */
+                    public static Tunables defaults() {
+                        return new Tunables(0, 256, 20_000L, 30_000L, 3, false);
+                    }
+                }
 
                 public Operations {
                     tenants = tenants == null ? List.of() : List.copyOf(tenants);
                     caching = caching == null ? CachingProviderFactory.Settings.defaults() : caching;
+                    tunables = tunables == null ? Tunables.defaults() : tunables;
                 }
 
                 /**
@@ -283,7 +318,17 @@ public final class ServerLauncher {
                  */
                 public static Operations defaults() {
                     return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of(), null,
-                            CachingProviderFactory.Settings.defaults());
+                            CachingProviderFactory.Settings.defaults(), Tunables.defaults());
+                }
+
+                /** The shape before the untuned settings got keys; they take their components' defaults. */
+                public Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
+                                  long retentionIntervalMillis, int retentionKeepVersions,
+                                  boolean adminConsole, boolean encryptionAtRest, List<String> tenants,
+                                  String retentionArchiveDir, CachingProviderFactory.Settings caching) {
+                    this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
+                            retentionKeepVersions, adminConsole, encryptionAtRest, tenants, retentionArchiveDir,
+                            caching, Tunables.defaults());
                 }
 
                 /** The shape before encryption at rest and tenant provisioning were wired. */
@@ -292,7 +337,7 @@ public final class ServerLauncher {
                                   boolean adminConsole) {
                     this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
                             retentionKeepVersions, adminConsole, false, List.of(), null,
-                            CachingProviderFactory.Settings.defaults());
+                            CachingProviderFactory.Settings.defaults(), Tunables.defaults());
                 }
 
                 /** The shape before the retention archive had a destination and every prune discarded. */
@@ -301,7 +346,7 @@ public final class ServerLauncher {
                                   boolean adminConsole, boolean encryptionAtRest, List<String> tenants) {
                     this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
                             retentionKeepVersions, adminConsole, encryptionAtRest, tenants, null,
-                            CachingProviderFactory.Settings.defaults());
+                            CachingProviderFactory.Settings.defaults(), Tunables.defaults());
                 }
             }
 
@@ -585,7 +630,17 @@ public final class ServerLauncher {
                                     .orElse(List.of()),
                             cfg.find(VellumConfigKeys.RETENTION_ARCHIVE_DIR)
                                     .filter(v -> !v.isBlank()).orElse(null),
-                            CachingProviderFactory.settingsFrom(cfg)));
+                            CachingProviderFactory.settingsFrom(cfg),
+                            new Tuning.Operations.Tunables(
+                                    (int) cfg.getDuration(VellumConfigKeys.DRAIN_TIMEOUT,
+                                            java.time.Duration.ZERO).toSeconds(),
+                                    cfg.getInt(VellumConfigKeys.EVENTS_MAX_STREAMS, 256),
+                                    cfg.getDuration(VellumConfigKeys.EVENTS_REAUTHORIZATION_INTERVAL,
+                                            java.time.Duration.ofSeconds(20)).toMillis(),
+                                    cfg.getDuration(VellumConfigKeys.CAMPAIGN_LEASE,
+                                            java.time.Duration.ofSeconds(30)).toMillis(),
+                                    cfg.getInt(VellumConfigKeys.CAMPAIGN_MAX_ATTEMPTS, 3),
+                                    cfg.getBoolean(VellumConfigKeys.STORE_REENCODE_ON_READ, false))));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -979,6 +1034,12 @@ public final class ServerLauncher {
         VersionCodec storeCodec = new BinaryVersionCodec();
         if (ds != null) {
             JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(ds);
+            if (ops.tunables().reencodeOnRead()) {
+                // Lazy, traffic-driven blob-format migration (PROD-01): a read that finds an older format
+                // rewrites it in the current one. Off unless asked for, because it turns reads into writes --
+                // and it reaches only warm history, so a format rollout still needs a campaign for the cold tail.
+                jdbc.withReencodeOnRead();
+            }
             if (ops.encryptionAtRest()) {
                 // Every version is sealed with its project's tenant key on the way to the `data` column, so the
                 // database holds ciphertext and a tenant's history is readable only with that tenant's key.
@@ -1177,7 +1238,12 @@ public final class ServerLauncher {
         // retry, cancellation and the audit trail; these are the work-lists this node knows how to put through
         // it. `retention` prunes every branch of each project; `orphan-gc` collects versions no head reaches.
         String nodeId = java.util.UUID.randomUUID().toString();
-        CampaignRunner campaigns = new CampaignRunner(jobs, audit, nodeId);
+        CampaignRunner campaigns = new CampaignRunner(jobs, audit, nodeId)
+                // The lease is the delay before a crashed node's campaign resumes elsewhere -- and the window in
+                // which a merely slow node has its in-progress item taken. Renewed at every checkpoint, so it is
+                // sized against the slowest ITEM, not the slowest campaign.
+                .withLeaseMillis(ops.tunables().campaignLeaseMillis())
+                .withMaxAttempts(ops.tunables().campaignMaxAttempts());
         Map<String, AdminControlApi.Campaign> campaignTypes = Map.of(
                 "retention", new AdminControlApi.Campaign(
                         () -> List.copyOf(provider.projectIds()),
@@ -1229,9 +1295,20 @@ public final class ServerLauncher {
                         ? new RepositoryHttpServer(secured, sessions, config.repositoryPort(),
                                 tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
                         : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
+        java.time.Duration reauthorizeEvery =
+                java.time.Duration.ofMillis(ops.tunables().reauthorizationIntervalMillis());
         repository.withHealth(health)
                 .withMetricsTracer(metricsTracer)          // sampled operation-latency histograms
-                .withPerformanceMetrics(performanceMetrics); // spec §13.3 replay/contention/lock/cache
+                .withPerformanceMetrics(performanceMetrics) // spec §13.3 replay/contention/lock/cache
+                // A drain deadline is what makes a rolling deploy invisible: the built-in default of 0 severs
+                // whatever is in flight, so every node restart fails a client mid-commit (PROD-04, spec §14.7).
+                .withGracefulStopSeconds(ops.tunables().drainTimeoutSeconds())
+                // The explicit follower budget replacing the emergent one (PROD-14): streams hold their own
+                // permits, so this is not taken from the worker pool or the load shedder.
+                .withMaxEventStreams(ops.tunables().maxEventStreams())
+                // How long an already-admitted stream keeps flowing for a session that has since expired or
+                // logged out. Revocation is pushed and does not wait for this; nothing announces the rest.
+                .withStreamReauthorizationInterval(reauthorizeEvery);
         repository.withAuditLog(audit); // login success/failure/lockout land in the same trail as admin actions
         repository.withSecurityEvents(securityEvents); // ...and a rejected login also ships as a SIEM event
         repository.withAllowedOrigins(config.tuning().allowedOrigins()); // CORS for browser SPAs (ADR 0015; empty ⇒ off)
@@ -1291,7 +1368,11 @@ public final class ServerLauncher {
                     ? new JettyHttpServer(repository::handle, config.repositoryPort(),
                             tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
                     : new JettyHttpServer(repository::handle, config.repositoryPort()))
-                    .withRequestTimeout(requestTimeout);
+                    .withRequestTimeout(requestTimeout)
+                    // Jetty is the default provider and the thing that actually holds the socket, so the drain
+                    // has to be set HERE as well as on the handler above -- setting it only on the JDK server
+                    // would be a configured-looking knob on a path no default deployment takes.
+                    .withGracefulStopSeconds(ops.tunables().drainTimeoutSeconds());
             if (config.tuning().presenceEnabled()) {
                 // Ephemeral presence on the repository host (WebSocket, so Jetty only). READ-gated at the handshake
                 // by the same session/ACL the version-event stream uses; a revoked READ severs the user's sockets.
@@ -1312,17 +1393,24 @@ public final class ServerLauncher {
                 secured.withRevocationListener(presenceHub::disconnect);
                 // Browser presence (ADR 0015 phase 0.4): allow-listed cross-origin upgrades (anti-CSWSH) and
                 // ?ticket= auth redeemed from the shared ticket store, since a browser WebSocket sends no headers.
+                // The same re-authorization interval the SSE stream gate uses. One key drives both because they
+                // answer the same question for two transports: an operator who tightened the window on SSE and
+                // left the socket on its own default would have tightened nothing.
                 jettyRepository.withPresence(presenceHub,
                         new com.humanfactor.emf.repository.presence.RepositoryPresenceAuthorizer(secured, sessions),
+                        java.time.Duration.ofSeconds(60), // socket idle timeout, unchanged
                         java.util.Set.copyOf(config.tuning().allowedOrigins()),
-                        (ticket, projectId) -> streamTickets.redeem(ticket, projectId).map(sid -> sid.value()));
+                        (ticket, projectId) -> streamTickets.redeem(ticket, projectId).map(sid -> sid.value()),
+                        reauthorizeEvery);
             }
             jettyRepository.start();
             JettyHttpServer jettyAdmin = (config.isAdminTls()
                     ? new JettyHttpServer(admin::handle, config.adminPort(),
                             tls(config.adminTlsKeystore(), config.adminTlsPassword()))
                     : new JettyHttpServer(admin::handle, config.adminPort()))
-                    .withRequestTimeout(requestTimeout).start();
+                    .withRequestTimeout(requestTimeout)
+                    .withGracefulStopSeconds(ops.tunables().drainTimeoutSeconds())
+                    .start();
             repositoryPort = jettyRepository.port();
             adminPort = jettyAdmin.port();
             stops.add(jettyAdmin::stop);      // the handler-only JDK servers hold no socket/pool — nothing to stop

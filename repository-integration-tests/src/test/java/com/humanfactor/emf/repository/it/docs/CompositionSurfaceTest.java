@@ -44,8 +44,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * {@code RepositoryHttpServer.withMetrics} invisible here too, even though the launcher calls neither. The
  * approximation only ever errs one way — it can call a gap wired, never call a wired thing a gap — so this
  * guard has false negatives and no false positives. {@link #ambiguousBuilderNamesArePinned} keeps the set of
- * names where that can happen visible, so the blind spot grows loudly instead of quietly. It is six names
+ * names where that can happen visible, so the blind spot grows loudly instead of quietly. It is seven names
  * today — the first guess was one, which is why it is measured rather than asserted.
+ *
+ * <p>{@code withGracefulStopSeconds} is the seventh and the instructive one, because it was created on purpose.
+ * The node drain lives on {@code RepositoryHttpServer} <em>and</em> on {@code JettyHttpServer}, and the launcher
+ * must call both: under the default Jetty provider the {@code RepositoryHttpServer} is handler-only and Jetty is
+ * what holds the socket, so setting the drain on the handler alone is a knob that reads as configured and severs
+ * every request anyway. From now on either call makes both look wired here, which is exactly the shape this
+ * guard cannot see through — so the drain is proven by observing the effect, in
+ * {@code TunableSettingsWiringTest}, on both providers.
  *
  * <p>The declarations are split by kind on purpose. {@code BY_DESIGN} is a builder that should not be
  * launcher-driven — an alternative injection seam, or a collaborator a deployment supplies. {@code UNTUNED} is
@@ -78,6 +86,10 @@ class CompositionSurfaceTest {
                 "set by CachingProviderFactory from vellum.cache.disabled-tenants");
         put("CachingPersistenceProvider#withReuseProfiler", Kind.BY_DESIGN,
                 "set by CachingProviderFactory from vellum.cache.reuse-profiler.sample-rate");
+        put("PresenceWebSocketServlet#withReauthorizationInterval", Kind.BY_DESIGN,
+                "set by JettyHttpServer.withPresence, which the launcher calls with the interval from "
+                        + "vellum.events.reauthorization-interval -- the same value the SSE stream gate gets, "
+                        + "so an operator cannot tighten one transport and leave the other open");
         put("SecuredRepositoryService#withWindowedQuota", Kind.BY_DESIGN,
                 "quota dimensions beyond identity are registered by name through the admin surface, not by "
                         + "config key -- which of them a deployment wires is a deployment choice "
@@ -88,20 +100,13 @@ class CompositionSurfaceTest {
         }
 
         // --- UNTUNED: real settings with no key. Reachable only by an embedder. ----------------------------
-        put("RepositoryHttpServer#withGracefulStopSeconds", Kind.UNTUNED,
-                "node drain timeout (PROD-04) is fixed at its default; an operator cannot lengthen it for a "
-                        + "slow-draining fleet");
-        put("RepositoryHttpServer#withMaxEventStreams", Kind.UNTUNED,
-                "SSE stream cap (PROD-14 capacity) is fixed at its default");
-        put("RepositoryHttpServer#withStreamReauthorizationInterval", Kind.UNTUNED,
-                "how often a live stream re-checks authorization -- a security-relevant interval with no key");
-        put("PresenceWebSocketServlet#withReauthorizationInterval", Kind.UNTUNED,
-                "same, for the presence socket");
-        put("CampaignRunner#withLeaseMillis", Kind.UNTUNED,
-                "campaign lease duration (PROD-11) is fixed; a fleet with slow items cannot lengthen it");
-        put("CampaignRunner#withMaxAttempts", Kind.UNTUNED, "campaign per-item retry budget is fixed");
-        put("JdbcPersistenceProvider#withReencodeOnRead", Kind.UNTUNED,
-                "read-repair for a format migration (PROD-01) can only be enabled in code");
+        // Empty, and that is the point of keeping the kind. It held seven entries -- the node drain timeout,
+        // the SSE stream cap, the two re-authorization intervals, the campaign lease and retry budget, and
+        // read-repair -- each a real knob on a shipped component that no deployment could reach. All seven now
+        // have keys (vellum.drain.timeout, vellum.events.max-streams, vellum.events.reauthorization-interval,
+        // vellum.campaign.lease, vellum.campaign.max-attempts, vellum.store.reencode-on-read), so their
+        // declarations are gone rather than kept as history: the set is a ratchet, and a paid debt that stays
+        // declared makes the next unpaid one look ordinary.
     }
 
     private static void put(String key, Kind kind, String reason) {
@@ -124,8 +129,8 @@ class CompositionSurfaceTest {
      * call a gap wired. Pinned so that adding a same-named builder to a second class is a visible event.
      */
     private static final Set<String> AMBIGUOUS_NAMES = new TreeSet<>(List.of(
-            "withAllowedOrigins", "withHealth", "withLegalHolds", "withMetrics", "withNotifications",
-            "withTracer"));
+            "withAllowedOrigins", "withGracefulStopSeconds", "withHealth", "withLegalHolds", "withMetrics",
+            "withNotifications", "withTracer"));
 
     @Test
     void ambiguousBuilderNamesArePinned() throws IOException {

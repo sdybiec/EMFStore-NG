@@ -77,7 +77,12 @@ public final class CampaignRunner {
         }
         Job job = store.find(id);
         int start = job.completed();
-        audit(id, "campaign-start", job.type(), "from=" + start + " total=" + items.size());
+        // The lease goes in the start record because it is the answer to "how long before another node takes
+        // this over", which an operator watching a stuck campaign needs and could otherwise only infer from
+        // config they may not be looking at. It is also the only moment the value is visible: `finish` zeroes
+        // lease_expiry, so after the run the row no longer says what the lease was.
+        audit(id, "campaign-start", job.type(),
+                "from=" + start + " total=" + items.size() + " lease=" + leaseMillis + "ms");
 
         for (int i = start; i < items.size(); i++) {
             if (store.find(id).cancelRequested()) {
@@ -89,8 +94,13 @@ public final class CampaignRunner {
             try {
                 attemptWithRetry(step, item);
             } catch (Exception e) {
-                store.finish(id, JobStatus.FAILED, "item " + i + " (" + item + "): " + message(e));
-                audit(id, "campaign-failed", job.type(), "at=" + i + " item=" + item + " error=" + message(e));
+                // The attempt count is part of the failure, not decoration: without it an operator reading
+                // "item 3 failed" cannot tell a budget of 1 from a budget of 5, and neither can a test -- which
+                // is what left vellum.campaign.max-attempts unprovable while the lease beside it was observable.
+                String spent = " after " + maxAttempts + (maxAttempts == 1 ? " attempt" : " attempts");
+                store.finish(id, JobStatus.FAILED, "item " + i + " (" + item + ")" + spent + ": " + message(e));
+                audit(id, "campaign-failed", job.type(),
+                        "at=" + i + " item=" + item + " attempts=" + maxAttempts + " error=" + message(e));
                 return store.find(id);
             }
             store.checkpoint(id, nodeId, i + 1, leaseMillis, clock.getAsLong());

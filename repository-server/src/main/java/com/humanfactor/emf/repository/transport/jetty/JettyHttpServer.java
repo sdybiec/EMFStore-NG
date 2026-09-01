@@ -55,7 +55,30 @@ public final class JettyHttpServer {
 
         this.context = new ServletContextHandler("/");
         context.addServlet(new VellumServlet(handler), "/*");
-        server.setHandler(context);
+        // Always in the chain, even at a zero stop timeout, so the drain is one code path rather than a branch
+        // that can be wrong. Jetty asks Graceful components to finish on stop() and waits up to the server's
+        // stop timeout, which withGracefulStopSeconds sets; at 0 it is a no-op and stop() severs as before.
+        org.eclipse.jetty.server.handler.GracefulHandler graceful =
+                new org.eclipse.jetty.server.handler.GracefulHandler();
+        graceful.setHandler(context);
+        server.setHandler(graceful);
+    }
+
+    /**
+     * On {@link #stop()}, waits up to {@code seconds} for in-flight exchanges to finish before forcing
+     * connections closed (PROD-04, spec §14.7) — the counterpart to
+     * {@code RepositoryHttpServer.withGracefulStopSeconds} for the Jetty provider, which is the one the launcher
+     * actually stops. Wiring the drain only on the JDK server would set it on a path no default deployment
+     * takes: a knob that reads as configured and severs every request anyway.
+     *
+     * <p>{@code 0} (the default) stops immediately.
+     */
+    public JettyHttpServer withGracefulStopSeconds(int seconds) {
+        if (seconds < 0) {
+            throw new IllegalArgumentException("graceful stop seconds must be >= 0: " + seconds);
+        }
+        server.setStopTimeout(seconds * 1000L);
+        return this;
     }
 
     /**
