@@ -1,0 +1,174 @@
+package com.humanfactor.emf.repository.it.docs;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * <b>Every {@code withX} builder the server exposes is either called by the composition root or declared here
+ * with a reason.</b>
+ *
+ * <p>PROD-06 replaced "Java {@code withX} builders only" with external configuration, and left a follow-on:
+ * wire the builders to read from {@code Config} at startup. Nobody had measured what that was worth. Measured,
+ * it was 69 builders of which the launcher called 35 — and the gap was not a list of missing knobs. It included
+ * a snapshot-cache tier that four documented config keys configured and nothing constructed, a
+ * {@code LockManager} left at its node-local default so a {@code sync} lock was not honoured across a fleet,
+ * and a {@code CommitTokenStore} left in-memory so exactly-once held per node. Two of those are correctness
+ * claims, not tuning.
+ *
+ * <p>So this is a pinned inventory rather than a filter, on the same terms as
+ * {@code ProductionControlReachabilityTest}: <b>set equality</b>, so a newly-added builder that nothing calls
+ * fails here on the day it is written, <em>and</em> paying off a declared entry fails until the entry is
+ * deleted. A debt that can be silently inherited is not a debt anyone pays.
+ *
+ * <p>The declarations are split by kind on purpose. {@code BY_DESIGN} is a builder that should not be
+ * launcher-driven — an alternative injection seam, or a collaborator a deployment supplies. {@code UNTUNED} is
+ * a real setting with no config key, reachable only by an embedder that builds the component itself: not a
+ * defect, but not the same thing as "deliberate" either, and worth keeping visible so the next person deciding
+ * whether to add a key can see the whole list. Collapsing the two into one "excluded" set is how a finding
+ * becomes an exemption.
+ */
+class CompositionSurfaceTest {
+
+    private enum Kind { BY_DESIGN, UNTUNED }
+
+    private record Exclusion(Kind kind, String reason) { }
+
+    /** Declared builders the launcher does not call, keyed {@code Class#withX}. */
+    private static final Map<String, Exclusion> EXPECTED = new LinkedHashMap<>();
+
+    static {
+        // --- BY_DESIGN: not things a config key should drive. -----------------------------------------------
+        put("RepositoryHttpServer#withExecutor", Kind.BY_DESIGN,
+                "alternative to withWorkerThreads, which the launcher does call; an embedder supplying its own "
+                        + "pool is choosing to own the lifecycle");
+        put("RepositoryHttpServer#withMetrics", Kind.BY_DESIGN,
+                "PerformanceMetrics is not constructed anywhere in production -- see the class note below");
+        put("RepositoryService#withMetrics", Kind.BY_DESIGN, "same PerformanceMetrics gap");
+        put("VersioningEngine#withMetrics", Kind.BY_DESIGN, "same PerformanceMetrics gap");
+        put("LockManager#withMetrics", Kind.BY_DESIGN,
+                "wired transitively by RepositoryService.withMetrics when that is set");
+        put("RepositoryService#withConformance", Kind.BY_DESIGN, "test-conformance seam, not a deployment knob");
+        put("RepositoryService#withConformanceFactory", Kind.BY_DESIGN, "test-conformance seam");
+        put("RepositoryService#withValidator", Kind.BY_DESIGN,
+                "a deployment supplies its own ModelValidator; there is no built-in to select by key");
+        put("RepositoryService#withTagStore", Kind.BY_DESIGN,
+                "tags are served from the default store; a durable one has no key yet and no table");
+        put("CachingPersistenceProvider#withCachePolicy", Kind.BY_DESIGN,
+                "set by CachingProviderFactory from vellum.cache.disabled-tenants");
+        put("CachingPersistenceProvider#withReuseProfiler", Kind.BY_DESIGN,
+                "set by CachingProviderFactory from vellum.cache.reuse-profiler.sample-rate");
+        put("SecuredRepositoryService#withWindowedQuota", Kind.BY_DESIGN,
+                "quota dimensions beyond identity are registered by name through the admin surface, not by "
+                        + "config key -- which of them a deployment wires is a deployment choice "
+                        + "(docs/config-reference.md)");
+        for (String dim : List.of("Branch", "MetamodelType", "OperationType", "Project", "Role", "Tenant")) {
+            put("SecuredRepositoryService#with" + dim + "Quota", Kind.BY_DESIGN,
+                    "quota dimension registered by name through the admin surface, not by config key");
+        }
+
+        // --- UNTUNED: real settings with no key. Reachable only by an embedder. ----------------------------
+        put("RepositoryHttpServer#withGracefulStopSeconds", Kind.UNTUNED,
+                "node drain timeout (PROD-04) is fixed at its default; an operator cannot lengthen it for a "
+                        + "slow-draining fleet");
+        put("RepositoryHttpServer#withMaxEventStreams", Kind.UNTUNED,
+                "SSE stream cap (PROD-14 capacity) is fixed at its default");
+        put("RepositoryHttpServer#withStreamReauthorizationInterval", Kind.UNTUNED,
+                "how often a live stream re-checks authorization -- a security-relevant interval with no key");
+        put("PresenceWebSocketServlet#withReauthorizationInterval", Kind.UNTUNED,
+                "same, for the presence socket");
+        put("CampaignRunner#withLeaseMillis", Kind.UNTUNED,
+                "campaign lease duration (PROD-11) is fixed; a fleet with slow items cannot lengthen it");
+        put("CampaignRunner#withMaxAttempts", Kind.UNTUNED, "campaign per-item retry budget is fixed");
+        put("JdbcPersistenceProvider#withReencodeOnRead", Kind.UNTUNED,
+                "read-repair for a format migration (PROD-01) can only be enabled in code");
+    }
+
+    private static void put(String key, Kind kind, String reason) {
+        EXPECTED.put(key, new Exclusion(kind, reason));
+    }
+
+    /** Builders the launcher does not call must be exactly the declared set — no more, and no fewer. */
+    @Test
+    void everyBuilderIsWiredOrDeclared() throws IOException {
+        Set<String> unwired = unwiredBuilders();
+        assertEquals(new TreeSet<>(EXPECTED.keySet()), new TreeSet<>(unwired),
+                "the set of withX builders the composition root does not call has changed. A NEW entry is a "
+                        + "setting or collaborator no deployment can reach — wire it in ServerLauncher, or "
+                        + "declare it here with the reason it should not be. A MISSING entry means a declared "
+                        + "gap was closed: delete its declaration, or the debt outlives the defect");
+    }
+
+    /**
+     * The two kinds are held apart so the untuned list stays legible as a list of decisions not yet taken.
+     * Fails if a declaration carries no reason.
+     */
+    @Test
+    void everyDeclarationCarriesAReason() {
+        List<String> unexplained = EXPECTED.entrySet().stream()
+                .filter(e -> e.getValue().reason() == null || e.getValue().reason().isBlank())
+                .map(Map.Entry::getKey)
+                .toList();
+        assertEquals(List.of(), unexplained, "a declared exclusion has no reason");
+    }
+
+    // ---- the scan ----------------------------------------------------------------------------------------
+
+    private static final Pattern DEFINITION = Pattern.compile(
+            "public\\s+[\\w<>,\\[\\]. ]+\\s+(with[A-Z]\\w*)\\s*\\(");
+    private static final Pattern CALL = Pattern.compile("\\.(with[A-Z]\\w*)\\s*\\(");
+
+    /** {@code Class#withX} for every public builder in repository-server that ServerLauncher never calls. */
+    private static Set<String> unwiredBuilders() throws IOException {
+        Path root = repoRoot();
+        Path serverMain = root.resolve("repository-server/src/main/java");
+        String launcher = Files.readString(
+                serverMain.resolve("com/humanfactor/emf/repository/launch/ServerLauncher.java"),
+                StandardCharsets.UTF_8);
+        Set<String> called = new TreeSet<>();
+        Matcher call = CALL.matcher(launcher);
+        while (call.find()) {
+            called.add(call.group(1));
+        }
+
+        Set<String> unwired = new TreeSet<>();
+        for (Path java : sourcesUnder(serverMain)) {
+            String cls = java.getFileName().toString().replace(".java", "");
+            if (cls.equals("ServerLauncher")) {
+                continue;
+            }
+            Matcher def = DEFINITION.matcher(Files.readString(java, StandardCharsets.UTF_8));
+            while (def.find()) {
+                if (!called.contains(def.group(1))) {
+                    unwired.add(cls + "#" + def.group(1));
+                }
+            }
+        }
+        return unwired;
+    }
+
+    private static List<Path> sourcesUnder(Path dir) throws IOException {
+        try (Stream<Path> tree = Files.walk(dir)) {
+            return tree.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toCollection(ArrayList::new));
+        }
+    }
+
+    private static Path repoRoot() {
+        return Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
+    }
+}

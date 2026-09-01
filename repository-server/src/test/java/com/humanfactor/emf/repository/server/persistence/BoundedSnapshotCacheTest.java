@@ -178,6 +178,7 @@ class BoundedSnapshotCacheTest {
             public com.humanfactor.emf.repository.version.Version get(String p, com.humanfactor.emf.repository.version.VersionId i) { return null; }
             public void put(String p, com.humanfactor.emf.repository.version.VersionId i, com.humanfactor.emf.repository.version.Version v, long w) { }
             public void invalidate(String p, com.humanfactor.emf.repository.version.VersionId i) { }
+            public void invalidateProject(String p) { }
             public Stats stats() { return new Stats(0, 0, 0, 0, 0); }
         };
         assertThrows(UnsupportedOperationException.class, () -> noResize.resize(1_000));

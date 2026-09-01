@@ -27,13 +27,14 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 >
 > All eight are wired, each proven by a test that boots a node and looks for the control's *effect*, and each
 > falsified by deleting its wire — the injections are replayable, and
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 30 rows that all still reproduce. The rows
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds 35 rows that all still reproduce. The rows
 > below carry a **Wiring** note saying what is now true — and, where a bullet is ticked on a narrower
-> reading than its wording invites, a **Not yet true** note saying what is not. PROD-10 carries the one
-> such note today: its shred is real and durable, but escrow is not wired, there is no key rotation, and
-> the ACTIVE/SUSPENDED status map is node-local. A `[x]` on this page means the acceptance bullet is met;
-> it does not license a broader claim than the bullet makes, and where the two could be confused the row
-> says so.
+> reading than its wording invites, a **Not yet true** note saying what is not. Three rows carry one
+> today: PROD-10's shred is real and durable, but escrow is not wired, there is no key rotation,
+> and the ACTIVE/SUSPENDED status map is node-local; PROD-08's `PerformanceMetrics` surface is built by no
+> production code; and PROD-06 lists seven settings that still have no config key. A `[x]` on this page means
+> the acceptance bullet is met; it does not license a broader claim than the bullet makes, and where the two
+> could be confused the row says so.
 >
 > Wiring the eight did not finish the job. It left **four claims the rows made that were still not met** —
 > recorded here as residuals rather than quietly absorbed, because a finding that becomes an exemption is a
@@ -199,6 +200,8 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
   `crypto/{EscrowRecoveryAgent,EscrowVault}.java`, `docs/backup-restore-dr.md`.
 
 ### PROD-06 — Configuration + secrets management — ✅ **DONE**
+> **Wiring** — proven by [`SnapshotCacheWiringTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/SnapshotCacheWiringTest.java) and [`FleetSeamsTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/launch/FleetSeamsTest.java), held by [`CompositionSurfaceTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/CompositionSurfaceTest.java). The follow-on this row carried — "wire the existing `withX` builders to read from `Config`" — was closed by first **measuring** it: 69 builders, 35 called by the launcher. The gap was not a list of missing knobs. It held a snapshot-cache tier that four documented `vellum.cache.*` keys configured and **nothing constructed**, and two seams left at node-local defaults so that a `sync` lock was not honoured across a fleet (§7.3, §14.8) and exactly-once commit held per node rather than per fleet (§14.3) — with the `locks` and `commit_tokens` tables written by nobody since V1. All three are wired; the remaining unwired builders are declared by kind, with reasons, and pinned by set equality. Wiring the cache also **opened a hole in PROD-10** and `CryptoShredTest` caught it immediately: the cache holds decoded versions, so a crypto-shredded tenant's history stayed readable from memory after its key was destroyed. A shred now evicts the tenant's projects (`SnapshotCache.invalidateProject`).
+> **Not yet true:** seven `withX` settings still have no config key and are reachable only by an embedder (node-drain timeout, the SSE stream cap, two stream/socket re-authorization intervals, the campaign lease and retry budget, and read-repair). They are declared in `CompositionSurfaceTest` as `UNTUNED` with reasons rather than left to be rediscovered.
 - **Have → Need:** ~~Java `withX` builders only~~ → external config with precedence + startup validation, and
   a secrets backend. **Shipped** as the `config` package.
 - **Acceptance:**
@@ -208,8 +211,10 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         from config sources — `config/SecretsProvider.java`;
   - [x] a documented config reference generated from the schema — `docs/config-reference.md`.
 - **Refs:** `config/{Config,ConfigSource,SecretsProvider,ConfigKey,ConfigSchema,VellumConfigKeys}.java`,
-  `config/ConfigTest.java`, `docs/config-reference.md`.
-- **Follow-on (not blocking):** wire the existing `withX` builders to read from `Config` at server startup.
+  `config/ConfigTest.java`, `server/persistence/CachingProviderFactory` (+`Settings`/`settingsFrom`),
+  `launch/ServerLauncher` (the cache assembly, `withLockManager`, `withCommitTokenStore`, `Node.cacheStats`),
+  `it/launch/{SnapshotCacheWiringTest,FleetSeamsTest}.java`,
+  `it/docs/CompositionSurfaceTest.java`, `docs/config-reference.md`.
 
 ---
 
@@ -245,6 +250,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
         thresholds — `docs/slos-and-alerting.md` (rejections excluded from the availability SLO);
   - [x] security events shipped to a SIEM — `SecurityEventShipper` forwards denied key-opens and auth failures
         as `AuditEvent`s through the existing `AuditSink`/`ShippingAuditLog` path; SIEM alerts on spikes.
+> **Not yet true:** `PerformanceMetrics` — the spec §13.3 surface carrying sync-lock grant/reject/hold, snapshot-cache hit rates and reuse distance — is **constructed by no production code**. Its `withMetrics` builders on `RepositoryService`, `VersioningEngine`, `LockManager` and `RepositoryHttpServer` are all uncalled, so those counters exist only in tests. Found while measuring PROD-06's follow-on and recorded here rather than absorbed there; the `/metrics` latency histograms and error counters (`MetricsTracer`) are wired and unaffected. `Node.cacheStats()` now exposes the cache half of it.
 - **Depends on:** PROD-03 — done. **Refs:** `observability/{MetricsTracer,Histogram,PrometheusExporter}.java`,
   `admin/audit/SecurityEventShipper.java`, `transport/http/server/RepositoryHttpServer.withSecurityEvents`
   (the auth-failure call site), `crypto/AuditingTenantKeyring` (the key-usage source),

@@ -52,9 +52,46 @@ public final class CachingProviderFactory {
     public record Assembly(PersistenceProvider provider, SnapshotCache cache, ReuseDistanceProfiler profiler) {
     }
 
+    /**
+     * The four {@code vellum.cache.*} values, read once and carried as data.
+     *
+     * <p>This exists so the launcher can hold the cache settings the same way it holds every other tunable — as
+     * typed fields on its own config — without either duplicating the key names or having to keep a raw
+     * {@link Config} alive to hand back here. {@link #settingsFrom} is the <b>only</b> place these four keys are
+     * interpreted; everything else takes this record, so the launcher and a direct caller cannot disagree about
+     * what {@code vellum.cache.budget} means.
+     */
+    public record Settings(boolean enabled, long budgetBytes, Set<String> disabledTenants,
+                           int reuseProfilerSampleRate) {
+
+        public Settings {
+            disabledTenants = disabledTenants == null ? Set.of() : Set.copyOf(disabledTenants);
+        }
+
+        /** Cache on, 256MB, no tenant opted out, profiler off — what an unconfigured node gets. */
+        public static Settings defaults() {
+            return new Settings(true, 256L * 1024 * 1024, Set.of(), 0);
+        }
+    }
+
+    /** Reads the {@code vellum.cache.*} keys. The one place their names and defaults are interpreted. */
+    public static Settings settingsFrom(Config config) {
+        return new Settings(
+                config.getBoolean(VellumConfigKeys.CACHE_ENABLED, true),
+                config.getBytes(VellumConfigKeys.CACHE_BUDGET, 256L * 1024 * 1024),
+                parseCsv(config.get(VellumConfigKeys.CACHE_DISABLED_TENANTS, null)),
+                config.getInt(VellumConfigKeys.CACHE_REUSE_PROFILER_SAMPLE_RATE, 0));
+    }
+
     /** Assembles with the default weigher ({@link BinaryVersionCodec}) and the default {@link BoundedSnapshotCache}. */
     public static Assembly assemble(Config config, PersistenceProvider delegate, Function<String, String> tenantOf) {
         return assemble(config, delegate, tenantOf, new BinaryVersionCodec(), null);
+    }
+
+    /** Assembles from already-read {@link Settings} — the path the launcher takes. */
+    public static Assembly assemble(Settings settings, PersistenceProvider delegate,
+                                    Function<String, String> tenantOf) {
+        return assemble(settings, delegate, tenantOf, new BinaryVersionCodec(), null);
     }
 
     /** Assembles with a custom weigher and the default {@link BoundedSnapshotCache}. */
@@ -73,16 +110,23 @@ public final class CachingProviderFactory {
      */
     public static Assembly assemble(Config config, PersistenceProvider delegate, Function<String, String> tenantOf,
                                     VersionCodec weightCodec, SnapshotCache cacheOverride) {
-        if (!config.getBoolean(VellumConfigKeys.CACHE_ENABLED, true)) {
+        return assemble(settingsFrom(config), delegate, tenantOf, weightCodec, cacheOverride);
+    }
+
+    /** Assembles from already-read {@link Settings}; every other overload funnels here. */
+    public static Assembly assemble(Settings settings, PersistenceProvider delegate,
+                                    Function<String, String> tenantOf, VersionCodec weightCodec,
+                                    SnapshotCache cacheOverride) {
+        if (!settings.enabled()) {
             return new Assembly(delegate, null, null); // cache off — run the store directly
         }
 
-        long budget = config.getBytes(VellumConfigKeys.CACHE_BUDGET, 256L * 1024 * 1024);
+        long budget = settings.budgetBytes();
         SnapshotCache cache = cacheOverride != null ? applyBudget(cacheOverride, budget)
                 : new BoundedSnapshotCache(budget);
         CachingPersistenceProvider caching = new CachingPersistenceProvider(delegate, cache, weightCodec);
 
-        Set<String> disabled = parseCsv(config.get(VellumConfigKeys.CACHE_DISABLED_TENANTS, null));
+        Set<String> disabled = settings.disabledTenants();
         if (!disabled.isEmpty()) {
             if (tenantOf == null) {
                 throw new ConfigException(VellumConfigKeys.CACHE_DISABLED_TENANTS
@@ -92,9 +136,9 @@ public final class CachingProviderFactory {
         }
 
         ReuseDistanceProfiler profiler = null;
-        int sampleRate = config.getInt(VellumConfigKeys.CACHE_REUSE_PROFILER_SAMPLE_RATE, 0);
-        if (sampleRate > 0) {
-            profiler = new ReuseDistanceProfiler(budget, 8L * budget, sampleRate); // shadow = 8× budget
+        if (settings.reuseProfilerSampleRate() > 0) {
+            // shadow = 8× budget
+            profiler = new ReuseDistanceProfiler(budget, 8L * budget, settings.reuseProfilerSampleRate());
             caching.withReuseProfiler(profiler);
         }
 

@@ -71,6 +71,18 @@ public final class BoundedSnapshotCache implements SnapshotCache {
     }
 
     @Override
+    public synchronized void invalidateProject(String projectId) {
+        var it = map.entrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            if (e.getKey().projectId().equals(projectId)) {
+                residentBytes -= e.getValue().weight();
+                it.remove();
+            }
+        }
+    }
+
+    @Override
     public synchronized void resize(long newBudgetBytes) {
         if (newBudgetBytes <= 0) {
             throw new IllegalArgumentException("budgetBytes must be positive: " + newBudgetBytes);

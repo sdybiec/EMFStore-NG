@@ -81,6 +81,12 @@ import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProv
 import com.humanfactor.emf.repository.server.snapshot.InMemorySnapshotPolicy;
 import com.humanfactor.emf.repository.server.commit.JdbcCommitCoordinator;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
+import com.humanfactor.emf.repository.server.commit.JdbcCommitTokenStore;
+import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
+import com.humanfactor.emf.repository.server.lock.LockManager;
+import com.humanfactor.emf.repository.server.persistence.CachingProviderFactory;
+import com.humanfactor.emf.repository.server.persistence.SnapshotCache;
+import com.humanfactor.emf.repository.observability.CacheStatsSource;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.JdbcSnapshotPolicy;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
@@ -255,14 +261,16 @@ public final class ServerLauncher {
              * @param retentionKeepVersions how many recent versions a sweep keeps per branch -- PROD-09
              * @param adminConsole         run the operator CLI on stdin/stdout after boot -- PROD-18
              * @param retentionArchiveDir  cold-storage directory a prune archives into, null = discard -- PROD-09
+             * @param caching              the vellum.cache.* snapshot-cache tier -- PROD-06
              */
             public record Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
                                      long retentionIntervalMillis, int retentionKeepVersions,
                                      boolean adminConsole, boolean encryptionAtRest, List<String> tenants,
-                                     String retentionArchiveDir) {
+                                     String retentionArchiveDir, CachingProviderFactory.Settings caching) {
 
                 public Operations {
                     tenants = tenants == null ? List.of() : List.copyOf(tenants);
+                    caching = caching == null ? CachingProviderFactory.Settings.defaults() : caching;
                 }
 
                 /**
@@ -270,7 +278,8 @@ public final class ServerLauncher {
                  * encryption at rest, no provisioned tenants beyond the default.
                  */
                 public static Operations defaults() {
-                    return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of(), null);
+                    return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of(), null,
+                            CachingProviderFactory.Settings.defaults());
                 }
 
                 /** The shape before encryption at rest and tenant provisioning were wired. */
@@ -278,7 +287,8 @@ public final class ServerLauncher {
                                   long retentionIntervalMillis, int retentionKeepVersions,
                                   boolean adminConsole) {
                     this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
-                            retentionKeepVersions, adminConsole, false, List.of(), null);
+                            retentionKeepVersions, adminConsole, false, List.of(), null,
+                            CachingProviderFactory.Settings.defaults());
                 }
 
                 /** The shape before the retention archive had a destination and every prune discarded. */
@@ -286,7 +296,8 @@ public final class ServerLauncher {
                                   long retentionIntervalMillis, int retentionKeepVersions,
                                   boolean adminConsole, boolean encryptionAtRest, List<String> tenants) {
                     this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
-                            retentionKeepVersions, adminConsole, encryptionAtRest, tenants, null);
+                            retentionKeepVersions, adminConsole, encryptionAtRest, tenants, null,
+                            CachingProviderFactory.Settings.defaults());
                 }
             }
 
@@ -569,7 +580,8 @@ public final class ServerLauncher {
                                             .map(String::trim).filter(s -> !s.isEmpty()).toList())
                                     .orElse(List.of()),
                             cfg.find(VellumConfigKeys.RETENTION_ARCHIVE_DIR)
-                                    .filter(v -> !v.isBlank()).orElse(null)));
+                                    .filter(v -> !v.isBlank()).orElse(null),
+                            CachingProviderFactory.settingsFrom(cfg)));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -672,17 +684,19 @@ public final class ServerLauncher {
         private final AdminControlApi admin;
         private final SessionManager sessions;
         private final List<Runnable> closers; // ordered: server stops first, then resource releases
+        private final SnapshotCache snapshotCache;    // null when vellum.cache.enabled=false
         private final Object shutdown = new Object();
         private volatile boolean stopped;
 
         private Node(int repositoryPort, int adminPort, int hessianPort, AdminControlApi admin,
-                     SessionManager sessions, List<Runnable> closers) {
+                     SessionManager sessions, List<Runnable> closers, SnapshotCache snapshotCache) {
             this.repositoryPort = repositoryPort;
             this.adminPort = adminPort;
             this.hessianPort = hessianPort;
             this.admin = admin;
             this.sessions = sessions;
             this.closers = closers;
+            this.snapshotCache = snapshotCache;
         }
 
         /**
@@ -691,6 +705,20 @@ public final class ServerLauncher {
          * uses. Exposed for embedding and for tests that need to assert what the composition root actually
          * installed, which is a question no test of a control can answer from the control's side.
          */
+        /**
+         * Live snapshot-cache statistics, or {@code null} when {@code vellum.cache.enabled=false}.
+         *
+         * <p>Exists because without it nothing outside the launcher can tell whether the cache is in the read
+         * path at all. That is not a hypothetical: the first tests written for this wire asserted the cache's
+         * <em>config</em> was parsed and its reads were correct, and both stayed green with the assembly
+         * bypassed entirely — a cache is transparent, so behaviour alone cannot distinguish one that is
+         * installed from one that is not. This is also the source a deployment exports through
+         * {@code PerformanceMetrics.trackSnapshotCache}.
+         */
+        public CacheStatsSource cacheStats() {
+            return snapshotCache == null ? null : snapshotCache.stats();
+        }
+
         public AdminControlApi admin() {
             return admin;
         }
@@ -777,6 +805,43 @@ public final class ServerLauncher {
         // durable/fleet-wide over a datasource, node-local in memory otherwise.
         AclStore aclStore = guarded != null ? new JdbcAclStore(guarded) : new InMemoryAclStore();
         return launch(config, guarded, new AclAuthorizationStrategy(aclStore), aclStore, ownsDataSource);
+    }
+
+    /**
+     * A keyring whose {@code shred} also evicts that tenant's projects from the snapshot cache.
+     *
+     * <p><b>Wiring the cache created a hole in the crypto-shred.</b> The cache holds <em>decoded</em> versions,
+     * so with encryption at rest on the database holds ciphertext and the cache holds the plaintext behind it.
+     * Destroying the tenant's key makes the store unreadable and leaves the cache serving that tenant's history
+     * from memory until eviction or restart — a plaintext copy outside the reach of the erasure PROD-10 claims.
+     * {@code CryptoShredTest} caught it the moment the cache was wired, which is the whole reason that test
+     * asserts on a read rather than on the key being gone.
+     *
+     * <p>Eviction is per project and coarse by design: a shred is rare and correctness beats hit rate.
+     */
+    private static TenantKeyring shreddingKeyring(TenantKeyring delegate,
+                                                  java.util.concurrent.atomic.AtomicReference<SnapshotCache> cache,
+                                                  PersistenceProvider provider,
+                                                  java.util.function.Function<String, String> tenantOfProject) {
+        return new TenantKeyring() {
+            @Override
+            public com.humanfactor.emf.repository.crypto.PayloadCipher cipherFor(String tenant) {
+                return delegate.cipherFor(tenant);
+            }
+
+            @Override
+            public void shred(String tenant) {
+                delegate.shred(tenant);
+                SnapshotCache live = cache.get();
+                if (live != null) {
+                    for (String projectId : provider.projectIds()) {
+                        if (tenant.equals(tenantOfProject.apply(projectId))) {
+                            live.invalidateProject(projectId);
+                        }
+                    }
+                }
+            }
+        };
     }
 
     /**
@@ -897,11 +962,16 @@ public final class ServerLauncher {
         TenantKeyring auditedKeyring = keyring == null ? null
                 : new AuditingTenantKeyring(keyring, securityEvents::onKeyUsage);
 
+        // Holder for the snapshot cache, which is assembled below but must be reachable from the shred path
+        // wired further down. See shreddingKeyring() for why a shred has to reach the cache at all.
+        java.util.concurrent.atomic.AtomicReference<SnapshotCache> liveCache =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
         // Persistence + the snapshot policy the versioning engine consults (durable overrides for a fleet).
         // `storeCodec` is kept in a local because the retention archive must write versions in exactly the form
         // the live store held them -- see FileArchiveSink on why a plaintext archive of an encrypted store is a
         // recovery path around the PROD-10 shred.
-        PersistenceProvider provider;
+        PersistenceProvider store;
         VersionCodec storeCodec = new BinaryVersionCodec();
         if (ds != null) {
             JdbcPersistenceProvider jdbc = new JdbcPersistenceProvider(ds);
@@ -919,7 +989,7 @@ public final class ServerLauncher {
                         requireKeyring(auditedKeyring), tenantOfProject);
                 jdbc.withCodec(storeCodec);
             }
-            provider = jdbc;
+            store = jdbc;
         } else {
             // The in-memory provider holds Version objects, not bytes, so there is nothing at rest to seal.
             // Refusing rather than silently ignoring the flag: "encryption at rest is on" must not be a
@@ -929,14 +999,37 @@ public final class ServerLauncher {
                         + " requires a datasource: the in-memory provider stores objects, not bytes, so there "
                         + "is nothing at rest to encrypt");
             }
-            provider = new InMemoryPersistenceProvider();
+            store = new InMemoryPersistenceProvider();
         }
+        // The snapshot-cache tier (PROD-06). CachingProviderFactory reads the four `vellum.cache.*` keys and,
+        // until this call existed, was constructed by nothing: the keys were documented in the config
+        // reference, defaulted in the schema, and read only by a class the shipped server never built. The
+        // factory's own javadoc carried the wiring as a code sample -- the same shape as PROD-02's boot
+        // sequence before it was wired, and the same lesson: a sample is not a caller.
+        CachingProviderFactory.Assembly cache =
+                CachingProviderFactory.assemble(ops.caching(), store, tenantOfProject, storeCodec, null);
+
+        // Everything downstream -- the engine, retention, the campaigns -- takes the CACHED provider, not the
+        // raw store. Handing the raw one to retention while the engine reads through the cache would let a
+        // prune delete a version the cache goes on serving, which is a correctness bug rather than a missed
+        // optimisation, and one that only shows up with the cache enabled and a prune in the same run.
+        PersistenceProvider provider = cache.provider();
+        liveCache.set(cache.cache());
+
         ConfigurableSnapshotPolicy snapshots = ds != null
                 ? new JdbcSnapshotPolicy(ds, config.snapshotInterval())
                 : new InMemorySnapshotPolicy(config.snapshotInterval());
         RepositoryService repositoryService = new RepositoryService(new VersioningEngine(provider, snapshots));
         if (ds != null) {
             repositoryService.withCommitCoordinator(new JdbcCommitCoordinator(ds)); // fleet-safe commit ordering
+            // ...and the two other fleet seams RepositoryService defaults to node-local implementations for.
+            // Both defaults are correct for a single node and silently wrong for a fleet, which is why neither
+            // showed up as a failure: a `sync` lock taken on node A was invisible to node B (spec §7.3, §14.8),
+            // and a commit retried onto a different node was not recognised as a duplicate (spec §14.3), so
+            // exactly-once held per node and not per fleet. The `locks` and `commit_tokens` tables have been in
+            // the schema since V1 with nothing writing to them.
+            repositoryService.withLockManager(new LockManager(new JdbcLockStore(ds)));
+            repositoryService.withCommitTokenStore(new JdbcCommitTokenStore(ds));
         }
 
         // Version-event notifications (spec §14.5): when enabled, one shared transport carries each commit's
@@ -1022,7 +1115,8 @@ public final class ServerLauncher {
         // only with a keyring -- delete is a crypto-shred, and a lifecycle whose delete cannot destroy a key
         // would be a status change wearing the word "erasure".
         TenantLifecycle tenants = auditedKeyring == null ? null
-                : new TenantLifecycle(auditedKeyring, null, audit, legalHolds);
+                : new TenantLifecycle(shreddingKeyring(auditedKeyring, liveCache, provider, tenantOfProject),
+                        null, audit, legalHolds);
         if (tenants != null) {
             for (String tenant : ops.tenants()) {
                 // A shredded tenant is NOT re-provisioned, however it is still listed in vellum.tenants. Its
@@ -1255,7 +1349,7 @@ public final class ServerLauncher {
         }
 
         stops.addAll(closers);
-        return new Node(repositoryPort, adminPort, hessianPort, adminApi, sessions, stops);
+        return new Node(repositoryPort, adminPort, hessianPort, adminApi, sessions, stops, cache.cache());
     }
 
     /** The operator console's thread name, so a test can assert the console was actually started. */

@@ -31,6 +31,19 @@ public interface SnapshotCache {
     void invalidate(String projectId, VersionId id);
 
     /**
+     * Drops every cached version of {@code projectId}.
+     *
+     * <p>Exists for <b>crypto-shred</b> (PROD-10), and it is not an optimisation. This cache holds
+     * <em>decoded</em> versions: with encryption at rest on, the store holds ciphertext but the cache holds the
+     * plaintext behind it. Destroying a tenant's key therefore makes the database unreadable and leaves the
+     * cache serving that tenant's history from memory until eviction or restart — a plaintext copy outside the
+     * reach of the erasure, which is exactly the property PROD-10 claims cannot exist. A shred must evict.
+     *
+     * <p>Wiring the cache is what created this: before, there was no second copy to miss.
+     */
+    void invalidateProject(String projectId);
+
+    /**
      * Retunes the byte budget at runtime, so an operator can grow or shrink the cache from the hit-ratio /
      * reuse-distance signals (spec §13.3.1) without a restart. Shrinking evicts LRU-first to fit; growing
      * simply admits more. Optional — the default rejects it, so an implementation that cannot resize is
