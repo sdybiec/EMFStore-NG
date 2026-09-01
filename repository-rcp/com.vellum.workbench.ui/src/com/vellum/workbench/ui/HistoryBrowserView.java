@@ -386,19 +386,24 @@ public final class HistoryBrowserView extends ViewPart {
     }
 
     /**
-     * Whether an element scope is currently active.
+     * Whether an element scope is currently active — read by {@link com.vellum.workbench.ui.testers.HistoryScopeTester}
+     * to enable <b>Show All Versions</b> only when there is a scope to clear.
      *
-     * <p><b>Nothing calls this.</b> It read "drives the clear action's visibility", which was not true: the
-     * {@code clearElementScope} handler carries no {@code enabledWhen} or {@code visibleWhen} in {@code plugin.xml}
-     * (unlike, say, {@code commit}), and its menu contribution carries none either — so <em>Show All Versions</em> is
-     * offered whether or not a scope is set, and picking it when none is set runs {@link #clearScope()} as the no-op
-     * its handler documents. Harmless, and still a claim about behaviour with no call site behind it; a sweep for
-     * public methods nothing calls is what surfaced it.
+     * <p>It once said it "drives the clear action's visibility" while nothing called it at all: the
+     * {@code clearElementScope} handler carried no {@code enabledWhen} and no {@code visibleWhen}, so the action was
+     * offered on the full history too, where it is the no-op its handler documents. A sweep for public methods with no
+     * call site is what surfaced that. It is {@code enabledWhen} rather than {@code visibleWhen} because the sibling
+     * actions on this menu (Commit, Update, Compare) all grey out rather than vanish, and an action that disappears is
+     * harder to find again than one that is visibly unavailable.
      *
-     * <p>Left as a predicate rather than wired, deliberately: hiding the action and greying it out are different
-     * choices with different feels, this plugin uses {@code enabledWhen} elsewhere while the sentence above said
-     * <em>visibility</em>, and the on-screen result of either is not exercised by any headless build here. The
-     * predicate is correct and ready for whichever a person picks.
+     * <p><b>Nothing asks the {@code IEvaluationService} to re-evaluate this, on purpose.</b> The first cut of the
+     * wiring did, with a javadoc explaining that the gate would otherwise go stale — and falsification showed the
+     * claim was false: deleting that call left {@code HistoryScopeEnablementLiveTest} green, because
+     * {@code clearElementScope} is contributed only to {@code popup:com.vellum.workbench.ui.historyBrowser}, and
+     * Eclipse rebuilds a context menu's contributions every time it pops up, so the expression is evaluated fresh on
+     * each show. The call would have been the very thing this wiring exists to remove: a line that reads as
+     * load-bearing, is documented as load-bearing, and does nothing. It becomes necessary the day this command gains
+     * a toolbar or main-menu contribution, whose enablement is cached rather than recomputed on open.
      */
     public boolean isElementScoped() {
         return elementScope != null;

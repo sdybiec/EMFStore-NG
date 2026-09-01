@@ -201,7 +201,11 @@ The brief wants per-element history too. No first-class API today, so two tiers:
   selected `ModelElementId`. Involvement is the new SDK primitive `AbstractOperation.involvedModelElements()` — an
   operation's primary element (`modelElementId()`) plus, for reference ops, the referenced elements (the link's other
   end), unioned recursively over sub-operations. Correct, O(history) fetches. Driven from the Model Explorer
-  (*Show Element History*); *Show All Versions* clears the scope.
+  (*Show Element History*); *Show All Versions* clears the scope, and is **enabled only while a scope is set** —
+  an `enabledWhen` over `com.vellum.workbench.historyElementScoped` (a `HistoryScopeTester` on the active part),
+  proved in the running workbench by `HistoryScopeEnablementLiveTest`. It was offered unconditionally for a long
+  time, with `HistoryBrowserView.isElementScoped()` claiming in its javadoc to gate it while nothing called it; the
+  [audit ledger](design-note-audit-ledger.md#residency) records how that surfaced and what falsifying the fix found.
 - **Scale:** the CQRS read-model in [history-audit-projection.md](history-audit-projection.md) answers "every
   commit that touched element E" without decoding blobs — the efficient backend behind the same view (flagged as
   the projection's first consumer).

@@ -339,7 +339,11 @@
             class="com.vellum.workbench.ui.handlers.ShowElementHistoryHandler"/>
       <handler
             commandId="com.vellum.workbench.ui.clearElementScope"
-            class="com.vellum.workbench.ui.handlers.ClearElementScopeHandler"/>
+            class="com.vellum.workbench.ui.handlers.ClearElementScopeHandler">
+         <enabledWhen>
+            <reference definitionId="com.vellum.workbench.historyElementScoped"/>
+         </enabledWhen>
+      </handler>
       <handler
             commandId="com.vellum.workbench.ui.commit"
             class="com.vellum.workbench.ui.handlers.CommitHandler">
@@ -994,6 +998,14 @@
             namespace="com.vellum.workbench.ui"
             properties="nodeKind"
             class="com.vellum.workbench.ui.testers.NodeKindTester"/>
+      <!-- Registered on java.lang.Object for the same reason again: 'historyElementScoped' is evaluated against the
+           active part, whatever it happens to be, and returns false for anything but the History Browser. -->
+      <propertyTester
+            id="com.vellum.workbench.ui.historyScopeTester"
+            type="java.lang.Object"
+            namespace="com.vellum.workbench.ui"
+            properties="historyElementScoped"
+            class="com.vellum.workbench.ui.testers.HistoryScopeTester"/>
    </extension>
 
    <extension
@@ -1024,6 +1036,14 @@
             <iterate ifEmpty="false">
                <instanceof value="com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry"/>
             </iterate>
+         </with>
+      </definition>
+      <!-- The History Browser is showing a single element's history — gates Show All Versions, which is a no-op on
+           the full history. Tested on activePart rather than the selection: the scope is state the view owns, not a
+           property of the selected row, and the view asks the IEvaluationService to re-evaluate it on every change. -->
+      <definition id="com.vellum.workbench.historyElementScoped">
+         <with variable="activePart">
+            <test property="com.vellum.workbench.ui.historyElementScoped" value="true"/>
          </with>
       </definition>
       <!-- A server root node is selected in the Model Repositories tree — gates the per-node server actions (P2/P3). -->

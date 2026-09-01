@@ -5260,10 +5260,36 @@ below it, which has one — and its menu contribution has none either. *Show All
 scope is set, and choosing it when none is set runs the no-op its handler already documents.
 
 Harmless, and still exactly the residency shape at smaller scale: a predicate that exists, is correct, and is wired to
-nothing, described in the present tense. **The claim was corrected rather than the wiring added**, deliberately: hiding
-an action and greying it out are different choices with different feels, this plugin uses `enabledWhen` elsewhere while
-the sentence said *visibility*, and neither outcome is exercised by any headless build here — so this one is a person's
-call, and the javadoc now says so instead of implying it is already made.
+nothing, described in the present tense. Hiding an action and greying it out being different choices, the claim was
+corrected first and the choice left to a person; **the choice was `enabledWhen`**, and it is now wired: a
+`HistoryScopeTester` on `activePart`, a `com.vellum.workbench.historyElementScoped` definition, and an `enabledWhen` on
+the handler. `HistoryScopeEnablementLiveTest` drives the real workbench under `xvfb` and walks *unscoped → scoped →
+unscoped*, because only the round trip separates a gate that tracks the view from one that latched on first evaluation.
+
+##### The wiring's own dead call, caught by falsifying it
+
+The first cut also had the view call `IEvaluationService.requestEvaluation` on every scope change, with a javadoc
+explaining that the gate would otherwise be correct once and stale ever after. **Deleting that call left the live test
+green.** The reason is that `clearElementScope` is contributed to exactly one place —
+`popup:com.vellum.workbench.ui.historyBrowser` — and Eclipse rebuilds a context menu's contributions every time it pops
+up, so the expression is re-evaluated on each show without anyone asking.
+
+So the call was inert, and its javadoc asserted it was not: **the exact defect this entry exists to fix, introduced by
+the fix for it.** It was removed rather than shipped, and both classes now record *why* there is no re-evaluation and
+what would make one necessary (a toolbar or main-menu contribution, whose enablement is cached). Two lessons, and the
+second is the one worth keeping:
+
+- A green falsification is a result, not a formality. Had "not caught" been read as noise here — the reading this
+  ledger has warned about since tier 1 — an inert call with a confident javadoc would have shipped inside the commit
+  whose subject is inert code with confident javadocs.
+- **Falsification checks new code, not just old.** Every other entry above falsifies a defect that predates the fix.
+  This one falsified the fix, and the fix is what failed.
+
+The wiring that remains is falsified twice: removing the `enabledWhen` fails step 1, and making the tester return a
+constant `true` fails it too — so the test needs both the expression and the predicate's logic, not merely their
+presence. Full RCP suite: 77 green, including `ViewContextMenusTest`, which asserts the item is *present* and says in
+as many words that it does not require enablement — the two are complements, as `DeleteActionEnablementLiveTest` and
+`ContextMenuScopingLiveTest` already were.
 
 #### A destructive verb nothing had ever run
 
