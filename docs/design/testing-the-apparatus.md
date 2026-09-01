@@ -151,18 +151,37 @@ audit, when `ServerLauncher.java` had moved and the built server dist had not.
 
 Roughly in value-per-cost order. None of it is built.
 
-### 3.1 A falsification manifest
+### 3.1 A falsification manifest — **built**
 
-The ledger is over five thousand lines of prose and is currently the system of record for what has been proven able
-to fail. That does not scale, is not queryable, and — as §2.5 shows — feeds back into the instruments.
+The ledger is over five thousand lines of prose and was the system of record for what has been proven able to
+fail. That does not scale, is not queryable, and — as §2.5 shows — feeds back into the instruments.
 
-Move the load-bearing part into data: a checked-in registry of `{subject test, module, injection, expected failure
-signature, last verified}`, with a runner that replays it. [`tools/falsify.sh`](tools/falsify.sh) is the seed. This
-converts "we falsify our tests" from a claim into a suite, gives §2.7 somewhere to live, and lets the prose go back
-to being narrative rather than an index.
+[`falsification-manifest.tsv`](falsification-manifest.tsv) is the replayable part as data: one row per proven
+falsification, giving the subject test, its module, the file, the `anchor` to replace, the `replacement`, and
+**`expect` — the failure signature the run must produce.** [`tools/replay-falsifications.py`](tools/replay-falsifications.py)
+injects each and requires a red naming that signature; a red that does not name it is reported as
+`WRONG-REASON`, a third outcome rather than a pass, because a test can fail for the wrong reason and look like it
+worked. Six rows today, all six reproduced.
 
-It also makes the ledger's own stated rule enforceable: *coverage of the method is itself a measurement, and it
-should be stated rather than implied.*
+**The open question was durability, and the answer is not to make anchors immortal.** Nothing can: an injection
+expressed against source goes stale when the source moves. What makes it workable is that the decay is *cheaply
+decidable* — an anchor either still occurs exactly once in its file or it does not, in milliseconds, without
+compiling or running anything. [`FalsificationManifestTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/FalsificationManifestTest.java)
+asks that on every build. So **integrity is continuous and cheap; reproduction is periodic and expensive**, and a
+row rots loudly the day the code moves rather than silently until someone next runs a replay.
+
+Anchors match as substrings, and probing showed what that does and does not detect. Renaming the anchored call
+takes the count to zero and fails the build naming the row. Appending a comment to the line, or *increasing* its
+indentation, does not — and should not: the row is still replayable and still injects the same defect. Two of the
+first three falsification attempts here were invalid for exactly that reason, changing something that did not
+invalidate the row; the guard was right both times and the probe was wrong.
+
+**The driver is Python because the first one was bash and misread the file.** Tab is IFS whitespace, so
+`read -r` collapses a run of tabs and an empty field is impossible — the one row with an empty `replacement` (a
+deletion) had every later column shifted left, `expect` became the date, and the run reported `NO-RUN` for a row
+that reproduces perfectly by hand. A silent misparse producing a wrong verdict about a test: §1's first row,
+inside the tool built to catch §1's first row. `str.split("\t")` does not collapse, so the trap is gone rather
+than guarded against.
 
 ### 3.2 A canary in the falsification runner — **built**
 

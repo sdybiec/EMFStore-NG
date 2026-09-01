@@ -5473,6 +5473,29 @@ It also named a failure mode that had none: **a harness invocation whose product
 run**, where no falsification is possible at all. `ROOT` is now derived from the script's location for the same
 reason the Python tools were corrected — a harness pinned to one checkout path is a harness one machine can run.
 
+### The manifest: the replayable half, as data
+
+That rule is now partly enforceable rather than only stated. [`falsification-manifest.tsv`](falsification-manifest.tsv)
+records one row per proven falsification — subject test, module, file, `anchor`, `replacement`, and **`expect`,
+the failure signature the run must produce** — and [`tools/replay-falsifications.py`](tools/replay-falsifications.py)
+replays them. A red that does not name the recorded signature is reported as `WRONG-REASON`, a third outcome
+rather than a pass, because the Tier-WC probe that tripped the single-writer lock proved a test red for a reason
+nobody asked about. Six rows, all six reproduced.
+
+**Durability was the open objection, and the answer is that decay is cheap to detect rather than avoidable.**
+`FalsificationManifestTest` checks on every build that each anchor still occurs exactly once in its file — no
+compile, no run, milliseconds. Integrity is continuous; reproduction is periodic. Probing the guard showed the
+substring semantics are a feature: renaming the anchored call takes the count to zero and fails the build, while
+appending a comment or adding indentation does not, and should not, because the row still injects the same defect.
+Two of the first three probes were invalid for that reason — they changed something that did not invalidate the
+row, and the guard was right both times.
+
+**The driver had to be rewritten from bash, for a reason that belongs in this ledger.** Tab is IFS whitespace, so
+`read -r` collapses a run of tabs and *an empty field is impossible*: the single row whose `replacement` is empty
+— a deletion — had every later column shifted left, `expect` became the date, and the run reported `NO-RUN` for a
+row that reproduces perfectly by hand. A silent misparse producing a wrong verdict about a test, inside the tool
+written to catch silent misparses producing wrong verdicts about tests. `str.split("\t")` does not collapse.
+
 ### The rule
 
 **Coverage of the method is itself a measurement, and it should be stated rather than implied.** "We falsify our

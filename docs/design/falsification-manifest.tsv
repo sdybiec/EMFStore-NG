@@ -1,0 +1,23 @@
+# Falsification manifest — the record of which tests have been watched fail, as data rather than prose.
+#
+# The audit ledger is the narrative; this is the part a machine can replay. One row per proven
+# falsification: inject `replacement` in place of `anchor` in `file`, run `subject` in `module`, and the
+# run must fail with `expect` in its output. `tools/replay-falsifications.sh` does exactly that.
+#
+# ON DURABILITY, which is the reason this is anchors and not patches. A diff goes stale on any nearby
+# edit and does so silently. An anchor also goes stale — but its decay is CHEAP TO DETECT: the anchor
+# either still occurs exactly once in the file or it does not, and FalsificationManifestTest asks that
+# on every build without compiling or running anything. The design does not make an injection immortal;
+# it makes its death immediate and loud, which is the property that was missing.
+#
+# Columns (tab-separated; \n and \t are escaped in anchor/replacement/expect):
+#   id | subject | module | install | file | anchor | replacement | expect | verified
+# install: the -pl module to `mvn install -am` first when the patched module is not the tested one, or -
+# verified: the date the replay last passed. A row is a claim that someone watched this fail.
+#
+residency-guard	SecuredResidencyEnforcementTest	repository-server	-	repository-server/src/main/java/com/humanfactor/emf/repository/server/SecuredRepositoryService.java	        requireResidency(projectId);		Expected com.humanfactor.emf.repository.governance.ResidencyViolationException to be thrown	2026-09-01
+revert-to-base	VellumEmfEditingSessionSmokeTest#revertToBaseDiscardsEveryPendingEdit	vellum-sdk-emf-swt-editor	-	vellum-sdk-emf-swt-editor/src/main/java/com/humanfactor/emf/swt/editor/VellumEmfEditingSession.java	        space.revert();	        space.canonizePending();	revertToBase must leave nothing pending	2026-09-01
+prefs-raw-key	VellumPreferencesRawKeyAccessTest	repository-integration-tests	-	repository-rcp/com.vellum.workbench.ui/src/com/vellum/workbench/ui/WorkbenchBootstrap.java	VellumPreferences.isRealtimeEnabled()	VellumPreferences.store().getBoolean(VellumPreferences.REALTIME_ENABLED)	getBoolean(VellumPreferences.REALTIME_ENABLED)	2026-09-01
+surefire-property	SurefirePropertyNamesTest	repository-integration-tests	-	.github/workflows/supply-chain.yml	-Dsurefire.failIfNoSpecifiedTests=false test	-DfailIfNoSpecifiedTests=false test	-DfailIfNoSpecifiedTests	2026-09-01
+gate-count-reconciles	InvocationInventoryTest#everyOptInGateIsDeclaredWithACountThatReconciles	repository-integration-tests	-	docs/design/verification-map.md	| `-Dvellum.bench=true` | 14 |	| `-Dvellum.bench=true` | 12 |	the map says 12 test(s), the sources gate 14	2026-09-01
+ledger-not-documentation	DeadApiScanLedgerExclusionTest#nothingIsCalledDocumentedOnTheStrengthOfTheLedgerAlone	repository-integration-tests	-	docs/design/tools/dead-public-api.py	    if p.endswith(LEDGER):	    if False:	no Markdown outside the audit ledger names them	2026-09-01
