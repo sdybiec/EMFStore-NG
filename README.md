@@ -43,7 +43,8 @@ mvn -pl repository-dist -am package          # + the runnable server distributio
 
 The root `pom.xml` is a Maven **aggregator**, not a jar: each module below produces its own artifact.
 The RCP workbench builds separately under Tycho (`-pl repository-rcp`), and the browser tier is npm, outside
-the reactor.
+the reactor. One build-time plugin comes from a sibling project and needs
+[a one-time install](#one-out-of-reactor-dependency) on a machine that has never built it.
 
 | | |
 |---|---|
@@ -57,6 +58,43 @@ the reactor.
 > in the same `com.humanfactor.emf.*` family as **Cambium** (model evolution,
 > `…emf.emodel`) and **Tessera** (model partitioning, `…emf.partitioning`), both of which
 > Vellum integrates. Brand on top, library underneath.
+
+### One out-of-reactor dependency
+
+Everything the reactor needs resolves from Maven Central except one build-time plugin, which lives in the
+sibling **Cambium** repo. The reactor pins a `-SNAPSHOT` of it, and snapshots are not published anywhere
+public, so it has to be built locally:
+
+```
+com.humanfactor.emf:emf-codegen-maven-plugin:4.2.0-SNAPSHOT
+```
+
+The three EMF sample tiers — `vellum-sdk-emf-sample-model`, `-edit`, `-editor` — run it to regenerate the
+Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md`](docs/design/emf-goldenpaths-sample.md)),
+so on a machine that has never built it a full `mvn test` stops there with
+`Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT`. Build and install
+it once:
+
+```bash
+git clone https://github.com/sdybiec/EMF-Model-Evolution.git
+mvn -f EMF-Model-Evolution/pom.xml -pl emf-codegen-maven-plugin -am install -DskipTests
+```
+
+That installs the plugin and its parent into `~/.m2` and the reactor builds from then on. It is **per machine,
+not per checkout** — a fresh CI runner or container starts with a cold `~/.m2` and needs it again, which is the
+usual reason a build that worked yesterday fails here today.
+
+The two sides agree today without any coordination step: the three sample-tier poms name `4.2.0-SNAPSHOT`,
+and Cambium's `release.version` is `4.2.0`, so its default build produces exactly that. They can drift — if
+Cambium bumps, the clone above stops satisfying this reactor, and the fix is to bump the `<version>` in the
+three sample-tier poms rather than to edit anything in Cambium.
+
+Only working on the server, client or tests? Their dependency closure excludes the sample tiers, so this is not
+needed at all:
+
+```bash
+mvn -pl repository-integration-tests -am test    # the full server + client + integration suite
+```
 
 ### Browser tier (TypeScript)
 
