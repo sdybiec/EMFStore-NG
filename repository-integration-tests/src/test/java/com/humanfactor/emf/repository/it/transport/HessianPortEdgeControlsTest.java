@@ -1,0 +1,189 @@
+package com.humanfactor.emf.repository.it.transport;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.launch.ServerLauncher;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.transport.TransportException;
+import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient;
+import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+/**
+ * The Hessian port observes the node's drain state and its rate limit — the two edge controls that lived only in
+ * {@code RepositoryHttpServer} and so applied to only two of the node's three ports.
+ *
+ * <p>Neither was a hole anyone had opened deliberately. The drain gate matched a route table
+ * ({@code POST /projects/…/share|commit}), which made it exactly as complete as that table, and a port that
+ * appends versions without going near it simply was not covered: a node pulled from rotation went on accepting
+ * commits over Hessian, which is precisely the traffic draining exists to stop. The rate limiter had no second
+ * call site at all.
+ *
+ * <p>The fixes are in different places on purpose, and the tests say which. Drain gating needs nothing from the
+ * request, so it moved <em>below</em> the transports onto {@code SecuredRepositoryService}, where a transport
+ * cannot fail to have it — including one not written yet. Rate limiting needs the caller's address and must
+ * refuse before doing the work, so it stays at the edge and is handed to the binding through the SPI as an
+ * {@code EmbeddedServerPolicy}: still transport-applied, no longer transport-optional.
+ */
+class HessianPortEdgeControlsTest {
+
+    private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
+
+    /**
+     * Draining refuses new versions on the Hessian port too. Paired both ways: the same client committed happily
+     * a moment earlier, and reads keep working after the drain — so this is the drain gate and not a port that
+     * broke, and not a gate that swallowed read traffic with it.
+     */
+    @Test
+    void aDrainingNodeRefusesCommitsOverHessianAndStillServesReads() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(null))) {
+            VersionId v0 = seed(node);
+            String session = login(node, "admin", "admin");
+            HessianRpcClient hessian = rpc(node).useSession(session);
+
+            Version v1 = hessian.commit("lib", Branch.DEFAULT, v0, book("x9"), LOG, "admin");
+            assertNotEquals(v0, v1.id(), "commits land while the node is in rotation");
+
+            AdminHttpClient admin = admin(node);
+            admin.login("admin", "admin");
+            admin.drainNode();
+
+            RuntimeException refused = assertThrows(RuntimeException.class,
+                    () -> hessian.commit("lib", Branch.DEFAULT, v1.id(), book("y9"), LOG, "admin"),
+                    "a draining node must refuse a new version over Hessian");
+            assertTrue(String.valueOf(refused.getMessage()).contains("draining"),
+                    "expected a drain refusal, got: " + refused);
+
+            assertEquals(v1.id(), hessian.headOf("lib", Branch.DEFAULT),
+                    "draining stops new versions, not reads — in-flight clients must still be able to catch up");
+        }
+    }
+
+    /**
+     * The limit is <em>shared</em>, not merely present on both ports. Budgets are keyed per caller, so one
+     * session gets one allowance however it spreads its traffic — and a second, port-local limiter would quietly
+     * hand the same client a second allowance.
+     *
+     * <p>The arithmetic is what carries that, so it is spelled out. A window of two, and the session spends its
+     * first token on the <b>JSON</b> port before touching Hessian: the first Hessian call takes the second token
+     * and must succeed, the next must be refused. Were the ports metered separately the Hessian port would open
+     * with a fresh budget of two and that refusal would never come — so the refusal is the sharing evidence, and
+     * the success before it is what keeps this from passing on a merely broken port.
+     *
+     * <p>Note {@code login} is unauthenticated and keys on the client address, not the session, so it spends
+     * from a different bucket and is deliberately not counted here.
+     */
+    @Test
+    void theHessianPortSharesTheRepositoryPortsRateLimitBudget() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(2))) {
+            VersionId v0 = seed(node);
+            String session = login(node, "admin", "admin");
+
+            assertEquals(v0, json(node).useSession(session).headOf("lib", Branch.DEFAULT)); // token 1, on JSON
+
+            HessianRpcClient hessian = rpc(node).useSession(session);
+            assertEquals(v0, hessian.headOf("lib", Branch.DEFAULT), "token 2, on Hessian");
+
+            RuntimeException throttled = assertThrows(RuntimeException.class,
+                    () -> hessian.headOf("lib", Branch.DEFAULT),
+                    "the shared limiter must refuse a third call on the Hessian port");
+            assertTrue(String.valueOf(throttled.getMessage()).contains("429"),
+                    "expected a 429 from the shared limiter, got: " + throttled);
+        }
+    }
+
+    /** The checkout route is metered too — the largest response the port serves is not the one to exempt. */
+    @Test
+    void theCheckoutRouteIsMeteredAsWell() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(2))) {
+            VersionId v0 = seed(node);
+            String session = login(node, "admin", "admin");
+
+            assertEquals(v0, json(node).useSession(session).headOf("lib", Branch.DEFAULT)); // token 1, on JSON
+
+            SnapshotStreamClient checkout = checkout(node).useSession(session);
+            assertEquals(v0, checkout.checkout("lib", Branch.DEFAULT).version(), "token 2, on the stream");
+
+            TransportException throttled = assertThrows(TransportException.class,
+                    () -> checkout.checkout("lib", Branch.DEFAULT),
+                    "the shared limiter must refuse a third call on the checkout route");
+            assertTrue(throttled.getMessage().contains("429"), throttled.getMessage());
+        }
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    /**
+     * A node with an ephemeral Hessian port; {@code rateLimitMax} null ⇒ unmetered. The window is a full minute
+     * so the budget cannot refill mid-test and turn a real refusal into a flake.
+     */
+    private static ServerLauncher.Config node(Integer rateLimitMax) {
+        ServerLauncher.Config.Tuning tuning = rateLimitMax == null ? null
+                : new ServerLauncher.Config.Tuning(rateLimitMax, 60_000L, null, "INFO", 0, "jdk", 30_000,
+                        true, false, "none", List.of(), null, null);
+        return new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, tuning);
+    }
+
+    private static VersionId seed(ServerLauncher.Node node) {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+        RepositoryHttpClient json = json(node);
+        json.login("admin", "admin");
+        return json.share("lib", project, LOG);
+    }
+
+    private static String login(ServerLauncher.Node node, String user, String password) {
+        return json(node).login(user, password);
+    }
+
+    private static RepositoryHttpClient json(ServerLauncher.Node node) {
+        return new RepositoryHttpClient(
+                URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+    }
+
+    private static AdminHttpClient admin(ServerLauncher.Node node) {
+        return new AdminHttpClient(
+                URI.create("http://localhost:" + node.adminPort()), HttpClient.newHttpClient());
+    }
+
+    private static HessianRpcClient rpc(ServerLauncher.Node node) {
+        return new HessianRpcClient(
+                URI.create("http://localhost:" + node.hessianPort() + HessianPaths.RPC_PATH));
+    }
+
+    private static SnapshotStreamClient checkout(ServerLauncher.Node node) {
+        return new SnapshotStreamClient(
+                URI.create("http://localhost:" + node.hessianPort() + HessianPaths.CHECKOUT_PATH));
+    }
+
+    private static ChangePackage book(String id) {
+        List<AbstractOperation> ops = List.of(new CreateDeleteOperation(
+                ModelElement.create(ModelElementId.fromString(id), "Book"), false));
+        return new ChangePackage(ops, LOG);
+    }
+}

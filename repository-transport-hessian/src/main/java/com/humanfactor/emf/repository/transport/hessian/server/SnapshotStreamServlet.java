@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
@@ -46,24 +47,34 @@ public final class SnapshotStreamServlet extends HttpServlet {
 
     /** Credential → the snapshot surface it earns, or null when the resolved endpoint serves no snapshots. */
     private final transient Function<String, SnapshotSource> sources;
+    private final transient EmbeddedServerPolicy policy;
 
     /**
      * Streams the snapshot the caller's {@code X-Session-Id} entitles them to — the guarded form. A whole
      * project snapshot is the largest thing this node will hand out in one response, so this route needs the
      * same READ check the RPC one does; it does not get it for free from being a different servlet.
      */
-    public SnapshotStreamServlet(EndpointResolver endpoints) {
+    public SnapshotStreamServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy) {
         this.sources = credential ->
                 endpoints.resolve(credential) instanceof SnapshotSource snapshots ? snapshots : null;
+        this.policy = policy;
     }
 
-    /** Serves one source to every caller, unauthenticated — see {@link EndpointResolver#fixed}. */
+    /** Serves one source to every caller, unauthenticated and unmetered — see {@link EndpointResolver#fixed}. */
     public SnapshotStreamServlet(SnapshotSource source) {
         this.sources = credential -> source;
+        this.policy = EmbeddedServerPolicy.none();
     }
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        // Metered first: a checkout is the largest thing this port will serve, so it is the last route that
+        // should be exempt from the limit the RPC route observes.
+        if (!policy.admits(RateLimitKey.of(request))) {
+            response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));
+            response.sendError(429, "rate limit exceeded");
+            return;
+        }
         String projectId = request.getParameter(PROJECT_PARAM);
         if (projectId == null || projectId.isBlank()) {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, "missing '" + PROJECT_PARAM + "' parameter");

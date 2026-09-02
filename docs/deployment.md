@@ -84,6 +84,11 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
   commit or take a lock in someone else's name.
 
+  It also observes the node's **drain state** and the **rate limit**: while the node is draining, `share` and
+  `commit` are refused here as on the JSON ports (the gate is on the guarded service, so no transport can miss
+  it), and `vellum.ratelimit.*` meters this port from the *same* per-caller budget — one session gets one
+  allowance however it spreads its traffic across ports. A throttled caller gets `429` with `Retry-After`.
+
   Bind it to an internal interface anyway. Defence in depth is worth having, and the port still exposes a wire
   the JSON port does not; what changed is that the network is no longer the *only* thing between a stranger and
   every project on the node. The port must differ from the repository and admin ports (the launcher rejects a

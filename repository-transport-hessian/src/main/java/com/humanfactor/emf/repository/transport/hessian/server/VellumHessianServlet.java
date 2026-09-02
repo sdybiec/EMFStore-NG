@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
@@ -33,6 +34,7 @@ import java.io.OutputStream;
 public final class VellumHessianServlet extends HttpServlet {
 
     private final transient EndpointResolver endpoints;
+    private final transient EmbeddedServerPolicy policy;
     private final transient SerializerFactory serializers;
 
     /**
@@ -40,24 +42,35 @@ public final class VellumHessianServlet extends HttpServlet {
      * form: hand it {@code SessionScopedRepository.resolver(secured)} and every RPC call is authenticated and
      * authorized exactly as the JSON port's equivalent is.
      */
-    public VellumHessianServlet(EndpointResolver endpoints) {
-        this(endpoints, HessianDomainSerializerFactory.serializerFactory());
+    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy) {
+        this(endpoints, policy, HessianDomainSerializerFactory.serializerFactory());
     }
 
-    public VellumHessianServlet(EndpointResolver endpoints, SerializerFactory serializers) {
+    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy,
+                                SerializerFactory serializers) {
         this.endpoints = endpoints;
+        this.policy = policy;
         this.serializers = serializers;
     }
 
-    /** Serves one endpoint to every caller, unauthenticated — see {@link EndpointResolver#fixed}. */
+    /** Serves one endpoint to every caller, unauthenticated and unmetered — see {@link EndpointResolver#fixed}. */
     public VellumHessianServlet(RepositoryEndpoint endpoint) {
-        this(EndpointResolver.fixed(endpoint));
+        this(EndpointResolver.fixed(endpoint), EmbeddedServerPolicy.none());
     }
 
     @Override
     protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
         if (!"POST".equalsIgnoreCase(request.getMethod())) {
             response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "Hessian RPC requires POST");
+            return;
+        }
+        // Metered before the body is decoded and before any endpoint is resolved: shedding load is the whole
+        // purpose, so paying to parse a Hessian graph first would spend exactly what the limit exists to save.
+        // Answered as 429 + Retry-After rather than as a Hessian fault for the same reason, and because it is
+        // the status the JSON ports already give a throttled caller.
+        if (!policy.admits(RateLimitKey.of(request))) {
+            response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));
+            response.sendError(429, "rate limit exceeded");
             return;
         }
         // One skeleton per request, because the caller's identity is what it dispatches onto: HessianSkeleton

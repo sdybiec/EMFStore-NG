@@ -104,6 +104,7 @@ import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EmbeddedServerProvider;
 import com.humanfactor.emf.repository.transport.jetty.JettyHttpServer;
 import com.humanfactor.emf.repository.transport.Tls;
@@ -1150,6 +1151,10 @@ public final class ServerLauncher {
 
         // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
         NodeHealth health = new NodeHealth().addReadinessProbe(HealthProbe.of("store", provider::projectIds));
+        // PROD-04's drain gate, on the guarded service rather than in one port's route table: while this
+        // node is draining, share and commit are refused on EVERY transport it opens. The repository port
+        // keeps its own route-level gate as an early-out that refuses before reading a large body.
+        secured.withNodeHealth(health);
         if (ds instanceof ResilientDataSource resilient) {
             // An open breaker is the node saying the database is unreachable, and it is the readiness answer a
             // load balancer needs: stop sending this node work while it cools down. Without this the breaker is
@@ -1452,8 +1457,12 @@ public final class ServerLauncher {
             // through the EmbeddedServerProvider SPI so the server tier never depends on it (ADR 0001).
             SSLContext hessianTls = config.isHessianTls()
                     ? tls(config.hessianTlsKeystore(), config.hessianTlsPassword()) : null;
+            // The same RateLimiter instance the repository port uses, keyed the same way, so a caller who
+            // spreads traffic over both ports spends one budget rather than two — and `vellum.ratelimit.*`
+            // stays one setting with one runtime-mutable value, not a per-port pair that can drift.
             EmbeddedServerProvider.Handle hessian = embeddedTransport().start(
-                    SessionScopedRepository.resolver(secured), config.hessianPort(), hessianTls);
+                    SessionScopedRepository.resolver(secured), new EmbeddedServerPolicy(rateLimiter),
+                    config.hessianPort(), hessianTls);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
         }

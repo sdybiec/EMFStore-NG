@@ -10,7 +10,7 @@ internal-encapsulation cases were handled ·
 [read-only-model-followers.md](read-only-model-followers.md) (gap 2, which added `ServerExchange.detach`);
 spec §3.2 (client tiers), §14.7 (sessions over a fleet), §16 (transport extension point). **Grounded in**
 `transport/{WireCodec,Json,VersionSummary,Tls,TransportException,TransportHeaders,ServerExchange,`
-`RequestHandler,EmbeddedServerProvider,EndpointResolver,RemoteEndpointProvider}.java` and the sub-packages
+`RequestHandler,EmbeddedServerProvider,EndpointResolver,EmbeddedServerPolicy,RemoteEndpointProvider}.java` and the sub-packages
 `transport/{http,jetty,hessian}`.
 
 ---
@@ -57,7 +57,7 @@ role splits exist to preserve, and it is what lets the reactor assign each packa
 
 | Package | Module | Files | Concern |
 |---------|--------|------:|---------|
-| `transport` (top) | `repository-core` | 11 | shared wire primitives — `WireCodec` (domain ⇄ neutral map), `Json` (map ⇄ JSON), `VersionSummary` (a read DTO), `Tls` (keystore → `SSLContext`), `TransportException`, `TransportHeaders` (the `X-Session-Id` every port authenticates with), the provider seam (`ServerExchange` + `RequestHandler`), and the two optional-binding SPIs (`RemoteEndpointProvider`, `EmbeddedServerProvider` + its `EndpointResolver`, which is how an optional server binding authenticates a caller without core knowing what the guard is) |
+| `transport` (top) | `repository-core` | 12 | shared wire primitives — `WireCodec` (domain ⇄ neutral map), `Json` (map ⇄ JSON), `VersionSummary` (a read DTO), `Tls` (keystore → `SSLContext`), `TransportException`, `TransportHeaders` (the `X-Session-Id` every port authenticates with), the provider seam (`ServerExchange` + `RequestHandler`), and the two optional-binding SPIs (`RemoteEndpointProvider`, `EmbeddedServerProvider` + its `EndpointResolver` and `EmbeddedServerPolicy`, which are how an optional server binding authenticates a caller and inherits the edge controls without core knowing what the guard is) |
 | `transport.http` | `repository-core` | 3 | the JSON binding's shared vocabulary — the three HTTP-status exceptions (`NodeDrainingException` 503, `PayloadTooLargeException` 413, `RateLimitedException` 429), thrown by the server half and reconstructed by the client half |
 | `transport.http.client` | `repository-client` | 3 | the JSON client stubs — `Repository`/`Admin`/`EditView` `HttpClient` |
 | `transport.http.server` | `repository-server` | 6 | the JSON servers — `Repository`/`Admin`/`EditView` `HttpServer`, plus `JdkServerExchange` (the `com.sun.net.httpserver` binding of `ServerExchange`), `StaticSite`, and `StreamTicketStore` |

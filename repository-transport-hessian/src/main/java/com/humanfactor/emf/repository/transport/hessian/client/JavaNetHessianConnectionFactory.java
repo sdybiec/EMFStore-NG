@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.caucho.hessian.client.HessianConnection;
+import com.caucho.hessian.client.HessianConnectionException;
 import com.caucho.hessian.client.HessianConnectionFactory;
 import com.caucho.hessian.client.HessianProxyFactory;
 
@@ -15,6 +16,7 @@ import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -110,6 +112,27 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
                 Thread.currentThread().interrupt();
                 throw new IOException("interrupted sending Hessian request to " + uri, e);
             }
+            // A non-200 body is not a Hessian reply, and handing it to the decoder anyway is how every
+            // HTTP-level answer on this route used to reach the caller as "'<' is an unknown code" -- the
+            // decoder's complaint about the first byte of an HTML error page. A throttled client was told its
+            // payload was corrupt; so was one that had been refused, or had hit the wrong path. Hessian's own
+            // HessianConnection contract is that sendRequest signals the failure, which its URLConnection
+            // factory does and this one did not, so the status is reported here instead.
+            int status = response.statusCode();
+            if (status != 200) {
+                throw new HessianConnectionException(
+                        "HTTP " + status + " from " + uri + excerpt(response.body()));
+            }
+        }
+
+        /** A short, single-line glimpse of an error body — enough to identify it, never enough to spam a log. */
+        private static String excerpt(byte[] body) {
+            if (body == null || body.length == 0) {
+                return "";
+            }
+            String text = new String(body, 0, Math.min(body.length, 200), StandardCharsets.UTF_8)
+                    .replaceAll("\\s+", " ").trim();
+            return text.isEmpty() ? "" : ": " + text;
         }
 
         @Override

@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
 
@@ -48,19 +49,20 @@ public final class JettyHessianServer {
      * embedding where the socket is not a trust boundary; a node's Hessian port uses the resolver constructor.
      */
     public JettyHessianServer(RepositoryEndpoint endpoint, int port, SSLContext tls) {
-        this(EndpointResolver.fixed(endpoint), port, tls, endpoint instanceof SnapshotSource);
+        this(EndpointResolver.fixed(endpoint), EmbeddedServerPolicy.none(), port, tls,
+                endpoint instanceof SnapshotSource);
     }
 
-    public JettyHessianServer(EndpointResolver endpoints, int port) {
-        this(endpoints, port, null);
+    public JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port) {
+        this(endpoints, policy, port, null);
     }
 
     /**
-     * Serves each caller the endpoint their credential earns, over HTTPS when {@code tls} is non-null (the
-     * production configuration) and plaintext otherwise.
+     * Serves each caller the endpoint their credential earns, under {@code policy}'s edge controls, over HTTPS
+     * when {@code tls} is non-null (the production configuration) and plaintext otherwise.
      */
-    public JettyHessianServer(EndpointResolver endpoints, int port, SSLContext tls) {
-        this(endpoints, port, tls, true);
+    public JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port, SSLContext tls) {
+        this(endpoints, policy, port, tls, true);
     }
 
     /**
@@ -70,16 +72,17 @@ public final class JettyHessianServer {
      *     endpoint until a request arrives, so a resolver-backed server always mounts it and the servlet answers
      *     {@code 501} if what a credential resolves to turns out to serve no snapshots.
      */
-    private JettyHessianServer(EndpointResolver endpoints, int port, SSLContext tls, boolean mountCheckout) {
+    private JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port, SSLContext tls,
+                               boolean mountCheckout) {
         this.server = new Server();
         this.connector = JettyConnectors.http2Connector(
                 server, port, tls == null ? null : JettyConnectors.sslFactory(tls));
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");
-        context.addServlet(new VellumHessianServlet(endpoints), RPC_PATH);
+        context.addServlet(new VellumHessianServlet(endpoints, policy), RPC_PATH);
         if (mountCheckout) {
-            context.addServlet(new SnapshotStreamServlet(endpoints), CHECKOUT_PATH);
+            context.addServlet(new SnapshotStreamServlet(endpoints, policy), CHECKOUT_PATH);
         }
         server.setHandler(context);
     }

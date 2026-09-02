@@ -21,9 +21,10 @@ public interface EmbeddedServerProvider {
 
     /**
      * Starts the server on {@code port} (0 = ephemeral); {@code tls} null = plaintext. Each request's credential
-     * is put to {@code endpoints}, and the endpoint that comes back serves that one call.
+     * is put to {@code endpoints}, and the endpoint that comes back serves that one call; {@code policy} carries
+     * the edge controls the binding is expected to apply before it gets that far.
      */
-    Handle start(EndpointResolver endpoints, int port, SSLContext tls);
+    Handle start(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port, SSLContext tls);
 
     /** A started embedded server: its bound port and a stop hook. */
     interface Handle {

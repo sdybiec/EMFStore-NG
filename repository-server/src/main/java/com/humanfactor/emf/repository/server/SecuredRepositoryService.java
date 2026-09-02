@@ -29,6 +29,7 @@ import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.version.Branch;
@@ -57,6 +58,7 @@ public final class SecuredRepositoryService {
     private CommitQuota tenantQuota = new UnlimitedCommitQuota();
     private TenantResolver tenantResolver = new SingleTenantResolver();
     private ResidencyRegistry residency;
+    private com.humanfactor.emf.repository.admin.health.NodeHealth nodeHealth; // null ⇒ no drain gate
     private com.humanfactor.emf.repository.admin.tenant.TenantLifecycle tenants; // null ⇒ no lifecycle gate
     private java.util.function.Function<String, String> tenantOfProject;
     private CommitQuota projectQuota = new UnlimitedCommitQuota();
@@ -91,6 +93,16 @@ public final class SecuredRepositoryService {
      * the authenticated caller's cumulative budget before it is applied and confirmed only once it
      * lands, so a rejected commit consumes nothing. Defaults to {@link UnlimitedIdentityQuota} (off).
      */
+    /**
+     * Gates new versions on the node's drain state (PROD-04): while draining, {@code share} and {@code commit}
+     * are refused with {@link NodeDrainingException} so the client retries against another node. Applies on every
+     * transport, which is the point — see {@code refuseWhileDraining}. Off unless wired.
+     */
+    public SecuredRepositoryService withNodeHealth(com.humanfactor.emf.repository.admin.health.NodeHealth health) {
+        this.nodeHealth = health;
+        return this;
+    }
+
     public SecuredRepositoryService withIdentityQuota(IdentityQuota identityQuota) {
         this.identityQuota = identityQuota;
         return this;
@@ -399,6 +411,7 @@ public final class SecuredRepositoryService {
     public Version share(SessionId sid, String projectId, Project initial, LogMessage log, String metamodelId,
                          String contentType) {
         Session session = sessions.resolve(sid); // must be authenticated
+        refuseWhileDraining();
         Version root = delegate.share(projectId, initial, log, metamodelId, contentType);
         authorization.grantOwner(projectId, session.username());
         return root;
@@ -543,6 +556,7 @@ public final class SecuredRepositoryService {
     public Version commit(SessionId sid, String projectId, String branch, VersionId expectedBase,
                           ChangePackage cp, LogMessage log, CommitToken token, VersionId mergedFrom) {
         Session session = guard(sid, projectId, Action.WRITE);
+        refuseWhileDraining();
         String user = session.username();
         int operations = cp.size();
         // Reserve against every configured budget — the subject scopes (identity, tenant, project,
@@ -719,6 +733,27 @@ public final class SecuredRepositoryService {
             return true;
         } catch (AccessDeniedException denied) {
             return false;
+        }
+    }
+
+    /**
+     * Refuses a new version while the node is draining (PROD-04), throwing {@link NodeDrainingException} — mapped
+     * to HTTP 503 by the JSON ports and carried as a Hessian fault by the RPC one. Reads and in-flight work are
+     * untouched; only {@code share} and {@code commit} are gated.
+     *
+     * <p>It lives here rather than in a transport because that is where it was, and one port therefore did not
+     * have it. {@code RepositoryHttpServer} gates by matching the route (POST .../share, .../commit,
+     * .../commit-stream), so the check was only ever as complete as that route table — the Hessian port appends
+     * versions without touching it, and a draining node went on accepting commits there. A rule with no need of
+     * request context does not belong above the service that enforces every other rule about a commit.
+     *
+     * <p>The JSON port keeps its route gate. That is not duplication left by accident: refusing before the body
+     * is read is worth having when the body is a large change package, and this is the backstop that holds for
+     * every transport, including ones not written yet.
+     */
+    private void refuseWhileDraining() {
+        if (nodeHealth != null && nodeHealth.draining()) {
+            throw new NodeDrainingException();
         }
     }
 

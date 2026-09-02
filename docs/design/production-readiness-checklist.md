@@ -54,7 +54,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > proven by a test that boots a node and observes the control's *effect*, each paired with a control that rules
 > out its boring explanation, and each falsified by deleting its wire and watching the test go red for the
 > stated reason. The injections are data:
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds **61 rows, all reproducing**.
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds **64 rows, all reproducing**.
 >
 > **One finding arrived after the account was settled, from outside the audit entirely** — a question about
 > which functions the optional Hessian port serves. It served all of them to anyone: the launcher opened it on
@@ -65,6 +65,15 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > reached?", and this control was never cited, so no amount of answering that question could find it.** It is
 > now guarded (§2.13), with the refusals falsified. A settled account is settled with respect to the questions
 > it was asked.
+>
+> Closing that led straight to a second, milder instance of the same shape. **PROD-04's drain gate matched a
+> route table** — `POST /projects/…/share|commit` in `RepositoryHttpServer` — so it was exactly as complete as
+> that table, and the Hessian port appends versions without going near it: a node pulled from rotation went on
+> accepting commits there, which is the one thing draining exists to stop. The rate limiter had no second call
+> site at all. Neither is a row that was wrong; PROD-04 is met on the ports it was written for. It is that a
+> control's *reach* is a separate property from its correctness, and nothing on this page was asking about
+> reach. The drain gate now sits on the guarded service where no transport can lack it, the rate limit is
+> handed to a binding through the SPI, and both are falsified.
 >
 > **Three things are still not true, and they are of a different kind** — not unmet claims but stated limits,
 > each written where it applies rather than here: escrow is *inapplicable* to a derived key and key rotation is
