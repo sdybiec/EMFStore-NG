@@ -36,6 +36,8 @@ public final class VellumHessianServlet extends HttpServlet {
     private final transient EndpointResolver endpoints;
     private final transient EmbeddedServerPolicy policy;
     private final transient SerializerFactory serializers;
+    /** The interface this mount dispatches — one per route, because a skeleton serves exactly one. */
+    private final transient Class<?> api;
 
     /**
      * Serves whatever endpoint {@code endpoints} returns for the caller's {@code X-Session-Id} — the guarded
@@ -43,13 +45,19 @@ public final class VellumHessianServlet extends HttpServlet {
      * authorized exactly as the JSON port's equivalent is.
      */
     public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy) {
-        this(endpoints, policy, HessianDomainSerializerFactory.serializerFactory());
+        this(endpoints, policy, RepositoryEndpoint.class);
     }
 
-    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy,
+    /** Dispatches {@code api} — the sync contract, or one of the wider management surfaces on its own route. */
+    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, Class<?> api) {
+        this(endpoints, policy, api, HessianDomainSerializerFactory.serializerFactory());
+    }
+
+    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, Class<?> api,
                                 SerializerFactory serializers) {
         this.endpoints = endpoints;
         this.policy = policy;
+        this.api = api;
         this.serializers = serializers;
     }
 
@@ -75,9 +83,17 @@ public final class VellumHessianServlet extends HttpServlet {
         }
         // One skeleton per request, because the caller's identity is what it dispatches onto: HessianSkeleton
         // binds its service object at construction, so a shared one would be a shared identity. It costs a
-        // reflective scan of a six-method interface, next to a socket round trip and a model graph.
-        HessianSkeleton skeleton = new HessianSkeleton(
-                endpoints.resolve(request.getHeader(TransportHeaders.SESSION)), RepositoryEndpoint.class);
+        // reflective scan of one interface, next to a socket round trip and a model graph.
+        Object endpoint = endpoints.resolve(request.getHeader(TransportHeaders.SESSION));
+        if (!api.isInstance(endpoint)) {
+            // The resolver's endpoint does not serve this route. Not reachable for an unauthenticated caller —
+            // that refusal implements every surface precisely so it answers here as 401 rather than as a
+            // missing feature — so this means a deployment mounted a route its resolver cannot serve.
+            response.sendError(HttpServletResponse.SC_NOT_IMPLEMENTED,
+                    "this endpoint does not serve " + api.getSimpleName());
+            return;
+        }
+        HessianSkeleton skeleton = new HessianSkeleton(endpoint, api);
 
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("x-application/hessian");

@@ -2,20 +2,27 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.api.MetamodelEndpoint;
+import com.humanfactor.emf.repository.api.ProjectManagementEndpoint;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
+import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One authenticated caller's view of the guarded repository: a {@link RepositoryEndpoint} (and
@@ -29,7 +36,8 @@ import java.util.List;
  * author are the session's principal, not a string the caller chose. Honouring it would let any authenticated
  * peer take a lock in someone else's name.
  */
-public final class SessionScopedRepository implements RepositoryEndpoint, SnapshotSource {
+public final class SessionScopedRepository
+        implements RepositoryEndpoint, SnapshotSource, ProjectManagementEndpoint, MetamodelEndpoint {
 
     private final SecuredRepositoryService secured;
     private final SessionId session;
@@ -93,8 +101,121 @@ public final class SessionScopedRepository implements RepositoryEndpoint, Snapsh
         return secured.checkoutVersion(session, projectId, version);
     }
 
-    private static RepositoryEndpoint unauthenticated(String why) {
-        return new Unauthenticated(why);
+    // ---- ProjectManagementEndpoint --------------------------------------------
+
+    @Override
+    public Version share(String projectId, Project initial, LogMessage log, String metamodelId,
+                         String contentType) {
+        return secured.share(session, projectId, initial, log, metamodelId, contentType);
+    }
+
+    @Override
+    public List<String> listProjects() {
+        return secured.listProjects(session);
+    }
+
+    @Override
+    public void deleteProject(String projectId, String confirmation) {
+        secured.deleteProject(session, projectId, confirmation);
+    }
+
+    @Override
+    public List<Branch> branches(String projectId) {
+        return secured.getBranches(session, projectId);
+    }
+
+    @Override
+    public Branch createBranch(String projectId, VersionId from, String name) {
+        return secured.createBranch(session, projectId, from, name);
+    }
+
+    @Override
+    public List<Version> history(String projectId, String branch) {
+        return secured.getHistory(session, projectId, branch);
+    }
+
+    @Override
+    public Version commitMerge(String projectId, String branch, VersionId expectedBase, VersionId mergedFrom,
+                               ChangePackage changePackage, LogMessage log) {
+        return secured.commit(session, projectId, branch, expectedBase, changePackage, log, null, mergedFrom);
+    }
+
+    @Override
+    public Map<String, VersionId> tags(String projectId) {
+        return secured.tags(session, projectId);
+    }
+
+    @Override
+    public void tag(String projectId, VersionId version, String name) {
+        secured.tag(session, projectId, version, name);
+    }
+
+    @Override
+    public boolean removeTag(String projectId, String name) {
+        return secured.removeTag(session, projectId, name);
+    }
+
+    @Override
+    public Map<String, Role> listGrants(String projectId) {
+        return secured.listGrants(session, projectId);
+    }
+
+    @Override
+    public void grantRole(String projectId, String username, Role role) {
+        secured.grantRole(session, projectId, username, role);
+    }
+
+    @Override
+    public void revokeRole(String projectId, String username) {
+        secured.revokeRole(session, projectId, username);
+    }
+
+    // ---- MetamodelEndpoint ------------------------------------------------------
+    //
+    // The service returns Optional here; the wire cannot carry one (the encoder refuses a non-Serializable
+    // Optional outright), so absence is unwrapped to null at this boundary rather than leaking a type that
+    // fails at encode time.
+
+    @Override
+    public String metamodelOf(String projectId) {
+        return secured.metamodel(session, projectId).orElse(null);
+    }
+
+    @Override
+    public String contentTypeOf(String projectId) {
+        return secured.contentType(session, projectId).orElse(null);
+    }
+
+    @Override
+    public void uploadMetamodel(String projectId, byte[] ecore) {
+        secured.uploadMetamodel(session, projectId, ecore);
+    }
+
+    @Override
+    public byte[] downloadMetamodel(String projectId) {
+        return secured.downloadMetamodel(session, projectId).orElse(null);
+    }
+
+    @Override
+    public List<String> catalogNsUris() {
+        // Copied into a List deliberately: a Set is re-read as a list on the wire, so declaring one would hand
+        // the caller a ClassCastException instead of a value.
+        return List.copyOf(secured.catalogNsUris(session));
+    }
+
+    @Override
+    public byte[] catalogMetamodel(String nsUri) {
+        return secured.catalogMetamodel(session, nsUri).orElse(null);
+    }
+
+    @Override
+    public String catalogMetamodelHash(String nsUri) {
+        return secured.catalogMetamodelHash(session, nsUri).orElse(null);
+    }
+
+    @Override
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        return secured.putCatalogMetamodel(session, nsUri, ecore);
     }
 
     /**
@@ -103,46 +224,39 @@ public final class SessionScopedRepository implements RepositoryEndpoint, Snapsh
      * RPC that means a fault carrying the real {@link AuthenticationException}, which the client re-throws as
      * itself, instead of a bare HTTP status the client would surface as a connection failure.
      *
-     * <p>It implements {@link SnapshotSource} too, so a checkout without a credential is refused as
-     * <em>unauthenticated</em> rather than as a transport that cannot serve snapshots — the same answer the
-     * caller would get for any other call, instead of one that invites them to look for a routing problem.
+     * <p>A proxy rather than a hand-written stub, and that is not laziness. It implements <em>every</em> surface
+     * this class does, so an anonymous call to any of them is refused as unauthenticated instead of dying on the
+     * binding's cast — and it keeps doing so when a surface gains a method or the port gains a surface, which a
+     * stub of thirty throwing overrides would not. The one thing worth getting right by hand is {@link Object}'s
+     * methods: a proxy that throws from {@code toString} is unusable in a debugger and in a log line.
      */
-    private record Unauthenticated(String why) implements RepositoryEndpoint, SnapshotSource {
-
-        @Override
-        public Version commit(String projectId, String branch, VersionId expectedBase,
-                              ChangePackage changePackage, LogMessage log, String owner) {
-            throw new AuthenticationException(why);
-        }
-
-        @Override
-        public VersionId headOf(String projectId, String branch) {
-            throw new AuthenticationException(why);
-        }
-
-        @Override
-        public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
-            throw new AuthenticationException(why);
-        }
-
-        @Override
-        public LockToken acquireLock(String projectId, String owner) {
-            throw new AuthenticationException(why);
-        }
-
-        @Override
-        public void releaseLock(String projectId, LockToken token) {
-            throw new AuthenticationException(why);
-        }
-
-        @Override
-        public CheckoutResult checkout(String projectId, String branch) {
-            throw new AuthenticationException(why);
-        }
-
-        @Override
-        public CheckoutResult checkoutVersion(String projectId, VersionId version) {
-            throw new AuthenticationException(why);
-        }
+    private static RepositoryEndpoint unauthenticated(String why) {
+        Class<?>[] surfaces = {
+            RepositoryEndpoint.class, SnapshotSource.class,
+            ProjectManagementEndpoint.class, MetamodelEndpoint.class,
+        };
+        return (RepositoryEndpoint) Proxy.newProxyInstance(
+                SessionScopedRepository.class.getClassLoader(), surfaces, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "toString":
+                            if (args == null) {
+                                return "unauthenticated(" + why + ")";
+                            }
+                            break;
+                        case "hashCode":
+                            if (args == null) {
+                                return System.identityHashCode(proxy);
+                            }
+                            break;
+                        case "equals":
+                            if (args != null && args.length == 1) {
+                                return proxy == args[0];
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    throw new AuthenticationException(why);
+                });
     }
 }

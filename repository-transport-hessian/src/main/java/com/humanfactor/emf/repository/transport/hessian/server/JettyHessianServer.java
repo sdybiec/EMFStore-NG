@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
+import com.humanfactor.emf.repository.api.MetamodelEndpoint;
+import com.humanfactor.emf.repository.api.ProjectManagementEndpoint;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
@@ -36,6 +38,12 @@ public final class JettyHessianServer {
 
     /** The context path the streaming-checkout servlet is mounted at (when the endpoint can serve snapshots). */
     public static final String CHECKOUT_PATH = HessianPaths.CHECKOUT_PATH;
+
+    /** The context path the project-management RPC servlet is mounted at. */
+    public static final String RPC_PROJECTS_PATH = HessianPaths.RPC_PROJECTS_PATH;
+
+    /** The context path the metamodel/catalog RPC servlet is mounted at. */
+    public static final String RPC_METAMODELS_PATH = HessianPaths.RPC_METAMODELS_PATH;
 
     private final Server server;
     private final ServerConnector connector;
@@ -80,9 +88,15 @@ public final class JettyHessianServer {
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");
-        context.addServlet(new VellumHessianServlet(endpoints, policy), RPC_PATH);
+        context.addServlet(new VellumHessianServlet(endpoints, policy, RepositoryEndpoint.class), RPC_PATH);
         if (mountCheckout) {
             context.addServlet(new SnapshotStreamServlet(endpoints, policy), CHECKOUT_PATH);
+            // The wider surfaces ride the same mount condition as checkout: both are things a bare
+            // RepositoryEndpoint embedding does not serve, and a resolver-backed node serves all of them.
+            context.addServlet(new VellumHessianServlet(endpoints, policy, ProjectManagementEndpoint.class),
+                    RPC_PROJECTS_PATH);
+            context.addServlet(new VellumHessianServlet(endpoints, policy, MetamodelEndpoint.class),
+                    RPC_METAMODELS_PATH);
         }
         server.setHandler(context);
     }

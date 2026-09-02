@@ -20,4 +20,16 @@ public final class HessianPaths {
 
     /** Where the streaming-checkout endpoint is mounted, beside the RPC one. */
     public static final String CHECKOUT_PATH = "/checkout";
+
+    /**
+     * Where the project-management RPC endpoint is mounted (share, branches, tags, history, grants).
+     *
+     * <p>A second path rather than more methods on the first: an RPC skeleton dispatches exactly one interface,
+     * so a surface is a route. That is a constraint of the binding, not a taxonomy anyone chose, and it is why
+     * the client hands out one proxy per path instead of one object with everything on it.
+     */
+    public static final String RPC_PROJECTS_PATH = "/rpc/projects";
+
+    /** Where the metamodel + catalog RPC endpoint is mounted. */
+    public static final String RPC_METAMODELS_PATH = "/rpc/metamodels";
 }

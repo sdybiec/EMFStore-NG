@@ -1,0 +1,212 @@
+package com.humanfactor.emf.repository.it.transport;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.launch.ServerLauncher;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+/**
+ * The wider RPC surface: a client drives a project's whole life over the Hessian port — create it, branch, tag,
+ * merge, read its history, grant and revoke access, and manage metamodels — without touching the JSON port
+ * except to log in.
+ *
+ * <p>Every call here is a round trip against a launched node rather than a unit test of a stub, because the
+ * failures this surface invites are all wire failures. Three of them were found by probing the encoder before
+ * these interfaces were designed: {@code Optional} is not {@code Serializable} and is refused outright, a
+ * {@code Set} is re-read as a list so a {@code Set}-typed return breaks at the client's cast, and a
+ * {@code default} method is not dispatched at all. Signatures that would have hit any of those compile and read
+ * perfectly well; only traffic tells you.
+ */
+class HessianWideSurfaceTest {
+
+    private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
+    private static final byte[] ECORE = "<ecore:EPackage nsURI='http://vellum/lib'/>".getBytes(StandardCharsets.UTF_8);
+
+    /** The whole project lifecycle, over Hessian, with the JSON port used only to authenticate. */
+    @Test
+    void aProjectsLifecycleIsDrivableEntirelyOverHessian() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient vellum = client(node).useSession(login(node, "admin", "admin"));
+
+            // Create it — the initial model travels as a graph, not a stream.
+            Version root = vellum.projects().share("lib", library(), LOG, null, null);
+            assertEquals(List.of("lib"), vellum.projects().listProjects());
+
+            // Branch and tag it.
+            Branch feature = vellum.projects().createBranch("lib", root.id(), "feature");
+            assertEquals("feature", feature.name());
+            assertTrue(vellum.projects().branches("lib").stream().anyMatch(b -> b.name().equals("feature")),
+                    "the new branch is listed");
+
+            vellum.projects().tag("lib", root.id(), "v1.0");
+            assertEquals(Map.of("v1.0", root.id()), vellum.projects().tags("lib"));
+
+            // Commit on the branch through the sync surface, then merge it back through the management one.
+            Version onFeature = vellum.sync().commit("lib", "feature", root.id(),
+                    changes("title", "EMF"), LOG, null);
+            Version merged = vellum.projects().commitMerge("lib", Branch.DEFAULT, root.id(), onFeature.id(),
+                    changes("subtitle", "merged"), LOG);
+            assertEquals(merged.id(), vellum.sync().headOf("lib", Branch.DEFAULT));
+
+            // History reads back as domain records, oldest first.
+            List<Version> history = vellum.projects().history("lib", Branch.DEFAULT);
+            assertEquals(List.of(root.id(), merged.id()), history.stream().map(Version::id).toList());
+
+            assertTrue(vellum.projects().removeTag("lib", "v1.0"));
+            assertFalse(vellum.projects().removeTag("lib", "v1.0"), "removing it twice reports nothing removed");
+
+            // And the checkout stream still bootstraps a baseline from the same client and session.
+            CheckoutResult baseline = vellum.checkout("lib");
+            assertEquals(merged.id(), baseline.version());
+        }
+    }
+
+    /**
+     * Grants are real ACL changes, not a read-only view of them: the role handed out over Hessian is the one the
+     * guard then enforces — checked by watching the grantee's access change either side of it.
+     */
+    @Test
+    void grantsMadeOverHessianAreTheGrantsTheGuardEnforces() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient owner = client(node).useSession(login(node, "admin", "admin"));
+            Version root = owner.projects().share("lib", library(), LOG, null, null);
+
+            VellumHessianClient mallory = client(node).useSession(login(node, "mallory", "pw"));
+            assertThrows(AccessDeniedException.class, () -> mallory.sync().headOf("lib", Branch.DEFAULT),
+                    "no grant, no access — before anything is granted");
+
+            owner.projects().grantRole("lib", "mallory", Role.READER);
+            assertEquals(Map.of("admin", Role.ADMIN, "mallory", Role.READER), owner.projects().listGrants("lib"),
+                    "the enum survives the wire inside a map, and the grant is recorded");
+            assertEquals(root.id(), mallory.sync().headOf("lib", Branch.DEFAULT), "READER can now read");
+            assertThrows(AccessDeniedException.class,
+                    () -> mallory.sync().commit("lib", Branch.DEFAULT, root.id(), changes("t", "x"), LOG, null),
+                    "READER still cannot write");
+
+            owner.projects().revokeRole("lib", "mallory");
+            assertThrows(AccessDeniedException.class, () -> mallory.sync().headOf("lib", Branch.DEFAULT),
+                    "revoking over Hessian takes the access away again");
+        }
+    }
+
+    /**
+     * Metamodels and the catalog, including the two answers that cannot be an {@code Optional} on this wire.
+     * A null for "not recorded" is the design; that it arrives as a null rather than an encoder failure is the
+     * thing worth checking, since the service layer's own return type is an {@code Optional}.
+     */
+    @Test
+    void metamodelsAndTheCatalogRoundTripIncludingTheAbsentCases() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient vellum = client(node).useSession(login(node, "admin", "admin"));
+            vellum.projects().share("lib", library(), LOG, null, null);
+
+            assertNull(vellum.metamodels().metamodelOf("lib"), "a project that records none answers null");
+            assertNull(vellum.metamodels().downloadMetamodel("lib"));
+
+            vellum.metamodels().uploadMetamodel("lib", ECORE);
+            assertArrayEquals(ECORE, vellum.metamodels().downloadMetamodel("lib"));
+            assertNull(vellum.metamodels().metamodelOf("lib"),
+                    "content and id are separate facts: uploading Ecore does not declare a metamodel id");
+
+            // The id is declared when the project is shared — the other half of the same distinction.
+            vellum.projects().share("atlas", library(), LOG, "http://vellum/lib", "application/xmi");
+            assertEquals("http://vellum/lib", vellum.metamodels().metamodelOf("atlas"));
+            assertEquals("application/xmi", vellum.metamodels().contentTypeOf("atlas"));
+            assertNull(vellum.metamodels().downloadMetamodel("atlas"), "...and it uploads no content");
+
+            String hash = vellum.metamodels().putCatalogMetamodel("http://vellum/lib", ECORE);
+            assertNotNull(hash);
+            assertArrayEquals(ECORE, vellum.metamodels().catalogMetamodel("http://vellum/lib"));
+            assertEquals(hash, vellum.metamodels().catalogMetamodelHash("http://vellum/lib"));
+            // Declared List, not Set — a Set is re-read as a list and would fail at the cast, not at the value.
+            assertEquals(List.of("http://vellum/lib"), vellum.metamodels().catalogNsUris());
+            assertNull(vellum.metamodels().catalogMetamodel("http://vellum/absent"));
+        }
+    }
+
+    /**
+     * The new routes are guarded like the first one. Worth its own case because each route is a separate mount
+     * with its own skeleton, so "the port is guarded" is a claim about every mount and not about the port.
+     */
+    @Test
+    void theWiderRoutesRefuseAnUnauthenticatedCaller() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient owner = client(node).useSession(login(node, "admin", "admin"));
+            owner.projects().share("lib", library(), LOG, null, null);
+
+            VellumHessianClient anonymous = client(node); // never told a session
+            assertThrows(AuthenticationException.class, () -> anonymous.projects().listProjects());
+            assertThrows(AuthenticationException.class, () -> anonymous.projects().branches("lib"));
+            assertThrows(AuthenticationException.class, () -> anonymous.projects().grantRole(
+                    "lib", "mallory", Role.ADMIN));
+            assertThrows(AuthenticationException.class, () -> anonymous.metamodels().catalogNsUris());
+            assertThrows(AuthenticationException.class, () -> anonymous.metamodels().downloadMetamodel("lib"));
+
+            // ...and the same client, given a session, is served — so these are refusals, not broken mounts.
+            assertEquals(List.of("lib"),
+                    anonymous.useSession(login(node, "admin", "admin")).projects().listProjects());
+        }
+    }
+
+    // ---- helpers ---------------------------------------------------------------
+
+    private static ServerLauncher.Config node() {
+        return new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin", "mallory", "pw"), Set.of("admin"),
+                ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, null);
+    }
+
+    private static VellumHessianClient client(ServerLauncher.Node node) {
+        return new VellumHessianClient(URI.create("http://localhost:" + node.hessianPort()));
+    }
+
+    private static String login(ServerLauncher.Node node, String user, String password) {
+        return new RepositoryHttpClient(
+                URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient())
+                .login(user, password);
+    }
+
+    private static InMemoryProject library() {
+        InMemoryProject project = new InMemoryProject();
+        project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+        return project;
+    }
+
+    private static ChangePackage changes(String attribute, String value) {
+        List<AbstractOperation> ops = List.of(
+                new AttributeOperation(ModelElementId.fromString("b0"), attribute, null, value));
+        return new ChangePackage(ops, LOG);
+    }
+}

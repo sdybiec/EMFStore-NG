@@ -59,33 +59,7 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         // only place a request header can be added, and a guarded RPC port refuses a call that carries no
         // X-Session-Id. A client that could not set one could not talk to a secured node at all.
         this.connections = new JavaNetHessianConnectionFactory(http);
-
-        HessianProxyFactory factory = new HessianProxyFactory();
-        factory.setSerializerFactory(serializers); // domain serializers + type-allowlist guard
-        factory.setConnectTimeout(5_000);
-        factory.setReadTimeout(30_000);
-        factory.setConnectionFactory(connections);
-        // Force Hessian's lazy connection-factory initialisation onto this (single) constructing thread.
-        //
-        // HessianProxyFactory.getConnectionFactory() in hessian 4.0.66 is an unsynchronized lazy init over a
-        // non-volatile field, and it publishes the factory *before* wiring it:
-        //
-        //     if (_connFactory == null) {
-        //         _connFactory = createHessianConnectionFactory();   // visible to other threads from here
-        //         _connFactory.setHessianProxyFactory(this);         // ... but only wired here
-        //     }
-        //
-        // One proxy is created here and then shared by callers, so two threads making their first calls
-        // concurrently can race that window: the second reads a non-null factory whose _proxyFactory is still
-        // null and dies in HessianURLConnectionFactory.open with an NPE on getConnectTimeout(). Completing the
-        // initialisation before the proxy escapes this constructor closes the window — no other thread can
-        // observe the half-built state, because no other thread has the client yet.
-        factory.getConnectionFactory();
-        try {
-            this.proxy = (RepositoryEndpoint) factory.create(RepositoryEndpoint.class, base.toString());
-        } catch (MalformedURLException e) {
-            throw new TransportException("bad Hessian RPC endpoint " + base, e);
-        }
+        this.proxy = HessianProxies.create(RepositoryEndpoint.class, base, serializers, connections);
     }
 
     /**

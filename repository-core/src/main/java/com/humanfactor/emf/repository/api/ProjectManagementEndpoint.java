@@ -1,0 +1,88 @@
+package com.humanfactor.emf.repository.api;
+
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Everything about a project that is not the sync loop: creating and removing it, its branches, tags and
+ * history, merge commits, and who may touch it. {@link RepositoryEndpoint} is deliberately the small contract a
+ * {@code SynchronizationController} drives; this is the surface a client needs around it, and it exists as a
+ * separate interface because an RPC binding dispatches one interface per endpoint — so the split is what lets a
+ * binding expose this without widening the sync contract every client already implements.
+ *
+ * <p>Like {@code RepositoryEndpoint}, it names no caller: over an authenticated transport the actor is the
+ * session's principal, and the server ignores any identity the wire suggests.
+ *
+ * <h2>Wire constraints these signatures obey</h2>
+ * They are not stylistic. Measured against the Hessian dialect's serializers and type allowlist:
+ * <ul>
+ *   <li><b>No {@link java.util.Optional}.</b> It is not {@code Serializable} and the encoder refuses it
+ *       outright, so an absent value is {@code null} here. The service layer's {@code Optional} returns are
+ *       unwrapped at the binding.</li>
+ *   <li><b>No {@link java.util.Set}.</b> A set is re-read as a list, so a {@code Set}-typed return would hand
+ *       the caller a {@code ClassCastException} rather than a value. Collections are declared as
+ *       {@link List} / {@link Map}, never as an implementation type.</li>
+ *   <li><b>No overloads and no {@code default} methods.</b> RPC dispatch is by method name, and a skeleton
+ *       serves only an interface's <em>declared</em> methods — a default is silently not dispatched, which is
+ *       how the sync contract's idempotency token came to be dropped on this wire. Each operation therefore has
+ *       exactly one signature, the widest one, with {@code null} for what a caller does not care about.</li>
+ * </ul>
+ */
+public interface ProjectManagementEndpoint {
+
+    /**
+     * Creates a project from an initial model and grants its creator ownership;
+     * {@code metamodelId} / {@code contentType} may be null. The whole initial model travels in one message, so
+     * a large seed belongs on the streaming routes instead.
+     */
+    Version share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType);
+
+    /** The projects the caller may see. */
+    List<String> listProjects();
+
+    /** Deletes a project irreversibly; {@code confirmation} must match the project id. */
+    void deleteProject(String projectId, String confirmation);
+
+    /** The project's branches. */
+    List<Branch> branches(String projectId);
+
+    /** Opens a branch named {@code name} at {@code from}. */
+    Branch createBranch(String projectId, VersionId from, String name);
+
+    /** The branch's versions, oldest first. */
+    List<Version> history(String projectId, String branch);
+
+    /**
+     * A merge commit: as an ordinary commit, but the new version also records {@code mergedFrom} as a second
+     * parent. Separate from {@code RepositoryEndpoint.commit} rather than an overload of it — see the wire
+     * constraints above.
+     */
+    Version commitMerge(String projectId, String branch, VersionId expectedBase, VersionId mergedFrom,
+                        ChangePackage changePackage, LogMessage log);
+
+    /** The project's tags, by name. */
+    Map<String, VersionId> tags(String projectId);
+
+    /** Names {@code version} as {@code name}. */
+    void tag(String projectId, VersionId version, String name);
+
+    /** Removes a tag; true when one was removed. */
+    boolean removeTag(String projectId, String name);
+
+    /** Who holds which role on the project. */
+    Map<String, Role> listGrants(String projectId);
+
+    /** Grants {@code username} a role on the project. */
+    void grantRole(String projectId, String username, Role role);
+
+    /** Revokes {@code username}'s role on the project. */
+    void revokeRole(String projectId, String username);
+}

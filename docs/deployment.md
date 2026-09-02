@@ -105,25 +105,42 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 
 ### Connecting a client
 
-The port serves the `RepositoryEndpoint` contract (commit / head / changes / the `sync` lock) at `/rpc`, and a
-streaming whole-project checkout at `/checkout`. Nothing else: the JSON port keeps `share`, branches, tags,
-history, ACLs, blobs, metamodels, presence and the SSE event stream. The client needs
-`repository-transport-hessian` **and** `com.caucho:hessian` on its classpath — the module scopes Hessian
-`provided`, so it does not arrive transitively.
+The port serves four routes, because an RPC skeleton dispatches exactly one interface per mount:
 
-Authentication is the JSON port's: `login` there, then present the session on the Hessian wire. Both clients
-take it through `useSession`, the counterpart of `RepositoryHttpClient.useSession`.
+| Route | Surface | Calls |
+|---|---|---|
+| `/rpc` | `RepositoryEndpoint` | commit, head, changes, the `sync` lock |
+| `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, tags/tag/removeTag, listGrants/grantRole/revokeRole |
+| `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, upload/downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
+| `/checkout` | streaming | whole-project snapshot (NDJSON) |
+
+**Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
+the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
+way to guess passwords is not a feature. Blobs and `exportHistory`/`importHistory` are bulk byte transfer that
+belongs on a streaming route rather than in an RPC return value. Version events (SSE) and presence (WebSocket)
+cannot be RPC at all, because they push.
+
+The client needs `repository-transport-hessian` **and** `com.caucho:hessian` on its classpath — the module
+scopes Hessian `provided`, so it does not arrive transitively.
+
+Authentication is the JSON port's: `login` there, then present the session on the Hessian wire.
+`VellumHessianClient` holds all four routes behind one connection, one TLS configuration and one session, so
+there is one place to authenticate rather than four:
 
 ```java
-HttpClient http = HttpClient.newBuilder().sslContext(tls).build();
 String session = jsonClient.login("alice", "…");     // the repository port, as usual
 
-RepositoryEndpoint endpoint = new HessianRpcClient(
-        URI.create("https://vellum.internal:8090/rpc"), http).useSession(session);
-CheckoutResult baseline = new SnapshotStreamClient(
-        URI.create("https://vellum.internal:8090/checkout"), http)
-        .useSession(session).checkout("lib", Branch.DEFAULT);
+VellumHessianClient vellum = new VellumHessianClient(
+        URI.create("https://vellum.internal:8090"), tls).useSession(session);
+
+vellum.projects().share("lib", seed, log, null, null);
+CheckoutResult baseline = vellum.checkout("lib");
+vellum.sync().commit("lib", Branch.DEFAULT, baseline.version(), changes, log, null);
+vellum.metamodels().putCatalogMetamodel("http://vellum/lib", ecore);
 ```
+
+The individual stubs (`HessianRpcClient`, `SnapshotStreamClient`) remain, each with its own `useSession` — the
+counterpart of `RepositoryHttpClient.useSession`, and the same session value.
 
 Through the workspace registry, the binding resolves over the `RemoteEndpointProvider` SPI. The SPI has no
 credential parameter — same as HTTPS — so the session is bound afterwards, which is what
@@ -138,9 +155,13 @@ if (endpoint instanceof HessianRpcClient hessian) {
 }
 ```
 
-One caveat inside the supported surface: `HessianRpcClient` does not carry the commit idempotency token (the
-RPC skeleton dispatches only the interface's declared methods), so a retried commit over Hessian is not
-de-duplicated the way the same retry is on the JSON port.
+Two caveats inside the supported surface, both consequences of how RPC dispatch works. `HessianRpcClient` does
+not carry the commit idempotency token, because a skeleton dispatches only an interface's **declared** methods
+and that overload is a `default` — so a retried commit over Hessian is not de-duplicated the way the same retry
+is on the JSON port. And every signature on these interfaces is a wire contract: adding a parameter breaks
+callers where a JSON body would have absorbed a new optional field, so the interfaces avoid overloads, avoid
+`Optional` (not `Serializable` — the encoder refuses it), and declare `List`/`Map` rather than `Set` (a set is
+re-read as a list, which fails at the client's cast rather than at the value).
 
 ## Container image
 
