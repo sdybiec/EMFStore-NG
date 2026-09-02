@@ -79,12 +79,19 @@ class HessianEndpointSpiTest {
             VersionId v0 = json.share("lib", library(), LOG);
 
             // The SPI has no credential parameter, on either protocol — the session is bound afterwards, the
-            // way ConnectionProvider.httpDefault() binds it on the JSON client. The port is guarded, so an
-            // endpoint that never got one is refused; that is HessianPortAuthorizationTest's subject, and what
-            // this test needs from it is only that the binding gives back something a session can be put on.
+            // way ConnectionProvider.httpDefault() binds it on the JSON client.
             RepositoryEndpoint hessian = hessianBinding()
                     .connect(URI.create("http://localhost:" + node.hessianPort()), null);
-            ((HessianRpcClient) hessian).useSession(session);
+
+            // Bound through a pattern match rather than a cast, and that is not defensive noise. The port is
+            // guarded, so the round trip below cannot pass unless the endpoint speaks the right dialect, at
+            // the right path, carrying a session — one assertion covering all three, made by the wire. A cast
+            // would pre-empt it: a binding that returned the wrong dialect would die here on the type, and
+            // this test would be certifying `instanceof` — which ServerInfoTest already does, without a
+            // server — while its name and its manifest row claim it certifies the wire.
+            if (hessian instanceof HessianRpcClient rpc) {
+                rpc.useSession(session);
+            }
 
             assertEquals(v0, hessian.headOf("lib", Branch.DEFAULT), "the SPI endpoint reads the shared head");
 
