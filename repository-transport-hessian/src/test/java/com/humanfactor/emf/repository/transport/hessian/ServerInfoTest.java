@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.transport.hessian;
 import com.humanfactor.emf.repository.client.workspace.ServerRef;
 import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
-import com.humanfactor.emf.repository.transport.hessian.client.RemoteRepositoryService;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import org.junit.jupiter.api.Test;
 
@@ -29,8 +29,14 @@ class ServerInfoTest {
         assertInstanceOf(RepositoryHttpClient.class, server(Protocol.HTTPS).endpoint(SSLContext.getDefault()));
     }
 
-    @Test void hessianProtocolYieldsHessianClient() {
-        assertInstanceOf(RemoteRepositoryService.class, server(Protocol.HESSIAN).endpoint());
+    /**
+     * The Hessian protocol resolves through the {@code RemoteEndpointProvider} SPI to the RPC-dialect client —
+     * the one the servlet {@code JettyHessianServer} mounts speaks. Type only, here: that this endpoint actually
+     * reaches a launched node's Hessian port (right path, supplied TLS) is proved over the wire in the
+     * integration tier's {@code HessianEndpointSpiTest}, since nothing about a constructed proxy shows it.
+     */
+    @Test void hessianProtocolYieldsTheRpcDialectClient() {
+        assertInstanceOf(HessianRpcClient.class, server(Protocol.HESSIAN).endpoint());
     }
 
     @Test void inProcessCannotBeBuiltFromServerInfo() {

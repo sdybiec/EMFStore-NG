@@ -147,7 +147,7 @@ graph LR
       SECRETS["secrets (keychain / encrypted file)"]
     end
 
-    RE["RepositoryEndpoint<br/>(RepositoryHttpClient / RemoteRepositoryService)"]
+    RE["RepositoryEndpoint<br/>(RepositoryHttpClient / HessianRpcClient)"]
     SRV["Remote Vellum server"]
 
     CLI --> WS
@@ -276,7 +276,7 @@ Immutable connection descriptor. `endpoint()` builds the right `RepositoryEndpoi
 ServerInfo.endpoint():
     switch protocol:
         HTTPS   -> RepositoryHttpClient.https(uri(), tlsContext)
-        HESSIAN -> RemoteRepositoryService.of(uri())
+        HESSIAN -> RemoteEndpointProvider("HESSIAN").connect(uri(), tlsContext)  // SPI; /rpc on the Hessian port
         IN_PROCESS -> the shared in-JVM RepositoryService   // tests / embedded
 ```
 
@@ -1433,7 +1433,7 @@ Reusing the codebase's strategy-everywhere style. **Bold** = introduced by this 
 | **Credential storage** | **`CredentialStore`** | **encrypted-file** | **OS keychain** (Keychain / Cred Mgr / libsecret) |
 | **Workspace persistence** | **`WorkspaceStore`** (behind `WorkspaceLocator`) | **filesystem managed store** | custom (e.g. encrypted volume) |
 | Change recording | `ChangeRecorder` | `ApiChangeRecorder` | EMF Notification/CommandStack/Transactional |
-| Server transport | `RepositoryEndpoint` | `RepositoryHttpClient` (JSON/HTTPS) | `RemoteRepositoryService` (Hessian) |
+| Server transport | `RepositoryEndpoint` | `RepositoryHttpClient` (JSON/HTTPS) | `HessianRpcClient` (Hessian, via `RemoteEndpointProvider`) |
 | Conflict detection | `ConflictDetection` | `FineGrainedConflictDetection` | custom |
 | Headless merge | `HeadlessMergePolicy` | `AbortOnHardConflictPolicy` | prefer-local / prefer-incoming / interactive |
 | Directory delete policy | `FolderDeletePolicy` (**NEW**, over reserved structure) | require-empty | cascade |

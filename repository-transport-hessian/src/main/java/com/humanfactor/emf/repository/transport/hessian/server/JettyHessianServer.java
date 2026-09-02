@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
 
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.Server;
@@ -29,10 +30,10 @@ import javax.net.ssl.SSLContext;
 public final class JettyHessianServer {
 
     /** The context path the RPC servlet is mounted at. */
-    public static final String RPC_PATH = "/rpc";
+    public static final String RPC_PATH = HessianPaths.RPC_PATH;
 
     /** The context path the streaming-checkout servlet is mounted at (when the endpoint can serve snapshots). */
-    public static final String CHECKOUT_PATH = "/checkout";
+    public static final String CHECKOUT_PATH = HessianPaths.CHECKOUT_PATH;
 
     private final Server server;
     private final ServerConnector connector;

@@ -62,7 +62,7 @@ its connector from one shared factory (`JettyConnectors`), so the legacy Hessian
 ## Legacy Hessian RPC port (optional)
 
 Beyond the two JSON ports, a node can expose the legacy **Hessian binary-RPC** transport on a third port for
-older clients (`RemoteRepositoryService` / `HessianRpcClient`). It is **opt-in and off by default** — set
+older clients. It is **opt-in and off by default** — set
 `vellum.hessian.port` to enable it:
 
 ```sh
@@ -81,6 +81,38 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   the public internet. Bind it to an internal interface and gate it at the network layer. The port must differ
   from the repository and admin ports (the launcher rejects a collision); `Node.hessianPort()` reports the
   bound port (`-1` when disabled).
+- **Not in the distribution.** `repository-dist` packages `repository-server` and Jetty only, so the binding jar
+  is not in `lib/` and setting `vellum.hessian.port` on the release tarball or the container image fails at boot
+  with *"no `EmbeddedServerProvider` is on the classpath"*. Add `repository-transport-hessian` and
+  `com.caucho:hessian` to `lib/` to enable it.
+
+### Connecting a client
+
+The port serves the `RepositoryEndpoint` contract (commit / head / changes / the `sync` lock) at `/rpc`, and a
+streaming whole-project checkout at `/checkout`. Nothing else: the JSON port keeps `share`, branches, tags,
+history, ACLs, blobs, metamodels, presence and the SSE event stream. The client needs
+`repository-transport-hessian` **and** `com.caucho:hessian` on its classpath — the module scopes Hessian
+`provided`, so it does not arrive transitively.
+
+Through the workspace registry, which resolves the binding over the `RemoteEndpointProvider` SPI:
+
+```java
+ServerInfo server = new ServerInfo("prod", "vellum.internal", 8090, Protocol.HESSIAN, "main");
+RepositoryEndpoint endpoint = server.endpoint(tls);   // tls trusting the port's internal-CA certificate
+```
+
+or directly, which is also how a fresh workspace gets its baseline (the SPI contract has no checkout):
+
+```java
+HttpClient http = HttpClient.newBuilder().sslContext(tls).build();
+RepositoryEndpoint endpoint = new HessianRpcClient(URI.create("https://vellum.internal:8090/rpc"), http);
+CheckoutResult baseline = new SnapshotStreamClient(
+        URI.create("https://vellum.internal:8090/checkout"), http).checkout("lib", Branch.DEFAULT);
+```
+
+One caveat inside the supported surface: `HessianRpcClient` does not carry the commit idempotency token (the
+RPC skeleton dispatches only the interface's declared methods), so a retried commit over Hessian is not
+de-duplicated the way the same retry is on the JSON port.
 
 ## Container image
 
