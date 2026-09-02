@@ -14,8 +14,10 @@ import com.caucho.hessian.client.HessianProxyFactory;
 import com.caucho.hessian.io.SerializerFactory;
 import java.net.MalformedURLException;
 import java.net.URI;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 import java.net.http.HttpClient;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The prototype <em>RPC</em> Hessian client stub (spec §3.2) — the interface-proxy alternative to the
@@ -33,13 +35,14 @@ import java.util.List;
 public final class HessianRpcClient implements RepositoryEndpoint {
 
     private final RepositoryEndpoint proxy;
+    private final JavaNetHessianConnectionFactory connections;
 
     public HessianRpcClient(URI base) {
-        this(base, HessianDomainSerializerFactory.serializerFactory(), null);
+        this(base, HessianDomainSerializerFactory.serializerFactory(), HttpClient.newHttpClient());
     }
 
     public HessianRpcClient(URI base, SerializerFactory serializers) {
-        this(base, serializers, null);
+        this(base, serializers, HttpClient.newHttpClient());
     }
 
     /**
@@ -48,19 +51,20 @@ public final class HessianRpcClient implements RepositoryEndpoint {
      * TLS with the streaming path.
      */
     public HessianRpcClient(URI base, HttpClient http) {
-        this(base, HessianDomainSerializerFactory.serializerFactory(),
-                new JavaNetHessianConnectionFactory(http));
+        this(base, HessianDomainSerializerFactory.serializerFactory(), http);
     }
 
-    private HessianRpcClient(URI base, SerializerFactory serializers,
-                             JavaNetHessianConnectionFactory connections) {
+    private HessianRpcClient(URI base, SerializerFactory serializers, HttpClient http) {
+        // Always our own connection factory, never Hessian's URLConnection stack. Not only for TLS: it is the
+        // only place a request header can be added, and a guarded RPC port refuses a call that carries no
+        // X-Session-Id. A client that could not set one could not talk to a secured node at all.
+        this.connections = new JavaNetHessianConnectionFactory(http);
+
         HessianProxyFactory factory = new HessianProxyFactory();
         factory.setSerializerFactory(serializers); // domain serializers + type-allowlist guard
         factory.setConnectTimeout(5_000);
         factory.setReadTimeout(30_000);
-        if (connections != null) {
-            factory.setConnectionFactory(connections); // ride our java.net.http (TLS) stack
-        }
+        factory.setConnectionFactory(connections);
         // Force Hessian's lazy connection-factory initialisation onto this (single) constructing thread.
         //
         // HessianProxyFactory.getConnectionFactory() in hessian 4.0.66 is an unsynchronized lazy init over a
@@ -82,6 +86,17 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         } catch (MalformedURLException e) {
             throw new TransportException("bad Hessian RPC endpoint " + base, e);
         }
+    }
+
+    /**
+     * Presents {@code sessionId} — a {@code SessionId} from the JSON port's {@code login} — on every subsequent
+     * call, which is what a guarded Hessian port requires; {@code null} clears it. The counterpart of
+     * {@code RepositoryHttpClient.useSession}, and the same session value: one login serves every port a node
+     * opens. Without it a secured port answers every call with {@code AuthenticationException}.
+     */
+    public HessianRpcClient useSession(String sessionId) {
+        connections.headers(sessionId == null ? Map.of() : Map.of(TransportHeaders.SESSION, sessionId));
+        return this;
     }
 
     @Override

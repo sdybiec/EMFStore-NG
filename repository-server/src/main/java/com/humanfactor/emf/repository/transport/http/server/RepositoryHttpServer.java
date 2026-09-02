@@ -48,6 +48,7 @@ import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
 import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 import com.humanfactor.emf.repository.api.admin.ProbeResult;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -100,7 +101,7 @@ import java.util.function.Supplier;
  */
 public final class RepositoryHttpServer {
 
-    private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String SESSION_HEADER = TransportHeaders.SESSION;
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
     /** Disambiguates a 402: which budget (identity/tenant) was exhausted, so the client rebuilds the right type. */
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";

@@ -99,6 +99,7 @@ import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.event.NotificationTransport;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.SessionScopedRepository;
 import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
@@ -1432,18 +1433,27 @@ public final class ServerLauncher {
         }
 
         // Optional legacy Hessian binary-RPC transport on embedded Jetty (opt-in via vellum.hessian.port). It
-        // serves the same in-process RepositoryService the JSON port fronts — and, being a SnapshotSource, also
-        // its streaming-checkout route. Hessian RPC carries no per-call session, so this is an internal/trusted-
-        // network surface; it presents its own vellum.hessian.tls.* keystore (an internal-CA cert, typically)
-        // when one is configured.
+        // fronts the SAME GUARDED service the JSON ports do — `secured`, not the raw repositoryService — so the
+        // session check, the ACL, the tenant-lifecycle write gate, residency and the identity quota all apply on
+        // this port exactly as they do on the other two, on its streaming-checkout route as well as on RPC.
+        //
+        // It used to be handed `repositoryService`, one identifier away and invisible in the diff, which made the
+        // port an unauthenticated write path into every project on the node: anyone who could open the socket
+        // could commit as anyone, and stream any project's full history out of /checkout. It was documented as a
+        // trusted-network surface, which is a real deployment posture but not one the code should depend on --
+        // "we told the operator to firewall it" is not an access control, and the port has never had a reason to
+        // be exempt from the one the rest of the node enforces. Callers authenticate with the X-Session-Id from
+        // the JSON port's login, so a session works on every port this node opens.
+        //
+        // It presents its own vellum.hessian.tls.* keystore (an internal-CA cert, typically) when configured.
         int hessianPort = -1;
         if (config.isHessian()) {
             // The Hessian RPC port is served by the optional repository-transport-hessian binding, resolved
             // through the EmbeddedServerProvider SPI so the server tier never depends on it (ADR 0001).
             SSLContext hessianTls = config.isHessianTls()
                     ? tls(config.hessianTlsKeystore(), config.hessianTlsPassword()) : null;
-            EmbeddedServerProvider.Handle hessian =
-                    embeddedTransport().start(repositoryService, config.hessianPort(), hessianTls);
+            EmbeddedServerProvider.Handle hessian = embeddedTransport().start(
+                    SessionScopedRepository.resolver(secured), config.hessianPort(), hessianTls);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
         }

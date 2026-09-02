@@ -531,12 +531,16 @@ class ServerLauncherTest {
 
             // Share over the JSON repository port...
             RepositoryHttpClient repo = repoClient(node);
-            repo.login("admin", "admin");
+            String session = repo.login("admin", "admin");
             VersionId v0 = repo.share("lib", library(), LOG);
 
-            // ...and read it back over the legacy Hessian RPC port — both front the one in-process service.
+            // ...and read it back over the legacy Hessian RPC port — both front the one guarded service, which
+            // is why the same session drives both. This call used to carry no session and pass anyway; that it
+            // now has to is the observable difference between the two ports sharing a repository and the
+            // Hessian one being a way around the guard the other enforces (testing-the-apparatus.md §2.13).
+            // The refusals themselves are HessianPortAuthorizationTest's subject.
             HessianRpcClient hessian = new HessianRpcClient(URI.create(
-                    "http://localhost:" + node.hessianPort() + JettyHessianServer.RPC_PATH));
+                    "http://localhost:" + node.hessianPort() + JettyHessianServer.RPC_PATH)).useSession(session);
             assertEquals(v0, hessian.headOf("lib", Branch.DEFAULT));
         }
     }
@@ -554,14 +558,16 @@ class ServerLauncherTest {
         try (ServerLauncher.Node node = ServerLauncher.launch(cfg)) {
             // Share over the plaintext JSON port...
             RepositoryHttpClient repo = repoClient(node);
-            repo.login("admin", "admin");
+            String session = repo.login("admin", "admin");
             VersionId v0 = repo.share("lib", library(), LOG);
 
-            // ...and read it back over the Hessian port's TLS, trusting its own certificate.
+            // ...and read it back over the Hessian port's TLS, trusting its own certificate. Transport
+            // security and caller identity are separate questions: the certificate says which server this is,
+            // the session says which caller that is, and this port now wants both.
             SSLContext tls = Tls.fromKeyStore(keystore, "changeit".toCharArray());
             HessianRpcClient hessian = new HessianRpcClient(
                     URI.create("https://localhost:" + node.hessianPort() + JettyHessianServer.RPC_PATH),
-                    HttpClient.newBuilder().sslContext(tls).build());
+                    HttpClient.newBuilder().sslContext(tls).build()).useSession(session);
             assertEquals(v0, hessian.headOf("lib", Branch.DEFAULT));
         }
     }

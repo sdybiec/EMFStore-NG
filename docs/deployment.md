@@ -72,15 +72,27 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 ```
 
 - It runs on **embedded Jetty** regardless of `vellum.http.provider` (so it pulls in the same Jetty `provided`
-  dependencies), and speaks **HTTP/2** like the JSON ports. It fronts the *same* in-process repository the JSON
-  port serves, plus its streaming-checkout route.
+  dependencies), and speaks **HTTP/2** like the JSON ports. It fronts the *same guarded* repository the JSON
+  ports serve, plus its streaming-checkout route.
 - It carries its **own TLS keystore** (`vellum.hessian.tls.keystore` / `vellum.hessian.tls.password`),
   independent of the repository and admin keystores — typically an internal-CA certificate.
-- **Security posture:** Hessian RPC has **no per-call authentication** (the JSON port's session/ACL layer does
-  not apply), so it is an **internal/trusted-network surface only** — never expose it to untrusted clients or
-  the public internet. Bind it to an internal interface and gate it at the network layer. The port must differ
-  from the repository and admin ports (the launcher rejects a collision); `Node.hessianPort()` reports the
-  bound port (`-1` when disabled).
+- **Security posture: authenticated and authorized, like every other port.** Each call carries the caller's
+  `X-Session-Id` — a session from the JSON port's `login`, so one login serves every port a node opens — and is
+  checked against the project ACL, the tenant-lifecycle write gate, data residency and the identity quota before
+  it reaches the repository. A call with no session is refused with `AuthenticationException`; a session without
+  the right grant, with `AccessDeniedException`; an unauthenticated `/checkout` gets `401`. The `owner` argument
+  the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
+  commit or take a lock in someone else's name.
+
+  Bind it to an internal interface anyway. Defence in depth is worth having, and the port still exposes a wire
+  the JSON port does not; what changed is that the network is no longer the *only* thing between a stranger and
+  every project on the node. The port must differ from the repository and admin ports (the launcher rejects a
+  collision); `Node.hessianPort()` reports the bound port (`-1` when disabled).
+
+  This is a **breaking change for clients that predate it**: a client that never authenticated is now refused
+  on every call, and the remedy is to call `useSession(...)` with a session id (below). There is deliberately no
+  flag to turn the guard off — a switch that restores an unauthenticated write path into every project is not a
+  compatibility option, it is the hole with a name.
 - **Not in the distribution.** `repository-dist` packages `repository-server` and Jetty only, so the binding jar
   is not in `lib/` and setting `vellum.hessian.port` on the release tarball or the container image fails at boot
   with *"no `EmbeddedServerProvider` is on the classpath"*. Add `repository-transport-hessian` and
@@ -94,20 +106,31 @@ history, ACLs, blobs, metamodels, presence and the SSE event stream. The client 
 `repository-transport-hessian` **and** `com.caucho:hessian` on its classpath — the module scopes Hessian
 `provided`, so it does not arrive transitively.
 
-Through the workspace registry, which resolves the binding over the `RemoteEndpointProvider` SPI:
+Authentication is the JSON port's: `login` there, then present the session on the Hessian wire. Both clients
+take it through `useSession`, the counterpart of `RepositoryHttpClient.useSession`.
+
+```java
+HttpClient http = HttpClient.newBuilder().sslContext(tls).build();
+String session = jsonClient.login("alice", "…");     // the repository port, as usual
+
+RepositoryEndpoint endpoint = new HessianRpcClient(
+        URI.create("https://vellum.internal:8090/rpc"), http).useSession(session);
+CheckoutResult baseline = new SnapshotStreamClient(
+        URI.create("https://vellum.internal:8090/checkout"), http)
+        .useSession(session).checkout("lib", Branch.DEFAULT);
+```
+
+Through the workspace registry, the binding resolves over the `RemoteEndpointProvider` SPI. The SPI has no
+credential parameter — same as HTTPS — so the session is bound afterwards, which is what
+`ConnectionProvider.httpDefault()` does for the JSON client and what a Hessian deployment's own
+`ConnectionProvider` does here:
 
 ```java
 ServerInfo server = new ServerInfo("prod", "vellum.internal", 8090, Protocol.HESSIAN, "main");
 RepositoryEndpoint endpoint = server.endpoint(tls);   // tls trusting the port's internal-CA certificate
-```
-
-or directly, which is also how a fresh workspace gets its baseline (the SPI contract has no checkout):
-
-```java
-HttpClient http = HttpClient.newBuilder().sslContext(tls).build();
-RepositoryEndpoint endpoint = new HessianRpcClient(URI.create("https://vellum.internal:8090/rpc"), http);
-CheckoutResult baseline = new SnapshotStreamClient(
-        URI.create("https://vellum.internal:8090/checkout"), http).checkout("lib", Branch.DEFAULT);
+if (endpoint instanceof HessianRpcClient hessian) {
+    hessian.useSession(session);
+}
 ```
 
 One caveat inside the supported surface: `HessianRpcClient` does not carry the commit idempotency token (the

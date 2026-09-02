@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
-import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.transport.EmbeddedServerProvider;
+import com.humanfactor.emf.repository.transport.EndpointResolver;
 
 import javax.net.ssl.SSLContext;
 
@@ -13,10 +13,10 @@ import javax.net.ssl.SSLContext;
 public final class HessianEmbeddedServerProvider implements EmbeddedServerProvider {
 
     @Override
-    public Handle start(RepositoryEndpoint endpoint, int port, SSLContext tls) {
+    public Handle start(EndpointResolver endpoints, int port, SSLContext tls) {
         JettyHessianServer server = tls == null
-                ? new JettyHessianServer(endpoint, port)
-                : new JettyHessianServer(endpoint, port, tls);
+                ? new JettyHessianServer(endpoints, port)
+                : new JettyHessianServer(endpoints, port, tls);
         server.start();
         return new Handle() {
             @Override

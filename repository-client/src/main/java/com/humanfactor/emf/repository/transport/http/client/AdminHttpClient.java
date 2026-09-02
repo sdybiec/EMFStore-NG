@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.admin.NodeState;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 import com.humanfactor.emf.repository.api.admin.ProbeResult;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 
 import javax.net.ssl.SSLContext;
 import java.net.URI;
@@ -37,7 +38,7 @@ import java.util.Map;
  */
 public final class AdminHttpClient {
 
-    private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String SESSION_HEADER = TransportHeaders.SESSION;
     private static final String NOT_CONFIGURED_PREFIX = "admin control not configured with ";
 
     private final URI base;

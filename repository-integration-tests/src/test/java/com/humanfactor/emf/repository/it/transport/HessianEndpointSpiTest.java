@@ -32,6 +32,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.transport.RemoteEndpointProvider;
 import com.humanfactor.emf.repository.transport.Tls;
 import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
+import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
@@ -74,11 +75,16 @@ class HessianEndpointSpiTest {
     void theSpiEndpointReachesALaunchedHessianPort() {
         try (ServerLauncher.Node node = ServerLauncher.launch(hessianNode(null, null))) {
             RepositoryHttpClient json = jsonClient(node);
-            json.login("admin", "admin");
+            String session = json.login("admin", "admin");
             VersionId v0 = json.share("lib", library(), LOG);
 
+            // The SPI has no credential parameter, on either protocol — the session is bound afterwards, the
+            // way ConnectionProvider.httpDefault() binds it on the JSON client. The port is guarded, so an
+            // endpoint that never got one is refused; that is HessianPortAuthorizationTest's subject, and what
+            // this test needs from it is only that the binding gives back something a session can be put on.
             RepositoryEndpoint hessian = hessianBinding()
                     .connect(URI.create("http://localhost:" + node.hessianPort()), null);
+            ((HessianRpcClient) hessian).useSession(session);
 
             assertEquals(v0, hessian.headOf("lib", Branch.DEFAULT), "the SPI endpoint reads the shared head");
 
@@ -105,7 +111,7 @@ class HessianEndpointSpiTest {
                 hessianNode(keystore.toString(), "changeit"))) {
 
             RepositoryHttpClient json = jsonClient(node); // the JSON ports stay plaintext here
-            json.login("admin", "admin");
+            String session = json.login("admin", "admin");
             VersionId v0 = json.share("lib", library(), LOG);
 
             // "main" is a repository segment on the JSON side; on the Hessian port only /rpc exists, so the
@@ -114,10 +120,16 @@ class HessianEndpointSpiTest {
             assertEquals(URI.create("https://localhost:" + node.hessianPort() + "/main"), server.uri());
 
             SSLContext tls = Tls.fromKeyStore(keystore, "changeit".toCharArray());
-            assertEquals(v0, server.endpoint(tls).headOf("lib", Branch.DEFAULT));
+            RepositoryEndpoint endpoint = server.endpoint(tls);
+            ((HessianRpcClient) endpoint).useSession(session);
+            assertEquals(v0, endpoint.headOf("lib", Branch.DEFAULT));
 
-            // Control: the same route without that context cannot trust the port's internal-CA certificate.
-            assertThrows(Exception.class, () -> server.endpoint().headOf("lib", Branch.DEFAULT),
+            // Control: the same route without that context cannot trust the port's internal-CA certificate. It
+            // fails in the handshake, before any session is offered, so a valid one would not save it — which
+            // is what keeps this an assertion about TLS rather than about the guard added around it.
+            RepositoryEndpoint untrusting = server.endpoint();
+            ((HessianRpcClient) untrusting).useSession(session);
+            assertThrows(Exception.class, () -> untrusting.headOf("lib", Branch.DEFAULT),
                     "the default trust store must not accept the Hessian port's own certificate");
         }
     }

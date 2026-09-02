@@ -410,6 +410,37 @@ store's — one wrong argument, in the artifact most likely to leave the machine
 that PROD-10 depends on. Two of the three concealed each other, which is the recurring shape: a plaintext
 archive needs no keys to restore, so the missing key material could not surface.
 
+### 2.13 A test can pass *because* the defect is there
+
+§2.12's drill measured the wrong subject. This one measures the right subject, correctly, and its green is
+produced by the hole.
+
+`ServerLauncher` opened the optional Hessian RPC port with `embeddedTransport().start(repositoryService, …)`.
+The JSON ports two hundred lines above get `secured` — the same service wrapped in `SecuredRepositoryService`,
+which is where the session check, the project ACL, the tenant-lifecycle write gate, residency and the identity
+quota live. One identifier's difference, no type error, and the line reads correctly either way. The port was
+an unauthenticated write path into every project on the node: anyone who could open the socket could commit as
+anyone, and stream any project's full history out of `/checkout`.
+
+The suite did exercise it. `ServerLauncherTest` boots a node, shares a project over the JSON port, and reads it
+back over Hessian to prove both fronts serve one repository — and it never logs in on the Hessian client,
+because it never had to. **That test passes if and only if the port is unguarded.** It is not an oversight in
+the test; it is a faithful encoding of the behaviour as documented ("Hessian RPC carries no per-call
+authentication"). Add the guard and the test goes red. Its green was the defect, reported as health.
+
+So this is not a coverage gap that more assertions would close. The assertions were there and they were met.
+What was missing is the assertion's other half: **for every call a test shows succeeding against a guarded
+resource, there is a caller who must be refused, and a test that shows only the success has not distinguished
+"the guard admits this caller" from "there is no guard."** A permission test needs its negative the way §2.2's
+negative result needs its positive control, and for the same reason — one observation, two explanations.
+
+The generalisation, and the reason it is worth a section of its own: **documented behaviour is not a reason to
+skip the negative case; it is the strongest reason to write it.** The port's posture was written down, so the
+missing check looked deliberate to every reader, and the test that encoded it looked like coverage. A comment
+saying a surface is unguarded ages into a comment that nobody re-reads, while the test that agrees with it goes
+on passing. Ask of any security-relevant surface, separately from what the docs say about it: *which caller
+does this refuse, and where is the test that watches it be refused?*
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)

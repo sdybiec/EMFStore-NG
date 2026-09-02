@@ -11,11 +11,19 @@ import javax.net.ssl.SSLContext;
  * provider via {@code META-INF/services}, so {@code ServerLauncher} can stand it up without the server tier
  * depending on the binding. Absent the binding, a node configured to open that port fails fast with a clear
  * message rather than pulling the transport into every deployment.
+ *
+ * <p>The surface is an {@link EndpointResolver}, not an endpoint: the port authenticates each caller and serves
+ * them the endpoint their credential earns. That is the difference between this being another way into the
+ * guarded repository and it being a way around the guard — see {@link EndpointResolver} for why the shape is
+ * the way it is.
  */
 public interface EmbeddedServerProvider {
 
-    /** Starts the server exposing {@code endpoint} on {@code port} (0 = ephemeral); {@code tls} null = plaintext. */
-    Handle start(RepositoryEndpoint endpoint, int port, SSLContext tls);
+    /**
+     * Starts the server on {@code port} (0 = ephemeral); {@code tls} null = plaintext. Each request's credential
+     * is put to {@code endpoints}, and the endpoint that comes back serves that one call.
+     */
+    Handle start(EndpointResolver endpoints, int port, SSLContext tls);
 
     /** A started embedded server: its bound port and a stop hook. */
     interface Handle {

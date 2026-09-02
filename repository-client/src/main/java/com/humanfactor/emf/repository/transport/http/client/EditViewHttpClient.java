@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 
 import javax.net.ssl.SSLContext;
 
@@ -34,7 +35,7 @@ import java.util.function.Consumer;
  */
 public final class EditViewHttpClient {
 
-    private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String SESSION_HEADER = TransportHeaders.SESSION;
 
     private final URI base;
     private final HttpClient http;

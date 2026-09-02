@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.transport.EndpointResolver;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
 import com.caucho.hessian.io.SerializerFactory;
@@ -30,16 +32,26 @@ import java.io.OutputStream;
  */
 public final class VellumHessianServlet extends HttpServlet {
 
-    private final transient HessianSkeleton skeleton;
+    private final transient EndpointResolver endpoints;
     private final transient SerializerFactory serializers;
 
-    public VellumHessianServlet(RepositoryEndpoint endpoint) {
-        this(endpoint, HessianDomainSerializerFactory.serializerFactory());
+    /**
+     * Serves whatever endpoint {@code endpoints} returns for the caller's {@code X-Session-Id} — the guarded
+     * form: hand it {@code SessionScopedRepository.resolver(secured)} and every RPC call is authenticated and
+     * authorized exactly as the JSON port's equivalent is.
+     */
+    public VellumHessianServlet(EndpointResolver endpoints) {
+        this(endpoints, HessianDomainSerializerFactory.serializerFactory());
     }
 
-    public VellumHessianServlet(RepositoryEndpoint endpoint, SerializerFactory serializers) {
-        this.skeleton = new HessianSkeleton(endpoint, RepositoryEndpoint.class);
+    public VellumHessianServlet(EndpointResolver endpoints, SerializerFactory serializers) {
+        this.endpoints = endpoints;
         this.serializers = serializers;
+    }
+
+    /** Serves one endpoint to every caller, unauthenticated — see {@link EndpointResolver#fixed}. */
+    public VellumHessianServlet(RepositoryEndpoint endpoint) {
+        this(EndpointResolver.fixed(endpoint));
     }
 
     @Override
@@ -48,6 +60,12 @@ public final class VellumHessianServlet extends HttpServlet {
             response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "Hessian RPC requires POST");
             return;
         }
+        // One skeleton per request, because the caller's identity is what it dispatches onto: HessianSkeleton
+        // binds its service object at construction, so a shared one would be a shared identity. It costs a
+        // reflective scan of a six-method interface, next to a socket round trip and a model graph.
+        HessianSkeleton skeleton = new HessianSkeleton(
+                endpoints.resolve(request.getHeader(TransportHeaders.SESSION)), RepositoryEndpoint.class);
+
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("x-application/hessian");
         try (InputStream in = request.getInputStream(); OutputStream out = response.getOutputStream()) {

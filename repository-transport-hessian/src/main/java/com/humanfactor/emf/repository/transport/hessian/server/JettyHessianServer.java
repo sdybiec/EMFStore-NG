@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.jetty.JettyConnectors;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
 
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
@@ -42,20 +43,43 @@ public final class JettyHessianServer {
         this(endpoint, port, null);
     }
 
-    /** Serves over HTTPS when {@code tls} is non-null (the production configuration), else plaintext. */
+    /**
+     * Serves one endpoint to every caller, <b>unauthenticated</b> — see {@link EndpointResolver#fixed}. For an
+     * embedding where the socket is not a trust boundary; a node's Hessian port uses the resolver constructor.
+     */
     public JettyHessianServer(RepositoryEndpoint endpoint, int port, SSLContext tls) {
+        this(EndpointResolver.fixed(endpoint), port, tls, endpoint instanceof SnapshotSource);
+    }
+
+    public JettyHessianServer(EndpointResolver endpoints, int port) {
+        this(endpoints, port, null);
+    }
+
+    /**
+     * Serves each caller the endpoint their credential earns, over HTTPS when {@code tls} is non-null (the
+     * production configuration) and plaintext otherwise.
+     */
+    public JettyHessianServer(EndpointResolver endpoints, int port, SSLContext tls) {
+        this(endpoints, port, tls, true);
+    }
+
+    /**
+     * @param mountCheckout whether to mount the streaming-checkout route beside the RPC one, so a fresh client
+     *     bootstraps its baseline over the wire (at {@link #CHECKOUT_PATH}) and syncs over RPC (at
+     *     {@link #RPC_PATH}) against the same host. It cannot be decided by asking the endpoint when there is no
+     *     endpoint until a request arrives, so a resolver-backed server always mounts it and the servlet answers
+     *     {@code 501} if what a credential resolves to turns out to serve no snapshots.
+     */
+    private JettyHessianServer(EndpointResolver endpoints, int port, SSLContext tls, boolean mountCheckout) {
         this.server = new Server();
         this.connector = JettyConnectors.http2Connector(
                 server, port, tls == null ? null : JettyConnectors.sslFactory(tls));
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");
-        context.addServlet(new VellumHessianServlet(endpoint), RPC_PATH);
-        // If the endpoint can also serve whole-project snapshots (a RepositoryService does), mount the
-        // streaming-checkout servlet beside the RPC one, so a fresh client bootstraps its baseline over
-        // the wire (at CHECKOUT_PATH) and syncs over RPC (at RPC_PATH) against the same host.
-        if (endpoint instanceof SnapshotSource snapshots) {
-            context.addServlet(new SnapshotStreamServlet(snapshots), CHECKOUT_PATH);
+        context.addServlet(new VellumHessianServlet(endpoints), RPC_PATH);
+        if (mountCheckout) {
+            context.addServlet(new SnapshotStreamServlet(endpoints), CHECKOUT_PATH);
         }
         server.setHandler(context);
     }

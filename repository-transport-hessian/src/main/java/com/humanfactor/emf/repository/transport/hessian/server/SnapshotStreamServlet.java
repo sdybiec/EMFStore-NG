@@ -7,12 +7,17 @@ import static com.humanfactor.emf.repository.transport.hessian.SnapshotStreamPro
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Function;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -39,10 +44,22 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 public final class SnapshotStreamServlet extends HttpServlet {
 
-    private final transient SnapshotSource source;
+    /** Credential → the snapshot surface it earns, or null when the resolved endpoint serves no snapshots. */
+    private final transient Function<String, SnapshotSource> sources;
 
+    /**
+     * Streams the snapshot the caller's {@code X-Session-Id} entitles them to — the guarded form. A whole
+     * project snapshot is the largest thing this node will hand out in one response, so this route needs the
+     * same READ check the RPC one does; it does not get it for free from being a different servlet.
+     */
+    public SnapshotStreamServlet(EndpointResolver endpoints) {
+        this.sources = credential ->
+                endpoints.resolve(credential) instanceof SnapshotSource snapshots ? snapshots : null;
+    }
+
+    /** Serves one source to every caller, unauthenticated — see {@link EndpointResolver#fixed}. */
     public SnapshotStreamServlet(SnapshotSource source) {
-        this.source = source;
+        this.sources = credential -> source;
     }
 
     @Override
@@ -55,11 +72,27 @@ public final class SnapshotStreamServlet extends HttpServlet {
         String version = request.getParameter(VERSION_PARAM);
         String branch = request.getParameter(BRANCH_PARAM);
 
+        SnapshotSource source = sources.apply(request.getHeader(TransportHeaders.SESSION));
+        if (source == null) {
+            response.sendError(HttpServletResponse.SC_NOT_IMPLEMENTED,
+                    "this endpoint does not serve whole-project snapshots");
+            return;
+        }
+
         CheckoutResult checkout;
         try {
             checkout = version != null && !version.isBlank()
                     ? source.checkoutVersion(projectId, VersionId.of(version))
                     : source.checkout(projectId, branch == null || branch.isBlank() ? Branch.DEFAULT : branch);
+        } catch (AuthenticationException unauthenticated) {
+            // Before the catch-all below, because "you are not logged in" and "there is no such project" are
+            // different answers and a client can act on only one of them. Folding them into 404 would send a
+            // client with an expired session hunting for a project that is sitting right there.
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, unauthenticated.getMessage());
+            return;
+        } catch (AccessDeniedException denied) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, denied.getMessage());
+            return;
         } catch (RuntimeException resolveFailure) {
             // No such project / branch / version — fail before streaming so the client sees a clean error.
             response.sendError(HttpServletResponse.SC_NOT_FOUND, resolveFailure.getMessage());

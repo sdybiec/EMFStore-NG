@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -35,6 +36,7 @@ public final class SnapshotStreamClient {
 
     private final URI checkoutEndpoint;
     private final HttpClient http;
+    private volatile String sessionId;
 
     /** Streams from {@code checkoutEndpoint} (e.g. {@code http://host:port/checkout}) over plaintext. */
     public SnapshotStreamClient(URI checkoutEndpoint) {
@@ -45,6 +47,16 @@ public final class SnapshotStreamClient {
     public SnapshotStreamClient(URI checkoutEndpoint, HttpClient http) {
         this.checkoutEndpoint = checkoutEndpoint;
         this.http = http;
+    }
+
+    /**
+     * Presents {@code sessionId} on every subsequent stream, which a guarded checkout route requires — the same
+     * session the RPC client carries ({@code HessianRpcClient.useSession}) and the same one the JSON port's
+     * {@code login} minted. Without it a secured route answers {@code 401}.
+     */
+    public SnapshotStreamClient useSession(String sessionId) {
+        this.sessionId = sessionId;
+        return this;
     }
 
     /** Streams the full snapshot at the head of {@code branch}. */
@@ -60,7 +72,12 @@ public final class SnapshotStreamClient {
     }
 
     private CheckoutResult receive(String query) {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET().build();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET();
+        String session = sessionId;
+        if (session != null) {
+            builder.header(TransportHeaders.SESSION, session);
+        }
+        HttpRequest request = builder.build();
         HttpResponse<InputStream> response;
         try {
             response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());

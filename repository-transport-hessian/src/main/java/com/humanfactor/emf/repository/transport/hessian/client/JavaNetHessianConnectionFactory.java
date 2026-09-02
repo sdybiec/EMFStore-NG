@@ -37,8 +37,19 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
 
     private final HttpClient http;
 
+    /**
+     * Headers added to every request on top of the ones Hessian itself offers — how the caller's
+     * {@code X-Session-Id} reaches a guarded RPC port. Mutable and volatile because a client's session changes
+     * over its life (login, re-login after expiry) while the Hessian proxy built around it does not.
+     */
+    private volatile Map<String, String> extraHeaders = Map.of();
+
     JavaNetHessianConnectionFactory(HttpClient http) {
         this.http = http;
+    }
+
+    void headers(Map<String, String> headers) {
+        this.extraHeaders = Map.copyOf(headers);
     }
 
     @Override
@@ -49,7 +60,7 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
     @Override
     public HessianConnection open(URL url) throws IOException {
         try {
-            return new Connection(http, url.toURI());
+            return new Connection(http, url.toURI(), extraHeaders);
         } catch (URISyntaxException e) {
             throw new IOException("bad Hessian URL " + url, e);
         }
@@ -63,9 +74,11 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
         private final Map<String, String> headers = new LinkedHashMap<>();
         private HttpResponse<byte[]> response;
 
-        Connection(HttpClient http, URI uri) {
+        Connection(HttpClient http, URI uri, Map<String, String> extraHeaders) {
             this.http = http;
             this.uri = uri;
+            // Seeded first so Hessian's own addHeader calls win a collision — the transport owns Content-Type.
+            this.headers.putAll(extraHeaders);
         }
 
         @Override

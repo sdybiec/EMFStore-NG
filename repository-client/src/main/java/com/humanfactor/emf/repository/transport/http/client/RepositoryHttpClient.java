@@ -34,6 +34,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
 import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 import com.humanfactor.emf.repository.transport.http.RateLimitedException;
+import com.humanfactor.emf.repository.transport.TransportHeaders;
 
 import javax.net.ssl.SSLContext;
 import java.io.BufferedReader;
@@ -70,7 +71,7 @@ import java.util.Map;
  */
 public final class RepositoryHttpClient implements RepositoryEndpoint {
 
-    private static final String SESSION_HEADER = "X-Session-Id";
+    private static final String SESSION_HEADER = TransportHeaders.SESSION;
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** Above this operation count a commit is streamed as NDJSON instead of one buffered body. */

@@ -34,6 +34,7 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > | §2.10 | Present, correct, **built in the wrong order** | `AuditingTenantKeyring`, constructed two hundred lines after the codec that would have used it — so the cipher path took the undecorated keyring and the decorator sat on a branch no `seal` or `open` entered |
 > | §2.11 | One component, **two halves with different durability** | `TenantLifecycle`: the shred survived a restart, the suspension did not, and the dramatic half's correctness is what kept the quiet half's gap out of sight |
 > | §2.12 | Reached, exercised, **drilled against the wrong subject** | PROD-05's ⚠️ P0 key-DR drill, aimed at a keyring the launcher does not build |
+> | §2.13 | Passing **because** the defect is there | the Hessian port's end-to-end test, which committed and read without ever logging in — and could only pass while the port was unguarded |
 >
 > §2.12 is the sharpest, because no reachability guard can catch it *by construction*: it asks whether a cited
 > class is reached, and that one is — by the test. The question that found it was different, and is worth
@@ -53,7 +54,17 @@ an item ships. `Status`: `todo` · `in-progress` · `blocked` · `done`.
 > proven by a test that boots a node and observes the control's *effect*, each paired with a control that rules
 > out its boring explanation, and each falsified by deleting its wire and watching the test go red for the
 > stated reason. The injections are data:
-> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds **54 rows, all reproducing**.
+> [`falsification-manifest.tsv`](falsification-manifest.tsv) holds **61 rows, all reproducing**.
+>
+> **One finding arrived after the account was settled, from outside the audit entirely** — a question about
+> which functions the optional Hessian port serves. It served all of them to anyone: the launcher opened it on
+> the raw `RepositoryService` where the JSON ports get `secured`, so that port had no session check, no ACL, no
+> tenant-lifecycle gate, no residency and no quota, on its `/checkout` full-history stream as well as on RPC.
+> No row on this page claimed otherwise — the port is not a PROD item and its posture was documented as
+> trusted-network — which is the point worth keeping: **the audit's question was "is each cited control
+> reached?", and this control was never cited, so no amount of answering that question could find it.** It is
+> now guarded (§2.13), with the refusals falsified. A settled account is settled with respect to the questions
+> it was asked.
 >
 > **Three things are still not true, and they are of a different kind** — not unmet claims but stated limits,
 > each written where it applies rather than here: escrow is *inapplicable* to a derived key and key rotation is

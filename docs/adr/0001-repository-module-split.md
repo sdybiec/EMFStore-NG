@@ -160,6 +160,17 @@ kept the couplings thin. Land each as its own green-at-each-step commit (`git mv
 > (`nothingDependsOnTheHessianBindingExceptThroughTheSpi`) locks it: no production class outside
 > `transport.hessian` may reference the bindings.
 >
+> **Correction — `EmbeddedServerProvider` takes a resolver, not an endpoint.** "Both SPIs live in core
+> referencing nothing server-specific" was true and, for the server SPI, bought at a price nobody priced. A
+> signature of `start(RepositoryEndpoint, …)` is neutral precisely because it cannot ask who the caller is: the
+> transport serves one endpoint to everyone, so the port is exactly as safe as whatever the launcher passed —
+> and the launcher passed the unguarded `RepositoryService`, one identifier away from the `secured` the JSON
+> ports get, in a line that read correctly either way. Neutrality had quietly located the access-control
+> decision in a single unreviewed argument. The SPI now takes an `EndpointResolver` (credential → endpoint), so
+> the caller's identity is an input the transport must handle and serving everyone the same surface is something
+> a deployment asks for by name (`EndpointResolver.fixed`). Core still references nothing server-specific; it
+> just no longer makes "no authentication" the path of least resistance.
+>
 > **ADR 0001 is fully realised.** Eight reactor modules — `core → client → server`, the `emf`/`cli` leaves, the
 > optional `transport-hessian` binding, and `integration-tests` — with an ArchUnit-enforced acyclic DAG and the
 > full suite (~1189 tests) green across the reactor.
