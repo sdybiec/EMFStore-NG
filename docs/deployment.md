@@ -84,7 +84,9 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
   commit or take a lock in someone else's name.
 
-  It also observes the node's **drain state** and the **rate limit**: while the node is draining, `share` and
+  All eight **commit quotas** apply here too — identity, tenant, project, branch, role, time-window,
+  operation-type and metamodel-type — each refusing with its own exception so a client can tell which ceiling it
+  hit. It also observes the node's **drain state** and the **rate limit**: while the node is draining, `share` and
   `commit` are refused here as on the JSON ports (the gate is on the guarded service, so no transport can miss
   it), and `vellum.ratelimit.*` meters this port from the *same* per-caller budget — one session gets one
   allowance however it spreads its traffic across ports. A throttled caller gets `429` with `Retry-After`.
