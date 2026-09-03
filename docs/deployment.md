@@ -134,8 +134,22 @@ of the port's twenty-eight calls. `commit` has two forms — with and without a 
 **Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
 the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
 way to guess passwords is not a feature. Blobs and `exportHistory`/`importHistory` are bulk byte transfer that
-belongs on a streaming route rather than in an RPC return value. Version events (SSE) and presence (WebSocket)
-cannot be RPC at all, because they push.
+belongs on a streaming route rather than in an RPC return value. `commit-stream` is a streaming *request*, and
+Hessian marshals one buffered object graph per call, so the thing that route exists to avoid is unavoidable
+here. Version events (SSE) and presence (WebSocket) cannot be RPC at all, because they push, and
+`stream-tickets` mints the credential those streams authenticate with, so it would authenticate nothing.
+`healthz`, `readyz` and `metrics` are infrastructure endpoints for probes and scrapers rather than client
+capabilities.
+
+**Still JSON-only, and not deliberately: `logout`.** A `VellumHessianClient` can present a session and cannot end
+one, so a caller must keep a JSON client alive purely to tear down. That is the same asymmetry the session
+refresh had in the other direction — an artefact of the order the two clients were written in, not a decision —
+and it is recorded as a debt rather than dressed up as a design choice. Both lists are held to the dispatch
+table by
+[`HessianSurfaceParityTest`](../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/HessianSurfaceParityTest.java),
+which fails the build on a JSON route that is neither reachable here nor written down as absent, on anything
+argued out of this port that later appears on it, and on an entry naming a route that no longer exists. This
+paragraph was prose until that check existed, and the prose was already missing six of the eleven absences.
 
 The client needs `repository-transport-hessian` **and** `com.caucho:hessian` on its classpath — the module
 scopes Hessian `provided`, so it does not arrive transitively.
