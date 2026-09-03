@@ -39,11 +39,12 @@ import org.junit.jupiter.api.Test;
  * fully documented while any number of its calls went unmentioned — so this compares <em>methods</em> to the row
  * that describes them, which is the granularity at which this transport's surface can actually drift.
  *
- * <p>It drifted immediately. Two rows described their calls in prose where the table's other rows name them —
- * "head, changes, the {@code sync} lock" for {@code headOf}/{@code getChanges}/{@code acquireLock}/
- * {@code releaseLock}, and "upload/downloadMetamodel" eliding {@code uploadMetamodel} — so six of the port's
- * twenty-eight calls were not named anywhere a reader could search for them. Nothing was wrong in the table, and
- * that is the point: prose that summarises a surface cannot be checked against it, and stops matching silently.
+ * <p>It drifted immediately. Three rows described their calls in prose where the rest name them — "head,
+ * changes, the {@code sync} lock" for {@code headOf}/{@code getChanges}/{@code acquireLock}/
+ * {@code releaseLock}, "upload/downloadMetamodel" eliding {@code uploadMetamodel}, and "whole-project snapshot
+ * (NDJSON)" for {@code checkout}/{@code checkoutVersion} — so seven of the port's twenty-eight calls were not
+ * named anywhere a reader could search for them. Nothing was wrong in the table, and that is the point: prose
+ * that summarises a surface cannot be checked against it, and stops matching silently.
  *
  * <p><b>What this does not check.</b> Names, not signatures: it catches a call that exists and is undocumented,
  * or is documented and does not exist, not one whose parameters changed. The mount set is recovered from

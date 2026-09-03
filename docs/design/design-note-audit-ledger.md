@@ -5706,3 +5706,194 @@ agrees with its own output on two runs has been tested for determinism, not for 
 invisible to every check that looks for call sites.** The reachability tier finds the first. Only trying to
 install the control finds the second — and the installation is where you discover that the seam it plugs into
 was never load-bearing.
+
+## Seven parity gaps on one transport, and the one that was actually a test gap
+
+The Hessian binary-RPC port was asked, seven times in sequence, to have what the JSON transport has: the drain
+gate and the rate limit, the commit quotas, session expiry and recovery, correlation and trace propagation, TLS
+certificate rotation, the fleet seams, and a checked route contract. Each was scoped to me as a *testing* gap —
+close the coverage the other transport has and this one lacks.
+
+**One of the seven was a testing gap. Five were defects in shipped code, and one was a defect in the only
+document that describes the port.** That ratio is the entry; the individual findings are below it.
+
+### The drain gate lived in a route table, and the rate limiter had no second caller
+
+Both controls were in `RepositoryHttpServer`, which made both of them properties of two of the node's three
+ports. The drain gate matched a route pattern — `POST /projects/{id}/share|commit` — so it was exactly as
+complete as that table, and a port that appends versions without passing through it was never covered. A node
+pulled from rotation went on accepting commits over Hessian, which is the one thing draining exists to stop. The
+rate limiter had no second call site at all.
+
+The two were fixed in different places, and the difference is the durable part. Drain gating needs nothing from
+the request, so it moved *below* the transports onto `SecuredRepositoryService`, where a transport cannot fail to
+have it — including one not written yet. Rate limiting needs the caller's address and exists to refuse before the
+work is done, so it stays at the edge and travels to the binding through the SPI as an `EmbeddedServerPolicy`:
+still transport-applied, no longer transport-optional.
+
+A third defect surfaced while testing the second, and it is the more interesting one. The limiter refused
+correctly and the client reported `'<' is an unknown code` — the Hessian decoder's complaint about the first byte
+of Jetty's HTML error page. `JavaNetHessianConnectionFactory` was handing every non-200 body straight to the
+decoder, so throttled, refused, and wrong-path all reached the caller as one corrupt payload. **A limit a client
+cannot identify is not a closed gap.** Hessian's own `HessianConnection` contract is that `sendRequest` signals
+the failure; ours did not.
+
+And one of the three was not a gap, contrary to how it was scoped. `PayloadTooLargeException` guards blob upload
+only and blobs are not on this port; `maxStreamedOperations` guards the JSON `/commit-stream` route, whose
+analogue here is the plain JSON commit, which is uncapped too. Nothing was closed and nothing was changed. Saying
+so was cheaper than building the parity that did not exist to build.
+
+### The quotas: the one that was only a test gap
+
+Eight suites cover the commit ceilings on the JSON transport and none covered them here. They are enforced in
+`SecuredRepositoryService`, which this port fronts, so the inference was that they already applied — the same
+inference that had just been false for the drain gate. This time it held: nine cases passed first time.
+
+The value is not the green. It is that each case asserts the **specific** exception rather than "a quota refused
+it", with a tight budget of the kind under test paired against a generous one of another kind — so naming the
+wrong exception would mean the wrong quota is being consulted. That also settles a second question for free:
+`assertThrows` demands the exact type or a subtype, so a fault degraded to the parent `QuotaExceededException`
+would fail these. The specific types provably survive the binary wire as themselves, which is what lets a client
+tell whether waiting will help.
+
+One falsification was dropped rather than recorded. Narrowing the Hessian type allowlist to prove the exception
+survives the wire breaks argument marshalling too, so the test dies with `argument type mismatch` before any
+quota is consulted — red for a reason unrelated to its claim, which is exactly what the `WRONG-REASON` verdict
+exists to catch.
+
+### Session expiry: refusal was a test gap, recovery was a missing feature
+
+That an expired session is *refused* follows from the port fronting the guarded service, and is now observed on
+each of the four routes rather than inferred — a route is a separate mount, so "the port refuses" is a claim
+about every mount, and this port has learned that lesson twice.
+
+That an expired session can be *recovered from* was not in the tests because it was not in the client. Sessions
+expire after thirty minutes, so a long-lived Hessian client worked until the TTL and then failed every call
+forever, while a JSON client on the same node re-logged in and retried by itself. **Nobody chose that
+asymmetry**: `RepositoryHttpClient` grew `withAutoReauthentication` and this client did not exist yet. That is
+worth naming as a category — a capability gap that is nobody's decision, produced by the order two clients were
+written in, and invisible to anyone reading either one on its own.
+
+`withSessionRefresh` takes a session *source* rather than credentials, because this binding deliberately cannot
+log in: `login` carries the throttle, the lockout and the password-hashing cost, and lives on the JSON port. The
+caller supplies what it already has, and the retry becomes the client's business while authentication stays where
+it is guarded.
+
+### The context propagation nothing was malfunctioning without
+
+The client sent neither the correlation header nor the traceparent, and the servlets bound neither context, so a
+call over this port arrived unnamed and started a trace of its own.
+
+Nothing malfunctioned, which is the whole difficulty. The work was done correctly and only became *unfindable*
+afterwards, so the entire cost is paid by whoever is later reconstructing an incident across the fleet — at which
+point the Hessian half of the story is missing and nothing that failed points at why. **A control that only
+matters during an incident is exactly the kind whose absence goes unnoticed until the incident.**
+
+One design detail earned its comment: `stampContext` is a method rather than a captured header map, because
+unlike the session these change per call. A client that captured them once would stamp every later request with
+the first request's trace, which is worse than sending nothing, because it looks like evidence.
+
+### TLS rotation was not a Hessian gap; it was reachable by nothing, on every port
+
+PROD-12's zero-downtime rotation shipped as `ReloadableSslContext`. `JettyHttpServer` and `RepositoryHttpServer`
+both accept one. `TlsRotationTest` exercises it. **Nothing in any production source tree ever constructed one.**
+`ServerLauncher` handed every port a fixed `SSLContext` and no code path called `reload`, so on a launched node
+renewing a certificate meant a restart, and the zero-downtime claim described code no deployment ran.
+
+It is the §2.3 shape the readiness audit was built for, and the reachability guard could not see it — because the
+class *is* referenced by production code. **"Does anything reach this?" and "does the composition root build
+one?" are different questions, and only the first had ever been asked.** The test was green because it
+constructed its own subject, which is the same observation as the control being absent.
+
+The fix rotates every configured port together, because a certificate is renewed on the node rather than on a
+port, and re-reads each keystore from disk, since an operator renews by replacing the file and a rotation that
+reinstalled what the node booted with would report success and change nothing.
+
+My own first version got the second half wrong in the way my own comment on that method warns about: the command
+was wired unconditionally, so a plaintext node ran an empty rotation and answered "reloaded". An operator told a
+certificate was replaced when nothing changed finds out when the old one expires, by which point the reassuring
+answer is months old.
+
+### Exactly-once was lost to a default method, on the client's own stack
+
+The fleet seams are one `JdbcSessionStore`, one `JdbcLockStore`, one `JdbcCommitTokenStore`, wired once in the
+launcher below every transport. Two of the three did reach this port. The third did not, and not because of
+anything in the fleet: `RepositoryEndpoint.commit(…, CommitToken)` is a `default`, `HessianRpcClient` inherited
+it rather than overriding it, and **a concrete class resolves an inherited default locally**. The call fell
+through to the six-argument commit before any socket was involved. The commit landed, `commit_tokens` stayed
+empty, and spec §14.3 was silently at-least-once for every caller on the port.
+
+Three things kept it hidden, and each is reusable. It is invisible to the compiler — the method exists, it is
+public, it returns the right type. It is invisible to the suite, because no test on this transport had ever
+passed a `CommitToken`: nothing about writing that call looks like reaching for something that is not there. And
+the comment standing at the omission argued it was safe, on a premise that was itself false — it said a skeleton
+serves only an interface's *declared* methods, when `getMethods()` on an interface returns its defaults too. The
+server had always been able to serve the call.
+
+**I built the wrong fix first, on that comment's premise.** A `SyncEndpoint` sub-interface re-declaring the
+overload as abstract, an adapter, a servlet special case, and a change to every mount — then falsified the server
+half of it and found the server had never needed any of it. All of it came back out; the defect was four lines
+away from where the comment said it was. The lesson is not "read the comment sceptically" but the sharper one:
+**a comment explaining why something is absent is a claim like any other, and this one had never been true.**
+
+Adding the override then broke the other direction, because Hessian dispatches same-named methods by bare name
+unless argument-count mangling is on: two `commit`s collided and plain commits stopped decoding. The
+plain-commit control caught it in the same run, which is the only reason the fix for one method's absence did not
+ship as another method's regression.
+
+The structural half is `HessianRpcClientSurfaceTest`: any method of `RepositoryEndpoint` the stub inherits rather
+than overrides now fails the build. The behavioural half needed two nodes; the structural half needed none, and
+would have caught it the day the default was added.
+
+### The route table had no reader that could check it
+
+`OpenApiCoverageTest` holds both JSON ports to their OpenAPI documents in both directions, and it found both
+incomplete when it was written. Nothing held this port to anything: its whole external description is a
+hand-written Markdown table.
+
+The unit of coverage is different here, and that is the finding rather than an implementation note. On the JSON
+ports a path *is* an operation, so comparing path sets compares the whole surface. Over RPC a path is only a
+**mount** — one skeleton dispatches one interface — so `/rpc/projects` is thirteen operations behind one segment.
+A path-level check would have called this port fully documented no matter how many of its calls went unnamed.
+
+At method granularity it had already drifted: three rows summarised their calls in prose where the rest named
+them, so seven of the port's twenty-eight calls were named nowhere a reader could search. The cells are now
+method names only — which is what makes them checkable at all — and the prose moved below the table.
+
+Eight checks, and the eighth is the one worth copying: everything else reads `JettyHessianServer`'s mounts, and a
+node reaches that class only through the `EmbeddedServerProvider` SPI. A provider switched to some other host
+would leave all seven passing about a route table nothing serves. **A guard that reads a subject reached by
+inference should assert the inference.** That is §2.12 in advance rather than in retrospect, and it cost one
+string comparison.
+
+### A retired falsification, and why it is not deleted
+
+Turning on overload mangling made an existing row go `GREEN`: `hessian-sync-not-a-bare-proxy` claimed that
+handing out the bare Hessian proxy for the sync route was a defect, because a dynamic proxy dispatches the
+default commit remotely to a method the skeleton does not serve. Half of that was never true, and the fix made
+the other half untrue.
+
+The manifest's own rule says to re-establish a row rather than delete it, because a row that stops reproducing is
+usually a moved anchor rather than an obsolete claim. This one really was obsolete. It is commented out in place,
+with what it claimed, why it stopped being true, and which row replaced it — **a claim a fix has retired is
+history, and deleting the line loses the fact that anyone ever believed it.**
+
+### The rule
+
+**"Is this transport tested as well as that one?" is a question that finds defects, not gaps.** Six of these
+seven passes ended in a code or documentation change, and none of the six was found by asking whether a control
+was correct. They were found by asking where a control *reaches* — and reach is a property of the composition, so
+no test of a control can observe it and no reading of a control can either.
+
+The corollary is the false inference all seven passes were an argument with: *it lives below the transport, so
+every transport has it.* That was false for the drain gate, which lived in one port's route table; false for TLS
+rotation, which lived nowhere at all; false for exactly-once, which was lost above the transport on the client's
+own stack; and true for the quotas. One in four. The reason it fails so often is that "below the transport"
+describes where code **lives**, not where it is **called from**, and only the second is a property of the running
+node.
+
+The manifest went from 61 rows to 90 over this stretch of work; twenty-five of the thirty new rows belong to
+these seven passes (the other five came from widening the RPC surface and running the kit's conformance
+contracts against it), and one older row was retired. Every one was observed by hand before it was written down,
+including four I first recorded from a predicted failure message and had to correct against the run — because a
+row whose reason is guessed is worth less than no row at all.
