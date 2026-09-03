@@ -176,13 +176,19 @@ if (endpoint instanceof HessianRpcClient hessian) {
 }
 ```
 
-Two caveats inside the supported surface, both consequences of how RPC dispatch works. `HessianRpcClient` does
-not carry the commit idempotency token, because a skeleton dispatches only an interface's **declared** methods
-and that overload is a `default` — so a retried commit over Hessian is not de-duplicated the way the same retry
-is on the JSON port. And every signature on these interfaces is a wire contract: adding a parameter breaks
-callers where a JSON body would have absorbed a new optional field, so the interfaces avoid overloads, avoid
-`Optional` (not `Serializable` — the encoder refuses it), and declare `List`/`Map` rather than `Set` (a set is
-re-read as a list, which fails at the client's cast rather than at the value).
+The commit idempotency token (PROD-14.3) travels this port, and until recently it did not: the overload that
+carries it is a `default` on `RepositoryEndpoint`, `HessianRpcClient` inherited rather than overrode it, and a
+concrete class resolves an inherited default *locally* — so the token was discarded on the client and
+exactly-once was silently at-least-once here. It is now overridden, and
+[`HessianRpcClientSurfaceTest`](../repository-transport-hessian/src/test/java/com/humanfactor/emf/repository/transport/hessian/HessianRpcClientSurfaceTest.java)
+fails the build on any method of that interface the stub inherits rather than overrides.
+
+One caveat does remain, and it is a consequence of how RPC dispatch works: every signature on these interfaces is
+a wire contract. Adding a parameter breaks callers where a JSON body would have absorbed a new optional field, so
+the interfaces avoid `Optional` (not `Serializable` — the encoder refuses it) and declare `List`/`Map` rather than
+`Set` (a set is re-read as a list, which fails at the client's cast rather than at the value). Overloads are
+carried by argument-count mangling on the wire (`commit__7`), which the client enables explicitly — with it off
+two methods of one name collide and one is dispatched onto the other.
 
 ## Container image
 

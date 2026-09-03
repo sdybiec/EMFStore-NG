@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
@@ -84,16 +85,35 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         return proxy.commit(projectId, branch, expectedBase, changePackage, log, owner);
     }
 
-    // No token-carrying override, and THIS CLASS IS WHY THE DEFAULT IS SAFE TO OMIT. A skeleton serves only an
-    // interface's declared methods, so commit(...,CommitToken) is not on the wire. Here that is harmless: the
-    // default resolves against this object and falls through to the six-argument commit above, dropping the
-    // token (so an idempotent retry is not de-duplicated — HybridRepositoryClient's streaming wire carries it).
-    //
-    // On a BARE Hessian proxy it is not harmless. Java routes a default method on a dynamic proxy through the
-    // InvocationHandler, so the call is dispatched remotely to a method the skeleton has no mapping for and the
-    // reply decodes as garbage. Every SynchronizationController commit takes that overload, so handing a caller
-    // the raw proxy breaks the commit path outright. Anything exposing a RepositoryEndpoint over Hessian must
-    // therefore hand out this class, not the proxy it wraps.
+    /**
+     * The token-carrying commit, marshalled instead of resolved locally.
+     *
+     * <p><b>There was no override here, and that silently disabled exactly-once over this port.</b> The overload
+     * is a {@code default} on {@link RepositoryEndpoint} — a convenience for endpoints with no
+     * {@code CommitTokenStore} — so with nothing declared here the call resolved against this object, fell
+     * through to the six-argument commit above, and dropped the token. Nothing failed: the commit landed,
+     * {@code commit_tokens} stayed empty, and spec §14.3 quietly became at-least-once for every caller. The cost
+     * appears only on the retry the guarantee exists for, and on a fleet that retry usually lands on another
+     * node, where the reply is a stale-base {@code CommitRejectedException} rather than the idempotent success
+     * the client was entitled to.
+     *
+     * <p>The comment that stood here reasoned that the default was safe to omit because a skeleton serves an
+     * interface's declared methods and this one is not declared. That is wrong twice over: {@code getMethods()}
+     * on an interface returns its defaults too, so the server has always had the overload in its map — and even
+     * if it had not, dropping a client's idempotency token without telling it is not a safe way to be
+     * unsupported.
+     *
+     * <p>Which leaves the general rule, and it is the opposite of what the old comment assumed: a concrete stub
+     * inherits an interface default and executes it <em>locally</em>, where a dynamic proxy over the same
+     * interface routes it through its handler and sends it. So a hand-written stub must override <b>every</b>
+     * method of a remote interface, defaults included — {@code HessianRpcClientSurfaceTest} is the check that
+     * this one still does.
+     */
+    @Override
+    public Version commit(String projectId, String branch, VersionId expectedBase,
+                          ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
+        return proxy.commit(projectId, branch, expectedBase, changePackage, log, owner, token);
+    }
 
     @Override
     public VersionId headOf(String projectId, String branch) {

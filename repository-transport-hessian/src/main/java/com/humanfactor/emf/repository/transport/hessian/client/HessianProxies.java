@@ -27,6 +27,15 @@ final class HessianProxies {
         factory.setConnectTimeout(CONNECT_TIMEOUT_MILLIS);
         factory.setReadTimeout(READ_TIMEOUT_MILLIS);
         factory.setConnectionFactory(connections);
+        // Send the argument-count-mangled method name (commit__7) rather than the bare one.
+        //
+        // Off by default, and off means every overload on a route collides: Hessian's skeleton registers the
+        // bare name for the first method of that name it scans and the client sends the bare name for all of
+        // them, so one overload is dispatched onto another. Adding the token-carrying commit to the sync route
+        // reproduced this immediately — plain six-argument commits started failing to decode, because the server
+        // was running the seven-argument method against six arguments. The skeleton registers the mangled names
+        // as well, so turning this on costs nothing and makes an overload mean what it says.
+        factory.setOverloadEnabled(true);
 
         // Force Hessian's lazy connection-factory initialisation onto this (single) constructing thread.
         //

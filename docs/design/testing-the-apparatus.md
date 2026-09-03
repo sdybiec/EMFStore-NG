@@ -441,6 +441,40 @@ saying a surface is unguarded ages into a comment that nobody re-reads, while th
 on passing. Ask of any security-relevant surface, separately from what the docs say about it: *which caller
 does this refuse, and where is the test that watches it be refused?*
 
+### 2.14 A capability can be lost to the type system's approval
+
+§2.13's green was produced by a missing guard. This one is produced by a method that exists, compiles, is public,
+returns the right type — and runs in the wrong process.
+
+`RepositoryEndpoint.commit(…, CommitToken)` is a `default`: a convenience so an endpoint with no
+`CommitTokenStore` need not say that it simply commits. `HessianRpcClient` — the hand-written stub for the Hessian
+RPC port — inherited it. A concrete class resolves an inherited default *locally*, so the call fell through to the
+six-argument commit on the client's own stack and the idempotency token was discarded before any socket was
+involved. The commit landed, `commit_tokens` stayed empty, and exactly-once (spec §14.3) was at-least-once for
+every caller on that port. The cost appears only on the retry the guarantee exists for, and on a fleet that retry
+usually lands on another node, where the reply is a stale-base rejection rather than the idempotent success the
+client was entitled to.
+
+Nothing in the codebase could see it. The compiler is content — the method is there. The suite is content — no
+test on that transport had ever passed a `CommitToken`, because *nothing about writing that call looks like
+reaching for something that is not there*. And the comment standing at the omission argued it was safe, on a
+premise that was itself false: it said a skeleton serves only an interface's declared methods, when
+`getMethods()` on an interface returns its defaults too. The server had always been able to serve the call. Only
+the client had stopped making it.
+
+The generalisation: **an interface default is a promise to the compiler, not to the wire.** Wherever an interface
+is implemented on one side of a process boundary and stood in for on the other, every default is a place where
+the two sides can silently disagree, with no error at either end and no missing symbol for a reader to notice.
+The check that closes it is structural rather than behavioural — *does the stub declare every method of the
+interface it stands in for?* — because the behavioural version requires guessing in advance which capability was
+lost, which is exactly the thing nobody could see.
+
+Two corollaries worth carrying past this instance. A comment that explains why something is absent is a claim
+like any other, and this one had been true of nothing: **prefer a test that fails to a comment that reassures.**
+And when a wire contract does grow an overload, the transport has to be told — Hessian collides same-named
+methods unless argument-count mangling is on, so the fix for one method's absence briefly broke another method's
+presence, which the plain-commit control caught in the same run.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
