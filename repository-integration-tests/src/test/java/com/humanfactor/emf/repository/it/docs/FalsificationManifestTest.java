@@ -11,6 +11,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -104,6 +106,24 @@ class FalsificationManifestTest {
                 "docs/design/falsification-manifest.tsv no longer describes this tree. Each row is a claim that "
                         + "someone watched this test fail for this reason; re-establish it with "
                         + "tools/replay-falsifications.py and update the row, rather than deleting it");
+    }
+
+    /**
+     * The row count the readiness checklist advertises is the count this file holds.
+     *
+     * <p>A small thing that had already gone wrong twice. The checklist says "N rows, all reproducing" as
+     * evidence for its own claims, and a number written by hand drifts silently the moment a row is added — it
+     * had been three behind before this check existed. It is the same failure the manifest itself is built
+     * against, one level up: a claim about the evidence, asserted in prose, that nothing verifies.
+     */
+    @Test
+    void theReadinessChecklistQuotesTheRealRowCount() throws IOException {
+        String checklist = Files.readString(
+                REPO.resolve("docs/design/production-readiness-checklist.md"), StandardCharsets.UTF_8);
+        Matcher quoted = Pattern.compile("\\*\\*(\\d+) rows, all reproducing\\*\\*").matcher(checklist);
+        assertTrue(quoted.find(), "the checklist no longer states a manifest row count");
+        assertEquals(rows().size(), Integer.parseInt(quoted.group(1)),
+                "docs/design/production-readiness-checklist.md quotes a manifest row count that is out of date");
     }
 
     /** {@link java.util.regex.Pattern#quote} without importing the class name into the assertions above. */
