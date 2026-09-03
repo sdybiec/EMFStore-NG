@@ -5897,3 +5897,127 @@ these seven passes (the other five came from widening the RPC surface and runnin
 contracts against it), and one older row was retired. Every one was observed by hand before it was written down,
 including four I first recorded from a predicted failure message and had to correct against the run — because a
 row whose reason is guessed is worth less than no row at all.
+
+## Three more, found by asking what was left, and what writing things down turned up
+
+The seven passes above were each handed to me. These three came from the opposite direction: asked what gaps
+remained on this transport, I enumerated them, and they were then closed one at a time. That is a different kind
+of work and it produced a different kind of finding. Nothing here was a shipped defect. **All three were closed
+by writing down something that had only ever been inferable, and in each case the act of writing it down turned
+something up.**
+
+### The torture tier had two substrates and the transport had three
+
+`TierATortureTest` runs the multi-actor convergence plan in process, `HttpTortureTest` runs the same plan over a
+real loopback JSON server, `JdbcTortureTest` over the database. Nothing ran it over Hessian, and Tier C's result
+does not transfer: the two transports share a service and a scenario but not a marshaller. Everything previously
+established about the binary codec had been established one call at a time, against fixtures a person wrote.
+
+Adding the substrate was one factory method — which is what the `Backend` seam was for — and the codec held,
+including full `OpKind` coverage over the wire.
+
+**The part worth keeping is how the tier's value was established, because "this obviously adds coverage" is the
+claim every new test makes.** Before writing a word of justification I injected the defect the tier claims to
+catch — a codec that preserves content and loses order, every collection written reversed — and ran it against
+all twelve Hessian suites. Ten stayed green, including all four gateway-conformance subclasses, the fleet suite
+and the quota suite. One other caught it, `HessianWideSurfaceTest`, as `expected: <[v0, v2]> but was:
+<[v2, v0]>`. The new tier caught it as *"c0 did not converge to the server head after draining"*.
+
+Those are different claims. The first says a returned list came back in the wrong order; the second says the
+clients and the server no longer agree about the model. A codec can keep the order of every value it returns and
+still mangle the order of operations it applies, and then only the second fires. **A round-trip assertion
+compares one value to itself; the oracle compares everyone's model to the server's.**
+
+The same experiment also produced the honest limit, which is in the javadoc: a blunter injection — every
+collection truncated by one element — was caught by four suites. The tier is not the only thing standing between
+the binary codec and a defect. It is the only thing that judges the resulting model.
+
+**The method generalises past this instance: before adding a tier, inject the defect it claims to catch and run
+it against the suites you already have.** It costs one injection and it converts "this adds coverage" from an
+assertion into a measurement — including, as here, a measurement of where the claim stops.
+
+#### And the tier had the hole it was built to find
+
+A substrate runner is a seam, and a seam can be pointed somewhere else. Swap `Backend.forHessian` for
+`Backend.forService` and every case passes — an in-process run converges perfectly — while the transport under
+test is out of the picture entirely. My first anti-vacuity manifest row would have gone **GREEN**, which is how
+I noticed. The runner now counts the requests the port actually served, by decorating the `EndpointResolver`
+both servlets consult once per request, and the always-on case asserts it. §2.2's positive control, in the one
+place I had just finished writing three paragraphs about §2.3.
+
+### The absences were prose, and the prose was wrong
+
+`deployment.md` argued at length that `login` must stay on the JSON port — it carries the throttle, the lockout
+and the password-hashing cost, and a second unthrottled way to guess passwords is not a feature. A good
+argument, and not a check. Nothing would have caught a commit mounting `login` on the binary port, and nothing
+would have caught a *new* JSON route quietly failing to appear in that paragraph, which is the likelier
+direction.
+
+Comparing the JSON dispatch table to the Hessian surface: twenty of thirty-one routes map to a call, eleven are
+absent, and **the paragraph named five of the eleven**. `commit-stream`, `stream-tickets`, `healthz`, `readyz`
+and `logout` were unmentioned.
+
+Ten of the eleven are decisions and now say so. The eleventh is not, and this is the finding: **`logout` is an
+absence nobody decided**. A `VellumHessianClient` can present a session and cannot end one, so a caller keeps a
+JSON client alive purely to tear down — the same asymmetry the session-refresh work found in the other
+direction, an artefact of the order two clients were written in.
+
+The temptation was precise and worth recording. I could have written *"the session is minted on the JSON port
+and ended there"* into the not-applicable list; it reads like a decision, and the build would be exactly as
+green. **A declared-exclusion list cannot tell a decision from a rationalisation** — the check verifies that
+every absence has *an* entry, never that the entry is true. That limit is the reason the list is split in two:
+`KNOWN_GAPS` exists so that admitting a debt is a cheaper move than inventing a justification for it.
+
+### Nine classes nothing runs, and nobody had ever said which
+
+The last one was not a testing question at all. Three Hessian dialects live in one module and a node boots one.
+Which one, and what the other two are, was written down nowhere.
+
+Reachability was measured rather than argued: the module is optional and entered only through its two SPIs, so
+the closure runs from the providers named in `META-INF/services`, plus `VellumHessianClient` — **a client facade
+is a composition root, just one that somebody else's `main` builds**, and without that root the whole client
+half looks like dead code. Fourteen of twenty-three classes are reachable. The other nine are three
+self-contained islands: the neutral-map dialect, the hybrid dialect, and two alternative hosts.
+
+Two facts fell out that are worth more than the guard:
+
+- **The hybrid dialect is a capability the shipped port lacks**, not a different spelling of one it has. It
+  routes bulk transfers to length-framed streaming so a large change package moves one bounded frame at a time;
+  `VellumHessianServlet` marshals one buffered object graph per call. A large commit over the deployed port is
+  buffered whole on both sides.
+- **`HessianTypeAllowlist` does not guard a running node.** It is the deserialization guard of the two
+  undeployed dialects. The deployed port declares its own allowlist inline in `HessianDomainSerializerFactory`
+  and never touches that class — so a reader tracing "how does a live port refuse a gadget class" is sent to the
+  wrong file by several javadocs.
+
+The guard itself is the composition-root half that `ProductionControlReachabilityTest` names as missing from its
+own non-isolation check, scoped to one module. That test decides *is this class named by any other production
+file*, and says so along with the limit. The limit is not theoretical: `ReloadableSslContext` passed it for its
+whole life while no production source anywhere constructed one.
+
+Nothing was deleted. Whether an unadopted island is evidence worth keeping or code worth removing is a decision
+for the people who own it; what changed is that the question is answerable from the tree instead of by reading
+nine files and inferring.
+
+### The rule
+
+**An unstated fact and an untrue one are indistinguishable from outside.** Each of these three closed by writing
+down something a reader could previously only infer — which routes a transport deliberately omits, which classes
+a deployment runs, which codec a scenario crosses — and each time the writing-down produced a finding: an
+absence nobody had decided, a capability nobody had noticed was missing, a security-relevant class that guards
+nothing. None of them was found by testing harder. They were found by being made to say something precise
+enough to be wrong.
+
+The corollary is about cost. Every one of these checks is a few dozen lines that parse a dispatch table or walk
+a source tree, and each one caught something on its first run — the route table missing seven of twenty-eight
+calls, the exclusion paragraph missing six of eleven absences, nine classes no deployment reaches. **A guard
+that has to be right about something specific finds things at a rate that testing the same code harder does
+not**, because it fails on the gap between what a document claims and what the tree does, and that gap opens
+silently and never closes on its own.
+
+Across these three the manifest went from 90 rows to 101. Two of the eleven new injections were wrong when first
+written and were corrected against the run rather than reasoned about: one added a second class to an existing
+file, which a filename-keyed scan cannot see, and one made a floor die with `Is a directory` instead of
+reporting the empty root set that was the finding. A third correction was to prose I had already shipped — the
+route table had stopped naming **seven** of the port's twenty-eight calls, not six, because I counted the rows
+that named none of theirs and missed the one that named neither of its two.
