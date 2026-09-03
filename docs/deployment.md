@@ -118,10 +118,18 @@ The port serves four routes, because an RPC skeleton dispatches exactly one inte
 
 | Route | Surface | Calls |
 |---|---|---|
-| `/rpc` | `RepositoryEndpoint` | commit, head, changes, the `sync` lock |
-| `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, tags/tag/removeTag, listGrants/grantRole/revokeRole |
-| `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, upload/downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
-| `/checkout` | streaming | whole-project snapshot (NDJSON) |
+| `/rpc` | `RepositoryEndpoint` | commit, headOf, getChanges, acquireLock, releaseLock |
+| `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, tags, tag, removeTag, listGrants, grantRole, revokeRole |
+| `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, uploadMetamodel, downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
+| `/checkout` | streaming (NDJSON) | checkout, checkoutVersion |
+
+The **Calls** column is method names and nothing else, so it can be compared to the interfaces the routes
+dispatch —
+[`HessianRouteCoverageTest`](../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/HessianRouteCoverageTest.java)
+fails the build on a call this table omits, a call it invents, or a route mounted here and unlisted (or listed
+and unmounted). It was written in prose until that check existed, and the prose had already stopped naming six
+of the port's twenty-eight calls. `commit` has two forms — with and without a `CommitToken`, both on the wire;
+`/checkout` streams a whole project's baseline as newline-delimited JSON rather than returning it.
 
 **Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
 the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
