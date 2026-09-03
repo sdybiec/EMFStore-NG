@@ -199,6 +199,20 @@ paths:
         "403": { $ref: '#/components/responses/Forbidden' }
         "501": { $ref: '#/components/responses/NotConfigured' }
 
+  /admin/node/tls-reload:
+    post:
+      summary: Reload this node's TLS certificates from disk (PROD-12)
+      description: >
+        Re-reads every configured keystore and hot-swaps it into the live connectors -- repository, admin and
+        Hessian ports together -- so a renewed certificate is served without a restart and without dropping
+        connections. Returns 501 when the node carries no rotatable TLS.
+      responses:
+        "200":
+          description: Reloaded.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Ok' } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "501": { $ref: '#/components/responses/NotConfigured' }
+
   /admin/node/drain:
     post:
       summary: Begin draining this node

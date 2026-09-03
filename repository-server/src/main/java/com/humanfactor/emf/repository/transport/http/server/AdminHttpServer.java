@@ -52,7 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * trace scope, and domain-exception → HTTP-status mapping the same way. Run it on a <b>separate, internal
  * port</b> (TLS in production) so the control surface can be firewalled apart from the repository transport.
  *
- * <p>Routes: {@code POST /login}; {@code GET /admin/node}, {@code POST /admin/node/drain};
+ * <p>Routes: {@code POST /login}; {@code GET /admin/node}, {@code POST /admin/node/drain}, {@code POST /admin/node/tls-reload};
  * {@code GET /admin/jobs}, {@code POST /admin/jobs/{id}/cancel}; {@code GET /admin/tenants/{t}},
  * {@code POST /admin/tenants/{t}/{suspend|resume|delete|hold|release}} (delete carries {@code {"confirm": t}});
  * {@code GET /admin/quotas}, {@code GET /admin/quotas/{quota}/{subject}},
@@ -252,6 +252,10 @@ public final class AdminHttpServer {
                 case "node":
                     if (method.equals("GET") && p.length == 2) {
                         return renderReadiness(api.nodeReadiness(sid));
+                    }
+                    if (method.equals("POST") && p.length == 3 && p[2].equals("tls-reload")) {
+                        api.reloadTls(requireSession(ex));
+                        return Json.obj("reloaded", true);
                     }
                     if (method.equals("POST") && p.length == 3 && p[2].equals("drain")) {
                         api.drainNode(sid);

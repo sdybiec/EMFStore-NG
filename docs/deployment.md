@@ -75,7 +75,9 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   dependencies), and speaks **HTTP/2** like the JSON ports. It fronts the *same guarded* repository the JSON
   ports serve, plus its streaming-checkout route.
 - It carries its **own TLS keystore** (`vellum.hessian.tls.keystore` / `vellum.hessian.tls.password`),
-  independent of the repository and admin keystores — typically an internal-CA certificate.
+  independent of the repository and admin keystores — typically an internal-CA certificate. Its certificate
+  **rotates with the node's**: `POST /admin/node/tls-reload` re-reads every configured keystore from disk and
+  hot-swaps all three connectors, with no restart and no dropped connection (PROD-12).
 - **Security posture: authenticated and authorized, like every other port.** Each call carries the caller's
   `X-Session-Id` — a session from the JSON port's `login`, so one login serves every port a node opens — and is
   checked against the project ACL, the tenant-lifecycle write gate, data residency and the identity quota before

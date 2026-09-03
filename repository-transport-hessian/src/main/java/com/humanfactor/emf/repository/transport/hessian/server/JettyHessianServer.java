@@ -14,6 +14,8 @@ import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 
+import com.humanfactor.emf.repository.resilience.ReloadableSslContext;
+
 import javax.net.ssl.SSLContext;
 
 /**
@@ -57,12 +59,12 @@ public final class JettyHessianServer {
      * embedding where the socket is not a trust boundary; a node's Hessian port uses the resolver constructor.
      */
     public JettyHessianServer(RepositoryEndpoint endpoint, int port, SSLContext tls) {
-        this(EndpointResolver.fixed(endpoint), EmbeddedServerPolicy.none(), port, tls,
-                endpoint instanceof SnapshotSource);
+        this(EndpointResolver.fixed(endpoint), EmbeddedServerPolicy.none(), port,
+                tls == null ? null : new ReloadableSslContext(tls), endpoint instanceof SnapshotSource);
     }
 
     public JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port) {
-        this(endpoints, policy, port, null);
+        this(endpoints, policy, port, (ReloadableSslContext) null);
     }
 
     /**
@@ -70,6 +72,12 @@ public final class JettyHessianServer {
      * when {@code tls} is non-null (the production configuration) and plaintext otherwise.
      */
     public JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port, SSLContext tls) {
+        this(endpoints, policy, port, tls == null ? null : new ReloadableSslContext(tls), true);
+    }
+
+    /** Serves over HTTPS with a rotatable certificate: a reload swaps what the next handshake presents. */
+    public JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port,
+                              ReloadableSslContext tls) {
         this(endpoints, policy, port, tls, true);
     }
 
@@ -80,11 +88,11 @@ public final class JettyHessianServer {
      *     endpoint until a request arrives, so a resolver-backed server always mounts it and the servlet answers
      *     {@code 501} if what a credential resolves to turns out to serve no snapshots.
      */
-    private JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port, SSLContext tls,
-                               boolean mountCheckout) {
+    private JettyHessianServer(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port,
+                               ReloadableSslContext tls, boolean mountCheckout) {
         this.server = new Server();
         this.connector = JettyConnectors.http2Connector(
-                server, port, tls == null ? null : JettyConnectors.sslFactory(tls));
+                server, port, tls == null ? null : JettyConnectors.reloadableSslFactory(tls));
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");

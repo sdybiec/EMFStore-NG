@@ -11,6 +11,9 @@ import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SslConnectionFactory;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 
+import com.humanfactor.emf.repository.resilience.ReloadableSslContext;
+import com.humanfactor.emf.repository.transport.TransportException;
+
 import javax.net.ssl.SSLContext;
 
 /**
@@ -63,6 +66,28 @@ public final class JettyConnectors {
     public static SslContextFactory.Server sslFactory(SSLContext tls) {
         SslContextFactory.Server factory = new SslContextFactory.Server();
         factory.setSslContext(tls);
+        return factory;
+    }
+
+    /**
+     * A factory that hot-swaps its context whenever {@code tls} is reloaded, so the next handshake presents the
+     * new certificate and connections already established finish undisturbed (PROD-12).
+     *
+     * <p>Here rather than private to one server because every embedded-Jetty binding builds its connector from
+     * this class, and rotation that only one of them implements is rotation an operator cannot rely on: a
+     * certificate is a property of the node, not of a port, and the ports whose factory did not know how to
+     * swap would go on presenting the expired one.
+     */
+    public static SslContextFactory.Server reloadableSslFactory(ReloadableSslContext tls) {
+        SslContextFactory.Server factory = new SslContextFactory.Server();
+        factory.setSslContext(tls.current());
+        tls.onReload(next -> {
+            try {
+                factory.reload(f -> f.setSslContext(next));
+            } catch (Exception e) {
+                throw new TransportException("cannot reload Jetty TLS context", e);
+            }
+        });
         return factory;
     }
 }

@@ -83,6 +83,11 @@ public final class AdminHttpClient {
         post("/admin/node/drain", Map.of());
     }
 
+    /** Rotates this node's TLS certificates from disk, hot-swapping every port's connector (PROD-12). */
+    public void reloadTls() {
+        post("/admin/node/tls-reload", Map.of());
+    }
+
     /** All campaign jobs (a display view — detail/owner/lease are not carried over the wire). */
     public List<Job> listJobs() {
         Map<String, Object> resp = get("/admin/jobs");

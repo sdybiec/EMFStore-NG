@@ -4,7 +4,7 @@ import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EmbeddedServerProvider;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 
-import javax.net.ssl.SSLContext;
+import com.humanfactor.emf.repository.resilience.ReloadableSslContext;
 
 /**
  * Registers the embedded Jetty/Hessian RPC server through the core {@link EmbeddedServerProvider} SPI, so
@@ -14,7 +14,8 @@ import javax.net.ssl.SSLContext;
 public final class HessianEmbeddedServerProvider implements EmbeddedServerProvider {
 
     @Override
-    public Handle start(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port, SSLContext tls) {
+    public Handle start(EndpointResolver endpoints, EmbeddedServerPolicy policy, int port,
+                        ReloadableSslContext tls) {
         JettyHessianServer server = tls == null
                 ? new JettyHessianServer(endpoints, policy, port)
                 : new JettyHessianServer(endpoints, policy, port, tls);

@@ -48,6 +48,7 @@ import com.humanfactor.emf.repository.logging.LogLevelController;
 import com.humanfactor.emf.repository.observability.MetricsTracer;
 import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
+import com.humanfactor.emf.repository.resilience.ReloadableSslContext;
 import com.humanfactor.emf.repository.resilience.CircuitBreaker;
 import com.humanfactor.emf.repository.tracing.SamplingTracer;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
@@ -748,9 +749,12 @@ public final class ServerLauncher {
         private final SnapshotCache snapshotCache;    // null when vellum.cache.enabled=false
         private final Object shutdown = new Object();
         private volatile boolean stopped;
+        private final Runnable reloadTls;
 
         private Node(int repositoryPort, int adminPort, int hessianPort, AdminControlApi admin,
-                     SessionManager sessions, List<Runnable> closers, SnapshotCache snapshotCache) {
+                     SessionManager sessions, List<Runnable> closers, SnapshotCache snapshotCache,
+                     Runnable reloadTls) {
+            this.reloadTls = reloadTls;
             this.repositoryPort = repositoryPort;
             this.adminPort = adminPort;
             this.hessianPort = hessianPort;
@@ -797,6 +801,23 @@ public final class ServerLauncher {
         /** The bound admin (operator) port. */
         public int adminPort() {
             return adminPort;
+        }
+
+        /**
+         * Re-reads every configured TLS keystore from disk and swaps it into the live connectors (PROD-12) —
+         * the repository, admin and Hessian ports together, without dropping a connection or restarting.
+         *
+         * <p>All of them at once because a certificate is renewed on the node: rotating the ports one at a time
+         * would leave a node briefly presenting two different certificates, and rotating only the ports someone
+         * remembered would leave the rest serving the expired one until the next restart.
+         *
+         * <p>A no-op for a plaintext node — this is the embedding entry point, and an embedder that calls it
+         * blindly should not have to branch on which ports carry TLS. The <em>operator</em> command is stricter:
+         * it is wired only when the node has a certificate, so a rotation against a plaintext node is refused
+         * rather than reported as done.
+         */
+        public void reloadTls() {
+            reloadTls.run();
         }
 
         /** The bound Hessian RPC port, or {@code -1} when the Hessian transport is not enabled. */
@@ -1299,6 +1320,21 @@ public final class ServerLauncher {
         // host (a lean embed, e.g. the bundled Local Vellum, which also pins vellum.http.provider=jdk explicitly).
         boolean jetty = useJetty(config.tuning().httpProvider());
 
+        // PROD-12's certificate rotation, made reachable. The capability shipped in `resilience` and both Jetty
+        // and JDK servers accept a ReloadableSslContext, but nothing outside a test had ever constructed one:
+        // the launcher handed every port a fixed SSLContext, so rotating a certificate meant restarting the node
+        // and the zero-downtime claim was true only of code nobody ran. One context per configured port, built
+        // here and shared by whichever server binds that socket, so Node.reloadTls can swap all of them at once.
+        ReloadableSslContext repositoryTls = config.isRepositoryTls()
+                ? new ReloadableSslContext(tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                : null;
+        ReloadableSslContext adminTls = config.isAdminTls()
+                ? new ReloadableSslContext(tls(config.adminTlsKeystore(), config.adminTlsPassword()))
+                : null;
+        ReloadableSslContext hessianTlsContext = config.isHessian() && config.isHessianTls()
+                ? new ReloadableSslContext(tls(config.hessianTlsKeystore(), config.hessianTlsPassword()))
+                : null;
+
         // The configured request handlers. Under Jetty the JDK servers are built handler-only — they route via
         // handle(ServerExchange) and bind no socket — and Jetty serves the real ports; under the JDK provider
         // they ARE the servers on the real ports.
@@ -1306,7 +1342,7 @@ public final class ServerLauncher {
                 ? RepositoryHttpServer.handler(secured, sessions)
                 : (config.isRepositoryTls()
                         ? new RepositoryHttpServer(secured, sessions, config.repositoryPort(),
-                                tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                                repositoryTls, 0)
                         : new RepositoryHttpServer(secured, sessions, config.repositoryPort()));
         java.time.Duration reauthorizeEvery =
                 java.time.Duration.ofMillis(ops.tunables().reauthorizationIntervalMillis());
@@ -1366,7 +1402,7 @@ public final class ServerLauncher {
                 ? AdminHttpServer.handler(adminApi, sessions)
                 : (config.isAdminTls()
                         ? new AdminHttpServer(adminApi, sessions, config.adminPort(),
-                                tls(config.adminTlsKeystore(), config.adminTlsPassword()))
+                                adminTls.current())
                         : new AdminHttpServer(adminApi, sessions, config.adminPort()));
         admin.withEvents(events);
 
@@ -1378,8 +1414,7 @@ public final class ServerLauncher {
         if (jetty) {
             java.time.Duration requestTimeout = java.time.Duration.ofMillis(config.tuning().requestTimeoutMillis());
             JettyHttpServer jettyRepository = (config.isRepositoryTls()
-                    ? new JettyHttpServer(repository::handle, config.repositoryPort(),
-                            tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()))
+                    ? new JettyHttpServer(repository::handle, config.repositoryPort(), repositoryTls)
                     : new JettyHttpServer(repository::handle, config.repositoryPort()))
                     .withRequestTimeout(requestTimeout)
                     // Jetty is the default provider and the thing that actually holds the socket, so the drain
@@ -1418,8 +1453,7 @@ public final class ServerLauncher {
             }
             jettyRepository.start();
             JettyHttpServer jettyAdmin = (config.isAdminTls()
-                    ? new JettyHttpServer(admin::handle, config.adminPort(),
-                            tls(config.adminTlsKeystore(), config.adminTlsPassword()))
+                    ? new JettyHttpServer(admin::handle, config.adminPort(), adminTls)
                     : new JettyHttpServer(admin::handle, config.adminPort()))
                     .withRequestTimeout(requestTimeout)
                     .withGracefulStopSeconds(ops.tunables().drainTimeoutSeconds())
@@ -1455,14 +1489,13 @@ public final class ServerLauncher {
         if (config.isHessian()) {
             // The Hessian RPC port is served by the optional repository-transport-hessian binding, resolved
             // through the EmbeddedServerProvider SPI so the server tier never depends on it (ADR 0001).
-            SSLContext hessianTls = config.isHessianTls()
-                    ? tls(config.hessianTlsKeystore(), config.hessianTlsPassword()) : null;
+
             // The same RateLimiter instance the repository port uses, keyed the same way, so a caller who
             // spreads traffic over both ports spends one budget rather than two — and `vellum.ratelimit.*`
             // stays one setting with one runtime-mutable value, not a per-port pair that can drift.
             EmbeddedServerProvider.Handle hessian = embeddedTransport().start(
                     SessionScopedRepository.resolver(secured), new EmbeddedServerPolicy(rateLimiter),
-                    config.hessianPort(), hessianTls);
+                    config.hessianPort(), hessianTlsContext);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
         }
@@ -1501,7 +1534,29 @@ public final class ServerLauncher {
         }
 
         stops.addAll(closers);
-        return new Node(repositoryPort, adminPort, hessianPort, adminApi, sessions, stops, cache.cache());
+        // Re-reads each configured keystore from disk and hot-swaps it. Reading here rather than caching the
+        // bytes at boot is the point: an operator renews a certificate by replacing the file, and a rotation
+        // that re-installed what the node started with would report success and change nothing.
+        Runnable reloadTls = () -> {
+            if (repositoryTls != null) {
+                repositoryTls.reload(tls(config.repositoryTlsKeystore(), config.repositoryTlsPassword()));
+            }
+            if (adminTls != null) {
+                adminTls.reload(tls(config.adminTlsKeystore(), config.adminTlsPassword()));
+            }
+            if (hessianTlsContext != null) {
+                hessianTlsContext.reload(tls(config.hessianTlsKeystore(), config.hessianTlsPassword()));
+            }
+        };
+        // Only when there is something to rotate. Wiring it unconditionally would make the command a silent
+        // no-op on a plaintext node — an operator told the certificate was reloaded when nothing changed, which
+        // is discovered when the old one expires and the reassuring log line is months old.
+        if (repositoryTls != null || adminTls != null || hessianTlsContext != null) {
+            adminApi.withTlsReload(reloadTls);
+        }
+
+        return new Node(repositoryPort, adminPort, hessianPort, adminApi, sessions, stops, cache.cache(),
+                reloadTls);
     }
 
     /** The operator console's thread name, so a test can assert the console was actually started. */

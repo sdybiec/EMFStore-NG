@@ -184,17 +184,6 @@ public final class JettyHttpServer {
     }
 
     private static SslContextFactory.Server reloadableFactory(ReloadableSslContext tls) {
-        SslContextFactory.Server factory = new SslContextFactory.Server();
-        factory.setSslContext(tls.current());
-        // Rotation: on reload, hot-swap the factory's context so the next handshake presents the new cert —
-        // matching the JDK provider's per-handshake read, existing connections finish undisturbed.
-        tls.onReload(next -> {
-            try {
-                factory.reload(f -> f.setSslContext(next));
-            } catch (Exception e) {
-                throw new TransportException("cannot reload Jetty TLS context", e);
-            }
-        });
-        return factory;
+        return JettyConnectors.reloadableSslFactory(tls);
     }
 }

@@ -60,6 +60,7 @@ public final class AdminControlApi {
     private final LongSupplier clock;
 
     private NodeHealth health;          // node drain / readiness
+    private Runnable tlsReload;         // PROD-12 certificate rotation; null ⇒ the node cannot rotate
     private JobStore jobs;              // campaign jobs
     private TenantLifecycle tenants;    // tenant lifecycle + legal hold
     private com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy snapshots; // per-project snapshot interval
@@ -98,6 +99,16 @@ public final class AdminControlApi {
         this.operators.addAll(operators);
         this.audit = audit;
         this.clock = clock;
+    }
+
+    /**
+     * Wires the node's certificate rotation (PROD-12). Absent it, {@link #reloadTls} refuses rather than
+     * silently doing nothing — an operator who is told a rotation succeeded and whose certificate did not change
+     * is worse off than one who is told the node cannot do it.
+     */
+    public AdminControlApi withTlsReload(Runnable tlsReload) {
+        this.tlsReload = tlsReload;
+        return this;
     }
 
     public AdminControlApi withHealth(NodeHealth health) {
@@ -389,6 +400,18 @@ public final class AdminControlApi {
     }
 
     // ---- privileged commands (each audited) ------------------------------------
+
+    /**
+     * Reloads this node's TLS certificates from disk and swaps them into the live connectors (PROD-12), with no
+     * restart and no dropped connection. Audited like every other privileged command: a certificate rotation is
+     * exactly the kind of change someone needs to place on a timeline afterwards.
+     */
+    public void reloadTls(SessionId sid) {
+        Session s = requireOperator(sid);
+        require(tlsReload, "tls-reload").run();
+        record(s, "node-tls-reload", "<node>", "");
+        emit("node", "tls-reload", "<node>");
+    }
 
     /** Begins draining this node for a rolling deploy. */
     public void drainNode(SessionId sid) {
