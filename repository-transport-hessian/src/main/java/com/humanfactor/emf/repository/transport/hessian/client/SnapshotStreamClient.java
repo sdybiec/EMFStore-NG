@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.transport.hessian.SnapshotStreamProtocol;
@@ -89,9 +91,20 @@ public final class SnapshotStreamClient {
         }
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
-            if (response.statusCode() / 100 != 2) {
-                throw new TransportException("checkout stream failed (" + response.statusCode() + "): "
-                        + firstNonBlank(reader));
+            int status = response.statusCode();
+            if (status != 200) {
+                // The two the caller can act on get their own types, matching what the RPC routes raise and what
+                // RepositoryHttpClient reconstructs: a stale session is a thing to refresh, a missing grant is
+                // not, and neither is a generic transport failure. Reported as a status string, both looked
+                // like the stream was broken.
+                String detail = firstNonBlank(reader);
+                if (status == 401) {
+                    throw new AuthenticationException(detail.isEmpty() ? "unauthenticated" : detail);
+                }
+                if (status == 403) {
+                    throw new AccessDeniedException(detail.isEmpty() ? "access denied" : detail);
+                }
+                throw new TransportException("checkout stream failed (" + status + "): " + detail);
             }
             Map<String, Object> header = Json.parseObject(reader.readLine());
             InMemoryProject project = new InMemoryProject();

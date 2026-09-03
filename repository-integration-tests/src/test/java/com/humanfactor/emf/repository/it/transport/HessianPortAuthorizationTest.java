@@ -84,10 +84,12 @@ class HessianPortAuthorizationTest {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
             VersionId v0 = seed(node);
 
+            // AuthenticationException, not a status-bearing transport error: the stream route reports an
+            // unauthenticated caller as the RPC routes and the JSON client do, so a caller can act on it (and a
+            // client can refresh its session) rather than parsing a number out of a message.
             SnapshotStreamClient anonymous = checkout(node);
-            TransportException refused = assertThrows(TransportException.class,
-                    () -> anonymous.checkout("lib", Branch.DEFAULT));
-            assertTrue(refused.getMessage().contains("401"), refused.getMessage());
+            assertThrows(AuthenticationException.class, () -> anonymous.checkout("lib", Branch.DEFAULT),
+                    "an unauthenticated checkout must be refused as unauthenticated");
 
             CheckoutResult served = anonymous.useSession(login(node, "admin", "admin"))
                     .checkout("lib", Branch.DEFAULT);

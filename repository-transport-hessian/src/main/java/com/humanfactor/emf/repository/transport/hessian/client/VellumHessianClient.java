@@ -10,11 +10,16 @@ import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import com.humanfactor.emf.repository.security.AuthenticationException;
+
 import com.caucho.hessian.io.SerializerFactory;
 import javax.net.ssl.SSLContext;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * A Vellum client over the Hessian port: every surface that port serves, behind one connection, one TLS
@@ -49,6 +54,8 @@ public final class VellumHessianClient {
     private final RepositoryEndpoint sync;
     private final ProjectManagementEndpoint projects;
     private final MetamodelEndpoint metamodels;
+    private volatile String session;
+    private volatile Supplier<String> refresh; // null ⇒ an expired session simply surfaces
 
     /** Connects over plaintext — a loopback or behind-a-proxy deployment. */
     public VellumHessianClient(URI base) {
@@ -68,12 +75,13 @@ public final class VellumHessianClient {
         // A HessianRpcClient rather than the bare proxy: SynchronizationController commits through the
         // token-carrying default, which a dynamic proxy would dispatch remotely to a method the skeleton does
         // not serve. See the note on that class.
-        this.sync = new HessianRpcClient(base.resolve(HessianPaths.RPC_PATH), serializers, connections);
-        this.projects = HessianProxies.create(
+        this.sync = retrying(RepositoryEndpoint.class,
+                new HessianRpcClient(base.resolve(HessianPaths.RPC_PATH), serializers, connections));
+        this.projects = retrying(ProjectManagementEndpoint.class, HessianProxies.create(
                 ProjectManagementEndpoint.class, base.resolve(HessianPaths.RPC_PROJECTS_PATH),
-                serializers, connections);
-        this.metamodels = HessianProxies.create(
-                MetamodelEndpoint.class, base.resolve(HessianPaths.RPC_METAMODELS_PATH), serializers, connections);
+                serializers, connections));
+        this.metamodels = retrying(MetamodelEndpoint.class, HessianProxies.create(
+                MetamodelEndpoint.class, base.resolve(HessianPaths.RPC_METAMODELS_PATH), serializers, connections));
         this.snapshots = new SnapshotStreamClient(base.resolve(HessianPaths.CHECKOUT_PATH), http);
     }
 
@@ -84,9 +92,90 @@ public final class VellumHessianClient {
     public VellumHessianClient useSession(String sessionId) {
         // One connection factory backs all three proxies, so this reaches them together. The stream client keeps
         // its own header because it does not go through Hessian's connection abstraction at all.
+        this.session = sessionId;
         connections.headers(sessionId == null ? Map.of() : Map.of(TransportHeaders.SESSION, sessionId));
         snapshots.useSession(sessionId);
         return this;
+    }
+
+    /**
+     * Recovers transparently from an expired session: on an {@link AuthenticationException} any route raises,
+     * {@code sessions} is asked for a fresh session id, and the call is retried <b>once</b>.
+     *
+     * <p>Sessions expire — thirty minutes by default — so without this a long-lived Hessian client works until
+     * the TTL and then fails every call forever, while a JSON client on the same node recovers by itself
+     * ({@code RepositoryHttpClient.withAutoReauthentication}). That asymmetry is not a design choice anyone
+     * made; it is the JSON client having grown the feature and this one not existing yet.
+     *
+     * <p>The supplier rather than a username and password, because this binding deliberately cannot log in:
+     * {@code login} is the one call that must work without a session, so it carries the throttle, the lockout
+     * and the password-hashing cost, and it lives on the JSON port. So the caller supplies the credential
+     * source it already has — typically {@code () -> jsonClient.login(user, password)} — and the retry is this
+     * client's business while authentication stays where it is guarded. It doubles as the observation point the
+     * JSON client needs a separate listener for: the supplier is called exactly when a re-auth is attempted.
+     *
+     * <p>Returning {@code null} (or throwing) means "no fresh session", and the caller's original
+     * {@code AuthenticationException} is what surfaces — a re-login failure must not be reported as though it
+     * were the problem the caller hit.
+     */
+    public VellumHessianClient withSessionRefresh(Supplier<String> sessions) {
+        this.refresh = sessions;
+        return this;
+    }
+
+    /**
+     * Wraps {@code target} so an {@link AuthenticationException} triggers one refresh-and-retry.
+     *
+     * <p>Applied to every RPC surface rather than to the sync one alone: a session expires for the whole client
+     * at once, so a recovery that covered only the route the caller happened to use first would leave the others
+     * failing for a reason that had already been fixed.
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T retrying(Class<T> api, T target) {
+        return (T) Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
+            try {
+                return invoke(method, target, args);
+            } catch (AuthenticationException expired) {
+                if (!refreshSession()) {
+                    throw expired; // no refresher, or it could not produce one — the caller's error stands
+                }
+                return invoke(method, target, args);
+            }
+        });
+    }
+
+    private static Object invoke(java.lang.reflect.Method method, Object target, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause(); // the endpoint's own exception, not the reflection wrapper
+        }
+    }
+
+    /**
+     * Asks for a fresh session and rebinds it; false when there is nothing to ask or it declined.
+     *
+     * <p>Synchronized, and it re-reads the session first: several routes can fail together on the same expiry,
+     * and without the check each would run its own re-login and the last would win. One refresh serves them all,
+     * which is also what keeps a failing supplier from being called once per concurrent call.
+     */
+    private synchronized boolean refreshSession() {
+        Supplier<String> sessions = refresh;
+        if (sessions == null) {
+            return false;
+        }
+        String stale = session;
+        String fresh;
+        try {
+            fresh = sessions.get();
+        } catch (RuntimeException declined) {
+            return false; // surface the caller's original AuthenticationException, not the re-login's
+        }
+        if (fresh == null || fresh.equals(stale)) {
+            return false;
+        }
+        useSession(fresh);
+        return true;
     }
 
     /** The base URI the routes hang off. */
@@ -111,12 +200,24 @@ public final class VellumHessianClient {
 
     /** Streams a fresh workspace's baseline at the head of {@code branch}. */
     public CheckoutResult checkout(String projectId, String branch) {
-        return snapshots.checkout(projectId, branch);
+        return recovering(() -> snapshots.checkout(projectId, branch));
     }
 
     /** Streams the full snapshot at a specific version. */
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {
-        return snapshots.checkoutVersion(projectId, version);
+        return recovering(() -> snapshots.checkoutVersion(projectId, version));
+    }
+
+    /** The stream client is a class, not an interface, so it gets the same recovery without a proxy. */
+    private CheckoutResult recovering(Supplier<CheckoutResult> call) {
+        try {
+            return call.get();
+        } catch (AuthenticationException expired) {
+            if (!refreshSession()) {
+                throw expired;
+            }
+            return call.get();
+        }
     }
 
     /** The default branch's baseline. */

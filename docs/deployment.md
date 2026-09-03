@@ -144,6 +144,18 @@ vellum.metamodels().putCatalogMetamodel("http://vellum/lib", ecore);
 The individual stubs (`HessianRpcClient`, `SnapshotStreamClient`) remain, each with its own `useSession` — the
 counterpart of `RepositoryHttpClient.useSession`, and the same session value.
 
+**Sessions expire** (30 minutes by default), and every route then refuses with `AuthenticationException`. Give
+the client a session source and it recovers transparently — one refresh, one retry, across all four routes:
+
+```java
+vellum.withSessionRefresh(() -> jsonClient.login("alice", "…"));
+```
+
+A source rather than a username and password, because this binding cannot log in: `login` lives on the JSON
+port with the throttle and the lockout. It is also the observation point — it is called exactly when a re-auth
+is attempted, which is what `RepositoryHttpClient` needs a separate `ReauthenticationListener` for. Returning
+`null` or throwing means "no fresh session", and the caller's original `AuthenticationException` stands.
+
 Through the workspace registry, the binding resolves over the `RemoteEndpointProvider` SPI. The SPI has no
 credential parameter — same as HTTPS — so the session is bound afterwards, which is what
 `ConnectionProvider.httpDefault()` does for the JSON client and what a Hessian deployment's own
