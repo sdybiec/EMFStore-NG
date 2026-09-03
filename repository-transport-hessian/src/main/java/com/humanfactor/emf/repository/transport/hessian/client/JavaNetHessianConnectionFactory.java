@@ -5,6 +5,8 @@ import com.caucho.hessian.client.HessianConnectionException;
 import com.caucho.hessian.client.HessianConnectionFactory;
 import com.caucho.hessian.client.HessianProxyFactory;
 
+import com.humanfactor.emf.repository.transport.TransportHeaders;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -97,6 +99,9 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
         public void sendRequest() throws IOException {
             HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody.toByteArray()));
+            // Read from this thread now, not when the client was built: the correlation id and trace change per
+            // call, and the server binds its request context from them.
+            TransportHeaders.stampContext(builder::header);
             headers.forEach((name, value) -> {
                 if (!RESTRICTED.contains(name.toLowerCase())) {
                     try {

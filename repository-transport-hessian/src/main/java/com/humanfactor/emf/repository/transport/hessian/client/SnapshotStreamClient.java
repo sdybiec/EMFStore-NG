@@ -75,6 +75,7 @@ public final class SnapshotStreamClient {
 
     private CheckoutResult receive(String query) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET();
+        TransportHeaders.stampContext(builder::header);
         String session = sessionId;
         if (session != null) {
             builder.header(TransportHeaders.SESSION, session);

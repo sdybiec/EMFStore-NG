@@ -84,6 +84,11 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
   commit or take a lock in someone else's name.
 
+  Every call carries the caller's **correlation id** (`X-Correlation-Id`) and **W3C traceparent**, stamped by
+  the client per call and bound around the server's dispatch, so work done over this port joins the same audit
+  trail and the same trace as work done over the JSON ports. A caller in no scope of its own still gets an id
+  minted rather than omitted.
+
   All eight **commit quotas** apply here too — identity, tenant, project, branch, role, time-window,
   operation-type and metamodel-type — each refusing with its own exception so a client can tell which ceiling it
   hit. It also observes the node's **drain state** and the **rate limit**: while the node is draining, `share` and

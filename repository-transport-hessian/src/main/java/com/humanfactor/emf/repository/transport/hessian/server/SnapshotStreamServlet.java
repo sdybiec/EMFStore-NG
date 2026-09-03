@@ -15,6 +15,8 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
+import com.humanfactor.emf.repository.logging.CorrelationContext;
+import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.Json;
@@ -68,6 +70,14 @@ public final class SnapshotStreamServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        try (CorrelationContext.Scope correlation =
+                     CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
+             TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER))) {
+            stream(request, response);
+        }
+    }
+
+    private void stream(HttpServletRequest request, HttpServletResponse response) throws IOException {
         // Metered first: a checkout is the largest thing this port will serve, so it is the last route that
         // should be exempt from the limit the RPC route observes.
         if (!policy.admits(RateLimitKey.of(request))) {

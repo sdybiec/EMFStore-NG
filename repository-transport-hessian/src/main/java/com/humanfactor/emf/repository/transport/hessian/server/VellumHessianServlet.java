@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.logging.CorrelationContext;
+import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
@@ -97,7 +99,15 @@ public final class VellumHessianServlet extends HttpServlet {
 
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("x-application/hessian");
-        try (InputStream in = request.getInputStream(); OutputStream out = response.getOutputStream()) {
+        // The request context the caller carried (PROD-03/07), bound for the duration of the dispatch exactly as
+        // RepositoryHttpServer binds it. Without this a call over this port has no correlation id and starts its
+        // own trace, so its audit lines and spans cannot be joined to the request that caused them — the work is
+        // still done correctly and is simply unfindable afterwards, which is the failure mode that only shows up
+        // when someone is already trying to explain an incident. begin() mints one when the header is absent.
+        try (CorrelationContext.Scope correlation =
+                     CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
+             TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER));
+             InputStream in = request.getInputStream(); OutputStream out = response.getOutputStream()) {
             skeleton.invoke(in, out, serializers); // marshals the call onto the RepositoryEndpoint method
         } catch (IOException e) {
             throw e;
