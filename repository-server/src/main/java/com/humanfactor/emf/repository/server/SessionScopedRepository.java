@@ -16,6 +16,8 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
+import com.humanfactor.emf.repository.transport.VersionSummaries;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -130,8 +132,11 @@ public final class SessionScopedRepository
     }
 
     @Override
-    public List<Version> history(String projectId, String branch) {
-        return secured.getHistory(session, projectId, branch);
+    public List<VersionSummary> history(String projectId, String branch) {
+        // Both reads are guarded; the summary is assembled here so a Version's change package and snapshot
+        // never reach the wire for what is a listing.
+        return VersionSummaries.from(
+                secured.getHistory(session, projectId, branch), secured.tags(session, projectId));
     }
 
     @Override

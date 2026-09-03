@@ -30,6 +30,7 @@ import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
@@ -79,9 +80,14 @@ class HessianWideSurfaceTest {
                     changes("subtitle", "merged"), LOG);
             assertEquals(merged.id(), vellum.sync().headOf("lib", Branch.DEFAULT));
 
-            // History reads back as domain records, oldest first.
-            List<Version> history = vellum.projects().history("lib", Branch.DEFAULT);
-            assertEquals(List.of(root.id(), merged.id()), history.stream().map(Version::id).toList());
+            // History reads back as summaries, oldest first — ids, authors and the parent topology, without the
+            // change packages and snapshots a Version would have dragged onto the wire for a listing.
+            List<VersionSummary> history = vellum.projects().history("lib", Branch.DEFAULT);
+            assertEquals(List.of(root.id(), merged.id()), history.stream().map(VersionSummary::id).toList());
+            assertEquals(merged.id(), history.get(1).id());
+            assertEquals(root.id(), history.get(1).previous(), "the summary carries the parent topology");
+            assertEquals(onFeature.id(), history.get(1).mergedFrom(), "...and the merge's second parent");
+            assertEquals(LOG.author(), history.get(1).author(), "...and the log message's author");
 
             assertTrue(vellum.projects().removeTag("lib", "v1.0"));
             assertFalse(vellum.projects().removeTag("lib", "v1.0"), "removing it twice reports nothing removed");

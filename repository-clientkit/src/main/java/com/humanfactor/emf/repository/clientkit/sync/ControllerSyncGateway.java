@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
@@ -27,15 +28,39 @@ import java.util.Objects;
  */
 public final class ControllerSyncGateway implements SyncGateway {
 
-    private final RepositoryHttpClient client;
+    /**
+     * Where the gateway reads a project's history topology — the one thing it needs beyond the sync contract.
+     *
+     * <p>It exists because the class was otherwise transport-agnostic and did not look it. Commit, update and
+     * preview all run through a {@link SynchronizationController}, which takes any
+     * {@code RepositoryEndpoint}; a single {@code client.history(...)} call was the only reason the constructor
+     * named the JSON client, and naming it meant the whole 20-case {@code SyncGatewayContract} could be run
+     * against exactly one transport. This narrows the dependency to what is actually used.
+     */
+    @FunctionalInterface
+    public interface HistorySource {
+        List<VersionSummary> history(String projectId, String branch);
+    }
+
+    private final HistorySource history;
     private final ProjectSpace projectSpace;
     private final SynchronizationController controller;
     private final String projectId;
 
+    /** Over the JSON client, whose {@code history} supplies the topology. */
     public ControllerSyncGateway(RepositoryHttpClient client, ProjectSpace projectSpace) {
-        this.client = Objects.requireNonNull(client, "client");
+        this(Objects.requireNonNull(client, "client"), projectSpace, client::history);
+    }
+
+    /**
+     * Over any {@link RepositoryEndpoint} — the binary transports included — with history supplied separately,
+     * since {@code RepositoryEndpoint} is the sync contract and carries no listing call.
+     */
+    public ControllerSyncGateway(RepositoryEndpoint endpoint, ProjectSpace projectSpace, HistorySource history) {
+        this.history = Objects.requireNonNull(history, "history");
         this.projectSpace = Objects.requireNonNull(projectSpace, "projectSpace");
-        this.controller = new SynchronizationController(client, projectSpace);
+        this.controller = new SynchronizationController(
+                Objects.requireNonNull(endpoint, "endpoint"), projectSpace);
         this.projectId = projectSpace.projectId();
     }
 
@@ -91,7 +116,7 @@ public final class ControllerSyncGateway implements SyncGateway {
 
     /** Versions crossed on the default branch between {@code base} and {@code head} (linear, oldest-first). */
     private int countVersionsBetween(VersionId base, VersionId head) {
-        List<VersionSummary> history = client.history(projectId, Branch.DEFAULT);
+        List<VersionSummary> history = this.history.history(projectId, Branch.DEFAULT);
         int baseIndex = -1;
         int headIndex = -1;
         for (int i = 0; i < history.size(); i++) {

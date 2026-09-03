@@ -65,8 +65,10 @@ public final class VellumHessianClient {
         this.base = base;
         this.connections = new JavaNetHessianConnectionFactory(http);
         SerializerFactory serializers = HessianDomainSerializerFactory.serializerFactory();
-        this.sync = HessianProxies.create(
-                RepositoryEndpoint.class, base.resolve(HessianPaths.RPC_PATH), serializers, connections);
+        // A HessianRpcClient rather than the bare proxy: SynchronizationController commits through the
+        // token-carrying default, which a dynamic proxy would dispatch remotely to a method the skeleton does
+        // not serve. See the note on that class.
+        this.sync = new HessianRpcClient(base.resolve(HessianPaths.RPC_PATH), serializers, connections);
         this.projects = HessianProxies.create(
                 ProjectManagementEndpoint.class, base.resolve(HessianPaths.RPC_PROJECTS_PATH),
                 serializers, connections);

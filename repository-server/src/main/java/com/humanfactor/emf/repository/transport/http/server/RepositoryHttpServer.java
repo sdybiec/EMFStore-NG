@@ -49,6 +49,8 @@ import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 import com.humanfactor.emf.repository.api.admin.ProbeResult;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
+import com.humanfactor.emf.repository.transport.VersionSummaries;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -1442,25 +1444,21 @@ public final class RepositoryHttpServer {
     }
 
     private Object history(SessionId sid, String projectId, String branch) {
-        // Reverse the project's name → version tags into version → names so each row carries its own tags.
-        Map<String, List<String>> tagsByVersion = new LinkedHashMap<>();
-        for (Map.Entry<String, VersionId> tag : server.tags(sid, projectId).entrySet()) {
-            tagsByVersion.computeIfAbsent(tag.getValue().value(), v -> new ArrayList<>()).add(tag.getKey());
-        }
+        // Rows built by the shared VersionSummaries helper, so the JSON and RPC transports answer "what is this
+        // project's history" from one definition rather than two renderings that can drift apart.
         List<Object> rows = new ArrayList<>();
-        for (Version v : server.getHistory(sid, projectId, branch)) {
-            ChangePackage cp = v.changePackage();
-            LogMessage log = cp == null ? null : cp.logMessage();
+        for (VersionSummary v : VersionSummaries.from(
+                server.getHistory(sid, projectId, branch), server.tags(sid, projectId))) {
             rows.add(Json.obj(
                     "id", v.id().value(),
                     "branch", v.branch(),
-                    "author", log == null ? null : log.author(),
-                    "message", log == null ? null : log.message(),
-                    "operations", (long) (cp == null ? 0 : cp.size()),
+                    "author", v.author(),
+                    "message", v.message(),
+                    "operations", (long) v.operations(),
                     "hasSnapshot", v.hasSnapshot(),
                     "previous", v.previous() == null ? null : v.previous().value(),
                     "mergedFrom", v.mergedFrom() == null ? null : v.mergedFrom().value(),
-                    "tags", tagsByVersion.getOrDefault(v.id().value(), List.of())));
+                    "tags", v.tags()));
         }
         return Json.obj("versions", rows);
     }

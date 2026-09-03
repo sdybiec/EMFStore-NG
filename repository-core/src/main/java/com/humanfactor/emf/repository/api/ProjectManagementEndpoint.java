@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -57,8 +58,16 @@ public interface ProjectManagementEndpoint {
     /** Opens a branch named {@code name} at {@code from}. */
     Branch createBranch(String projectId, VersionId from, String name);
 
-    /** The branch's versions, oldest first. */
-    List<Version> history(String projectId, String branch);
+    /**
+     * The branch's versions, oldest first, as summaries — id, branch, author, message, operation count,
+     * snapshot flag, parents and tags.
+     *
+     * <p>Summaries rather than {@link Version} objects, and that is a wire decision rather than a taste one: a
+     * {@code Version} carries its whole {@code ChangePackage} and any materialised snapshot, so returning them
+     * would ship every operation in the project's history to answer a question about ids and authors. Same rows
+     * the JSON route returns, built by the same {@code VersionSummaries} helper.
+     */
+    List<VersionSummary> history(String projectId, String branch);
 
     /**
      * A merge commit: as an ordinary commit, but the new version also records {@code mergedFrom} as a second

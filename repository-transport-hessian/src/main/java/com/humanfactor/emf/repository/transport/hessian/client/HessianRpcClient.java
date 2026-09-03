@@ -58,7 +58,12 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         // Always our own connection factory, never Hessian's URLConnection stack. Not only for TLS: it is the
         // only place a request header can be added, and a guarded RPC port refuses a call that carries no
         // X-Session-Id. A client that could not set one could not talk to a secured node at all.
-        this.connections = new JavaNetHessianConnectionFactory(http);
+        this(base, serializers, new JavaNetHessianConnectionFactory(http));
+    }
+
+    /** Over a connection factory shared with the other routes, so one session binding reaches them all. */
+    HessianRpcClient(URI base, SerializerFactory serializers, JavaNetHessianConnectionFactory connections) {
+        this.connections = connections;
         this.proxy = HessianProxies.create(RepositoryEndpoint.class, base, serializers, connections);
     }
 
@@ -79,10 +84,16 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         return proxy.commit(projectId, branch, expectedBase, changePackage, log, owner);
     }
 
-    // No token-carrying override: the Hessian RPC skeleton dispatches the interface's declared methods and
-    // does not resolve the commit(...,CommitToken) default over the proxy, so an idempotent (tokened) sync
-    // commit is routed over the streaming wire by HybridRepositoryClient instead. Left to the interface
-    // default here (which drops the token) for the rare direct RPC caller.
+    // No token-carrying override, and THIS CLASS IS WHY THE DEFAULT IS SAFE TO OMIT. A skeleton serves only an
+    // interface's declared methods, so commit(...,CommitToken) is not on the wire. Here that is harmless: the
+    // default resolves against this object and falls through to the six-argument commit above, dropping the
+    // token (so an idempotent retry is not de-duplicated — HybridRepositoryClient's streaming wire carries it).
+    //
+    // On a BARE Hessian proxy it is not harmless. Java routes a default method on a dynamic proxy through the
+    // InvocationHandler, so the call is dispatched remotely to a method the skeleton has no mapping for and the
+    // reply decodes as garbage. Every SynchronizationController commit takes that overload, so handing a caller
+    // the raw proxy breaks the commit path outright. Anything exposing a RepositoryEndpoint over Hessian must
+    // therefore hand out this class, not the proxy it wraps.
 
     @Override
     public VersionId headOf(String projectId, String branch) {
