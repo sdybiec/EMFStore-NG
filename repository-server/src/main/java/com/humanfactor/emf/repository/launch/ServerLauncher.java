@@ -1208,6 +1208,10 @@ public final class ServerLauncher {
                 ? new RateLimiter(tuning.rateLimitMax(), tuning.rateLimitWindowMillis()) : null;
         LoadShedder loadShedder = tuning.admissionMaxConcurrent() != null
                 ? new LoadShedder(tuning.admissionMaxConcurrent()) : null;
+        // One per node, not one per transport: /metrics reports this node's request rate, and a port that keeps
+        // its own tally is a port whose traffic is missing from it.
+        com.humanfactor.emf.repository.protocol.RequestCounters requestCounters =
+                new com.humanfactor.emf.repository.protocol.RequestCounters();
         MutableConfig runtimeConfig = runtimeConfig(config, rateLimiter, loadShedder, tracer, identityQuota);
 
         // History retention (PROD-09/16): archive-then-delete over the same store the commit path writes, with
@@ -1395,6 +1399,7 @@ public final class ServerLauncher {
         if (rateLimiter != null) {
             repository.withRateLimiter(rateLimiter);
         }
+        repository.withRequestCounters(requestCounters);
         if (loadShedder != null) {
             repository.withLoadShedder(loadShedder);
         }
@@ -1501,7 +1506,7 @@ public final class ServerLauncher {
                     SessionScopedRepository.resolver(secured),
                     new EmbeddedServerPolicy(rateLimiter, loadShedder,
                             java.time.Duration.ofMillis(config.tuning().requestTimeoutMillis()),
-                            ops.tunables().drainTimeoutSeconds()),
+                            ops.tunables().drainTimeoutSeconds(), requestCounters),
                     config.hessianPort(), hessianTlsContext);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain

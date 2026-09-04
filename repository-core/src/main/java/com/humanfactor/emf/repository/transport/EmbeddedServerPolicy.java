@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.transport;
 
 import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
+import com.humanfactor.emf.repository.protocol.RequestCounters;
 
 import java.time.Duration;
 
@@ -35,11 +36,12 @@ import java.time.Duration;
  * @param drainTimeoutSeconds how long a stop waits for in-flight requests; 0 = sever at once
  */
 public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShedder,
-                                   Duration requestTimeout, int drainTimeoutSeconds) {
+                                   Duration requestTimeout, int drainTimeoutSeconds,
+                                   RequestCounters counters) {
 
     /** No edge policy: unmetered, unbounded, host defaults. For an embedding that is not a trust or load boundary. */
     public static EmbeddedServerPolicy none() {
-        return new EmbeddedServerPolicy(null, null, null, 0);
+        return new EmbeddedServerPolicy(null, null, null, 0, null);
     }
 
     /**
@@ -47,7 +49,13 @@ public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShed
      * a policy before they did should keep compiling — and get the documented defaults, not a silent change.
      */
     public EmbeddedServerPolicy(RateLimiter rateLimiter) {
-        this(rateLimiter, null, null, 0);
+        this(rateLimiter, null, null, 0, null);
+    }
+
+    /** The shape before the shared request counters travelled with the rest. */
+    public EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShedder,
+                                Duration requestTimeout, int drainTimeoutSeconds) {
+        this(rateLimiter, loadShedder, requestTimeout, drainTimeoutSeconds, null);
     }
 
     /**
@@ -76,6 +84,35 @@ public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShed
     public void releaseSlot() {
         if (loadShedder != null) {
             loadShedder.release();
+        }
+    }
+
+    /** Counts one request against the node's totals; a no-op when no counters are configured. */
+    public void countRequest() {
+        if (counters != null) {
+            counters.recordRequest();
+        }
+    }
+
+    /** Counts one rate-limited refusal; a no-op when no counters are configured. */
+    public void countRateLimited() {
+        if (counters != null) {
+            counters.recordRateLimited();
+        }
+    }
+
+    /**
+     * Counts one request answered with an error status; a no-op when no counters are configured.
+     *
+     * <p>An <em>HTTP</em> error status, which for an RPC transport is narrower than "a call that failed": a
+     * server-side exception travels back as a Hessian fault inside a {@code 200}, so it is not counted here and
+     * should not be. {@code vellum_http_errors_total} means what its name says on every port; the place to see a
+     * refused Hessian call is the audit trail and the domain metrics, both of which sit below the transport and
+     * have always covered it.
+     */
+    public void countError() {
+        if (counters != null) {
+            counters.recordError();
         }
     }
 }

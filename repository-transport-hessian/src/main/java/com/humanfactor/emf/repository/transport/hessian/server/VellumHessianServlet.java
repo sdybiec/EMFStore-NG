@@ -70,7 +70,11 @@ public final class VellumHessianServlet extends HttpServlet {
 
     @Override
     protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        // Counted first, so the node's request rate is the node's and not the JSON ports'. Every refusal below
+        // is also a request that arrived.
+        policy.countRequest();
         if (!"POST".equalsIgnoreCase(request.getMethod())) {
+            policy.countError();
             response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "Hessian RPC requires POST");
             return;
         }
@@ -79,6 +83,7 @@ public final class VellumHessianServlet extends HttpServlet {
         // Answered as 429 + Retry-After rather than as a Hessian fault for the same reason, and because it is
         // the status the JSON ports already give a throttled caller.
         if (!policy.admits(RateLimitKey.of(request))) {
+            policy.countRateLimited();
             response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));
             response.sendError(429, "rate limit exceeded");
             return;
@@ -88,6 +93,7 @@ public final class VellumHessianServlet extends HttpServlet {
         // the same answer RepositoryHttpServer gives, because a client should not have to learn a second dialect
         // of "overloaded" per port.
         if (!policy.admitInFlight()) {
+            policy.countError();
             response.setHeader("Retry-After", "1");
             response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server overloaded; retry");
             return;
@@ -108,6 +114,7 @@ public final class VellumHessianServlet extends HttpServlet {
             // The resolver's endpoint does not serve this route. Not reachable for an unauthenticated caller —
             // that refusal implements every surface precisely so it answers here as 401 rather than as a
             // missing feature — so this means a deployment mounted a route its resolver cannot serve.
+            policy.countError();
             response.sendError(HttpServletResponse.SC_NOT_IMPLEMENTED,
                     "this endpoint does not serve " + api.getSimpleName());
             return;

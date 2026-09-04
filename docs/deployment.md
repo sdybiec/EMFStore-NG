@@ -123,10 +123,17 @@ The five controls the launcher configures per port all reach this one, carried t
 | admission ceiling (503 + `Retry-After`) | `vellum.admission.max-concurrent` — the same shedder instance, for the same reason |
 | connection idle timeout | `vellum.request.timeout` |
 | drain window on shutdown | `vellum.drain.timeout` (PROD-04) |
+| request counters | one `RequestCounters` per node, so `/metrics` reports the node's request rate rather than the JSON ports' |
 | node drain gate | below the transport, in `SecuredRepositoryService`, so no port can lack it |
 
-Two of these arrived in one pass and three in a later one, and the gap between them is worth stating: the first
-pass closed the two controls it was asked about and did not ask whether they were a category. They were — a
+`vellum_http_errors_total` is the one asymmetry, and it is the metric's definition rather than a shortfall: it
+counts requests answered with an error *status*, and a Hessian call that fails server-side returns a fault inside
+a `200`. The HTTP-level refusals this port issues (429, 503, 501, 401, 403, 404, 405) are counted; a refused
+call's record is the audit trail and the domain metrics, both below the transport.
+
+Two of these arrived in one pass, three in a later one and the counters in a third, and the gap between them is
+worth stating: the first pass closed the two controls it was asked about and did not ask whether they were a
+category. They were — a
 documented, runtime-tunable `vellum.*` key applied to two of the node's three ports — and the other three sat
 that way until someone compared the ports knob by knob. They travel together now so that a binding gets all of
 them or none, rather than whichever the person wiring it remembered.

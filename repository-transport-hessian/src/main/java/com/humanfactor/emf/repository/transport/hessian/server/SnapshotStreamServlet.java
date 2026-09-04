@@ -80,7 +80,9 @@ public final class SnapshotStreamServlet extends HttpServlet {
     private void stream(HttpServletRequest request, HttpServletResponse response) throws IOException {
         // Metered first: a checkout is the largest thing this port will serve, so it is the last route that
         // should be exempt from the limit the RPC route observes.
+        policy.countRequest();
         if (!policy.admits(RateLimitKey.of(request))) {
+            policy.countRateLimited();
             response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));
             response.sendError(429, "rate limit exceeded");
             return;
@@ -89,6 +91,7 @@ public final class SnapshotStreamServlet extends HttpServlet {
         // everybody when the node is at its ceiling. A checkout holds a slot for as long as it streams, which is
         // the point — a whole-project snapshot is the most expensive thing this port serves.
         if (!policy.admitInFlight()) {
+            policy.countError();
             response.setHeader("Retry-After", "1");
             response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server overloaded; retry");
             return;
@@ -103,6 +106,7 @@ public final class SnapshotStreamServlet extends HttpServlet {
     private void serve(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String projectId = request.getParameter(PROJECT_PARAM);
         if (projectId == null || projectId.isBlank()) {
+            policy.countError();
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, "missing '" + PROJECT_PARAM + "' parameter");
             return;
         }
@@ -111,6 +115,7 @@ public final class SnapshotStreamServlet extends HttpServlet {
 
         SnapshotSource source = sources.apply(request.getHeader(TransportHeaders.SESSION));
         if (source == null) {
+            policy.countError();
             response.sendError(HttpServletResponse.SC_NOT_IMPLEMENTED,
                     "this endpoint does not serve whole-project snapshots");
             return;
@@ -125,13 +130,16 @@ public final class SnapshotStreamServlet extends HttpServlet {
             // Before the catch-all below, because "you are not logged in" and "there is no such project" are
             // different answers and a client can act on only one of them. Folding them into 404 would send a
             // client with an expired session hunting for a project that is sitting right there.
+            policy.countError();
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, unauthenticated.getMessage());
             return;
         } catch (AccessDeniedException denied) {
+            policy.countError();
             response.sendError(HttpServletResponse.SC_FORBIDDEN, denied.getMessage());
             return;
         } catch (RuntimeException resolveFailure) {
             // No such project / branch / version — fail before streaming so the client sees a clean error.
+            policy.countError();
             response.sendError(HttpServletResponse.SC_NOT_FOUND, resolveFailure.getMessage());
             return;
         }

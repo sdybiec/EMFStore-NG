@@ -15,7 +15,7 @@ import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.admin.audit.SecurityEventShipper;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.observability.PrometheusExporter;
-import com.humanfactor.emf.repository.observability.RequestCounters;
+import com.humanfactor.emf.repository.protocol.RequestCounters;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.protocol.CommitToken;
@@ -128,7 +128,7 @@ public final class RepositoryHttpServer {
     private long maxBlobBytes = DEFAULT_MAX_BLOB_BYTES;
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
     private com.humanfactor.emf.repository.protocol.LoadShedder loadShedder; // null ⇒ no concurrency shedding
-    private final RequestCounters counters = new RequestCounters();
+    private RequestCounters counters = new RequestCounters();
     private Supplier<ServerMetrics> metricsSource; // null ⇒ /metrics exposes request counters only
     private com.humanfactor.emf.repository.observability.MetricsTracer metricsTracer; // null ⇒ no op-latency metrics
     private NodeHealth health; // null ⇒ /healthz and /readyz disabled, no drain gating
@@ -429,6 +429,17 @@ public final class RepositoryHttpServer {
      * "call {@code onAuthFailure} from the authentication path on a rejected login"; this is that call site.
      * Null (the default) leaves security-event shipping off.
      */
+    /**
+     * Shares one {@link RequestCounters} with the node's other transports, so {@code /metrics} reports the
+     * node's request rate rather than this port's. Without it each transport counts alone and only the ports
+     * that happen to own an exporter are visible — which is how every Hessian call came to be missing from
+     * {@code vellum_http_requests_total} while spending the same rate limiter's budget.
+     */
+    public RepositoryHttpServer withRequestCounters(RequestCounters shared) {
+        this.counters = shared;
+        return this;
+    }
+
     public RepositoryHttpServer withSecurityEvents(SecurityEventShipper securityEvents) {
         this.securityEvents = securityEvents;
         return this;
