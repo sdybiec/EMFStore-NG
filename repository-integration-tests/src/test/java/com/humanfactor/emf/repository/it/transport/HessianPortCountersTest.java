@@ -78,6 +78,29 @@ class HessianPortCountersTest {
     }
 
     /**
+     * ...and so does a checkout, which is served by a different servlet.
+     *
+     * <p>The counters are not applied at the port, they are applied per servlet, so "the Hessian port is counted"
+     * is two claims. The one proved above is the RPC servlet's. This route is the one whose omission would matter
+     * most to the number an operator reads: a checkout streams a whole project, so it is the most expensive
+     * request the port serves and the one whose absence most distorts what the node looks like it is doing.
+     */
+    @Test
+    void aCheckoutOverTheStreamRouteIsCountedToo() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(null))) {
+            String session = seedAndLogin(node);
+            long before = counter(node, "vellum_http_requests_total"); // the scrape itself is not counted
+
+            assertEquals("Book", hessian(node, session).checkout("lib").project()
+                    .element(ModelElementId.fromString("b0")).type());
+
+            assertEquals(1, counter(node, "vellum_http_requests_total") - before,
+                    "a checkout crossed the Hessian port's stream route and the node's request total did not "
+                            + "move, so the largest request this node serves is the one missing from its rate");
+        }
+    }
+
+    /**
      * A Hessian refusal lands in the error total.
      *
      * <p>{@code /rpc} answers a {@code GET} with {@code 405}: the cheapest HTTP-level refusal this port issues,

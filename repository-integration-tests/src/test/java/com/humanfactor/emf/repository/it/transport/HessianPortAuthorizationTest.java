@@ -121,6 +121,39 @@ class HessianPortAuthorizationTest {
     }
 
     /**
+     * ...and the checkout stream refuses that caller too — as a denial, not as a missing project.
+     *
+     * <p>Its own case rather than a line inside the RPC one, because the two refusals are produced by entirely
+     * different code. The RPC route lets {@code AccessDeniedException} travel back as a Hessian fault and the
+     * client rethrows the type it arrived as; this route has to <em>catch</em> the exception, choose a status for
+     * it, and have the client reconstruct the type from that status. Three places to lose it, none of them shared
+     * with the route that was already tested.
+     *
+     * <p>What is at stake is 403 against 404. {@code serve} catches {@code RuntimeException} and answers "no such
+     * project" — the right answer for a bad id, the wrong one for a real project the caller may not read, and the
+     * difference is exactly what a client acts on: a denial is a grant to go and ask for, a 404 is a name to go
+     * and check. Folded together, a reader without a grant is sent hunting for a project sitting right there.
+     */
+    @Test
+    void theCheckoutStreamRefusesAnAuthenticatedCallerWithoutAGrant() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VersionId v0 = seed(node); // admin shares, and is the only one granted on it
+
+            SnapshotStreamClient mallory = checkout(node).useSession(login(node, "mallory", "pw"));
+            assertThrows(AccessDeniedException.class, () -> mallory.checkout("lib", Branch.DEFAULT),
+                    "a checkout by an authenticated caller with no grant must be refused as a denial");
+
+            // Granted READ on the JSON port, the same stream client is served — so what refused it above was the
+            // ACL, not a route that refuses everybody.
+            RepositoryHttpClient owner = json(node);
+            owner.login("admin", "admin");
+            owner.grantRole("lib", "mallory", Role.READER);
+
+            assertEquals(v0, mallory.checkout("lib", Branch.DEFAULT).version());
+        }
+    }
+
+    /**
      * {@code RepositoryEndpoint} lets the caller name the commit author and lock owner, which over an
      * authenticated transport is advisory by contract. Advisory has to be enforced, or it is a way to act as
      * someone else with a valid session of your own — the interesting case is precisely a caller who <em>is</em>

@@ -14,15 +14,22 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.LoadShedder;
+import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
+import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
+import com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient;
 import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -122,6 +129,110 @@ class HessianLoadControlsTest {
             assertNotNull(new HessianRpcClient(rpc).headOf("p", "trunk"),
                     "the port is still refusing after the slot was freed, so the permit leaked and the ceiling "
                             + "ratchets down rather than recovering");
+        } finally {
+            endpoint.release.countDown();
+            server.stop();
+        }
+    }
+
+    /**
+     * A snapshot source whose {@code checkout} blocks, so a <em>stream</em> can be held in flight on purpose.
+     *
+     * <p>A second class rather than another interface on {@link BlockingEndpoint}: {@code EndpointResolver.fixed}
+     * hands one object to every mount, so widening that one would quietly change what the RPC cases above are
+     * running against.
+     */
+    private static final class BlockingSnapshots implements RepositoryEndpoint, SnapshotSource {
+        private final CountDownLatch entered = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        @Override
+        public CheckoutResult checkout(String projectId, String branch) {
+            entered.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            InMemoryProject project = new InMemoryProject();
+            project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+            return new CheckoutResult(project, VersionId.of("v1"), branch);
+        }
+
+        @Override
+        public CheckoutResult checkoutVersion(String projectId, VersionId version) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public VersionId headOf(String projectId, String branch) {
+            return VersionId.of("v1");
+        }
+
+        @Override
+        public Version commit(String p, String b, VersionId base, ChangePackage cp, LogMessage log, String owner) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
+            return List.of();
+        }
+
+        @Override
+        public LockToken acquireLock(String projectId, String owner) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void releaseLock(String projectId, LockToken token) {
+        }
+    }
+
+    /**
+     * The checkout route observes the same ceiling, and gives the slot back.
+     *
+     * <p>Its own case rather than an inference from the RPC one, because the ceiling is not enforced in one place:
+     * each servlet gates itself, so "the port sheds" is two independent claims wearing one name. And this is the
+     * route where the claim matters most — a checkout holds its slot for as long as it streams a whole project,
+     * where an RPC call holds one for a round trip, so if either route were going to be quietly exempted to keep
+     * bulk transfers flowing it would be this one.
+     *
+     * <p>The recovery half is the same control as above and carries the same weight: a slot held for the length of
+     * a stream is a slot with much more opportunity to leak, and a ceiling that ratchets to zero is an outage the
+     * admission control caused rather than prevented.
+     */
+    @Test
+    void aSecondCheckoutIsShedWhileTheCeilingIsFullAndAdmittedAfterwards() throws Exception {
+        BlockingSnapshots endpoint = new BlockingSnapshots();
+        EmbeddedServerPolicy policy =
+                new EmbeddedServerPolicy(null, new LoadShedder(1), null, 0);
+        JettyHessianServer server =
+                new JettyHessianServer(EndpointResolver.fixed(endpoint), policy, 0).start();
+        try {
+            URI stream = URI.create("http://localhost:" + server.port() + HessianPaths.CHECKOUT_PATH);
+
+            AtomicReference<CheckoutResult> firstResult = new AtomicReference<>();
+            Thread holder = new Thread(() ->
+                    firstResult.set(new SnapshotStreamClient(stream).checkout("p", "trunk")));
+            holder.start();
+            assertTrue(endpoint.entered.await(10, TimeUnit.SECONDS),
+                    "the first checkout never reached the source, so nothing was holding the slot");
+
+            TransportException shed = assertThrows(TransportException.class,
+                    () -> new SnapshotStreamClient(stream).checkout("p", "trunk"),
+                    "a second checkout was served while the node's only in-flight slot was taken");
+            assertTrue(shed.getMessage().contains("503"),
+                    "shedding must say 503 on this route too, the answer the RPC route and the JSON port both "
+                            + "give: " + shed.getMessage());
+
+            endpoint.release.countDown();
+            holder.join(10_000);
+            assertEquals(VersionId.of("v1"), firstResult.get().version(), "the held checkout did not complete");
+
+            assertNotNull(new SnapshotStreamClient(stream).checkout("p", "trunk").version(),
+                    "the checkout route is still refusing after the slot was freed, so the permit leaked and the "
+                            + "ceiling ratchets down rather than recovering");
         } finally {
             endpoint.release.countDown();
             server.stop();
