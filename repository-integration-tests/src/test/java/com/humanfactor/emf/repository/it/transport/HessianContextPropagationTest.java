@@ -32,8 +32,10 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.SessionScopedRepository;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.tracing.Span;
 import com.humanfactor.emf.repository.tracing.SpanContext;
 import com.humanfactor.emf.repository.tracing.TraceContext;
+import com.humanfactor.emf.repository.tracing.Tracer;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient;
 import com.humanfactor.emf.repository.transport.hessian.server.JettyHessianServer;
@@ -61,6 +63,8 @@ class HessianContextPropagationTest {
 
     private final AtomicReference<String> serverCorrelationId = new AtomicReference<>();
     private final AtomicReference<String> serverTraceId = new AtomicReference<>();
+    private final AtomicReference<String> checkoutCorrelationId = new AtomicReference<>();
+    private final AtomicReference<String> checkoutTraceId = new AtomicReference<>();
 
     private JettyHessianServer server;
     private VellumHessianClient vellum;
@@ -84,7 +88,18 @@ class HessianContextPropagationTest {
                 // Unused: this test only observes the publish path.
             }
         };
-        RepositoryService rs = new RepositoryService(new InMemoryPersistenceProvider()).withNotifications(capture);
+        // The read path publishes no version event, so the commit path's observation point cannot see a checkout.
+        // The span the service opens around the work is the equivalent one — and the better one to have asked for
+        // all along, since "the context is bound around the code that emits spans" is the claim being made.
+        Tracer captureSpans = name -> {
+            if (name.equals("checkout")) {
+                checkoutCorrelationId.set(CorrelationContext.correlationId());
+                checkoutTraceId.set(TraceContext.current().traceId());
+            }
+            return Span.NOOP;
+        };
+        RepositoryService rs = new RepositoryService(new InMemoryPersistenceProvider())
+                .withNotifications(capture).withTracer(captureSpans);
         SecuredRepositoryService secured =
                 new SecuredRepositoryService(rs, sessions, new AclAuthorizationStrategy());
         server = new JettyHessianServer(
@@ -119,6 +134,38 @@ class HessianContextPropagationTest {
             vellum.sync().commit("proj", Branch.DEFAULT, base, edit("EMF"), LOG, null);
         }
         assertEquals(clientTrace.traceId(), serverTraceId.get(), "the server continued the caller's trace");
+    }
+
+    /**
+     * The checkout stream carries the same two, which the RPC cases above do not establish.
+     *
+     * <p>Different servlet, different client, different wire: the stream route is a plain streaming GET stamped by
+     * {@code SnapshotStreamClient} and scoped by {@code SnapshotStreamServlet.doGet}, sharing no code with the RPC
+     * path except the two context classes themselves. Every one of the cases above drives {@code sync()}, so all
+     * four could pass with this route stamping nothing and binding nothing.
+     *
+     * <p>It is also the route where the absence would cost most. A checkout is the largest thing the node serves
+     * and the slowest, so it is disproportionately the request someone is looking at afterwards — and an
+     * uncorrelated one is exactly as correct and exactly as unfindable as the RPC calls this test was written for.
+     */
+    @Test
+    void theCallersCorrelationIdReachesTheServerThreadOnTheCheckoutStream() {
+        try (CorrelationContext.Scope s = CorrelationContext.begin("stream-42")) {
+            assertEquals(base, vellum.checkout("proj").version(), "the checkout itself must succeed");
+        }
+        assertEquals("stream-42", checkoutCorrelationId.get(),
+                "the server thread serving the checkout saw the caller's correlation id");
+    }
+
+    /** ...and continues the caller's trace rather than opening one the client cannot find later. */
+    @Test
+    void theCallersTraceIsContinuedOnTheCheckoutStreamToo() {
+        SpanContext clientTrace = SpanContext.root();
+        try (TraceContext.Scope s = TraceContext.begin(clientTrace.toTraceparent())) {
+            assertEquals(base, vellum.checkout("proj").version(), "the checkout itself must succeed");
+        }
+        assertEquals(clientTrace.traceId(), checkoutTraceId.get(),
+                "the server continued the caller's trace across the checkout stream");
     }
 
     /**

@@ -25,6 +25,7 @@ import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -68,6 +69,25 @@ public final class SnapshotStreamServlet extends HttpServlet {
         this.policy = EmbeddedServerPolicy.none();
     }
 
+    /**
+     * Counted and method-checked here rather than in {@link #doGet}, because a request that arrives with the wrong
+     * method is still a request that arrived. Left below the dispatch, a {@code POST} to this route reached
+     * {@code HttpServlet}'s own {@code 405} and appeared in no counter at all — while the RPC route counted the
+     * identical refusal as both a request and an error. An asymmetry in the direction of under-reporting, which is
+     * the failure the counters exist to prevent.
+     */
+    @Override
+    protected void service(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        policy.countRequest();
+        if (!"GET".equalsIgnoreCase(request.getMethod())) {
+            policy.countError();
+            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "checkout streaming requires GET");
+            return;
+        }
+        super.service(request, response); // → doGet
+    }
+
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
         try (CorrelationContext.Scope correlation =
@@ -78,9 +98,8 @@ public final class SnapshotStreamServlet extends HttpServlet {
     }
 
     private void stream(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        // Metered first: a checkout is the largest thing this port will serve, so it is the last route that
-        // should be exempt from the limit the RPC route observes.
-        policy.countRequest();
+        // Metered before any work: a checkout is the largest thing this port will serve, so it is the last route
+        // that should be exempt from the limit the RPC route observes.
         if (!policy.admits(RateLimitKey.of(request))) {
             policy.countRateLimited();
             response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));

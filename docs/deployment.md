@@ -133,6 +133,10 @@ counts requests answered with an error *status*, and a Hessian call that fails s
 a `200`. The HTTP-level refusals this port issues (429, 503, 501, 401, 403, 404, 405) are counted; a refused
 call's record is the audit trail and the domain metrics, both below the transport.
 
+Both routes also carry the caller's correlation id and W3C trace, so a call over this port joins the trace that
+caused it. The RPC routes accept `POST` only and the checkout route `GET` only; anything else is `405`, counted
+like any other refusal.
+
 Two of these arrived in one pass, three in a later one and the counters in a third, and the gap between them is
 worth stating: the first pass closed the two controls it was asked about and did not ask whether they were a
 category. They were — a

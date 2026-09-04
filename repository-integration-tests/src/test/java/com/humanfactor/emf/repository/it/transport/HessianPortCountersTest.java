@@ -50,9 +50,13 @@ import com.humanfactor.emf.repository.version.Branch;
  * {@code vellum_http_errors_total} counts requests answered with an error <em>status</em>. A Hessian call that
  * fails server-side comes back as a fault inside a {@code 200}, so it is not one, and is not counted. That is
  * the metric's own definition rather than a shortfall in the wiring — the place a refused Hessian call shows up
- * is the audit trail and the domain metrics, which sit below the transport and have always covered it. The
- * HTTP-level refusals this port does issue (429, 503, 501, 401, 403, 404, 405) are counted, and
- * {@link #aHessianRefusalIsCountedAsAnErrorStatus()} pins one.
+ * is the audit trail and the domain metrics, which sit below the transport and have always covered it.
+ *
+ * <p>The HTTP-level refusals this port does issue (429, 503, 501, 401, 403, 404, 405) are counted. That sentence
+ * used to end there, with {@link #aHessianRefusalIsCountedAsAnErrorStatus()} pinning one of the seven — an
+ * enumeration in a comment standing in for six checks that did not exist. {@code HessianRefusalStatusesTest} now
+ * covers the three nothing reached (501 on both servlets, 400, and the checkout route's 405, which turned out to
+ * be counted nowhere at all); 429, 503, 401, 403 and 404 are pinned by the edge-control and authorization suites.
  */
 class HessianPortCountersTest {
 
