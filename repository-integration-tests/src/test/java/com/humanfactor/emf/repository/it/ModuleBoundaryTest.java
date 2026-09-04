@@ -1,13 +1,20 @@
 package com.humanfactor.emf.repository.it;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Guards the client / server / contract module boundaries that <b>ADR 0001</b> will turn into a Maven reactor
@@ -43,6 +50,90 @@ class ModuleBoundaryTest {
     private static final JavaClasses CLIENTKIT_EMF = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("com.humanfactor.emf.repository.clientkit.emf");
+
+    /**
+     * Every tier these rules are about is actually in the scan that gets checked.
+     *
+     * <p>The floor, and the reason it is here rather than assumed. Each rule below is a
+     * {@code noClasses().that(X).should().dependOnClassesThat(Y)} over an importer, and <b>an
+     * {@code ArchRule} whose {@code should()} target is absent from the scan passes trivially</b> — nothing can
+     * depend on classes that were never imported. This is not the {@code allowEmptyShould} case ArchUnit has a
+     * setting for: in {@link #nothingDependsOnTheHessianBindingExceptThroughTheSpi()} the {@code that()} set is
+     * every class <em>outside</em> the Hessian packages, which is never empty. It is the target that vanishes,
+     * and it vanishes silently.
+     *
+     * <p>That rule is the one that prompted this, because its own javadoc states the assumption in prose —
+     * "this rule sees the binding because the integration-test module is the one place all modules share a
+     * classpath" — and {@code repository-transport-hessian} is an <b>optional, {@code provided}-scoped</b>
+     * module. Drop it from this module's dependencies, scope it away, or rename its packages, and the rule goes
+     * on passing while checking nothing about Hessian at all. Ten rules rest on three importers, so the check
+     * is written for all of them rather than for the one that raised it.
+     *
+     * <p>This repository has fixed the same shape three times already — {@code hessian-route-floor},
+     * {@code hessian-parity-floor}, {@code hessian-root-floor} — each time for a scan that recovers its subject
+     * from the tree. Those are all in {@code it.docs}; this one is the same rule applied to a bytecode scan,
+     * which is where it was missing.
+     */
+    @Test
+    void everyTierTheseRulesAreAboutIsInTheScanTheyAreCheckedAgainst() {
+        List<String> empty = new ArrayList<>();
+        // Every package identifier that appears in a that() or should() clause below, against the importer that
+        // rule checks. A tier missing here is a rule that cannot fail.
+        requireClasses(PRODUCTION, "PRODUCTION", empty,
+                "..client..", "..server..", "..api..", "com.humanfactor.emf.repository.admin..",
+                "..editsession..", "..editsession.server..", "..security..", "..security.server..",
+                "..transport.hessian.client..", "..transport.hessian.server..",
+                "com.humanfactor.emf.repository.client", "..client.workspace..");
+        requireClasses(CLIENTKIT, "CLIENTKIT", empty, "..clientkit..");
+        requireClasses(CLIENTKIT_EMF, "CLIENTKIT_EMF", empty, "..clientkit.emf..");
+
+        assertTrue(empty.isEmpty(),
+                empty.size() + " tier(s) named by a boundary rule are absent from the scan that rule runs "
+                        + "against, so those rules pass without checking anything:\n  "
+                        + String.join("\n  ", empty));
+    }
+
+    /**
+     * The hazard the floor above guards, demonstrated rather than described.
+     *
+     * <p>It is easy to write "that rule would pass vacuously" in a comment and be wrong about it, so this runs
+     * the experiment: import the same production classes with the Hessian binding held out, then check
+     * {@link #nothingDependsOnTheHessianBindingExceptThroughTheSpi()}'s rule, verbatim, against that scan.
+     * <b>It passes</b> — reaching the end of this method is the result. A rule saying "nothing may depend on
+     * these packages" is satisfied for free when the packages are not there.
+     *
+     * <p>The first assertion is this case's own anti-vacuity control: if the exclusion excluded nothing, the
+     * scan would still hold the binding and the rule would be passing for the ordinary reason instead of the
+     * interesting one, and the demonstration would be of nothing.
+     */
+    @Test
+    void theHessianRulePassesAgainstAScanThatHasNoHessianInIt() {
+        JavaClasses withoutHessian = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .withImportOption(EXCLUDE_CLIENTKIT)
+                .withImportOption(l -> !l.contains("com/humanfactor/emf/repository/transport/hessian/"))
+                .importPackages("com.humanfactor.emf.repository");
+
+        assertTrue(withoutHessian.stream().noneMatch(JavaClass.Predicates.resideInAPackage("..transport.hessian..")),
+                "the exclusion held nothing out, so this case would demonstrate nothing");
+        assertFalse(withoutHessian.isEmpty(), "...and the scan must still hold the rest of the tree");
+
+        // The rule, verbatim. It does not throw. That is the whole finding.
+        noClasses().that().resideOutsideOfPackage("..transport.hessian..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..transport.hessian.client..", "..transport.hessian.server..")
+                .check(withoutHessian);
+    }
+
+    /** Records any of {@code packages} that matches no class in {@code classes}. */
+    private static void requireClasses(JavaClasses classes, String scan, List<String> empty, String... packages) {
+        for (String pkg : packages) {
+            DescribedPredicate<JavaClass> inPackage = JavaClass.Predicates.resideInAPackage(pkg);
+            if (classes.stream().noneMatch(inPackage)) {
+                empty.add(scan + " contains no class in \"" + pkg + "\"");
+            }
+        }
+    }
 
     /**
      * The client tier must not reach into the server — the edge that would make {@code repository-client}

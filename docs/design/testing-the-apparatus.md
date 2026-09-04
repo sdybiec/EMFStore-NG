@@ -475,6 +475,35 @@ And when a wire contract does grow an overload, the transport has to be told —
 methods unless argument-count mangling is on, so the fix for one method's absence briefly broke another method's
 presence, which the plain-commit control caught in the same run.
 
+### 2.15 A rule can be satisfied by the absence of the thing it is about
+
+§2.3's shape is a control nothing reaches. This is its mirror in the *checking* layer: a rule that holds because
+its subject was never loaded.
+
+`ModuleBoundaryTest` states ten architectural invariants as ArchUnit rules of the form
+`noClasses().that(X).should().dependOnClassesThat(Y)`, each checked against a `ClassFileImporter` scan. One of
+them says nothing outside `..transport.hessian..` may depend on the binding's client or server packages. **If the
+binding is absent from the scan, that rule passes** — nothing can depend on classes that were never imported.
+
+Note what this is not. It is not ArchUnit's `allowEmptyShould` case, which guards an empty `that()` set: here
+`that()` is every class *outside* the Hessian packages, and is never empty. It is the `should()` target that
+disappears, and no configuration flag speaks to that. Nor is it hypothetical — the rule's own javadoc named the
+assumption in prose, *"this rule sees the binding because the integration-test module is the one place all
+modules share a classpath"*, and `repository-transport-hessian` is an optional, `provided`-scoped module whose
+absence from one `pom.xml` would satisfy the rule permanently.
+
+The repair is the floor this repository had already written three times for scans that read the *tree*
+(`hessian-route-floor`, `hessian-parity-floor`, `hessian-root-floor`) and had never written for a scan that reads
+*bytecode*: assert that every package identifier named by a rule matches at least one class in the importer that
+rule runs against. Twelve tiers, three importers, one assertion.
+
+The part worth carrying is the second test rather than the first. It is cheap to write "that rule would pass
+vacuously" in a comment and be wrong, so the vacuity is now *demonstrated*: a case builds the same scan with the
+binding held out, runs the real rule against it verbatim, and completes — reaching the end of the method is the
+result. **A claim about how a guard fails is itself a claim, and the honest form of it is an experiment, not a
+sentence.** Its own anti-vacuity control comes first, because an exclusion that excluded nothing would leave the
+rule passing for the ordinary reason and demonstrate nothing at all.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
