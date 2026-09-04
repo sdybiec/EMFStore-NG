@@ -18,14 +18,17 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 
 /**
  * A node's request counters count the node's requests, including the ones that arrive over Hessian.
@@ -75,6 +78,9 @@ class HessianPortCountersTest {
 
     private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
     private static final Pattern COUNTER = Pattern.compile("^(\\S+) (\\d+)$", Pattern.MULTILINE);
+
+    /** The traced-commit count on the node's /metrics, labelled as the exporter renders it. */
+    private static final String COMMIT_SPANS = "vellum_operation_duration_seconds_count{operation=\"commit\"}";
 
     @Test
     void aCallOverHessianAppearsInTheNodesRequestTotal() throws Exception {
@@ -142,6 +148,38 @@ class HessianPortCountersTest {
             assertEquals(1, counter(node, "vellum_http_errors_total") - before,
                     "the Hessian port refused a call inside a 200 and the node's error total did not move. The "
                             + "JSON port counts the identical refusal, so the metric would mean two things.");
+        }
+    }
+
+    /**
+     * A commit taken over Hessian appears in the node's operation-latency histogram.
+     *
+     * <p>The claim left standing after the error counter was fixed, and the reason the fix was needed: the
+     * argument for not counting a Hessian fault was that such a call is visible below the transport instead,
+     * "in the domain metrics". Half of why that failed is that {@code SamplingTracer} drops every span when
+     * {@code vellum.tracing.sample-rate} is {@code 0}. The other half was never in doubt but was never checked —
+     * that with sampling <em>on</em>, the tracer is attached low enough to see this port at all.
+     *
+     * <p>It is a wiring claim of exactly the shape that has failed twice here already. The launcher calls
+     * {@code withTracer} on {@code repositoryService}, below {@code SecuredRepositoryService} and below both
+     * transports; move it up to the JSON server, or attach it to the guarded service the JSON ports are handed,
+     * and every Hessian call silently vanishes from the node's latency and error histograms while every test
+     * stays green. Sampling is forced to 1 here because the default of 0 would make this pass by measuring
+     * nothing on a node that had no tracer at all.
+     */
+    @Test
+    void aCommitOverHessianReachesTheNodesOperationMetrics() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(tracingNode())) {
+            String session = seedAndLogin(node);
+            VellumHessianClient vellum = hessian(node, session);
+            VersionId base = vellum.sync().headOf("lib", Branch.DEFAULT);
+            long before = counter(node, COMMIT_SPANS);
+
+            vellum.sync().commit("lib", Branch.DEFAULT, base, edit(), LOG, "admin");
+
+            assertEquals(1, counter(node, COMMIT_SPANS) - before,
+                    "a commit crossed the Hessian port and the node's traced commit count did not move, so the "
+                            + "tracer sits above this transport and the port's latency is invisible");
         }
     }
 
@@ -223,6 +261,22 @@ class HessianPortCountersTest {
     private static VellumHessianClient hessian(ServerLauncher.Node node, String session) {
         return new VellumHessianClient(URI.create("http://localhost:" + node.hessianPort()),
                 HttpClient.newHttpClient()).useSession(session);
+    }
+
+    /** As {@link #node}, unmetered, but with trace sampling forced on so the operation metrics record anything. */
+    private static ServerLauncher.Config tracingNode() {
+        ServerLauncher.Config.Tuning tuning = new ServerLauncher.Config.Tuning(
+                null, 60_000L, null, "INFO", 1, "jdk", 30_000, // sample every trace
+                false, false, "none", List.of(), null, null);
+        return new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin", "mallory", "pw"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, tuning);
+    }
+
+    /** A one-element change package, enough to make the server take a real commit. */
+    private static ChangePackage edit() {
+        return new ChangePackage(List.of(new CreateDeleteOperation(
+                ModelElement.create(ModelElementId.fromString("b1"), "Book"), false)), LOG);
     }
 
     private static ServerLauncher.Config node(Integer rateLimitMax) {

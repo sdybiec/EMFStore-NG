@@ -102,10 +102,11 @@ class HessianSurfaceParityTest {
             Map.entry("login", "the one call that must work without a session, so it carries the throttle, the "
                     + "lockout and the password-hashing cost this binding does not implement — a second "
                     + "unthrottled way to guess passwords is not a feature"),
-            Map.entry("blobs", "bulk byte transfer; an attachment belongs on a streaming route, not in an RPC "
-                    + "return value that is buffered whole on both sides"),
-            Map.entry("exportHistory", "bulk byte transfer, same reason as blobs"),
-            Map.entry("importHistory", "bulk byte transfer, same reason as blobs"),
+            Map.entry("blobs", "an attachment has a streaming route to belong to and a ceiling to be held "
+                    + "to — the JSON port reads the upload through a CappedInputStream at "
+                    + "vellum.blob.max-bytes, never buffering it — and an RPC return value has neither. "
+                    + "This is about the route that exists, not about the bytes: see exportHistory in "
+                    + "KNOWN_GAPS, which is the same bytes with no such route"),
             Map.entry("events", "the version-event SSE stream pushes; RPC cannot, because the server has no call "
                     + "to make"),
             Map.entry("stream-tickets", "mints the credential the browser tiers authenticate their SSE and "
@@ -124,6 +125,15 @@ class HessianSurfaceParityTest {
      * rationalisation of the situation rather than a decision anyone took.
      */
     private static final Map<String, String> KNOWN_GAPS = Map.of(
+            "exportHistory", "filed as a decision that deferred to blobs' reason — that such a transfer belongs "
+                    + "on a streaming route rather than in a buffered RPC value. There is no such route "
+                    + "it belongs on: the JSON port base64-wraps the bundle in a JSON body and buffers it whole, "
+                    + "and says so in its own comment. What settles it is that this port already serves three "
+                    + "buffered byte transfers — downloadMetamodel, catalogMetamodel, putCatalogMetamodel — one "
+                    + "of which (metamodelContent) the JSON route comments as being modelled on exportHistory. "
+                    + "The reason excluded a shape the port serves, which makes it a debt",
+            "importHistory", "the write half of exportHistory, excluded by the same deferral and at the same "
+                    + "distance from being true",
             "logout", "a VellumHessianClient can present a session and cannot end one, so a caller must keep a "
                     + "JSON client alive purely to tear down — the asymmetry the session-refresh work found in "
                     + "the other direction, still open in this one",
@@ -229,6 +239,53 @@ class HessianSurfaceParityTest {
         assertTrue(stale.isEmpty(),
                 stale.size() + " entr(ies) describe a route that is gone. A list nobody prunes accumulates "
                         + "reasons for decisions about code that no longer exists:\n  " + String.join("\n  ", stale));
+    }
+
+    /**
+     * A reason that defers to another entry's reason must defer to one in its own list.
+     *
+     * <p>The mechanical residue of a mistake this file made and could not see. {@code exportHistory} and
+     * {@code importHistory} sat in {@link #NOT_APPLICABLE} deferring to blobs' entry, whose reason is that such
+     * a transfer <em>belongs on a streaming route</em>. Both halves read
+     * plausibly and the pair was false: the JSON port base64-wraps a history bundle in a JSON body, so there is
+     * no streaming route to belong to, and this port already serves three buffered {@code byte[]} calls anyway.
+     * They are debts, and they are now filed as debts.
+     *
+     * <p>Checking a free-text reason is not something a test can do in general, so this checks the one part that
+     * is structural: <b>a borrowed reason has to be borrowed from a neighbour.</b> An entry that says "same
+     * reason as X" while X lives in a different classification is asserting that one argument both excludes a
+     * capability and permits one — which is the exact shape of what went wrong, and is decidable. It would not
+     * have caught the original wording, which named blobs from inside the same list; it catches the migration
+     * that fixes it, if someone moves an entry and leaves a dangling reference behind.
+     *
+     * <p>What actually found the defect was a different question, and it is the one worth repeating rather than
+     * automating: <b>does this reason exclude anything the port already serves?</b>
+     */
+    @Test
+    void aBorrowedReasonNamesAnEntryInTheSameList() {
+        List<String> dangling = new ArrayList<>();
+        checkBorrowedReasons("NOT_APPLICABLE", NOT_APPLICABLE, dangling);
+        checkBorrowedReasons("KNOWN_GAPS", KNOWN_GAPS, dangling);
+
+        assertTrue(dangling.isEmpty(),
+                dangling.size() + " entr(ies) borrow a reason from the other list, so one argument is being read "
+                        + "as both an exclusion and a permission:\n  " + String.join("\n  ", dangling));
+    }
+
+    /** Flags any "same reason as X" in {@code list} whose X is not itself in {@code list}. */
+    private static void checkBorrowedReasons(String name, Map<String, String> list, List<String> dangling) {
+        Pattern borrowed = Pattern.compile("same reason as (\\w+)");
+        list.forEach((route, reason) -> {
+            Matcher m = borrowed.matcher(reason);
+            while (m.find()) {
+                String cited = m.group(1);
+                if (!list.containsKey(cited)) {
+                    dangling.add(name + "[\"" + route + "\"] defers to \"" + cited + "\", which is not in "
+                            + name + (SERVED_OVER_HESSIAN.containsKey(cited)
+                                    ? " — it is a route this port SERVES" : ""));
+                }
+            }
+        });
     }
 
     /**

@@ -166,13 +166,20 @@ of the port's twenty-eight calls. `commit` has two forms — with and without a 
 
 **Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
 the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
-way to guess passwords is not a feature. Blobs and `exportHistory`/`importHistory` are bulk byte transfer that
-belongs on a streaming route rather than in an RPC return value. Version events (SSE) and presence (WebSocket) cannot be RPC at all, because they push, and
+way to guess passwords is not a feature. Blobs have a streaming route to belong to and a ceiling to be held to —
+the JSON port reads an upload through a capped stream, never buffering it — where an RPC return value has
+neither. Version events (SSE) and presence (WebSocket) cannot be RPC at all, because they push, and
 `stream-tickets` mints the credential those streams authenticate with, so it would authenticate nothing.
 `healthz`, `readyz` and `metrics` are infrastructure endpoints for probes and scrapers rather than client
 capabilities.
 
-**Still JSON-only, and not deliberately: `logout` and `commit-stream`.** A `VellumHessianClient` can present a
+**Still JSON-only, and not deliberately: `exportHistory`/`importHistory`, `logout` and `commit-stream`.** The
+history pair was filed here as deliberate, deferring to the blob reason above — that such a transfer belongs on a
+streaming route. There is no such route: the JSON port base64-wraps a history bundle in a JSON body and buffers
+it whole, and says so in its own comment. What settles it is that this port already serves three buffered
+`byte[]` calls — `downloadMetamodel`, `catalogMetamodel`, `putCatalogMetamodel` — and the JSON route behind the
+first of them describes itself as modelled on `exportHistory`. A reason that excludes a shape the port already
+serves is a debt wearing a decision's clothes. A `VellumHessianClient` can present a
 session and cannot end one, so a caller must keep a JSON client alive purely to tear down. And the deployed
 dialect marshals one buffered object graph per call, so a large commit is buffered whole on both sides with no
 streaming counterpart — *not* a property of Hessian, which was the reason first written here and is wrong:
