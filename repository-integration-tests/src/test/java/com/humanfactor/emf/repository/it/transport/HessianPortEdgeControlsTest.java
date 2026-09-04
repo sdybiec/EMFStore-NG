@@ -2,11 +2,13 @@ package com.humanfactor.emf.repository.it.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,7 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
 import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
 import com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient;
+import com.humanfactor.emf.repository.transport.hessian.client.VellumHessianClient;
 import com.humanfactor.emf.repository.transport.http.client.AdminHttpClient;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
@@ -80,6 +83,44 @@ class HessianPortEdgeControlsTest {
 
             assertEquals(v1.id(), hessian.headOf("lib", Branch.DEFAULT),
                     "draining stops new versions, not reads — in-flight clients must still be able to catch up");
+        }
+    }
+
+    /**
+     * A draining node refuses an imported history too — the call that lands the most versions of any.
+     *
+     * <p>{@code importHistory} was gated on no port. The JSON route table names share/commit/commit-stream, the
+     * guarded service named share and commit, and this sat one line from {@code share} differing by exactly the
+     * missing line. It re-materialises an entire version graph, so of everything PROD-04 exists to stop, this is
+     * the largest single instance of it.
+     *
+     * <p>Paired with an export, which must keep working: draining stops new versions, not reads, and a gate that
+     * took the read path with it would be the failure it is supposed to prevent.
+     */
+    @Test
+    void aDrainingNodeRefusesAnImportedHistoryAndStillExportsOne() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(null))) {
+            seed(node);
+            String session = login(node, "admin", "admin");
+            VellumHessianClient vellum = new VellumHessianClient(
+                    URI.create("http://localhost:" + node.hessianPort()), HttpClient.newHttpClient())
+                    .useSession(session);
+
+            byte[] bundle = vellum.projects().exportHistory("lib");
+            vellum.projects().importHistory("lib-copy", bundle); // lands while the node is in rotation
+
+            AdminHttpClient admin = admin(node);
+            admin.login("admin", "admin");
+            admin.drainNode();
+
+            RuntimeException refused = assertThrows(RuntimeException.class,
+                    () -> vellum.projects().importHistory("lib-drained", bundle),
+                    "a draining node must refuse an imported history, which is a whole version graph");
+            assertTrue(String.valueOf(refused.getMessage()).contains("draining"),
+                    "expected a drain refusal, got: " + refused);
+
+            assertNotNull(vellum.projects().exportHistory("lib"),
+                    "draining stops new versions, not reads — exporting must still work");
         }
     }
 
@@ -171,6 +212,51 @@ class HessianPortEdgeControlsTest {
             assertTrue(String.valueOf(throttled.getMessage()).contains("429"),
                     "expected a 429 — an AuthenticationException here means the ports keyed this caller apart "
                             + "and each gave it a budget of its own: " + throttled);
+        }
+    }
+
+    /**
+     * The configured body ceiling reaches this port.
+     *
+     * <p>The sixth edge control, and it nearly repeated the mistake the other five exist to prevent. It arrived
+     * one pass earlier as a constant plus a constructor seam inside the servlet — not on
+     * {@code EmbeddedServerPolicy}, not through the SPI, and with no {@code vellum.*} key — which is precisely
+     * the "each binding grows its own edge controls" shape that policy record's own javadoc says it exists to
+     * stop. An operator could neither raise it for a legitimately large import nor lower it for a hostile
+     * network, and nothing said so.
+     *
+     * <p>It now travels with the other five. This observes the launcher's half: set the key low, and the port
+     * refuses a body above it. Paired with a body under the ceiling, because a port that refused everything
+     * would satisfy the first assertion and be an outage.
+     */
+    @Test
+    void theConfiguredBodyCeilingReachesTheHessianPort() throws Exception {
+        ServerLauncher.Config.Tuning.Operations ops = new ServerLauncher.Config.Tuning.Operations(
+                "none", false, 0L, 0L, 50, false, false, List.of(), null, null,
+                new ServerLauncher.Config.Tuning.Operations.Tunables(0, 256, 20_000L, 30_000L, 3, false, 4096));
+        ServerLauncher.Config.Tuning tuning = new ServerLauncher.Config.Tuning(
+                null, 60_000L, null, "INFO", 0, "jdk", 30_000,
+                false, false, "none", List.of(), null, null, null, null, null, ops);
+        ServerLauncher.Config config = new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, tuning);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config)) {
+            URI rpc = URI.create("http://localhost:" + node.hessianPort() + HessianPaths.RPC_PATH);
+            HttpClient http = HttpClient.newHttpClient();
+
+            var oversized = http.send(HttpRequest.newBuilder(rpc)
+                            .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[8192])).build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(413, oversized.statusCode(),
+                    "the port ran on its own default rather than the configured 4 KiB ceiling — a knob that "
+                            + "looks set and is not, which is worse than an absent one");
+
+            var ordinary = http.send(HttpRequest.newBuilder(rpc)
+                            .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[512])).build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertNotEquals(413, ordinary.statusCode(),
+                    "a body under the ceiling was refused too, so this is a closed port and not a cap");
         }
     }
 

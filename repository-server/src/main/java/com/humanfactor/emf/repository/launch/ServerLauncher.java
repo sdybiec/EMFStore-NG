@@ -298,14 +298,26 @@ public final class ServerLauncher {
                  * @param campaignLeaseMillis  a node's claim on a campaign between checkpoints -- PROD-11
                  * @param campaignMaxAttempts  tries per campaign item, 1 try + N-1 retries -- PROD-11
                  * @param reencodeOnRead       rewrite an old-format version when a read finds one -- PROD-01
+                 * @param maxRequestBytes      largest body the binary RPC port decodes -- see EmbeddedServerPolicy
                  */
                 public record Tunables(int drainTimeoutSeconds, int maxEventStreams,
                                        long reauthorizationIntervalMillis, long campaignLeaseMillis,
-                                       int campaignMaxAttempts, boolean reencodeOnRead) {
+                                       int campaignMaxAttempts, boolean reencodeOnRead,
+                                       long maxRequestBytes) {
 
                     /** Every component's own default, so an embedder that names none is unaffected. */
                     public static Tunables defaults() {
-                        return new Tunables(0, 256, 20_000L, 30_000L, 3, false);
+                        return new Tunables(0, 256, 20_000L, 30_000L, 3, false,
+                                EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES);
+                    }
+
+                    /** The shape before the RPC body ceiling got a key; it takes the documented default. */
+                    public Tunables(int drainTimeoutSeconds, int maxEventStreams,
+                                    long reauthorizationIntervalMillis, long campaignLeaseMillis,
+                                    int campaignMaxAttempts, boolean reencodeOnRead) {
+                        this(drainTimeoutSeconds, maxEventStreams, reauthorizationIntervalMillis,
+                                campaignLeaseMillis, campaignMaxAttempts, reencodeOnRead,
+                                EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES);
                     }
                 }
 
@@ -643,7 +655,9 @@ public final class ServerLauncher {
                                     cfg.getDuration(VellumConfigKeys.CAMPAIGN_LEASE,
                                             java.time.Duration.ofSeconds(30)).toMillis(),
                                     cfg.getInt(VellumConfigKeys.CAMPAIGN_MAX_ATTEMPTS, 3),
-                                    cfg.getBoolean(VellumConfigKeys.STORE_REENCODE_ON_READ, false))));
+                                    cfg.getBoolean(VellumConfigKeys.STORE_REENCODE_ON_READ, false),
+                                    cfg.getBytes(VellumConfigKeys.REQUEST_MAX_BYTES,
+                                            EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES))));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -1506,7 +1520,8 @@ public final class ServerLauncher {
                     SessionScopedRepository.resolver(secured),
                     new EmbeddedServerPolicy(rateLimiter, loadShedder,
                             java.time.Duration.ofMillis(config.tuning().requestTimeoutMillis()),
-                            ops.tunables().drainTimeoutSeconds(), requestCounters),
+                            ops.tunables().drainTimeoutSeconds(), requestCounters,
+                            ops.tunables().maxRequestBytes()),
                     config.hessianPort(), hessianTlsContext);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain

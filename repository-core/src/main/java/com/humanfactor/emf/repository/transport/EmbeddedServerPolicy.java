@@ -34,14 +34,27 @@ import java.time.Duration;
  * @param loadShedder        caps requests in flight on this node; null = unbounded concurrency
  * @param requestTimeout     connection idle timeout; null = the host's own default rather than the configured one
  * @param drainTimeoutSeconds how long a stop waits for in-flight requests; 0 = sever at once
+ * @param maxRequestBytes     largest request body a binding will decode; see {@link #DEFAULT_MAX_REQUEST_BYTES}
  */
 public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShedder,
                                    Duration requestTimeout, int drainTimeoutSeconds,
-                                   RequestCounters counters) {
+                                   RequestCounters counters, long maxRequestBytes) {
 
-    /** No edge policy: unmetered, unbounded, host defaults. For an embedding that is not a trust or load boundary. */
+    /**
+     * The body ceiling a binding applies when none is configured: 256 MiB, matching the JSON port's blob cap.
+     *
+     * <p><b>The one control here that defaults to on.</b> Every other component is null-or-zero for "absent",
+     * because a rate limiter or a shedder an operator did not ask for should not appear. An absent ceiling is
+     * not the same kind of default: it is not the neutral choice, it is unbounded decoding, and a binding
+     * cannot recover from it later — an RPC skeleton materialises the whole argument graph before any guarded
+     * code runs. So the safe value is the one you get by saying nothing, and an operator raises or lowers it
+     * deliberately.
+     */
+    public static final long DEFAULT_MAX_REQUEST_BYTES = 256L * 1024 * 1024;
+
+    /** No edge policy: unmetered, unbounded, host defaults — but still the default body ceiling, see above. */
     public static EmbeddedServerPolicy none() {
-        return new EmbeddedServerPolicy(null, null, null, 0, null);
+        return new EmbeddedServerPolicy(null, null, null, 0, null, DEFAULT_MAX_REQUEST_BYTES);
     }
 
     /**
@@ -49,13 +62,19 @@ public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShed
      * a policy before they did should keep compiling — and get the documented defaults, not a silent change.
      */
     public EmbeddedServerPolicy(RateLimiter rateLimiter) {
-        this(rateLimiter, null, null, 0, null);
+        this(rateLimiter, null, null, 0, null, DEFAULT_MAX_REQUEST_BYTES);
     }
 
     /** The shape before the shared request counters travelled with the rest. */
     public EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShedder,
                                 Duration requestTimeout, int drainTimeoutSeconds) {
         this(rateLimiter, loadShedder, requestTimeout, drainTimeoutSeconds, null);
+    }
+
+    /** The shape before the body ceiling travelled with the rest. */
+    public EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShedder,
+                                Duration requestTimeout, int drainTimeoutSeconds, RequestCounters counters) {
+        this(rateLimiter, loadShedder, requestTimeout, drainTimeoutSeconds, counters, DEFAULT_MAX_REQUEST_BYTES);
     }
 
     /**

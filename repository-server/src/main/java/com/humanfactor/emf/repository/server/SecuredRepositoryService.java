@@ -723,6 +723,11 @@ public final class SecuredRepositoryService {
      */
     public void importHistory(SessionId sid, String projectId, byte[] bundle) {
         Session session = sessions.resolve(sid); // must be authenticated
+        // The same gate share carries, and this call needed it more: a share lands one root version, an import
+        // re-materialises an entire version graph. It was missing on every port — the JSON route table names
+        // share/commit/commit-stream and the guarded service named share/commit — which is the third time PROD-04's
+        // rule has turned out to be as complete as a list somebody wrote out by hand.
+        refuseWhileDraining();
         delegate.importHistory(projectId, bundle);
         authorization.grantOwner(projectId, session.username());
     }

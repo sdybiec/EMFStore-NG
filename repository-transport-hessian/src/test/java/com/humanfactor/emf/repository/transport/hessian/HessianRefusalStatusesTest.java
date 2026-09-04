@@ -203,8 +203,8 @@ class HessianRefusalStatusesTest {
         jetty.addConnector(connector);
         ServletContextHandler context = new ServletContextHandler("/");
         context.addServlet(new VellumHessianServlet(EndpointResolver.fixed(new SyncOnly()),
-                new EmbeddedServerPolicy(null, null, null, 0, counters), RepositoryEndpoint.class,
-                HessianDomainSerializerFactory.serializerFactory(), 1024), HessianPaths.RPC_PATH);
+                new EmbeddedServerPolicy(null, null, null, 0, counters, 1024), RepositoryEndpoint.class,
+                HessianDomainSerializerFactory.serializerFactory()), HessianPaths.RPC_PATH);
         jetty.setHandler(context);
         jetty.start();
         try {

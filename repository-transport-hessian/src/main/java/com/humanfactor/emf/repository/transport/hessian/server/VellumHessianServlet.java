@@ -44,19 +44,6 @@ public final class VellumHessianServlet extends HttpServlet {
     private final transient Class<?> api;
 
     /**
-     * The largest request body this port will decode, in bytes. 256 MiB, matching the JSON port's blob ceiling,
-     * because they are the same question asked of the same node.
-     *
-     * <p>A ceiling here and not in the endpoint, and that placement is the whole point. A skeleton deserialises
-     * the entire argument graph before it invokes anything, so a call taking a large {@code byte[]} —
-     * {@code importHistory}, {@code uploadMetamodel} — has already been materialised in heap by the time any
-     * guarded method could look at it. There is no later place to put this.
-     */
-    public static final long DEFAULT_MAX_REQUEST_BYTES = 256L * 1024 * 1024;
-
-    private final transient long maxRequestBytes;
-
-    /**
      * Serves whatever endpoint {@code endpoints} returns for the caller's {@code X-Session-Id} — the guarded
      * form: hand it {@code SessionScopedRepository.resolver(secured)} and every RPC call is authenticated and
      * authorized exactly as the JSON port's equivalent is.
@@ -72,17 +59,10 @@ public final class VellumHessianServlet extends HttpServlet {
 
     public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, Class<?> api,
                                 SerializerFactory serializers) {
-        this(endpoints, policy, api, serializers, DEFAULT_MAX_REQUEST_BYTES);
-    }
-
-    /** As above, with an explicit body ceiling — a test seam, and a knob for an embedding with other limits. */
-    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, Class<?> api,
-                                SerializerFactory serializers, long maxRequestBytes) {
         this.endpoints = endpoints;
         this.policy = policy;
         this.api = api;
         this.serializers = serializers;
-        this.maxRequestBytes = maxRequestBytes;
     }
 
     /** Serves one endpoint to every caller, unauthenticated and unmetered — see {@link EndpointResolver#fixed}. */
@@ -120,9 +100,9 @@ public final class VellumHessianServlet extends HttpServlet {
         // into a fault inside the 200 it has already begun, so that path refuses without being able to say 413.
         // Worth stating rather than hiding: the protection is the same, the diagnosis is worse.
         long declared = request.getContentLengthLong();
-        if (declared > maxRequestBytes) {
+        if (declared > policy.maxRequestBytes()) {
             policy.countError();
-            response.sendError(413, "request body exceeds the " + maxRequestBytes + "-byte limit");
+            response.sendError(413, "request body exceeds the " + policy.maxRequestBytes() + "-byte limit");
             return;
         }
         // Admission control, after the rate limit and before any work: the limiter refuses a caller who is asking
@@ -168,7 +148,7 @@ public final class VellumHessianServlet extends HttpServlet {
         try (CorrelationContext.Scope correlation =
                      CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
              TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER));
-             InputStream in = new CappedInputStream(request.getInputStream(), maxRequestBytes);
+             InputStream in = new CappedInputStream(request.getInputStream(), policy.maxRequestBytes());
              OutputStream out = response.getOutputStream()) {
             skeleton.invoke(in, out, serializers); // marshals the call onto the RepositoryEndpoint method
         } catch (IOException e) {

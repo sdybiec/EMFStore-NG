@@ -117,7 +117,7 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 
 ### Edge controls on this port
 
-The five controls the launcher configures per port all reach this one, carried together as an
+The six controls the launcher configures per port all reach this one, carried together as an
 `EmbeddedServerPolicy` through the `EmbeddedServerProvider` SPI:
 
 | Control | Key |
@@ -127,7 +127,7 @@ The five controls the launcher configures per port all reach this one, carried t
 | connection idle timeout | `vellum.request.timeout` |
 | drain window on shutdown | `vellum.drain.timeout` (PROD-04) |
 | request counters | one `RequestCounters` per node, so `/metrics` reports the node's request rate rather than the JSON ports' |
-| request body ceiling (413) | 256 MiB, matching the JSON port's blob cap. On the RPC route only, and it has to be there: a skeleton deserialises the whole argument graph before it invokes anything, so a call carrying a large `byte[]` (`importHistory`, `uploadMetamodel`) is in heap before any guarded method could object. A declared `Content-Length` is refused as `413`; a chunked body is stopped at the same ceiling by a cap on the request stream, which Hessian reports as a fault rather than a status |
+| request body ceiling (413) | `vellum.request.max-bytes` — 256 MiB by default, matching the JSON port's blob cap. On the RPC route only, and it has to be there: a skeleton deserialises the whole argument graph before it invokes anything, so a call carrying a large `byte[]` (`importHistory`, `uploadMetamodel`) is in heap before any guarded method could object. A declared `Content-Length` is refused as `413`; a chunked body is stopped at the same ceiling by a cap on the request stream, which Hessian reports as a fault rather than a status |
 | node drain gate | below the transport, in `SecuredRepositoryService`, so no port can lack it |
 
 `vellum_http_errors_total` counts a request that failed, on all three ports. Both the HTTP-level refusals this
