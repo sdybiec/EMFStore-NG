@@ -165,6 +165,60 @@ class HessianWideSurfaceTest {
      * The new routes are guarded like the first one. Worth its own case because each route is a separate mount
      * with its own skeleton, so "the port is guarded" is a claim about every mount and not about the port.
      */
+    /**
+     * A project's history exports and re-imports over the binary wire, ACL and all.
+     *
+     * <p>This surface was kept off the port on the ground that a bulk byte transfer belongs on a streaming route
+     * rather than in a buffered RPC return value. It was filed as a decision and was a debt: no streaming route
+     * exists on either port — the JSON one base64-wraps the bundle in a JSON body — and the service materialises
+     * it whole regardless, so nothing incremental was available to move to.
+     *
+     * <p>Hessian is in fact the better wire for it. A {@code byte[]} travels as native chunked binary here, where
+     * the JSON route base64-encodes it: about a third smaller, with no encode/decode at either end. The
+     * round trip is asserted on the <em>bytes</em> and then on the <em>project</em>, because a bundle that
+     * survives the wire and does not re-materialise would satisfy the first alone.
+     */
+    @Test
+    void aProjectsHistoryExportsAndReimportsOverHessian() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient vellum = client(node).useSession(login(node, "admin", "admin"));
+            VersionId v0 = vellum.projects().share("lib", library(), LOG, null, null).id();
+            Version v1 = vellum.sync().commit("lib", Branch.DEFAULT, v0, changes("title", "Dune"), LOG, "admin");
+
+            byte[] bundle = vellum.projects().exportHistory("lib");
+            assertNotNull(bundle);
+            assertTrue(bundle.length > 0, "an exported history must carry the version graph, not nothing");
+
+            vellum.projects().importHistory("lib-copy", bundle);
+
+            assertEquals(v1.id(), vellum.sync().headOf("lib-copy", Branch.DEFAULT),
+                    "the re-materialised project must stand at the same head as the one it was exported from");
+            assertEquals("Dune", vellum.checkout("lib-copy").project()
+                    .element(ModelElementId.fromString("b0")).attributes().get("title"),
+                    "...and carry the committed edit, so the bundle re-materialised rather than merely arriving");
+        }
+    }
+
+    /**
+     * A caller with no grant cannot export a project's history — the guard is the same one, reached the same way.
+     *
+     * <p>Worth its own case because {@code exportHistory} is ADMINISTER-gated where most of this surface is not:
+     * it extracts the entire version graph, which is every edit anyone ever made. A READ grant must not be enough.
+     */
+    @Test
+    void exportingAHistoryNeedsMoreThanAReadGrant() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient owner = client(node).useSession(login(node, "admin", "admin"));
+            owner.projects().share("lib", library(), LOG, null, null);
+            owner.projects().grantRole("lib", "mallory", Role.READER);
+
+            VellumHessianClient mallory = client(node).useSession(login(node, "mallory", "pw"));
+            assertNotNull(mallory.sync().headOf("lib", Branch.DEFAULT), "a reader can read");
+            assertThrows(AccessDeniedException.class, () -> mallory.projects().exportHistory("lib"),
+                    "a reader must not be able to extract the whole version graph");
+        }
+    }
+
     @Test
     void theWiderRoutesRefuseAnUnauthenticatedCaller() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {

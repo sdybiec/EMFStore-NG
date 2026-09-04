@@ -44,6 +44,19 @@ public final class VellumHessianServlet extends HttpServlet {
     private final transient Class<?> api;
 
     /**
+     * The largest request body this port will decode, in bytes. 256 MiB, matching the JSON port's blob ceiling,
+     * because they are the same question asked of the same node.
+     *
+     * <p>A ceiling here and not in the endpoint, and that placement is the whole point. A skeleton deserialises
+     * the entire argument graph before it invokes anything, so a call taking a large {@code byte[]} —
+     * {@code importHistory}, {@code uploadMetamodel} — has already been materialised in heap by the time any
+     * guarded method could look at it. There is no later place to put this.
+     */
+    public static final long DEFAULT_MAX_REQUEST_BYTES = 256L * 1024 * 1024;
+
+    private final transient long maxRequestBytes;
+
+    /**
      * Serves whatever endpoint {@code endpoints} returns for the caller's {@code X-Session-Id} — the guarded
      * form: hand it {@code SessionScopedRepository.resolver(secured)} and every RPC call is authenticated and
      * authorized exactly as the JSON port's equivalent is.
@@ -59,10 +72,17 @@ public final class VellumHessianServlet extends HttpServlet {
 
     public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, Class<?> api,
                                 SerializerFactory serializers) {
+        this(endpoints, policy, api, serializers, DEFAULT_MAX_REQUEST_BYTES);
+    }
+
+    /** As above, with an explicit body ceiling — a test seam, and a knob for an embedding with other limits. */
+    public VellumHessianServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, Class<?> api,
+                                SerializerFactory serializers, long maxRequestBytes) {
         this.endpoints = endpoints;
         this.policy = policy;
         this.api = api;
         this.serializers = serializers;
+        this.maxRequestBytes = maxRequestBytes;
     }
 
     /** Serves one endpoint to every caller, unauthenticated and unmetered — see {@link EndpointResolver#fixed}. */
@@ -88,6 +108,21 @@ public final class VellumHessianServlet extends HttpServlet {
             policy.countRateLimited();
             response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));
             response.sendError(429, "rate limit exceeded");
+            return;
+        }
+        // The body ceiling, declared before any of it is read. A skeleton deserialises the whole argument graph
+        // before it invokes anything, so a call carrying a large byte[] — importHistory, uploadMetamodel — is
+        // already in heap by the time a guarded method could object; there is no later place for this check.
+        //
+        // Two halves, because a client may not declare a length. A declared one is refused here as a clean 413,
+        // the status the JSON port gives an over-sized blob. A chunked body is caught by the cap on the request
+        // stream in dispatch(), which stops the read at the same ceiling — but Hessian converts a failed read
+        // into a fault inside the 200 it has already begun, so that path refuses without being able to say 413.
+        // Worth stating rather than hiding: the protection is the same, the diagnosis is worse.
+        long declared = request.getContentLengthLong();
+        if (declared > maxRequestBytes) {
+            policy.countError();
+            response.sendError(413, "request body exceeds the " + maxRequestBytes + "-byte limit");
             return;
         }
         // Admission control, after the rate limit and before any work: the limiter refuses a caller who is asking
@@ -133,12 +168,62 @@ public final class VellumHessianServlet extends HttpServlet {
         try (CorrelationContext.Scope correlation =
                      CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
              TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER));
-             InputStream in = request.getInputStream(); OutputStream out = response.getOutputStream()) {
+             InputStream in = new CappedInputStream(request.getInputStream(), maxRequestBytes);
+             OutputStream out = response.getOutputStream()) {
             skeleton.invoke(in, out, serializers); // marshals the call onto the RepositoryEndpoint method
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
             throw new IOException("Hessian servlet dispatch failed", e);
+        }
+    }
+
+    /**
+     * Fails the read past {@code cap} bytes rather than buffering the excess.
+     *
+     * <p>Modelled on {@code RepositoryHttpServer}'s blob-upload cap, and placed at the same point in the flow:
+     * around the stream, so the refusal happens <em>while</em> the body is being consumed. Anything later is too
+     * late, because the skeleton has by then materialised the whole argument graph — which is the reason this
+     * exists rather than a check inside the endpoint.
+     */
+    private static final class CappedInputStream extends InputStream {
+        private final InputStream in;
+        private final long cap;
+        private long read;
+
+        CappedInputStream(InputStream in, long cap) {
+            this.in = in;
+            this.cap = cap;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = in.read();
+            if (b >= 0) {
+                count(1);
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int n = in.read(buffer, offset, length);
+            if (n > 0) {
+                count(n);
+            }
+            return n;
+        }
+
+        private void count(int n) throws IOException {
+            read += n;
+            if (read > cap) {
+                throw new IOException("request body exceeds the " + cap + "-byte limit");
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
         }
     }
 

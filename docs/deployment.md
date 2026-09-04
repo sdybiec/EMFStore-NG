@@ -127,6 +127,7 @@ The five controls the launcher configures per port all reach this one, carried t
 | connection idle timeout | `vellum.request.timeout` |
 | drain window on shutdown | `vellum.drain.timeout` (PROD-04) |
 | request counters | one `RequestCounters` per node, so `/metrics` reports the node's request rate rather than the JSON ports' |
+| request body ceiling (413) | 256 MiB, matching the JSON port's blob cap. On the RPC route only, and it has to be there: a skeleton deserialises the whole argument graph before it invokes anything, so a call carrying a large `byte[]` (`importHistory`, `uploadMetamodel`) is in heap before any guarded method could object. A declared `Content-Length` is refused as `413`; a chunked body is stopped at the same ceiling by a cap on the request stream, which Hessian reports as a fault rather than a status |
 | node drain gate | below the transport, in `SecuredRepositoryService`, so no port can lack it |
 
 `vellum_http_errors_total` counts a request that failed, on all three ports. Both the HTTP-level refusals this
@@ -152,7 +153,7 @@ The port serves four routes, because an RPC skeleton dispatches exactly one inte
 | Route | Surface | Calls |
 |---|---|---|
 | `/rpc` | `RepositoryEndpoint` | commit, headOf, getChanges, acquireLock, releaseLock |
-| `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, tags, tag, removeTag, listGrants, grantRole, revokeRole |
+| `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, exportHistory, importHistory, tags, tag, removeTag, listGrants, grantRole, revokeRole |
 | `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, uploadMetamodel, downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
 | `/checkout` | streaming (NDJSON) | checkout, checkoutVersion |
 
@@ -166,20 +167,17 @@ of the port's twenty-eight calls. `commit` has two forms — with and without a 
 
 **Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
 the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
-way to guess passwords is not a feature. Blobs have a streaming route to belong to and a ceiling to be held to —
-the JSON port reads an upload through a capped stream, never buffering it — where an RPC return value has
-neither. Version events (SSE) and presence (WebSocket) cannot be RPC at all, because they push, and
+way to guess passwords is not a feature. Blobs are the one bulk transfer that is genuinely incremental end to
+end — the store is `put(InputStream)`/`open()` and the JSON route never materialises an attachment at either
+end — so moving them to RPC would *destroy* an incremental path rather than merely fail to add one. (Contrast
+`exportHistory`, which this port does serve: the service builds that bundle whole regardless, so there was no
+incremental path to lose. The test is whether one exists, not how big the bytes are.) Version events (SSE) and
+presence (WebSocket) cannot be RPC at all, because they push, and
 `stream-tickets` mints the credential those streams authenticate with, so it would authenticate nothing.
 `healthz`, `readyz` and `metrics` are infrastructure endpoints for probes and scrapers rather than client
 capabilities.
 
-**Still JSON-only, and not deliberately: `exportHistory`/`importHistory`, `logout` and `commit-stream`.** The
-history pair was filed here as deliberate, deferring to the blob reason above — that such a transfer belongs on a
-streaming route. There is no such route: the JSON port base64-wraps a history bundle in a JSON body and buffers
-it whole, and says so in its own comment. What settles it is that this port already serves three buffered
-`byte[]` calls — `downloadMetamodel`, `catalogMetamodel`, `putCatalogMetamodel` — and the JSON route behind the
-first of them describes itself as modelled on `exportHistory`. A reason that excludes a shape the port already
-serves is a debt wearing a decision's clothes. A `VellumHessianClient` can present a
+**Still JSON-only, and not deliberately: `logout` and `commit-stream`.** A `VellumHessianClient` can present a
 session and cannot end one, so a caller must keep a JSON client alive purely to tear down. And the deployed
 dialect marshals one buffered object graph per call, so a large commit is buffered whole on both sides with no
 streaming counterpart — *not* a property of Hessian, which was the reason first written here and is wrong:

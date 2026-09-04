@@ -77,6 +77,35 @@ public interface ProjectManagementEndpoint {
     Version commitMerge(String projectId, String branch, VersionId expectedBase, VersionId mergedFrom,
                         ChangePackage changePackage, LogMessage log);
 
+    /**
+     * The project's full history as one opaque bundle (spec §13.4) — ADMINISTER-gated, since it extracts the
+     * whole version graph.
+     *
+     * <p><b>A buffered {@code byte[]}, deliberately.</b> This surface was kept off the binary port for a while
+     * on the ground that a bulk byte transfer belongs on a streaming route rather than in an RPC return value.
+     * Two things were wrong with that. There is no streaming route it belongs on — the JSON port base64-wraps
+     * the same bundle in a JSON body — and the underlying service materialises the bundle whole before a byte
+     * moves, so a streaming transport could not have fed one incrementally without rewriting the version log,
+     * the codec and the integrity chain beneath it.
+     *
+     * <p>What settles it is that this is the <em>better</em> of the two wires for the job: Hessian carries a
+     * {@code byte[]} as a native chunked binary, where the JSON route base64-encodes it — about a third smaller,
+     * with no encode/decode at either end.
+     */
+    byte[] exportHistory(String projectId);
+
+    /**
+     * Re-materialises a history bundle as a new project, with the caller as its owner (the {@code share}
+     * precedent: there is no prior ACL to authorise against).
+     *
+     * <p>The inbound direction is the one that needs a ceiling, and it cannot have one here. An RPC skeleton
+     * deserialises the whole argument graph <em>before</em> it invokes anything, so by the time this method
+     * exists the bundle is already in server heap; a cap would have to live inside the deserialiser. The
+     * transport applies one instead, on the request stream, before any of this is reached — see
+     * {@code VellumHessianServlet}. This javadoc records why that ceiling is at the transport and not here.
+     */
+    void importHistory(String projectId, byte[] bundle);
+
     /** The project's tags, by name. */
     Map<String, VersionId> tags(String projectId);
 

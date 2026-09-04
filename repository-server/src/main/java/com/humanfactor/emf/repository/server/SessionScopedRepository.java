@@ -146,6 +146,16 @@ public final class SessionScopedRepository
     }
 
     @Override
+    public byte[] exportHistory(String projectId) {
+        return secured.exportHistory(session, projectId);
+    }
+
+    @Override
+    public void importHistory(String projectId, byte[] bundle) {
+        secured.importHistory(session, projectId, bundle);
+    }
+
+    @Override
     public Map<String, VersionId> tags(String projectId) {
         return secured.tags(session, projectId);
     }

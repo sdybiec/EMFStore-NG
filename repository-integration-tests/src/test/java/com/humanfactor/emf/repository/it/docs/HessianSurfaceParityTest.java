@@ -86,8 +86,10 @@ class HessianSurfaceParityTest {
             Map.entry("commit", "commit"),
             Map.entry("contentType", "contentTypeOf"),
             Map.entry("delete", "deleteProject"),
+            Map.entry("exportHistory", "exportHistory"),
             Map.entry("head", "headOf"),
             Map.entry("history", "history"),
+            Map.entry("importHistory", "importHistory"),
             Map.entry("lock", "acquireLock"),
             Map.entry("metamodel", "metamodelOf"),
             Map.entry("metamodelContent", "downloadMetamodel"),
@@ -102,12 +104,14 @@ class HessianSurfaceParityTest {
             Map.entry("login", "the one call that must work without a session, so it carries the throttle, the "
                     + "lockout and the password-hashing cost this binding does not implement — a second "
                     + "unthrottled way to guess passwords is not a feature"),
-            Map.entry("blobs", "an attachment has a streaming route to belong to and a ceiling to be held "
-                    + "to — the JSON port reads the upload through a CappedInputStream at "
-                    + "RepositoryHttpServer.maxBlobBytes (256 MiB by default), never buffering it — and an RPC "
-                    + "return value has neither. "
-                    + "This is about the route that exists, not about the bytes: see exportHistory in "
-                    + "KNOWN_GAPS, which is the same bytes with no such route"),
+            Map.entry("blobs", "the one bulk transfer that is genuinely incremental end to end, and moving it "
+                    + "to RPC would destroy that rather than merely fail to improve it. The store is "
+                    + "put(InputStream)/open() and the JSON route reads an upload through a CappedInputStream "
+                    + "and writes a download with transferTo, so an attachment is never materialised at either "
+                    + "end; an RPC byte[] would hold all of it — up to RepositoryHttpServer.maxBlobBytes, 256 MiB "
+                    + "by default — in heap on both sides. Contrast exportHistory, which IS served here: the "
+                    + "service builds that bundle whole before a byte moves, so there was no incremental path to "
+                    + "lose. The test is not the size of the bytes, it is whether an incremental path exists"),
             Map.entry("events", "the version-event SSE stream pushes; RPC cannot, because the server has no call "
                     + "to make"),
             Map.entry("stream-tickets", "mints the credential the browser tiers authenticate their SSE and "
@@ -126,15 +130,6 @@ class HessianSurfaceParityTest {
      * rationalisation of the situation rather than a decision anyone took.
      */
     private static final Map<String, String> KNOWN_GAPS = Map.of(
-            "exportHistory", "filed as a decision that deferred to blobs' reason — that such a transfer belongs "
-                    + "on a streaming route rather than in a buffered RPC value. There is no such route "
-                    + "it belongs on: the JSON port base64-wraps the bundle in a JSON body and buffers it whole, "
-                    + "and says so in its own comment. What settles it is that this port already serves three "
-                    + "buffered byte transfers — downloadMetamodel, catalogMetamodel, putCatalogMetamodel — one "
-                    + "of which (metamodelContent) the JSON route comments as being modelled on exportHistory. "
-                    + "The reason excluded a shape the port serves, which makes it a debt",
-            "importHistory", "the write half of exportHistory, excluded by the same deferral and at the same "
-                    + "distance from being true",
             "logout", "a VellumHessianClient can present a session and cannot end one, so a caller must keep a "
                     + "JSON client alive purely to tear down — the asymmetry the session-refresh work found in "
                     + "the other direction, still open in this one",

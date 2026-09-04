@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.io.IOException;
 import java.net.URI;
@@ -14,6 +15,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
+import com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet;
+import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.ChangePackage;
@@ -174,6 +180,65 @@ class HessianRefusalStatusesTest {
         assertEquals(1, counters.errors() - errors, "...and from the error total");
     }
 
+    /**
+     * A request body past the port's ceiling is refused with {@code 413}, before it is decoded.
+     *
+     * <p>The ceiling exists because of where an RPC skeleton does its work: it deserialises the <b>entire</b>
+     * argument graph before it invokes anything, so a call taking a large {@code byte[]} — {@code importHistory},
+     * {@code uploadMetamodel} — is already materialised in server heap by the time any guarded method could look
+     * at it. A check inside the endpoint would be a check after the damage. The cap therefore lives on the
+     * request stream, where it refuses <em>while</em> the body is being read, which is exactly how the JSON port
+     * caps a blob upload.
+     *
+     * <p>Driven as a raw oversized POST rather than through a client, because what is being tested is the
+     * transport refusing to decode — the bytes need not be a valid Hessian call, and it is better that they are
+     * not: a body that is refused before parsing is the claim.
+     */
+    @Test
+    void aRequestBodyOverTheCeilingIsRefusedBeforeItIsDecoded() throws Exception {
+        RequestCounters counters = new RequestCounters();
+        Server jetty = new Server();
+        ServerConnector connector = new ServerConnector(jetty);
+        connector.setPort(0);
+        jetty.addConnector(connector);
+        ServletContextHandler context = new ServletContextHandler("/");
+        context.addServlet(new VellumHessianServlet(EndpointResolver.fixed(new SyncOnly()),
+                new EmbeddedServerPolicy(null, null, null, 0, counters), RepositoryEndpoint.class,
+                HessianDomainSerializerFactory.serializerFactory(), 1024), HessianPaths.RPC_PATH);
+        jetty.setHandler(context);
+        jetty.start();
+        try {
+            URI rpc = URI.create("http://localhost:" + connector.getLocalPort() + HessianPaths.RPC_PATH);
+            HttpResponse<String> refused = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(rpc)
+                            .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[8192]))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+            assertEquals(413, refused.statusCode(),
+                    "a body eight times the ceiling must be refused as too large, not decoded");
+            assertEquals(1, counters.errors(), "the refusal is a request that failed and must be counted");
+        } finally {
+            jetty.stop();
+        }
+    }
+
+    /**
+     * ...and an ordinary body is not refused, which is what makes the case above about the ceiling.
+     *
+     * <p>The control §2.2 asks for. A cap that refused every request would satisfy the {@code 413} assertion
+     * perfectly and be an outage. This posts the same shape of request against the port's default ceiling and
+     * asserts only that the answer is <em>not</em> {@code 413} — what the skeleton then makes of the bytes is
+     * another test's business.
+     */
+    @Test
+    void anOrdinaryBodyIsNotRefusedByTheCeiling() throws Exception {
+        HttpResponse<String> served = post(HessianPaths.RPC_PATH, new byte[8192]);
+
+        assertNotEquals(413, served.statusCode(),
+                "the default 256 MiB ceiling refused an 8 KiB body, so the cap is not a cap but a closed port");
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
@@ -181,8 +246,12 @@ class HessianRefusalStatusesTest {
     }
 
     private HttpResponse<String> post(String path) throws IOException, InterruptedException {
+        return post(path, new byte[0]);
+    }
+
+    private HttpResponse<String> post(String path, byte[] body) throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder(base.resolve(path))
-                .POST(HttpRequest.BodyPublishers.ofString("")));
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)));
     }
 
     private static HttpResponse<String> send(HttpRequest.Builder request)
