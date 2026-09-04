@@ -6021,3 +6021,102 @@ file, which a filename-keyed scan cannot see, and one made a floor die with `Is 
 reporting the empty root set that was the finding. A third correction was to prose I had already shipped — the
 route table had stopped naming **seven** of the port's twenty-eight calls, not six, because I counted the rows
 that named none of theirs and missed the one that named neither of its two.
+
+## Re-examining finished work, and finding I had written the warning and then done the thing
+
+Two more passes, from different starting points, with one theme joining them: **both found defects in work
+already declared complete** — once in a note that had measured its subject carefully and stopped one layer
+short, and once in a pass of my own that had closed the two controls it was asked about and not asked whether
+they were a category.
+
+### The fidelity note measured the grammar and not the instances
+
+Asked where EMF's expressiveness exceeds Vellum's, the honest first move was to find that most of the answer was
+already written. [rubric-emf-fidelity.md](rubric-emf-fidelity.md) had measured it against two production
+`.ecore` files — 525 structural features, 522 converted with no loss — which is a far better answer than a fresh
+analysis would have produced. Its guards still exist and still run; I checked rather than trusted.
+
+What it does not cover is the **instance** layer, and that is where the sharper limit was. A Vellum element
+carries its type as a bare `EClass` name. `EmfTypes.resolve` rebuilt from that name by taking the **first match**
+across the preferred package, the packages reachable from it, and the registry. With two metamodels each
+declaring `Book` — not exotic, since the resolver exists *precisely* so a model can reference a type from another
+metamodel, and the very metamodels the note measures inherit from a third external package — an element written
+as `ledger::Book` came back as `catalog::Book`, carrying that class's feature set, with nothing raised anywhere.
+
+**Everything else on that note's list loses a fact. This one invents one.** A checkout that returns the wrong
+model is worse than one that fails, because it looks like it worked and the loss is found later by someone who
+was not there.
+
+The fix was chosen by measurement rather than taste. Namespacing `type()` is the complete answer and it is a
+wire-format, operation-stream, merge and byte-parity change against **81 production call sites** that compare a
+type to a bare string — the same shape of cost the note itself cites for `unsettable`, and for the same reason:
+the fix lives below the grammar. So the resolver now **refuses** an ambiguous name, keyed on `nsURI` so one
+metamodel loaded twice is one candidate. The whole EMF suite passed unchanged on the first run with the refusal
+in, which is the evidence that nothing was relying on first-match. The representational half stays open and is
+recorded beside `unsettable`.
+
+A test of mine was weaker than its own javadoc, and the falsification caught it: the case claiming "one metamodel
+reached twice is not an ambiguity" registered a single *instance* twice, which dedupes under an identity key as
+readily as under `nsURI`. Swapping the key for an identity hash left it green. It now builds two `EPackage`
+objects sharing one namespace, which is how the situation actually arises.
+
+### The category I had closed two controls of
+
+Asked what Hessian gaps remained, I compared the ports knob by knob rather than reasoning from what I remembered
+closing. Three documented, runtime-tunable keys were configured on two of the node's three ports:
+`vellum.request.timeout`, `vellum.drain.timeout` and `vellum.admission.max-concurrent`. The port ran on Jetty's
+own defaults for the first two and had no concurrency ceiling at all.
+
+The uncomfortable part is the provenance. An earlier pass in this same sequence closed the drain *gate* and the
+rate limit on this port and reported it done. It closed the two controls it was handed. **It never asked whether
+those two were instances of a category**, and the category — an edge control the launcher configures per port —
+had three more members sitting in the same file.
+
+The category was not even hidden. The launcher's own comment, four lines from where the drain is set on the JSON
+server, warns that setting it *"only on the JDK server would be a configured-looking knob on a path no default
+deployment takes."* The identical hazard, reasoned about carefully along the **provider** axis, by someone who
+then did not apply it along the **port** axis. A hazard you can articulate is not thereby a hazard you have
+swept.
+
+All five controls now travel together as one `EmbeddedServerPolicy`, so a binding receives all of them or none
+rather than whichever the person wiring it remembered. That is the actual repair: not three more wires, but
+making the next one impossible to forget individually.
+
+Worth recording about the tests, because it was a real choice. The two load controls are checked against the
+server rather than a launched node, because both need a request *still in flight* while something else happens
+and a launched node will not hand you a blocking endpoint. Latches make that exact. Racing two real calls and
+hoping they overlap would have been a flake wearing a test's clothes — and the full replay confirmed the
+latches carry it, since a timing-driven red would have come back `WRONG-REASON` rather than naming its defect.
+
+### And the thing I had just finished warning about
+
+One pass before this, [the previous entry](#three-more-found-by-asking-what-was-left-and-what-writing-things-down-turned-up)
+recorded that a declared-exclusion list cannot tell a decision from a rationalisation, and that this is why the
+list is split into decisions and debts. I then filed `commit-stream` under **decisions**, with the reason
+*"Hessian marshals one buffered object graph per call, so the thing this route exists to avoid is unavoidable
+here."*
+
+That is false, and the counterexample is in the same module: `HybridRepositoryServer` and `HessianFrames`
+implement exactly that route's bounded framed streaming. They are unadopted — which makes `commit-stream` a
+**debt**, and my entry a rationalisation of the situation dressed as a decision about it. It reads like a
+decision. The build was as green with it as without it. That is precisely the failure the split exists to make
+cheap to avoid, committed by the person who had written that sentence down a day earlier.
+
+It is now in `KNOWN_GAPS`, and the same claim in `deployment.md` is corrected.
+
+### The rule
+
+**Documenting a failure mode does not confer immunity to it**, and the interval between writing the warning and
+committing the thing can be one pass. The mitigation is not more care at the moment of writing — I was careful,
+and the sentence still went in. It is that the two lists exist at all: admitting a debt has to be *cheaper* than
+inventing a justification, or the justification wins on any day when the author is tired and the build is green.
+
+The second rule is about finished work. **"Closed" is a claim about the thing you were pointed at, not about the
+class it belongs to**, and the difference is invisible from inside the pass that closes it — every one of these
+passes ended green, with its own falsifications reproducing. What found the leftovers was re-asking the question
+later, against the tree, without consulting my own memory of what I had done. Both of these passes began by
+measuring something I already believed I knew.
+
+The manifest went from 101 rows to 107, and one older row was re-anchored after this work changed the line it
+pointed at — caught by `FalsificationManifestTest` on the build that broke it, which is the cheap guard doing
+the job the expensive replay cannot afford to do on every commit.
