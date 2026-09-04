@@ -8,7 +8,9 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -25,26 +27,42 @@ final class EmfTypes {
     private EmfTypes() {
     }
 
-    /** The {@link EClass} named {@code name}, preferring {@code preferred}, else a reachable/registered package. */
+    /**
+     * The {@link EClass} named {@code name} across the preferred package, the packages reachable from it, and the
+     * resource set's registry; {@code null} when no package declares it.
+     *
+     * @throws IllegalArgumentException when more than one package declares that name — see the class comment.
+     *     Preferring one of them would be picking an answer the neutral model does not contain.
+     */
     static EClass resolve(ResourceSet resourceSet, EPackage preferred, String name) {
-        EClass found = classIn(preferred, name);
-        if (found != null) {
-            return found;
-        }
+        Map<String, EClass> candidates = new LinkedHashMap<>();
+        consider(preferred, name, candidates);
         for (EPackage pkg : reachable(preferred)) {
-            found = classIn(pkg, name);
-            if (found != null) {
-                return found;
-            }
+            consider(pkg, name, candidates);
         }
         if (resourceSet != null) {
             for (Object pkg : resourceSet.getPackageRegistry().values()) {
-                if (pkg instanceof EPackage ePackage && (found = classIn(ePackage, name)) != null) {
-                    return found;
+                if (pkg instanceof EPackage ePackage) {
+                    consider(ePackage, name, candidates);
                 }
             }
         }
-        return null;
+        if (candidates.size() > 1) {
+            throw new IllegalArgumentException("the type name '" + name + "' is declared by "
+                    + candidates.size() + " metamodels reachable here — " + candidates.keySet()
+                    + " — and a Vellum element carries only the simple name, so which one was meant cannot be "
+                    + "recovered. Rebuilding would silently produce an element of the wrong class. Map these "
+                    + "models under one metamodel, or rename the collision away.");
+        }
+        return candidates.isEmpty() ? null : candidates.values().iterator().next();
+    }
+
+    /** Records {@code pkg}'s class of that name, keyed by nsURI so one metamodel reached twice counts once. */
+    private static void consider(EPackage pkg, String name, Map<String, EClass> candidates) {
+        EClass found = classIn(pkg, name);
+        if (found != null) {
+            candidates.putIfAbsent(pkg.getNsURI(), found);
+        }
     }
 
     /** Every package reachable from {@code root} by following reference target types, transitively. */

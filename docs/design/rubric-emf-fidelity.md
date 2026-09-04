@@ -207,3 +207,39 @@ local type.
 The `unique` finding stands exactly as written, and is now guarded by
 `EcoreToRubricTest.everyManyValuedAttributeCarriesItsUniquenessExplicitly` against the real metamodel, with a
 hand-built fixture proving the converter does not simply write `true` unconditionally.
+
+## The other layer: what a `ModelElement` cannot hold
+
+Everything above is about the grammar — what Rubric can *state* about a metamodel. The instance model has its own
+limits, and one of them was producing a wrong answer rather than a lossy one.
+
+**A Vellum element carries its type as a bare `EClass` name.** `EmfModelMapper.toModelElement` stores
+`eo.eClass().getName()`, and nothing in the neutral model records a namespace per element. `EmfTypes.resolve`
+rebuilt from that name by taking the **first match** across the preferred package, the packages reachable from
+it, and the resource set's registry. With two metamodels each declaring `Book` — not exotic, since the resolver
+exists precisely so a model can reference a type from another metamodel, and the two production `.ecore` files
+measured above inherit from a third external package — an element written as `ledger::Book` was rebuilt as
+`catalog::Book`, taking that class's feature set with it. Nothing was raised at any layer.
+
+That is a different severity from the rest of this note. Everything else here *loses* a fact; this *invents* one,
+and a checkout that returns the wrong model is worse than one that fails, because it looks like it worked.
+
+**An ambiguous name is now refused**, naming both metamodels, keyed on `nsURI` so one metamodel loaded twice is
+one candidate rather than a collision. The whole EMF suite passed unchanged, so nothing in the existing corpus
+was relying on the first-match behaviour.
+
+**What that does not do is let the model say which class was meant**, and the reason is the same shape as
+`unsettable`'s: the fix lives below the grammar. Namespacing `type()` changes the wire format, the operation
+stream, the merge and the transpiled engine's byte parity, and 81 production call sites compare a type to a bare
+string today. Refusing closes the half that can be closed without moving the wire — the half where the system is
+confidently wrong. The representational half stays open, recorded here beside `unsettable` and revisitable for
+the same reason: when a second metamodel needs it.
+
+Three further instance-layer limits, none of them producing a wrong answer, all worth knowing:
+
+- **Null and unset are one state** (`EmfModelElement` maps a null value to `eUnset` and returns null for an unset
+  feature). This is what makes `unsettable` expensive above — one gap surfacing at two layers.
+- **Datatype values are untyped on the wire.** A custom `EDataType` travels as its `EFactory` string, so it
+  round-trips exactly when the metamodel is present and its factory is symmetric; a consumer holding a `Project`
+  without the metamodel cannot tell an `EDate` from a string that looks like one.
+- **Dangling map and feature-map entries are dropped silently** rather than represented as absent-with-a-reason.

@@ -12,6 +12,24 @@ final class EcoreFixtures {
     private EcoreFixtures() {
     }
 
+    /** A one-class package: {@code className} with a single String attribute, in its own namespace. */
+    static EPackage packageNamed(String name, String nsUri, String className, String attributeName) {
+        EcoreFactory f = EcoreFactory.eINSTANCE;
+        EPackage pkg = f.createEPackage();
+        pkg.setName(name);
+        pkg.setNsURI(nsUri);
+        pkg.setNsPrefix(name);
+
+        EClass type = f.createEClass();
+        type.setName(className);
+        EAttribute attribute = f.createEAttribute();
+        attribute.setName(attributeName);
+        attribute.setEType(EcorePackage.eINSTANCE.getEString());
+        type.getEStructuralFeatures().add(attribute);
+        pkg.getEClassifiers().add(type);
+        return pkg;
+    }
+
     /**
      * A package with both a defaulted many-valued attribute (EMF's {@code isUnique()} is {@code true}, so a set) and
      * an explicitly non-unique one (a bag). The production metamodels contain only the first kind, so without this
