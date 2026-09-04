@@ -72,7 +72,9 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 ```
 
 - It runs on **embedded Jetty** regardless of `vellum.http.provider` (so it pulls in the same Jetty `provided`
-  dependencies), and speaks **HTTP/2** like the JSON ports. It fronts the *same guarded* repository the JSON
+  dependencies), and speaks **HTTP/2** like the JSON ports. Unlike them it has **no `com.sun.net.httpserver`
+  fallback**: setting `vellum.hessian.port` on a deployment that ships no Jetty jars is refused at boot, naming
+  the requirement and the remedy, rather than failing later inside Jetty with a `NoClassDefFoundError`. It fronts the *same guarded* repository the JSON
   ports serve, plus its streaming-checkout route.
 - It carries its **own TLS keystore** (`vellum.hessian.tls.keystore` / `vellum.hessian.tls.password`),
   independent of the repository and admin keystores — typically an internal-CA certificate. Its certificate
