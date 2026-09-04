@@ -104,7 +104,8 @@ class HessianSurfaceParityTest {
                     + "unthrottled way to guess passwords is not a feature"),
             Map.entry("blobs", "an attachment has a streaming route to belong to and a ceiling to be held "
                     + "to — the JSON port reads the upload through a CappedInputStream at "
-                    + "vellum.blob.max-bytes, never buffering it — and an RPC return value has neither. "
+                    + "RepositoryHttpServer.maxBlobBytes (256 MiB by default), never buffering it — and an RPC "
+                    + "return value has neither. "
                     + "This is about the route that exists, not about the bytes: see exportHistory in "
                     + "KNOWN_GAPS, which is the same bytes with no such route"),
             Map.entry("events", "the version-event SSE stream pushes; RPC cannot, because the server has no call "
