@@ -93,6 +93,15 @@ public final class JettyHessianServer {
         this.server = new Server();
         this.connector = JettyConnectors.http2Connector(
                 server, port, tls == null ? null : JettyConnectors.reloadableSslFactory(tls));
+        // The two connection-level edge controls, from the same policy that carries the request-level ones.
+        // Without these the port ran on Jetty's own defaults while vellum.request.timeout and vellum.drain.timeout
+        // configured the other two ports — a knob that looks set and is not, which is worse than an absent one.
+        if (policy.requestTimeout() != null) {
+            connector.setIdleTimeout(policy.requestTimeout().toMillis());
+        }
+        // A stop with no timeout severs whatever is in flight. This port is stopped FIRST on shutdown, so it is
+        // the one most likely to be mid-commit when the drain begins.
+        server.setStopTimeout(Math.max(0L, policy.drainTimeoutSeconds() * 1000L));
         server.addConnector(connector);
 
         ServletContextHandler context = new ServletContextHandler("/");

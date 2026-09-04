@@ -140,6 +140,44 @@ class HessianPortEdgeControlsTest {
      * A node with an ephemeral Hessian port; {@code rateLimitMax} null ⇒ unmetered. The window is a full minute
      * so the budget cannot refill mid-test and turn a real refusal into a flake.
      */
+    /**
+     * The configured request timeout reaches this port's connector.
+     *
+     * <p>The launcher's half of the load-control wiring, and the one control of the three that can be observed
+     * from outside a launched node: open a socket, send nothing, and watch who closes it. Without the wire the
+     * port keeps the connection on Jetty's own default — <b>a knob that looks set and is not</b>, which is worse
+     * than an absent one, and which diverges in both directions: an operator raising the timeout for a slow
+     * network still gets the default here, and one lowering it for aggressive shedding still gets the default
+     * here.
+     *
+     * <p>The other two controls arrive from the same construction site, so this also witnesses that the port is
+     * handed a populated policy rather than {@code EmbeddedServerPolicy.none()}; what each of them then does is
+     * {@code HessianLoadControlsTest}'s business, where a blocking endpoint can be supplied.
+     */
+    @Test
+    void theConfiguredRequestTimeoutReachesTheHessianConnector() throws Exception {
+        ServerLauncher.Config.Tuning brisk = new ServerLauncher.Config.Tuning(
+                null, 1_000L, null, "INFO", 0, "jdk", 500, // half a second, well under Jetty's own default
+                false, false, "none", List.of(), null, null);
+        ServerLauncher.Config config = new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, brisk);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config);
+             java.net.Socket socket = new java.net.Socket("localhost", node.hessianPort())) {
+            socket.setSoTimeout(10_000); // a hang must fail the test, not wedge the suite
+            long start = System.nanoTime();
+            int eof = socket.getInputStream().read(); // never send a request; just hold the connection open
+            long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+            assertEquals(-1, eof, "the server sent bytes to a client that had sent none");
+            assertTrue(elapsedMillis < 5_000,
+                    "the idle connection survived " + elapsedMillis + "ms against a configured 500ms timeout, so "
+                            + "this port is running on the host's default and vellum.request.timeout reaches two "
+                            + "of the node's three ports");
+        }
+    }
+
     private static ServerLauncher.Config node(Integer rateLimitMax) {
         ServerLauncher.Config.Tuning tuning = rateLimitMax == null ? null
                 : new ServerLauncher.Config.Tuning(rateLimitMax, 60_000L, null, "INFO", 0, "jdk", 30_000,

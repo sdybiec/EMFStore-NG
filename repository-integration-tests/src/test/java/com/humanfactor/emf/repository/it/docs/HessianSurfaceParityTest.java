@@ -108,8 +108,6 @@ class HessianSurfaceParityTest {
             Map.entry("importHistory", "bulk byte transfer, same reason as blobs"),
             Map.entry("events", "the version-event SSE stream pushes; RPC cannot, because the server has no call "
                     + "to make"),
-            Map.entry("commit-stream", "a streaming request body — Hessian marshals one buffered object graph "
-                    + "per call, so the thing this route exists to avoid is unavoidable here"),
             Map.entry("stream-tickets", "mints the credential the browser tiers authenticate their SSE and "
                     + "WebSocket streams with; neither stream is on this port, so the ticket would authenticate "
                     + "nothing"),
@@ -128,7 +126,11 @@ class HessianSurfaceParityTest {
     private static final Map<String, String> KNOWN_GAPS = Map.of(
             "logout", "a VellumHessianClient can present a session and cannot end one, so a caller must keep a "
                     + "JSON client alive purely to tear down — the asymmetry the session-refresh work found in "
-                    + "the other direction, still open in this one");
+                    + "the other direction, still open in this one",
+            "commit-stream", "the deployed dialect marshals one buffered object graph per call, so a large "
+                    + "commit is buffered whole on both sides. Not a property of Hessian — HybridRepositoryServer "
+                    + "and HessianFrames implement exactly this route's bounded streaming, in this module, "
+                    + "unadopted (see HessianCompositionReachabilityTest). A debt, not a decision");
 
     // ---- the two surfaces ---------------------------------------------------------------------------------
 

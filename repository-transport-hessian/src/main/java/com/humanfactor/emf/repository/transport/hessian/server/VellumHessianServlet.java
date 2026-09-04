@@ -83,6 +83,23 @@ public final class VellumHessianServlet extends HttpServlet {
             response.sendError(429, "rate limit exceeded");
             return;
         }
+        // Admission control, after the rate limit and before any work: the limiter refuses a caller who is asking
+        // too often, this refuses everybody when the node is already at its concurrency ceiling. 503 + Retry-After,
+        // the same answer RepositoryHttpServer gives, because a client should not have to learn a second dialect
+        // of "overloaded" per port.
+        if (!policy.admitInFlight()) {
+            response.setHeader("Retry-After", "1");
+            response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server overloaded; retry");
+            return;
+        }
+        try {
+            dispatch(request, response);
+        } finally {
+            policy.releaseSlot(); // in a finally, or the ceiling ratchets down one leaked slot at a time
+        }
+    }
+
+    private void dispatch(HttpServletRequest request, HttpServletResponse response) throws IOException {
         // One skeleton per request, because the caller's identity is what it dispatches onto: HessianSkeleton
         // binds its service object at construction, so a shared one would be a shared identity. It costs a
         // reflective scan of one interface, next to a socket round trip and a model graph.

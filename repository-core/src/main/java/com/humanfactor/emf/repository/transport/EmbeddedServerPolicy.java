@@ -1,26 +1,53 @@
 package com.humanfactor.emf.repository.transport;
 
+import com.humanfactor.emf.repository.protocol.LoadShedder;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
+
+import java.time.Duration;
 
 /**
  * Edge policy an {@link EmbeddedServerProvider} must apply — the controls that belong at a transport rather than
  * below it, handed to the binding so it cannot simply not have them.
  *
  * <p>Most of what guards a call belongs in the service, where every transport inherits it and none can opt out;
- * the node drain gate moved there for exactly that reason. What is left here is what genuinely needs the request:
- * rate limiting keys on the caller's address when there is no session yet, and its whole purpose is to refuse
- * before the work is done, which the service layer is too late to do.
+ * the node drain gate moved there for exactly that reason. What is left here is what genuinely needs the request
+ * or the socket: rate limiting keys on the caller's address when there is no session yet and must refuse before
+ * the work is done; admission control counts requests in flight; the timeouts are properties of a connection.
  *
- * <p>That distinction is worth stating because the alternative — each binding growing its own edge controls —
- * is how the Hessian port came to be unmetered while the JSON ports were not. Passing the policy through the SPI
+ * <p>That distinction is worth stating because the alternative — each binding growing its own edge controls — is
+ * how the Hessian port came to be unmetered while the JSON ports were not. Passing the policy through the SPI
  * makes it something a new binding receives and must decide what to do with, rather than something it silently
  * lacks.
+ *
+ * <h2>Why this record grew</h2>
+ * It carried only the rate limiter at first, because the pass that created it was asked to close the drain gate
+ * and the rate limit and closed exactly those two. Three more controls turned out to have the same shape — a
+ * documented, runtime-tunable {@code vellum.*} key applied to two of the node's three ports:
+ * {@code vellum.request.timeout}, {@code vellum.drain.timeout} (PROD-04) and
+ * {@code vellum.admission.max-concurrent}. <b>Fixing the two controls someone points at is not the same as
+ * fixing the category they belong to</b>, and the category here is "an edge control the launcher configures per
+ * port". Carrying them together means the next binding gets all five or none, rather than whichever the person
+ * wiring it happened to remember.
+ *
+ * @param rateLimiter        refuses a caller over budget, keyed by session or address; null = unmetered
+ * @param loadShedder        caps requests in flight on this node; null = unbounded concurrency
+ * @param requestTimeout     connection idle timeout; null = the host's own default rather than the configured one
+ * @param drainTimeoutSeconds how long a stop waits for in-flight requests; 0 = sever at once
  */
-public record EmbeddedServerPolicy(RateLimiter rateLimiter) {
+public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShedder,
+                                   Duration requestTimeout, int drainTimeoutSeconds) {
 
-    /** No edge policy: unmetered. For an embedding where the socket is not a trust or load boundary. */
+    /** No edge policy: unmetered, unbounded, host defaults. For an embedding that is not a trust or load boundary. */
     public static EmbeddedServerPolicy none() {
-        return new EmbeddedServerPolicy(null);
+        return new EmbeddedServerPolicy(null, null, null, 0);
+    }
+
+    /**
+     * The shape before the other three controls travelled with the limiter. Kept because an embedder that built
+     * a policy before they did should keep compiling — and get the documented defaults, not a silent change.
+     */
+    public EmbeddedServerPolicy(RateLimiter rateLimiter) {
+        this(rateLimiter, null, null, 0);
     }
 
     /**
@@ -34,5 +61,21 @@ public record EmbeddedServerPolicy(RateLimiter rateLimiter) {
     /** Seconds a refused caller should wait, for a {@code Retry-After} header; at least 1. */
     public long retryAfterSeconds() {
         return rateLimiter == null ? 1 : Math.max(1, rateLimiter.windowMillis() / 1000);
+    }
+
+    /**
+     * Takes an in-flight slot, or false when the node is at its concurrency ceiling. True when no shedder is
+     * configured, so a binding can call this unconditionally — but a binding that calls it <b>must</b> call
+     * {@link #releaseSlot()} in a {@code finally}, or the ceiling ratchets down to zero one leaked slot at a time.
+     */
+    public boolean admitInFlight() {
+        return loadShedder == null || loadShedder.tryAcquire();
+    }
+
+    /** Returns a slot taken by {@link #admitInFlight()}; a no-op when no shedder is configured. */
+    public void releaseSlot() {
+        if (loadShedder != null) {
+            loadShedder.release();
+        }
     }
 }

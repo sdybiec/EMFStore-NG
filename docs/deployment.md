@@ -112,6 +112,25 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   with *"no `EmbeddedServerProvider` is on the classpath"*. Add `repository-transport-hessian` and
   `com.caucho:hessian` to `lib/` to enable it.
 
+### Edge controls on this port
+
+The five controls the launcher configures per port all reach this one, carried together as an
+`EmbeddedServerPolicy` through the `EmbeddedServerProvider` SPI:
+
+| Control | Key |
+|---|---|
+| rate limit (429 + `Retry-After`) | `vellum.ratelimit.max` / `.window` — the *same* limiter instance the JSON ports use, so a caller spreading traffic across ports spends one budget |
+| admission ceiling (503 + `Retry-After`) | `vellum.admission.max-concurrent` — the same shedder instance, for the same reason |
+| connection idle timeout | `vellum.request.timeout` |
+| drain window on shutdown | `vellum.drain.timeout` (PROD-04) |
+| node drain gate | below the transport, in `SecuredRepositoryService`, so no port can lack it |
+
+Two of these arrived in one pass and three in a later one, and the gap between them is worth stating: the first
+pass closed the two controls it was asked about and did not ask whether they were a category. They were — a
+documented, runtime-tunable `vellum.*` key applied to two of the node's three ports — and the other three sat
+that way until someone compared the ports knob by knob. They travel together now so that a binding gets all of
+them or none, rather than whichever the person wiring it remembered.
+
 ### Connecting a client
 
 The port serves four routes, because an RPC skeleton dispatches exactly one interface per mount:
@@ -134,15 +153,19 @@ of the port's twenty-eight calls. `commit` has two forms — with and without a 
 **Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
 the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
 way to guess passwords is not a feature. Blobs and `exportHistory`/`importHistory` are bulk byte transfer that
-belongs on a streaming route rather than in an RPC return value. `commit-stream` is a streaming *request*, and
-Hessian marshals one buffered object graph per call, so the thing that route exists to avoid is unavoidable
-here. Version events (SSE) and presence (WebSocket) cannot be RPC at all, because they push, and
+belongs on a streaming route rather than in an RPC return value. Version events (SSE) and presence (WebSocket) cannot be RPC at all, because they push, and
 `stream-tickets` mints the credential those streams authenticate with, so it would authenticate nothing.
 `healthz`, `readyz` and `metrics` are infrastructure endpoints for probes and scrapers rather than client
 capabilities.
 
-**Still JSON-only, and not deliberately: `logout`.** A `VellumHessianClient` can present a session and cannot end
-one, so a caller must keep a JSON client alive purely to tear down. That is the same asymmetry the session
+**Still JSON-only, and not deliberately: `logout` and `commit-stream`.** A `VellumHessianClient` can present a
+session and cannot end one, so a caller must keep a JSON client alive purely to tear down. And the deployed
+dialect marshals one buffered object graph per call, so a large commit is buffered whole on both sides with no
+streaming counterpart — *not* a property of Hessian, which was the reason first written here and is wrong:
+`HybridRepositoryServer` and `HessianFrames`, in this repository, implement exactly that route's bounded framed
+streaming. They are unadopted (see the reachability note in
+[transport-package-structure.md](design/transport-package-structure.md)), which makes this a debt rather than a
+decision. That is the same asymmetry the session
 refresh had in the other direction — an artefact of the order the two clients were written in, not a decision —
 and it is recorded as a debt rather than dressed up as a design choice. Both lists are held to the dispatch
 table by

@@ -85,6 +85,22 @@ public final class SnapshotStreamServlet extends HttpServlet {
             response.sendError(429, "rate limit exceeded");
             return;
         }
+        // Admission control, as on the RPC route: the limiter refuses a caller asking too often, this refuses
+        // everybody when the node is at its ceiling. A checkout holds a slot for as long as it streams, which is
+        // the point — a whole-project snapshot is the most expensive thing this port serves.
+        if (!policy.admitInFlight()) {
+            response.setHeader("Retry-After", "1");
+            response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server overloaded; retry");
+            return;
+        }
+        try {
+            serve(request, response);
+        } finally {
+            policy.releaseSlot(); // the slot is held for the whole stream, so it must be freed on every exit
+        }
+    }
+
+    private void serve(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String projectId = request.getParameter(PROJECT_PARAM);
         if (projectId == null || projectId.isBlank()) {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, "missing '" + PROJECT_PARAM + "' parameter");

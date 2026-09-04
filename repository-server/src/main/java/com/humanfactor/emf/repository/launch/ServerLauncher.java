@@ -1493,8 +1493,15 @@ public final class ServerLauncher {
             // The same RateLimiter instance the repository port uses, keyed the same way, so a caller who
             // spreads traffic over both ports spends one budget rather than two — and `vellum.ratelimit.*`
             // stays one setting with one runtime-mutable value, not a per-port pair that can drift.
+            // Every edge control the JSON ports get, not just the limiter. Three of these were configured on two
+            // of the node's three ports until someone compared them: the request timeout, the drain window and
+            // the admission ceiling are all documented vellum.* keys, and this port ran on Jetty's defaults for
+            // the first two and no ceiling at all for the third.
             EmbeddedServerProvider.Handle hessian = embeddedTransport().start(
-                    SessionScopedRepository.resolver(secured), new EmbeddedServerPolicy(rateLimiter),
+                    SessionScopedRepository.resolver(secured),
+                    new EmbeddedServerPolicy(rateLimiter, loadShedder,
+                            java.time.Duration.ofMillis(config.tuning().requestTimeoutMillis()),
+                            ops.tunables().drainTimeoutSeconds()),
                     config.hessianPort(), hessianTlsContext);
             hessianPort = hessian.port();
             stops.add(0, hessian::stop); // stop the RPC surface first, before the JSON ports drain
