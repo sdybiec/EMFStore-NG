@@ -16,6 +16,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 
 /**
  * The Jakarta ({@code jakarta.servlet}) Hessian RPC endpoint (spec §3.2) — the servlet-container form
@@ -119,7 +121,7 @@ public final class VellumHessianServlet extends HttpServlet {
                     "this endpoint does not serve " + api.getSimpleName());
             return;
         }
-        HessianSkeleton skeleton = new HessianSkeleton(endpoint, api);
+        HessianSkeleton skeleton = new HessianSkeleton(countingErrors(endpoint), api);
 
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("x-application/hessian");
@@ -138,5 +140,40 @@ public final class VellumHessianServlet extends HttpServlet {
         } catch (Exception e) {
             throw new IOException("Hessian servlet dispatch failed", e);
         }
+    }
+
+    /**
+     * Wraps the endpoint so a call that fails server-side is counted, as the JSON port counts the same failure.
+     *
+     * <p>This used to be argued away rather than done, and the argument is worth recording because it was wrong in
+     * an instructive way. {@code vellum_http_errors_total} was said to count requests answered with an error
+     * <em>status</em>, and since a Hessian fault travels inside a {@code 200} it was not one — with the
+     * compensating claim that such a call is visible anyway in the audit trail and the domain metrics, which sit
+     * below the transport. <b>Neither half held.</b> The audit log records admin actions and login outcomes, not a
+     * denied read or a conflicting commit on the repository path; and the operation-error metric is fed from
+     * {@code Span.recordError}, which {@code SamplingTracer} discards whenever {@code vellum.tracing.sample-rate}
+     * is {@code 0} — the default. So on a default node the refusal was recorded nowhere at all.
+     *
+     * <p>It was not even a definitional asymmetry. {@code RepositoryHttpServer} bumps the same counter for
+     * <em>every</em> {@code RuntimeException} it catches, whatever status it then maps it to, so the metric already
+     * meant "a request that failed" on two of the node's three ports. Counting here is what makes the third one
+     * agree, rather than a widening of what the number means.
+     *
+     * <p>A dynamic proxy because {@code HessianSkeleton} swallows the target exception into a fault reply and hands
+     * the servlet nothing to observe. It costs one proxy per request next to a skeleton that is already built per
+     * request, and it is skipped entirely when no counters are configured.
+     */
+    private Object countingErrors(Object endpoint) {
+        if (policy.counters() == null) {
+            return endpoint;
+        }
+        return Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
+            try {
+                return method.invoke(endpoint, args);
+            } catch (InvocationTargetException failed) {
+                policy.countError();
+                throw failed.getCause(); // the endpoint's own exception, for the skeleton to marshal as a fault
+            }
+        });
     }
 }

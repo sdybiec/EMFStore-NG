@@ -9,6 +9,17 @@ package com.humanfactor.emf.repository.transport.hessian;
  * client pointed at the bare base URI reaches the container's 404 handler and fails while decoding the error
  * page — the failure names a codec problem rather than a routing one, which is a slow thing to read backwards.
  * Both sides deriving the path from one constant is what keeps that from happening again.
+ *
+ * <p><b>Why this file carries no falsification row.</b> That same property is what makes one impossible: change
+ * a constant here and the mount and the client move together, so the port keeps working and no test can go red.
+ * What is worth falsifying is not the constant's value but whether both sides still <em>use</em> it, and that is
+ * already covered from the other end — {@code hessian-route-mounted} injects a route the server does not mount,
+ * and {@code hessian-route-facade} injects a mount the client names no path for.
+ *
+ * <p>Stated rather than left blank for the reason {@link SnapshotStreamProtocol} states it: an absence in the
+ * manifest reads the same whether it was decided or overlooked, and the sweep that finds untested code is
+ * exactly "which files has the manifest never touched". A reason here is what keeps that sweep from stopping on
+ * this file every time.
  */
 public final class HessianPaths {
 

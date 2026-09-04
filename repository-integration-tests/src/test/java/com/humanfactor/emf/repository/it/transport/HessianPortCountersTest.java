@@ -46,11 +46,24 @@ import com.humanfactor.emf.repository.version.Branch;
  * are there: <b>a node has one request rate, not one per port.</b> One instance is built by the launcher and
  * handed to both transports.
  *
- * <h2>The one asymmetry, and why it is correct</h2>
- * {@code vellum_http_errors_total} counts requests answered with an error <em>status</em>. A Hessian call that
- * fails server-side comes back as a fault inside a {@code 200}, so it is not one, and is not counted. That is
- * the metric's own definition rather than a shortfall in the wiring — the place a refused Hessian call shows up
- * is the audit trail and the domain metrics, which sit below the transport and have always covered it.
+ * <h2>The asymmetry this file used to defend</h2>
+ * It said {@code vellum_http_errors_total} counts requests answered with an error <em>status</em>, that a Hessian
+ * fault travels inside a {@code 200} and so is not one, and that such a call is visible anyway in "the audit trail
+ * and the domain metrics, which sit below the transport and have always covered it."
+ *
+ * <p><b>The compensating claim was false in both halves.</b> The audit log records admin actions and login
+ * outcomes — not a denied read or a conflicting commit on the repository path. The operation-error metric is fed
+ * from {@code Span.recordError}, and {@code SamplingTracer} returns {@code Span.NOOP} whenever
+ * {@code vellum.tracing.sample-rate} is {@code 0}, which is the default; only {@code commit} records on its span
+ * even when it is not. So on a default node a refused Hessian call was recorded nowhere.
+ *
+ * <p>Nor was it definitional. {@code RepositoryHttpServer} bumps the counter for every {@code RuntimeException}
+ * it catches, whatever status follows, so the metric already meant "a request that failed" on two ports. The
+ * servlet now counts the third, and {@link #aHessianCallThatFailsServerSideIsCountedAsAnError()} pins it.
+ *
+ * <p>Recorded at length because of how it was found: not by a failing test — nothing failed — but by being asked
+ * to <em>verify</em> a justification, and discovering it could not be, which is the third time in this sequence
+ * that prose arguing a gap closed turned out to be the gap.
  *
  * <p>The HTTP-level refusals this port does issue (429, 503, 501, 401, 403, 404, 405) are counted. That sentence
  * used to end there, with {@link #aHessianRefusalIsCountedAsAnErrorStatus()} pinning one of the seven — an
@@ -101,6 +114,34 @@ class HessianPortCountersTest {
             assertEquals(1, counter(node, "vellum_http_requests_total") - before,
                     "a checkout crossed the Hessian port's stream route and the node's request total did not "
                             + "move, so the largest request this node serves is the one missing from its rate");
+        }
+    }
+
+    /**
+     * A call that reaches the endpoint and fails is counted, though it comes back inside a {@code 200}.
+     *
+     * <p>An access denial rather than a conflict, deliberately: it is the failure that produces <em>nothing</em>
+     * anywhere else. A conflicting commit at least records on its span when trace sampling is on; a caller
+     * refused by the ACL over this port wrote to no audit log, no domain metric and no counter, on a default node,
+     * ever. That is what "a request that failed" has to include for the number to mean the same thing on all three
+     * ports.
+     */
+    @Test
+    void aHessianCallThatFailsServerSideIsCountedAsAnError() throws Exception {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(null))) {
+            seedAndLogin(node); // admin shares "lib" and is the only principal granted on it
+            RepositoryHttpClient json = new RepositoryHttpClient(
+                    URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+            String mallory = json.login("mallory", "pw");
+            long before = counter(node, "vellum_http_errors_total");
+
+            assertThrows(RuntimeException.class,
+                    () -> hessian(node, mallory).sync().headOf("lib", Branch.DEFAULT),
+                    "a caller with no grant must be refused");
+
+            assertEquals(1, counter(node, "vellum_http_errors_total") - before,
+                    "the Hessian port refused a call inside a 200 and the node's error total did not move. The "
+                            + "JSON port counts the identical refusal, so the metric would mean two things.");
         }
     }
 
@@ -189,7 +230,7 @@ class HessianPortCountersTest {
                 : new ServerLauncher.Config.Tuning(rateLimitMax, 60_000L, null, "INFO", 0, "jdk", 30_000,
                         false, false, "none", List.of(), null, null);
         return new ServerLauncher.Config(0, 0, 0, null, null, null,
-                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                Map.of("admin", "admin", "mallory", "pw"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
                 null, null, 5, 4, null, null, null, null, null, null, 10, tuning);
     }
 }

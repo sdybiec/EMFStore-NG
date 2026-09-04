@@ -102,13 +102,16 @@ public record EmbeddedServerPolicy(RateLimiter rateLimiter, LoadShedder loadShed
     }
 
     /**
-     * Counts one request answered with an error status; a no-op when no counters are configured.
+     * Counts one failed request; a no-op when no counters are configured.
      *
-     * <p>An <em>HTTP</em> error status, which for an RPC transport is narrower than "a call that failed": a
-     * server-side exception travels back as a Hessian fault inside a {@code 200}, so it is not counted here and
-     * should not be. {@code vellum_http_errors_total} means what its name says on every port; the place to see a
-     * refused Hessian call is the audit trail and the domain metrics, both of which sit below the transport and
-     * have always covered it.
+     * <p><b>A failed request, not an error status.</b> That distinction was got wrong once and is worth keeping
+     * written down: an RPC transport returns a server-side exception as a fault inside a {@code 200}, and the
+     * argument that such a call therefore should not be counted here rested on it being visible below the
+     * transport instead — in the audit trail and the domain metrics. Neither covers it. The audit log records
+     * admin actions and login outcomes, and the operation-error metric is discarded whenever trace sampling is
+     * off, which is the default. Meanwhile {@code RepositoryHttpServer} counts every {@code RuntimeException} it
+     * catches regardless of the status it maps to, so the metric already meant "a request that failed" on the
+     * ports that had it. A binding that lets a call fail is expected to call this.
      */
     public void countError() {
         if (counters != null) {

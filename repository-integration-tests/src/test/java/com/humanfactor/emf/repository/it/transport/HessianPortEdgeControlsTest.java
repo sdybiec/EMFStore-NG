@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
 import com.humanfactor.emf.repository.transport.hessian.client.HessianRpcClient;
@@ -131,6 +132,45 @@ class HessianPortEdgeControlsTest {
                     () -> checkout.checkout("lib", Branch.DEFAULT),
                     "the shared limiter must refuse a third call on the checkout route");
             assertTrue(throttled.getMessage().contains("429"), throttled.getMessage());
+        }
+    }
+
+    /**
+     * A caller with no session shares one address-keyed budget across both ports.
+     *
+     * <p>The other sharing case above uses a session, which exercises only half of the key. This is the other
+     * branch — {@code "ip:" + remoteAddress} — and it is the half that carries the weaker guarantee, because the
+     * two ports derive that address from different objects: the JSON port through {@code ServerExchange}
+     * ({@code JdkServerExchange} calls {@code getAddress().getHostAddress()}, {@code JettyServerExchange} calls
+     * {@code getRemoteAddr()}), the Hessian port straight off the servlet request. Two implementations of one
+     * informal contract — "the client's IP host address, no port" — and nothing held them to it.
+     *
+     * <p>What that would cost is asymmetric and worth stating. A port suffix on one side alone splits the budget
+     * in two; a port suffix on the JSON side makes every request its own bucket, since the ephemeral port
+     * changes per connection, and the address-keyed limit then never fires at all. The unauthenticated caller is
+     * exactly who that limit exists for — an attacker has no session to key on.
+     *
+     * <p>{@code login} is unauthenticated and address-keyed, and an anonymous Hessian call is metered before it
+     * is authenticated, so the two spend the same bucket. With a budget of two: the login takes one, the first
+     * anonymous call takes the other and is refused as unauthenticated, and the second must be refused as
+     * <em>throttled</em>. Were the ports keyed apart, that last call would be the Hessian port's first and would
+     * come back {@code 401} — so the distinction between the two refusals is the whole assertion.
+     */
+    @Test
+    void anUnauthenticatedCallerSharesOneAddressKeyedBudgetAcrossBothPorts() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node(2))) {
+            login(node, "admin", "admin"); // token 1, on the JSON port, keyed by address because it has no session
+
+            HessianRpcClient anonymous = rpc(node); // never told a session
+            assertThrows(AuthenticationException.class, () -> anonymous.headOf("lib", Branch.DEFAULT),
+                    "token 2: admitted by the limiter, then refused by the guard");
+
+            RuntimeException throttled = assertThrows(RuntimeException.class,
+                    () -> anonymous.headOf("lib", Branch.DEFAULT),
+                    "the address-keyed budget must be spent, so this call is refused before the guard sees it");
+            assertTrue(String.valueOf(throttled.getMessage()).contains("429"),
+                    "expected a 429 — an AuthenticationException here means the ports keyed this caller apart "
+                            + "and each gave it a budget of its own: " + throttled);
         }
     }
 

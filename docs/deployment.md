@@ -88,9 +88,10 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
   commit or take a lock in someone else's name.
 
-  Every call carries the caller's **correlation id** (`X-Correlation-Id`) and **W3C traceparent**, stamped by
-  the client per call and bound around the server's dispatch, so work done over this port joins the same audit
-  trail and the same trace as work done over the JSON ports. A caller in no scope of its own still gets an id
+  Every call on **both** routes — RPC and the checkout stream — carries the caller's **correlation id**
+  (`X-Correlation-Id`) and **W3C traceparent**, stamped by the client per call and bound around the server's
+  dispatch, so work done over this port joins the same audit trail and the same trace as work done over the JSON
+  ports. A caller in no scope of its own still gets an id
   minted rather than omitted.
 
   All eight **commit quotas** apply here too — identity, tenant, project, branch, role, time-window,
@@ -128,14 +129,14 @@ The five controls the launcher configures per port all reach this one, carried t
 | request counters | one `RequestCounters` per node, so `/metrics` reports the node's request rate rather than the JSON ports' |
 | node drain gate | below the transport, in `SecuredRepositoryService`, so no port can lack it |
 
-`vellum_http_errors_total` is the one asymmetry, and it is the metric's definition rather than a shortfall: it
-counts requests answered with an error *status*, and a Hessian call that fails server-side returns a fault inside
-a `200`. The HTTP-level refusals this port issues (429, 503, 501, 401, 403, 404, 405) are counted; a refused
-call's record is the audit trail and the domain metrics, both below the transport.
+`vellum_http_errors_total` counts a request that failed, on all three ports. Both the HTTP-level refusals this
+port issues (429, 503, 501, 401, 403, 404, 405) and a call that reaches the endpoint and throws are counted — the
+latter arrives as a Hessian fault inside a `200`, and used to be left out on the argument that such a call was
+visible below the transport anyway. It was not: the audit log records admin actions and login outcomes, and the
+operation-error metric is dropped whenever `vellum.tracing.sample-rate` is `0`, which is the default.
 
-Both routes also carry the caller's correlation id and W3C trace, so a call over this port joins the trace that
-caused it. The RPC routes accept `POST` only and the checkout route `GET` only; anything else is `405`, counted
-like any other refusal.
+The RPC routes accept `POST` only and the checkout route `GET` only; anything else is `405`, counted like any
+other refusal.
 
 Two of these arrived in one pass, three in a later one and the counters in a third, and the gap between them is
 worth stating: the first pass closed the two controls it was asked about and did not ask whether they were a
