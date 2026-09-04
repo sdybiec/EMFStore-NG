@@ -6120,3 +6120,89 @@ measuring something I already believed I knew.
 The manifest went from 101 rows to 107, and one older row was re-anchored after this work changed the line it
 pointed at — caught by `FalsificationManifestTest` on the build that broke it, which is the cheap guard doing
 the job the expensive replay cannot afford to do on every commit.
+
+## A blank region in the manifest, and what was hiding in it
+
+Three passes on the same port, each begun by re-asking the question against the tree rather than from what I
+remembered closing. The first two were ordinary; the third found something about the *method* rather than the
+code.
+
+### One node, one request rate
+
+`RequestCounters` lived in the server tier and was owned by `RepositoryHttpServer`, so
+`vellum_http_requests_total` counted the two JSON ports and nothing else. Every call over the Hessian port was
+missing from the node's request rate, and every Hessian `429` was missing from `vellum_http_rate_limited_total`
+— **while spending the same shared limiter's budget**. The refusals were real and unobservable at the same
+time, which is the recurring shape here: nothing malfunctions, and an operator reading the node's request rate
+is reading a fraction of it with nothing to say which fraction.
+
+The counter moved down to `protocol`, beside the rate limiter and the load shedder, for the reason those are
+there: **a node has one request rate, not one per port.** One instance, built by the launcher, handed to both
+transports.
+
+One asymmetry was left open rather than closed, and written down as such. `vellum_http_errors_total` counts
+requests answered with an error *status*; a Hessian call that fails server-side comes back as a fault inside a
+`200`, so it is not one. The argument for leaving it is that such a refusal shows up in the audit trail and in
+the domain metrics, which sit below the transport and have always covered it — and that argument is
+**prose in a javadoc that nothing asserts**. It is recorded here because a justification for a gap is exactly
+the artefact the previous entry was about.
+
+### A gap named larger than it was
+
+The next pass claimed the Hessian port would fail with a `NoClassDefFoundError` when a deployment selected the
+JDK HTTP provider and shipped no Jetty. It would not. `deployment.md` already stated that the port runs on
+embedded Jetty regardless of `vellum.http.provider`, and the reachability list's reason for `HessianRpcServer`
+was accurate as written. **The gap was real and the failure mode I attributed to it was invented.**
+
+What survived was worth keeping: the provider now probes for Jetty and refuses with a message naming
+`vellum.hessian.port`, `vellum.http.provider` and the missing host, instead of surfacing a classloader error
+several frames from the decision that caused it. But the entry belongs here at its true size. Overstating a
+finding is a way of being wrong that feels like diligence, and it is harder to catch than understating one,
+because nobody argues with a warning.
+
+### The region of the manifest with nothing in it
+
+Asked again what remained, I stopped comparing features and instead asked which production files the
+falsification manifest has never touched. Of the deployed Hessian classes, exactly four had no row, and they
+were the four behind `/checkout`: the stream servlet, the stream client, the shared protocol constants, and
+`RateLimitKey`.
+
+That route was **not untested**. Its `401`, its metering and its ACL enforcement all had cases, and they
+passed. What was missing was any evidence that one of them could fail. The nearest row injected into
+`ServerLauncher` — proving the launcher hands the servlet a guarded resolver, which is not the same claim as
+the servlet's own guard doing anything.
+
+The interesting part is what happened on the way to writing the rows. **Three of the branches I set out to
+falsify had no test to falsify.**
+
+- The servlet catches `AccessDeniedException` ahead of its `RuntimeException` catch-all, and only the RPC
+  route's denial was ever tested. Delete that branch and a reader without a grant is told the project does not
+  exist — sent hunting for something sitting right there.
+- Each servlet gates its own admission ceiling, so "the port sheds" was two claims and only one had a case.
+  This is the route where it matters most: a checkout holds its slot for as long as it streams a whole project.
+- The stream route's request counter, missing for the same reason and with the same consequence as the RPC
+  one it had been modelled on a pass earlier.
+
+Ten injections were then recorded, each observed red by hand before being written down. One is worth naming:
+`RateLimitKey`'s javadoc claims it is keyed identically to `RepositoryHttpServer.rateLimitKey`, so a caller
+spreading traffic across both ports spends one budget rather than two. That claim was **true and unproven** —
+the two key formats agree today, and nothing would have noticed if either drifted.
+
+`SnapshotStreamProtocol` still has no row, now by decision stated in its own javadoc: both sides read the same
+constant, so an injection there renames the parameter on the wire for client and server together and cannot
+fail anything. That is the previous entry's decisions-versus-debts rule applied to a different list — an
+absence otherwise reads the same whether it was decided or overlooked.
+
+### The rule
+
+The manifest is not only a record of which tests have been watched fail. **It is a map of which code has been
+read closely enough to attack**, and a blank region on that map is where untested branches accumulate — not
+because anyone skipped them, but because a route with several passing tests looks finished from the outside.
+Nothing about the checkout route looked neglected. It had cases, they were green, and three of its branches
+had nothing pointing at them.
+
+So the cheapest sweep available is not "what is untested" — that question was already answered wrongly here —
+but **"which production files has the manifest never touched"**, which is a `cut` and a `sort` over a TSV. It
+found four files, and inside them three uncovered branches on a live authorization and load-shedding path.
+
+The manifest stands at 122 rows, all reproducing.
