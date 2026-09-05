@@ -559,12 +559,34 @@ Vellum has now found this four times, years of commits apart, each by accident:
 | metamodel catalog | four `default` methods returning empty on `PersistenceProvider`; a durable node accepted a publish and served nothing back (V7) | a conformance-TCK completeness check |
 | tags | a `ConcurrentHashMap` on `RepositoryService`; `vellum tag v1.0` bound a label that died with the node (V8) | asking this question deliberately |
 
-The last row is the point. **Every instrument in this repository could have run forever without finding it.** A
-conformance contract asks whether a seam's members are exercised — a store with one implementation that happens to
-be a `HashMap` satisfies it. The schema guards ask whether the migrator and the stores describe the same tables —
-which says nothing about a store with no table because nobody wrote one. The reachability audit asks whether a
-cited control is reached — this one is. The falsification manifest proves the tests that exist catch what they
-claim, not that a claim exists to catch.
+The last row is the point, and it has two halves.
+
+Most of the instruments could have run forever without finding it. A conformance contract asks whether a seam's
+members are exercised — a store with one implementation that happens to be a `HashMap` satisfies it. The schema
+guards ask whether the migrator and the stores describe the same tables — which says nothing about a store with no
+table because nobody wrote one. The reachability audit asks whether a cited control is reached — this one is. The
+falsification manifest proves the tests that exist catch what they claim, not that a claim exists to catch.
+
+**But one instrument had already found it, and its exemption list turned the finding into a settled fact.**
+`CompositionSurfaceTest` pins, by equality, the set of `withX` builders the composition root never calls — precisely
+so an unwired collaborator is a visible event. `RepositoryService#withTagStore` was on that list, classified
+`BY_DESIGN`, with this reason:
+
+> *tags are served from the default store; a durable one has no key yet and no table*
+
+Every clause is true. "A durable one has no key yet and no table" is an exact description of the defect. Written
+down as a justification, it reads as a decision that has been considered and settled, and nobody asks again — which
+is worse than silence, because silence at least leaves the question open. The entry was deleted when the store was
+wired, and deleting it is what the test demands: *"a MISSING entry means a declared gap was closed: delete its
+declaration, or the debt outlives the defect."*
+
+The general lesson is uncomfortable for the technique this whole note recommends. **Every derived check here ends
+in a list of reasoned exemptions — `NOT_EXERCISED`, `UNCONTRACTED`, `EPHEMERAL`, this one — and each entry converts
+a finding into an accepted fact for as long as it stands.** That is the price of the mechanism and it is worth
+paying, because the alternative is no question at all. What makes it survivable is that an exemption must *argue*,
+and an argument can be read and found wanting: the reason above does not claim the state is right to lose, only
+that nothing yet stores it. An exemption whose reason describes an absence rather than a decision is debt wearing a
+decision's clothes, and it should be labelled that way — as `EscrowVault`'s entry now is.
 
 The detection is a different question, and it is one line: **if someone wrote an `InMemory<X>`, then `X` is state,
 and "does it survive a restart?" is live.** That derivation is `DurableStoreCoverageTest`, which requires every such

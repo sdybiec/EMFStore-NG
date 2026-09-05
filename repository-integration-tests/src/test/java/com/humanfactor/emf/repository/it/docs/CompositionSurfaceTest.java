@@ -80,8 +80,11 @@ class CompositionSurfaceTest {
         put("RepositoryService#withConformanceFactory", Kind.BY_DESIGN, "test-conformance seam");
         put("RepositoryService#withValidator", Kind.BY_DESIGN,
                 "a deployment supplies its own ModelValidator; there is no built-in to select by key");
-        put("RepositoryService#withTagStore", Kind.BY_DESIGN,
-                "tags are served from the default store; a durable one has no key yet and no table");
+        // RepositoryService#withTagStore was here, declared BY_DESIGN: "tags are served from the default store;
+        // a durable one has no key yet and no table". Every clause of that was true and the conclusion was
+        // wrong — it described the defect and filed it as intent, which is how a store holding user-created
+        // release labels stayed an in-heap map. ServerLauncher now installs JdbcTagStore over the tags table
+        // (schema V8). The declaration is deleted rather than reworded, which is what this test asks for.
         put("CachingPersistenceProvider#withCachePolicy", Kind.BY_DESIGN,
                 "set by CachingProviderFactory from vellum.cache.disabled-tenants");
         put("CachingPersistenceProvider#withReuseProfiler", Kind.BY_DESIGN,
