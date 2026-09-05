@@ -64,6 +64,24 @@ public final class ControllerSyncGateway implements SyncGateway {
         this.projectId = projectSpace.projectId();
     }
 
+    /**
+     * Installs the ADR 0013 <b>pre-commit conformance gate</b>: a workspace with any {@code Violation} is rejected
+     * here, before anything is sent, and the pending operations are kept so the author can fix and retry
+     * ({@code CommitResult.Status.INVALID}). Returns {@code this} for chaining; passing {@code null} leaves commits
+     * ungated, which is the default.
+     *
+     * <p>The validator to pass is the one a metamodel binding contributes:
+     * {@code MetamodelBindings.serviceLoaded().validatorFor(artifact)}. Until this existed there was no route to the
+     * gate through the kit at all — the gateway builds its own {@link SynchronizationController} and never exposed
+     * it, so a consumer holding a {@link SyncGateway} could not reach the one method ADR 0013's client half is made
+     * of. The seam had both ends and no middle.
+     */
+    public ControllerSyncGateway withPreCommitValidator(
+            com.humanfactor.emf.repository.validate.ModelValidator validator) {
+        controller.withPreCommitValidator(validator);
+        return this;
+    }
+
     @Override
     public List<AbstractOperation> pendingCanonized() {
         return Canonization.canonize(projectSpace.pendingOperations());

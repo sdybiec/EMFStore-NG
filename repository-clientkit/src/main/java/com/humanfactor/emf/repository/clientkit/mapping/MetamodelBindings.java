@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.mapping;
 
+import com.humanfactor.emf.repository.validate.ModelValidator;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -82,6 +84,29 @@ public final class MetamodelBindings {
     /** This registry as the ADR 0008 {@link ModelMapperResolver} — the mapper of the binding resolved by bare id. */
     public ModelMapperResolver asModelMapperResolver() {
         return metamodelId -> forId(metamodelId).map(MetamodelBinding::mapper);
+    }
+
+    /**
+     * The instance-conformance {@link ModelValidator} contributed by the binding for {@code metamodel} (ADR 0013), or
+     * empty when no provider handles that format or the binding contributes no validator. Install the result on a
+     * commit path — {@code SynchronizationController.withPreCommitValidator}, or
+     * {@code ControllerSyncGateway.withPreCommitValidator} — to reject a non-conformant workspace locally, before it
+     * is shared.
+     *
+     * <h2>Why this takes an artifact rather than a metamodel id</h2>
+     * It is the sibling of {@link #asModelMapperResolver()} and the obvious signature would have matched it: resolve
+     * by bare id. That helper would be dead on arrival. {@link #forId} binds only frameworks whose metamodel needs no
+     * separate blob, and of the three families shipped here the only one that contributes a validator at all is
+     * Rubric — which cannot be rebuilt from an id, because its rules <em>are</em> its bytes. A by-id validator lookup
+     * would therefore return empty for every validator that exists.
+     *
+     * <p>Recorded because the seam had the shape of a join and none of the join: {@code MetamodelBinding.validator()}
+     * produced a validator, {@code withPreCommitValidator} consumed one, the consumer's javadoc said the binding
+     * supplied it, and no line in the tree connected them. Sizing the helper by which family actually has a validator
+     * is the difference between closing that and moving it.
+     */
+    public Optional<ModelValidator> validatorFor(MetamodelArtifact metamodel) {
+        return forMetamodel(metamodel).flatMap(MetamodelBinding::validator);
     }
 
     /** The framework families of the registered providers (e.g. {@code ["emf", "jsonld"]}) — for diagnostics. */

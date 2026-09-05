@@ -86,9 +86,15 @@ public final class SynchronizationController {
      * ({@link CommitResult.Status#INVALID}) with the violations attached — nothing reaches the server and the pending
      * operations are kept so the author can fix and retry. Rejecting here is safe (and the correct posture) because
      * the failure is seen by one actor <em>before</em> the change is shared; enforcement that could reject after the
-     * merge would risk divergence, which is why ingress uses repair instead. A metamodel binding supplies the
-     * validator ({@code MetamodelBinding.validator()}); {@code null} (the default) leaves commits ungated. Returns
-     * {@code this} for chaining.
+     * merge would risk divergence, which is why ingress uses repair instead. {@code null} (the default) leaves
+     * commits ungated. Returns {@code this} for chaining.
+     *
+     * <p><b>Where the validator comes from.</b> A metamodel binding contributes one, and the way to ask for it is
+     * {@code MetamodelBindings.validatorFor(artifact)} in the kit tier. This sentence used to name
+     * {@code MetamodelBinding.validator()} and stop there, which read like a description of a wiring that existed:
+     * it did not. No line in any module — production, sample or test — went from a binding to this method, and the
+     * helper that would have joined them was absent. A javadoc that names a collaborator is a claim about the code,
+     * and this one was false for as long as it took someone to check.
      */
     public SynchronizationController withPreCommitValidator(ModelValidator validator) {
         this.preCommitValidator = validator;
