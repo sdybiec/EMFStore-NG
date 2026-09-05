@@ -43,17 +43,42 @@ public final class WorkspaceActions {
      */
     public static VersionId shareLocal(RepositoryHttpClient client, ServerSession connection, WorkspaceView workspace,
                                        ProjectSpaceView node, String projectId, String message) {
+        return shareLocal(client, connection, workspace, node, projectId, message, null);
+    }
+
+    /**
+     * As {@link #shareLocal(RepositoryHttpClient, ServerSession, WorkspaceView, ProjectSpaceView, String, String)},
+     * with the project's {@link ContentType} supplied by the caller rather than read off its reserved structure.
+     *
+     * <h2>Who needs to declare it</h2>
+     * The neutral kit learns a project's content-type from a stamp on its <b>reserved-structure model node</b>. A
+     * family that projects into that structure stamps it there and the six-argument form finds it. A family whose
+     * models are a flat graph has no model node to stamp — the JSON-LD mapper synthesizes a containment root and no
+     * directory — so for those projects the derivation finds nothing and, before this overload, nothing else could
+     * supply it: they shared with a null id <em>and</em> a null content-type, which made share publish no metamodel
+     * and checkout resolve no binding. The whole distribution path was inert for them, silently.
+     *
+     * <p>{@code declared} is the mapper's own {@link ModelMapper#contentType()}, so the value is the family's rather
+     * than a caller's guess. A stamp on the project still wins when there is one: a structured project has already
+     * said what it is, per model, and a heterogeneous one must not be flattened to a single declaration.
+     */
+    public static VersionId shareLocal(RepositoryHttpClient client, ServerSession connection, WorkspaceView workspace,
+                                       ProjectSpaceView node, String projectId, String message,
+                                       ContentType declared) {
         Project project = node.open().project();
         String author = connection.session().map(UserSession::username).orElse("");
         LogMessage log = new LogMessage(author, Instant.now(),
                 message == null || message.isBlank() ? "share " + projectId : message);
-        // ADR 0008: persist the project's metamodel id at share time, so Open Version / Open Model resolve it later
-        // with no prompt. Derived from the models' recorded metamodel; null (no id recorded) when it can't be determined.
-        String metamodelId = ProjectMetamodel.idOf(project);
-        // ADR 0014: also record the metamodel-neutral content-type (the generalization of the metamodel id) so a
-        // checkout can decide, before materializing, whether it can already interpret the project. Null (heterogeneous
-        // or unrecorded) mirrors the metamodel-id behaviour; an older server simply ignores the extra field.
-        String contentType = ProjectMetamodel.contentTypeOf(project);
+        // ADR 0014: the metamodel-neutral content-type (the generalization of the metamodel id) so a checkout can
+        // decide, before materializing, whether it can already interpret the project. Read from the project's
+        // reserved structure when it carries one; else whatever the caller declared. Null (heterogeneous, or a family
+        // that neither stamps nor declares) is still allowed — an older server ignores the field either way.
+        String stamped = ProjectMetamodel.contentTypeOf(project);
+        String contentType = stamped != null ? stamped : (declared == null ? null : declared.format());
+        // ADR 0008: the metamodel id, so Open Version / Open Model resolve it later with no prompt. The content-type's
+        // identifier IS that id, so the two cannot disagree about which metamodel the project uses.
+        String metamodelId = contentType == null ? ProjectMetamodel.idOf(project)
+                : ContentType.parse(contentType).identifier();
         VersionId root = client.share(projectId, project, log, metamodelId, contentType);
         publishMetamodel(client, projectId, metamodelId, contentType);
         ServerRef origin = connection.server().ref();

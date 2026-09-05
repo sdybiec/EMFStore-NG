@@ -24,6 +24,9 @@ class MetamodelBindingsTest {
             @Override public String metamodelId() {
                 return id;
             }
+            @Override public ContentType contentType() {
+                return ContentType.of("test", id);
+            }
             @Override public Project toProject(Object model) {
                 return new InMemoryProject();
             }

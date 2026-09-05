@@ -45,6 +45,13 @@ public record ContentType(String scheme, String identifier, Map<String, String> 
     /** The scheme for EMF metamodels — a bare/legacy nsURI parses under this (ADR 0014 back-compat). */
     public static final String SCHEME_EMF = "emf";
 
+    /**
+     * The JSON-LD family ({@code repository-clientkit-jsonld}) — a document whose {@link #identifier()} is its
+     * {@code @context} IRI, or the id of the Rubric that describes it. Both are JSON-LD graphs, which is what a
+     * reader needs the scheme to know; which schema language describes them is what the identifier resolves.
+     */
+    public static final String SCHEME_JSONLD = "jsonld";
+
     private static final Pattern SCHEME = Pattern.compile("[a-z][a-z0-9+.-]*");
     private static final Pattern PARAM_KEY = Pattern.compile("[a-z][a-z0-9.-]*");
 

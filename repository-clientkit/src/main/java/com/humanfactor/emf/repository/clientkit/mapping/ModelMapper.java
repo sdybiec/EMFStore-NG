@@ -45,6 +45,31 @@ public interface ModelMapper<M> {
     String metamodelId();
 
     /**
+     * The metamodel-neutral {@link ContentType} of the models this mapper projects (ADR 0014) — the generalization of
+     * {@link #metamodelId()}, whose {@link ContentType#scheme() scheme} names the framework family and whose
+     * {@link ContentType#identifier() identifier} is that id. A checkout reads it to decide, before materializing,
+     * whether it can interpret a project at all.
+     *
+     * <h2>Why it is abstract, with no default</h2>
+     * Every plausible default is a way to be wrong quietly. Deriving one from {@link #metamodelId()} would label
+     * every family's models {@code emf:}, because that is what {@link ContentType#parse} does with a bare id — its
+     * documented, correct reading of <em>legacy</em> data, and exactly the wrong guess for a family that simply never
+     * declared itself. Returning {@code null} would put the family back where this method found it.
+     *
+     * <p>Where it found it: the two attributes a project carries its content-type in were written in exactly two
+     * places, both inside {@code EmfModelMapper}, while {@code ProjectMetamodel} described itself as
+     * "framework-neutral" and documented the stamp as something "a {@code ModelMapper} stamps" — an obligation this
+     * seam did not declare and only one family met. A JSON-LD or Rubric project therefore recorded <b>neither</b> a
+     * content-type nor a metamodel id, so share published no metamodel and checkout could resolve no binding: the
+     * whole distribution path, the inbound one included, was inert for every family but EMF. Nothing failed; it did
+     * nothing, which is why it lasted.
+     *
+     * <p>So the compiler asks now. A third-party mapper stops compiling until it answers, which is the correct
+     * outcome for a seam whose entire purpose is to be family-neutral.
+     */
+    ContentType contentType();
+
+    /**
      * Framework model → neutral {@link Project} (the <b>share / commit</b> direction): capture the live model as an
      * operation-versionable graph. Identity assigned here must be stable across calls for the same logical object, so
      * successive commits diff correctly.

@@ -81,17 +81,25 @@ class SeamContractCoverageTest {
             new Seam("MetamodelBinding", SEAMS + "mapping/MetamodelBinding.java",
                     CONTRACTS + "MetamodelBindingContract.java", 7),
             new Seam("MetamodelBindingProvider", SEAMS + "mapping/MetamodelBindingProvider.java",
-                    CONTRACTS + "MetamodelBindingContract.java", 3));
+                    CONTRACTS + "MetamodelBindingContract.java", 3),
+            new Seam("ModelMapper", SEAMS + "mapping/ModelMapper.java",
+                    CONTRACTS + "MetamodelBindingContract.java", 4));
 
     /**
      * Members a contract is right not to exercise, and why.
      *
-     * <p>Empty, and that is a result rather than a default: the sweep this test was written from found seven
-     * uncovered members, all on {@code RepositoryGateway}, and every one of them was a hole rather than a decision.
-     * An entry here means the contract <em>should not</em> reach a member; a member that simply is not reached yet
-     * belongs in the contract, not on this list.
+     * <p>The sweep this test was written from found seven uncovered members, all on {@code RepositoryGateway}, and
+     * every one of them was a hole rather than a decision — the list stayed empty through that whole pass. An entry
+     * here means the contract <em>should not</em> reach a member; a member that simply is not reached yet belongs in
+     * the contract, not on this list.
      */
-    private static final Map<String, Map<String, String>> NOT_EXERCISED = Map.of();
+    private static final Map<String, Map<String, String>> NOT_EXERCISED = Map.of(
+            "ModelMapper", Map.of(
+                    "toProject", "the round-trip contract is family-specific and lives with the family: a neutral "
+                            + "contract cannot construct a framework model to round-trip, so EmfMappingContract in "
+                            + "repository-clientkit-emf owns toProject/toModel. What belongs here is what is true of "
+                            + "every mapper regardless of framework — its id and its content-type.",
+                    "toModel", "see toProject: the same family-specific round trip, in the same place."));
 
     @Test
     void everySeamMemberIsExercisedByItsContract() {

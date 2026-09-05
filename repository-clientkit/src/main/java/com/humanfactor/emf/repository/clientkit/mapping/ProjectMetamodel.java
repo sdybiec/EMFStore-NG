@@ -22,6 +22,26 @@ public final class ProjectMetamodel {
     }
 
     /**
+     * Records {@code contentType} on a project's reserved-structure model node — both the ADR 0014
+     * {@link Structure#CONTENT_TYPE} and, for readers that predate it, the ADR 0008
+     * {@link Structure#METAMODEL_NS_URI}.
+     *
+     * <p>One primitive because it is one fact written twice, and the two had drifted apart into a family's own code:
+     * both attributes were set in two separate places inside {@code EmfModelMapper}, each spelling the dual-write out
+     * by hand. A third site — or a second family — had to remember both, and a reader that got only one of them sees
+     * either a project with no content-type or a legacy project, neither of which is true.
+     *
+     * @param node        the {@code Model} node in the project's reserved structure
+     * @param contentType the family's content-type, from {@link ModelMapper#contentType()}
+     */
+    public static void stamp(ModelElement node, ContentType contentType) {
+        java.util.Objects.requireNonNull(node, "node");
+        java.util.Objects.requireNonNull(contentType, "contentType");
+        node.setAttribute(Structure.METAMODEL_NS_URI, contentType.identifier());
+        node.setAttribute(Structure.CONTENT_TYPE, contentType.format());
+    }
+
+    /**
      * The one metamodel id the project's models agree on, or {@code null} when none is recorded or they disagree — a
      * mixed-metamodel project has no single id, so share records none and the open path falls back to prompting.
      */

@@ -207,6 +207,27 @@ fallback rename — the seam is unaffected.
   0008's mapper seam (`ModelMapper`/`ModelMapperResolver`) is orthogonal and unchanged — a `ContentType` resolves a
   handler *and* selects the `ModelMapper`.
 
+### Amendment: the stamp reached one family, because nothing asked the others
+
+Phase 3a below says the content-type is "dual-written with `METAMODEL_NS_URI` **by `EmfModelMapper`**", and that is
+exactly what shipped: the two attributes were written in two places, both inside that one class. The bullet above
+called the mapper seam "orthogonal and unchanged", and that was the mistake — the seam is where a family says what
+its models are, so leaving it unchanged left the declaration in one family's implementation.
+
+The consequence was not a wrong label. A JSON-LD or Rubric project has no reserved-structure model node to stamp
+(its mapper synthesizes a containment root, not a Vellum directory), so such a project recorded **neither** a
+content-type nor a metamodel id. Share therefore published no metamodel and checkout resolved no binding: the whole
+distribution path was inert for every family but EMF. Nothing failed — it did nothing, which is why it lasted.
+
+Closed by making the declaration part of the seam. `ModelMapper.contentType()` is **abstract**: every default is a
+way to be wrong quietly (deriving one from `metamodelId()` labels every family `emf:`, which is `parse`'s correct
+reading of *legacy* data and the wrong guess for a family that never declared itself), so the compiler asks instead.
+`ProjectMetamodel.stamp` is the one primitive that writes both attributes, since it is one fact written twice and
+the pair had already drifted into a family's own code. `WorkspaceActions.shareLocal` takes a declared `ContentType`
+for a project that carries no stamp, which is the honest answer for a flat-graph family. `MetamodelBindingContract`
+now asserts that a family's scheme is its own — specifically that the EMF scheme belongs to the EMF family and to no
+other, since answering with it is indistinguishable from never having declared anything.
+
 ## Implementation phases
 
 1. **Seam.** `clientkit.mapping.ContentType`, `ContentTypeHandler`, `ContentTypes` registry, with a round-trip/format

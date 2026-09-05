@@ -100,6 +100,17 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         return contextId;
     }
 
+    /**
+     * {@code jsonld:<contextId>}. A Rubric-described document reports the same scheme with the Rubric's id, because
+     * the scheme says what the content <em>is</em> — a JSON-LD graph — and the identifier is what resolves the schema
+     * that describes it.
+     */
+    @Override
+    public com.humanfactor.emf.repository.clientkit.mapping.ContentType contentType() {
+        return com.humanfactor.emf.repository.clientkit.mapping.ContentType.of(
+                com.humanfactor.emf.repository.clientkit.mapping.ContentType.SCHEME_JSONLD, contextId);
+    }
+
     // --- framework model -> neutral Project (share / commit) ----------------------------------------------------
 
     @Override

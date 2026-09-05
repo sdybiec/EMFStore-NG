@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.workspace.directory.DirectoryFacade
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
+import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
@@ -407,10 +408,9 @@ public final class EmfModelMapper {
         DirectoryFacade directory = new DirectoryFacade(space);
         ModelElementId modelNode = directory.createModel("", modelName, domainRoot);
         if (nsUri != null && !nsUri.isBlank()) {
-            ModelElement node = space.project().element(modelNode);
-            node.setAttribute(Structure.METAMODEL_NS_URI, nsUri);
-            // Dual-write the metamodel-neutral content-type (ADR 0014); readers prefer it, legacy readers use the nsURI.
-            node.setAttribute(Structure.CONTENT_TYPE, ContentType.of(ContentType.SCHEME_EMF, nsUri).format());
+            // One primitive writes both the ADR 0014 content-type and the ADR 0008 nsURI a legacy reader uses.
+            ProjectMetamodel.stamp(space.project().element(modelNode),
+                    ContentType.of(ContentType.SCHEME_EMF, nsUri));
         }
         return space.project();
     }
@@ -432,16 +432,15 @@ public final class EmfModelMapper {
         space.record(create);
         DirectoryFacade directory = new DirectoryFacade(space);
         ModelElementId modelNode = directory.createModel(folderPath, name, rootId);
-        // Record the metamodel URI as an operation (not a direct mutation) so it commits — and reverts — with the node.
-        AttributeOperation setNsUri =
-                new AttributeOperation(modelNode, Structure.METAMODEL_NS_URI, null, metamodel.getNsURI());
-        setNsUri.apply(space.project());
-        space.record(setNsUri);
-        // Dual-write the metamodel-neutral content-type (ADR 0014), also as a committable operation.
-        AttributeOperation setContentType = new AttributeOperation(modelNode, Structure.CONTENT_TYPE, null,
-                ContentType.of(ContentType.SCHEME_EMF, metamodel.getNsURI()).format());
-        setContentType.apply(space.project());
-        space.record(setContentType);
+        // Recorded as operations (not direct mutations) so the stamp commits — and reverts — with the node. Same two
+        // attributes ProjectMetamodel.stamp writes; spelled out here because they have to travel as change operations.
+        ContentType contentType = ContentType.of(ContentType.SCHEME_EMF, metamodel.getNsURI());
+        for (AttributeOperation stamp : List.of(
+                new AttributeOperation(modelNode, Structure.METAMODEL_NS_URI, null, contentType.identifier()),
+                new AttributeOperation(modelNode, Structure.CONTENT_TYPE, null, contentType.format()))) {
+            stamp.apply(space.project());
+            space.record(stamp);
+        }
         return modelNode;
     }
 

@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.testkit;
 
 import com.humanfactor.emf.repository.clientkit.mapping.ChangeFidelity;
+import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindingProvider;
@@ -74,6 +75,31 @@ public abstract class MetamodelBindingContract<M> {
         assertEquals(binding().metamodelId(), binding().mapper().metamodelId(),
                 "the binding's id and its mapper's id are documented as the same id; a client resolving one and "
                         + "publishing under the other silently splits a metamodel in two");
+    }
+
+    /**
+     * The mapper declares a content-type that is this family's, and that agrees with the metamodel id.
+     *
+     * <p>The scheme has to be the family's own. Every family's models were previously either labelled {@code emf:}
+     * or — for a family that stamped nothing, which was every family but one — labelled nothing at all, and a
+     * project with no content-type and no metamodel id publishes no metamodel and resolves no binding. It does not
+     * fail; it does nothing, and the identifier check below is what stops a family answering with a bare id that
+     * {@link ContentType#parse} would read back as EMF.
+     */
+    @Test
+    void theMapperDeclaresThisFamilysContentType() {
+        ContentType contentType = binding().mapper().contentType();
+        assertNotNull(contentType, "a mapper must say what its models are, or a project of them records nothing");
+        assertEquals(binding().metamodelId(), contentType.identifier(),
+                "the content-type's identifier is the metamodel id — the same fact generalised, not a second one");
+        assertEquals(ContentType.SCHEME_EMF.equals(framework()), ContentType.SCHEME_EMF.equals(contentType.scheme()),
+                framework() + " declares scheme '" + contentType.scheme() + "'. The EMF scheme belongs to the EMF "
+                        + "family and to no other: it is what ContentType.parse falls back to for a bare id, so a "
+                        + "family that answers with it is indistinguishable from one that never declared itself, and "
+                        + "a reader is told to interpret its models with the wrong framework");
+        assertTrue(!contentType.scheme().isBlank(), "a scheme names the family and cannot be blank");
+        assertEquals(contentType.format(), ContentType.parse(contentType.format()).format(),
+                "the declared content-type must survive a parse round trip, or what is recorded is not what was said");
     }
 
     /**

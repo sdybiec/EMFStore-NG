@@ -41,6 +41,12 @@ public final class EmfModelMapping implements ModelMapper<XMIResource> {
     }
 
     @Override
+    public com.humanfactor.emf.repository.clientkit.mapping.ContentType contentType() {
+        return com.humanfactor.emf.repository.clientkit.mapping.ContentType.of(
+                com.humanfactor.emf.repository.clientkit.mapping.ContentType.SCHEME_EMF, metamodel.getNsURI());
+    }
+
+    @Override
     public Project toProject(XMIResource model) {
         return mapper.toProject(model);
     }
