@@ -12,9 +12,21 @@ import java.util.Set;
  *
  * <p>Generic over binding families — a Rubric binding ships {@code rubric-json}, an EMF binding {@code .ecore} — since
  * it reads only {@link MetamodelBinding#metamodelArtifact()}. It serves the <b>distribution-out</b> direction (publish
- * at share); the <b>register-in</b> direction ({@link #register}) is a no-op here, because reconstructing a binding
- * from raw downloaded bytes needs the structured {@link MetamodelArtifact} (id + format), which this share-time source
- * does not carry — a consumer that also needs download-and-register binds a family-specific access for that.
+ * at share); {@link #register} stays a no-op here.
+ *
+ * <h2>The register-in direction, and where it went</h2>
+ * That no-op used to carry the reason "reconstructing a binding from raw downloaded bytes needs the structured
+ * {@link MetamodelArtifact} (id + format), which this share-time source does not carry — a consumer that also needs
+ * download-and-register binds a family-specific access for that." The observation was right and the conclusion was
+ * a dead end: no consumer ever bound such an access, so for as long as that sentence stood, <b>the inbound
+ * direction did not exist at all</b>. A metamodel could be published and no peer could turn it back into a binding,
+ * which left four of the five collaborators a {@link MetamodelBinding} offers — mapper, live recorder, conflict
+ * policy, validator — unreachable in any shipped client.
+ *
+ * <p>It is {@link MetamodelBindings#forDefinition} now, and neutral rather than family-specific: a provider declares
+ * the {@link MetamodelBindingProvider#formats() formats it reads}, downloaded bytes are offered under each, and the
+ * parse decides. This class stays publish-only because that is its job — {@code MetamodelDistribution.Access} is the
+ * <em>bytes</em> seam, and the id it would need on register is not in the bytes.
  */
 public final class BindingArtifactDistribution implements MetamodelDistribution.Access {
 

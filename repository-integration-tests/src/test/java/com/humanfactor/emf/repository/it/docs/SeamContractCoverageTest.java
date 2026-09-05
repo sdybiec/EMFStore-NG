@@ -52,7 +52,7 @@ class SeamContractCoverageTest {
      *
      * <p>Names, not declarations: overloads collapse, because coverage is checked by looking for {@code .name(} in
      * the contract and one such call reaches whichever overload the contract meant. {@code MetamodelBindingProvider}
-     * declares three members and counts as two for that reason.
+     * declares four members and counts as three for that reason (its two {@code bind} overloads share a name).
      *
      * <p>The count is the floor. Both sides are read out of source by pattern, so a declaration style this parser
      * stops recognising would shrink the member set to nothing and leave every coverage assertion passing over an
@@ -81,7 +81,7 @@ class SeamContractCoverageTest {
             new Seam("MetamodelBinding", SEAMS + "mapping/MetamodelBinding.java",
                     CONTRACTS + "MetamodelBindingContract.java", 7),
             new Seam("MetamodelBindingProvider", SEAMS + "mapping/MetamodelBindingProvider.java",
-                    CONTRACTS + "MetamodelBindingContract.java", 2));
+                    CONTRACTS + "MetamodelBindingContract.java", 3));
 
     /**
      * Members a contract is right not to exercise, and why.

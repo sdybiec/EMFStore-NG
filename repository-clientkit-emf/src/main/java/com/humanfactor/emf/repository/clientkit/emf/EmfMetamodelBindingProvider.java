@@ -22,6 +22,11 @@ public final class EmfMetamodelBindingProvider implements MetamodelBindingProvid
     }
 
     @Override
+    public java.util.List<String> formats() {
+        return java.util.List.of(MetamodelArtifact.ECORE);
+    }
+
+    @Override
     public Optional<MetamodelBinding<?>> bind(MetamodelArtifact metamodel) {
         if (!MetamodelArtifact.ECORE.equals(metamodel.format())) {
             return Optional.empty(); // not an Ecore serialization — some other framework's format

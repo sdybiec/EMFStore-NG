@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
-import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
-import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindings;
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
+import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -54,9 +54,9 @@ import org.junit.jupiter.api.Test;
  *
  * <ol>
  *   <li>publish the {@code rubric-json} metamodel to the server (Option B(ii)) and share a project against it;</li>
- *   <li>fetch the bytes back as a peer would, and tag them as a {@link MetamodelArtifact};</li>
- *   <li>resolve the binding through {@code ServiceLoader} — no compile-time mention of the Rubric classes here,
- *       which is the point of the provider seam;</li>
+ *   <li>ask {@code WorkspaceActions.bindingFor} for the project's binding — it fetches the definition the server
+ *       holds and rebuilds the binding from bytes that carry <b>no format tag</b>, resolving the family through
+ *       {@code ServiceLoader} (no compile-time mention of the Rubric classes here);</li>
  *   <li>take its validator and install it on the kit's production {@link ControllerSyncGateway};</li>
  *   <li>watch a commit that breaks the schema be refused <em>locally</em>, with the violations attached and the
  *       pending operations kept — then watch the repaired one land.</li>
@@ -139,16 +139,25 @@ class RubricPreCommitGateOverHttpTest {
     }
 
     /**
-     * The inbound recipe, which is the part that did not exist: fetch the metamodel a peer published, tag it with its
-     * format, and ask the ServiceLoader-discovered registry for the validator the binding contributes.
+     * The inbound path, end to end and with nothing hand-assembled: {@code bindingFor} reads the project's recorded
+     * metamodel id, fetches the definition the server holds, and rebuilds the binding from bytes that carry no
+     * format tag — the direction that did not exist.
+     *
+     * <p>The first cut of this test built the {@code MetamodelArtifact} here, tagging the bytes {@code rubric-json}
+     * by hand. That proved the validator seam and quietly assumed away the hard part, since a peer downloading a
+     * definition has no format to tag it with. Doing it through the production entry point is the difference
+     * between testing the join and testing the path.
      */
     private ModelValidator gateFor(String projectId) {
-        byte[] published = alice.catalogMetamodel(alice.metamodelOf(projectId));
-        MetamodelArtifact artifact = new MetamodelArtifact(MM_ID, MetamodelArtifact.RUBRIC_JSON, published);
-        Optional<ModelValidator> validator = MetamodelBindings.serviceLoaded().validatorFor(artifact);
+        Optional<MetamodelBinding<?>> binding = WorkspaceActions.bindingFor(alice, projectId);
+        assertTrue(binding.isPresent(),
+                "the published rubric-json definition must rebuild into a binding from its bytes alone; the server "
+                        + "carries no format tag, so this is the whole inbound question");
+        assertEquals(MM_ID, binding.orElseThrow().metamodelId());
+        Optional<ModelValidator> validator = binding.orElseThrow().validator();
         assertTrue(validator.isPresent(),
-                "the rubric-json provider must be discovered and must contribute a validator; without this the "
-                        + "gate below would be null and every assertion about a refusal would pass vacuously");
+                "the rubric binding must contribute a validator; without this the gate below would be absent and "
+                        + "every assertion about a refusal would pass vacuously");
         return validator.orElseThrow();
     }
 

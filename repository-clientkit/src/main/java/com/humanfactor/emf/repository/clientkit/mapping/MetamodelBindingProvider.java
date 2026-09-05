@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.mapping;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -32,5 +33,27 @@ public interface MetamodelBindingProvider {
      */
     default Optional<MetamodelBinding<?>> bind(String metamodelId) {
         return Optional.empty();
+    }
+
+    /**
+     * The {@link MetamodelArtifact#format() formats} this provider can parse, e.g. {@code ["ecore"]}. Empty for a
+     * provider that binds only from a bare id, and empty by default so a third-party provider need not change.
+     *
+     * <h2>Why a provider has to say this out loud</h2>
+     * A metamodel is <b>published as bytes and fetched back as bytes</b>: the server stores a definition opaquely,
+     * keyed by nsURI, and carries no format tag — deliberately, since it never interprets what it holds (ADR
+     * 0004/0008). So a peer that downloads a definition has an id and a byte array, and {@link #bind(MetamodelArtifact)}
+     * dispatches on a format nobody told it. That is the whole reason the inbound direction did not exist:
+     * {@code BindingArtifactDistribution} publishes bindings and its {@code register} is a no-op, recorded as needing
+     * "the structured {@code MetamodelArtifact} (id + format), which this share-time source does not carry".
+     *
+     * <p>Declaring the formats lets {@link MetamodelBindings#forDefinition} offer downloaded bytes to each provider
+     * under each format that provider claims to read, and let the parse decide — the provider already returns empty
+     * for a format it does not own and fails to parse bytes that are not what they claim, so reading <em>is</em> the
+     * test. The alternative was a format tag on the wire, which would have changed the protocol and the server's
+     * schema to recover something the client can determine for itself.
+     */
+    default List<String> formats() {
+        return List.of();
     }
 }

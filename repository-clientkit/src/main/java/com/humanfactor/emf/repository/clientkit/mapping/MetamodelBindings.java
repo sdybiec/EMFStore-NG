@@ -81,6 +81,66 @@ public final class MetamodelBindings {
         return Optional.empty();
     }
 
+    /**
+     * The binding for a metamodel <b>downloaded from a server</b>: an id and a byte array, with no format tag.
+     *
+     * <h2>The direction that did not exist</h2>
+     * Publishing a metamodel loses its format. {@code MetamodelDistribution.Access} and {@code ContentTypeHandler}
+     * both hand over bare {@code byte[]}, the server stores them opaquely keyed by nsURI (ADR 0004/0008 — it never
+     * interprets what it holds), and {@link #forMetamodel} needs the format to dispatch on. So a peer could fetch a
+     * definition and had no way to turn it back into a binding: {@code BindingArtifactDistribution.register} is a
+     * no-op for exactly this reason, recorded as needing "the structured {@code MetamodelArtifact} (id + format),
+     * which this share-time source does not carry". Publish worked; checkout did not. Every collaborator the seam
+     * offers — the mapper, the live recorder, the conflict policy, the validator — was reachable in production only
+     * through {@code metamodelArtifact()}, the one that goes <em>out</em>.
+     *
+     * <p>This asks each provider under each {@link MetamodelBindingProvider#formats() format it claims to read} and
+     * lets the parse decide, then falls back to a bare-id resolve for a framework that needs no blob. Bytes that are
+     * not what a format claims fail to parse, and a failed parse is "not mine" rather than an error — an Ecore
+     * provider handed Rubric JSON is not a broken provider.
+     *
+     * <p><b>Two families claiming the same bytes is refused, not resolved.</b> It would mean two frameworks read one
+     * definition differently, and picking the first would make the choice depend on {@code ServiceLoader} order —
+     * which is to say, on the classpath. That is the kind of thing that works on one machine.
+     */
+    public Optional<MetamodelBinding<?>> forDefinition(String metamodelId, byte[] definition) {
+        MetamodelBinding<?> registered = byId.get(metamodelId);
+        if (registered != null) {
+            return Optional.of(registered);
+        }
+        if (definition == null || definition.length == 0) {
+            return forId(metamodelId); // nothing to parse — only a bare-id framework can answer
+        }
+        Map<String, MetamodelBinding<?>> claimed = new java.util.LinkedHashMap<>();
+        for (MetamodelBindingProvider provider : providers) {
+            for (String format : provider.formats()) {
+                bindQuietly(provider, new MetamodelArtifact(metamodelId, format, definition))
+                        .ifPresent(binding -> claimed.putIfAbsent(provider.framework(), binding));
+            }
+        }
+        if (claimed.size() > 1) {
+            throw new IllegalStateException("the metamodel definition for " + metamodelId + " was claimed by more "
+                    + "than one framework " + claimed.keySet() + "; which one binds it would depend on ServiceLoader "
+                    + "order, so it is refused rather than guessed");
+        }
+        if (claimed.size() == 1) {
+            MetamodelBinding<?> bound = claimed.values().iterator().next();
+            byId.put(metamodelId, bound);
+            return Optional.of(bound);
+        }
+        return forId(metamodelId);
+    }
+
+    /** A provider handed bytes that are not its format fails to parse them; that is an answer of "no", not a fault. */
+    private static Optional<MetamodelBinding<?>> bindQuietly(MetamodelBindingProvider provider,
+                                                             MetamodelArtifact artifact) {
+        try {
+            return provider.bind(artifact);
+        } catch (RuntimeException notThisFormat) {
+            return Optional.empty();
+        }
+    }
+
     /** This registry as the ADR 0008 {@link ModelMapperResolver} — the mapper of the binding resolved by bare id. */
     public ModelMapperResolver asModelMapperResolver() {
         return metamodelId -> forId(metamodelId).map(MetamodelBinding::mapper);

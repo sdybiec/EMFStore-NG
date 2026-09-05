@@ -24,6 +24,11 @@ public final class RubricMetamodelBindingProvider implements MetamodelBindingPro
     }
 
     @Override
+    public java.util.List<String> formats() {
+        return java.util.List.of(MetamodelArtifact.RUBRIC_JSON);
+    }
+
+    @Override
     public Optional<MetamodelBinding<?>> bind(MetamodelArtifact metamodel) {
         if (metamodel == null || !MetamodelArtifact.RUBRIC_JSON.equals(metamodel.format())) {
             return Optional.empty();

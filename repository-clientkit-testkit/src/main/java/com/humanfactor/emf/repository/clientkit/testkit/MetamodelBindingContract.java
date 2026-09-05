@@ -177,6 +177,48 @@ public abstract class MetamodelBindingContract<M> {
                 "a rebuilt binding materialises the same metamodel, or a peer resolves the wrong schema");
     }
 
+    /**
+     * The formats a provider declares are the formats it actually reads, and a family that distributes an artifact
+     * declares the artifact's own format.
+     *
+     * <p>{@link MetamodelBindings#forDefinition} offers downloaded bytes to each provider under each format it
+     * claims, so a family that publishes an artifact and forgets to declare its format is unreachable on the way
+     * back in — it publishes a definition no peer can turn into a binding. That is the inbound direction's whole
+     * failure mode, and it is silent: publishing keeps working.
+     */
+    @Test
+    void theDeclaredFormatsCoverWhatThisFamilyDistributes() {
+        Optional<MetamodelArtifact> artifact = binding().metamodelArtifact();
+        if (artifact.isEmpty()) {
+            assertTrue(provider().formats().isEmpty(),
+                    framework() + " distributes no artifact, so it should declare no formats to parse: "
+                            + provider().formats());
+            return;
+        }
+        assertTrue(provider().formats().contains(artifact.orElseThrow().format()),
+                framework() + " publishes artifacts in format '" + artifact.orElseThrow().format() + "' but its "
+                        + "provider declares " + provider().formats() + "; a peer downloading that definition would "
+                        + "never be offered it, so the family is publish-only");
+    }
+
+    /**
+     * A definition downloaded from a server — an id and bytes, no format tag, which is all the server carries —
+     * resolves back to this family's binding.
+     */
+    @Test
+    void aDownloadedDefinitionResolvesBackToThisBinding() {
+        Optional<MetamodelArtifact> artifact = binding().metamodelArtifact();
+        if (artifact.isEmpty()) {
+            return; // a bare-id framework has no definition to download; forId covers it
+        }
+        Optional<MetamodelBinding<?>> resolved = new MetamodelBindings(java.util.List.of(provider()))
+                .forDefinition(binding().metamodelId(), artifact.orElseThrow().bytes());
+        assertTrue(resolved.isPresent(),
+                framework() + "'s own published definition must rebuild into a binding; without that the family can "
+                        + "publish a metamodel and no peer can use it");
+        assertEquals(binding().metamodelId(), resolved.orElseThrow().metamodelId());
+    }
+
     /** The binding is a value, not a factory: repeated reads return the same collaborators. */
     @Test
     void theBindingIsStableAcrossReads() {

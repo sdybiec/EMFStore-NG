@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.clientkit.history.HistoryModel;
 import com.humanfactor.emf.repository.clientkit.history.HistoryMarker;
 import com.humanfactor.emf.repository.clientkit.history.HistoryRow;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.merge.FileConflictRenderer;
 import com.humanfactor.emf.repository.clientkit.merge.MergeRow;
 import com.humanfactor.emf.repository.clientkit.merge.MergeSession;
@@ -33,6 +34,7 @@ import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ModelRepositoriesModel;
 import com.humanfactor.emf.repository.clientkit.repo.RemoteProjectEntry;
 import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
+import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdateViewModel;
@@ -43,6 +45,8 @@ import com.humanfactor.emf.repository.security.Credentials;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.validate.ModelValidator;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -57,6 +61,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -188,14 +193,34 @@ public final class VellumCli {
         return out.toString().stripTrailing();
     }
 
+    /**
+     * Checks a project out and, when a metamodel binding for it can be rebuilt from what the server holds, installs
+     * that binding's conformance validator as the pre-commit gate (ADR 0013).
+     *
+     * <p>This is the inbound binding path's first production consumer. Which families are available is a property of
+     * the classpath — {@code MetamodelBindings.serviceLoaded()} finds whatever binding modules are present, and this
+     * CLI ships with none, so a plain install gates nothing. Adding {@code repository-clientkit-jsonld} (or
+     * {@code -emf}) to the launch classpath turns it on, which is what the {@code ServiceLoader} seam is for.
+     *
+     * <p>The gate is <b>reported</b> rather than silent: a commit that starts being refused locally is a surprise
+     * unless the checkout said the gate was installed and which family installed it.
+     */
     private String checkout(String projectId) {
         requireLogin();
         CheckoutResult co = client.checkout(projectId, Branch.DEFAULT);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
-        checkouts.put(projectId, new Checkout(space, new ControllerSyncGateway(client, space),
+        ControllerSyncGateway sync = new ControllerSyncGateway(client, space);
+        String gate = "";
+        Optional<MetamodelBinding<?>> binding = WorkspaceActions.bindingFor(client, projectId);
+        Optional<ModelValidator> validator = binding.flatMap(MetamodelBinding::validator);
+        if (validator.isPresent()) {
+            sync.withPreCommitValidator(validator.get());
+            gate = "  (conformance gate on, from " + binding.orElseThrow().metamodelId() + ")";
+        }
+        checkouts.put(projectId, new Checkout(space, sync,
                 new BlobService(new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(client))));
         current = projectId;
-        return "checked out " + projectId + " @ " + co.version().value();
+        return "checked out " + projectId + " @ " + co.version().value() + gate;
     }
 
     private String use(String projectId) {
@@ -329,6 +354,16 @@ public final class VellumCli {
         CommitResult result = trace.aroundVersioned("commit", current, base,
                 () -> commit.commit(user, message), r -> r.status().name(),
                 r -> r.isCommitted() ? r.newVersion().value() : null);
+        if (result.isInvalid()) {
+            // The pre-commit gate refused it. Reporting only "rejected" would hide the one thing the gate is for:
+            // what to fix. Nothing was sent and the pending edits are kept, so a retry after the fix works.
+            StringBuilder out = new StringBuilder("commit refused on " + current + " — the workspace does not "
+                    + "conform to its metamodel (" + result.violations().size() + " violation(s), nothing sent):");
+            for (Violation violation : result.violations()) {
+                out.append("\n  ").append(violation);
+            }
+            return out.toString();
+        }
         if (!result.isCommitted()) {
             return "commit rejected on " + current;
         }

@@ -8,6 +8,8 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentTypeHandler;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentTypes;
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
+import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindings;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
 import com.humanfactor.emf.repository.model.Project;
@@ -104,6 +106,54 @@ public final class WorkspaceActions {
                 // best-effort — the checkout still lands; the metamodel can be registered manually if needed
             }
         });
+    }
+
+    /**
+     * The {@link MetamodelBinding} for a checked-out project, rebuilt from the metamodel the server holds — the
+     * <b>inbound counterpart</b> of the publish at share.
+     *
+     * <p>A binding is the framework's whole fast path: the mapper, the live recorder, the schema-derived conflict
+     * policy and the ADR 0013 validator. Until this existed the kit could only go the other way. {@code
+     * MetamodelBindings}' one production consumer was {@code BindingArtifactDistribution}, which resolves a binding by
+     * id at <em>share</em> time to publish its artifact; nothing anywhere resolved one on the way in, so in a shipped
+     * client four of the seam's five collaborators were unreachable and the fifth was the one that goes out.
+     *
+     * <p>Empty when the project records no metamodel id, when the server holds no definition for it, or when no
+     * binding family on the classpath reads it — all ordinary, and all the reason a caller treats the result as an
+     * enhancement rather than a requirement. The neutral substrate remains the universal fallback.
+     */
+    public static java.util.Optional<MetamodelBinding<?>> bindingFor(RepositoryHttpClient client, String projectId) {
+        String metamodelId = metamodelIdOf(client, projectId);
+        if (metamodelId == null || metamodelId.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        byte[] definition;
+        try {
+            definition = fetchMetamodel(client, projectId, metamodelId);
+        } catch (RuntimeException unavailable) {
+            return java.util.Optional.empty(); // an older server, or nothing published — the neutral path still works
+        }
+        return MetamodelBindings.serviceLoaded().forDefinition(metamodelId, definition);
+    }
+
+    /**
+     * The project's metamodel id: the identifier of its recorded content-type (ADR 0014) when it has one, else the
+     * metamodel id recorded at share (ADR 0008). The same order {@link #ensureMetamodel} resolves in.
+     */
+    private static String metamodelIdOf(RepositoryHttpClient client, String projectId) {
+        try {
+            String recorded = client.contentTypeOf(projectId);
+            if (recorded != null && !recorded.isBlank()) {
+                return ContentType.parse(recorded).identifier();
+            }
+        } catch (RuntimeException unavailable) {
+            // an older server with no content-type field — fall through to the ADR 0008 id
+        }
+        try {
+            return client.metamodelOf(projectId);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
     }
 
     /**

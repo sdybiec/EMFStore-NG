@@ -32,6 +32,16 @@
       <artifactId>repository-server</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Test-only: the Rubric binding family, so VellumCliTest can prove the ServiceLoader-discovered
+         conformance gate actually reaches a CLI user. The shipped CLI declares no binding family — which family
+         is available is a property of the launch classpath, and that is the seam's whole point. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-jsonld</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

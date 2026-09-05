@@ -67,6 +67,17 @@ class VellumCliTest {
         }
     }
 
+    /** One Note, optionally titled — untitled breaks the rubric's required feature. */
+    private static InMemoryProject note(String id, String title) {
+        InMemoryProject project = new InMemoryProject();
+        ModelElement note = ModelElement.create(ModelElementId.fromString(id), "Note");
+        if (title != null) {
+            note.setAttribute("title", title);
+        }
+        project.addElement(note);
+        return project;
+    }
+
     private VellumCli cli(Path workspace) {
         return new VellumCli(baseUri, HttpClient::newHttpClient, workspace);
     }
@@ -91,6 +102,65 @@ class VellumCliTest {
 
         assertTrue(cli.execute("history").contains("added notes"), "the commit shows in history");
         assertTrue(cli.execute("status").contains("0 blob(s) awaiting upload"), "clean again after commit");
+    }
+
+    /**
+     * The inbound binding path, seen from a user's seat: a project whose metamodel the server holds gets a
+     * conformance gate on checkout, and a commit that breaks the schema is refused with the reasons.
+     *
+     * <h2>What this is the far end of</h2>
+     * A metamodel is published as bytes and fetched back as bytes; the server carries no format tag because it never
+     * interprets what it holds. So nothing could turn a downloaded definition into a {@code MetamodelBinding}, and
+     * the seam's mapper, recorder, conflict policy and validator were all unreachable in a shipped client — the only
+     * production consumer of the binding registry resolved bindings at <em>share</em> time, to publish.
+     *
+     * <p>Which family is available is a property of the launch classpath. This CLI ships with none, so a plain
+     * install gates nothing; the Rubric family is on the <em>test</em> classpath here, exactly as a user adds it to
+     * the launch classpath. Nothing in this file names a Rubric class — {@code ServiceLoader} does the finding,
+     * which is what makes it a seam rather than a dependency.
+     */
+    @Test
+    void aPublishedMetamodelGatesCommitsFromTheCliWithoutTheCliKnowingTheFamily(@TempDir Path workspace) {
+        String metamodelId = "https://example.org/metamodels/cli/1";
+        RepositoryHttpClient seed = new RepositoryHttpClient(baseUri, HttpClient.newHttpClient());
+        seed.login("alice", "pw");
+        seed.putCatalogMetamodel(metamodelId, ("""
+                { "$grammar": "vellum/rubric/1", "id": "%s",
+                  "classes": { "Note": { "features": {
+                    "title": { "attr": "string", "required": true } } } } }""".formatted(metamodelId))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        seed.share("Notes", note("n1", "Engines"), SHARE, metamodelId, null);
+        seed.share("Untitled", note("n2", null), SHARE, metamodelId, null); // already breaks the required title
+
+        VellumCli cli = cli(workspace);
+        cli.execute("login alice pw");
+
+        String checkedOut = cli.execute("checkout Notes");
+        assertTrue(checkedOut.contains("conformance gate on"),
+                "the checkout must report the gate it installed — a commit that starts being refused locally is a "
+                        + "surprise otherwise: " + checkedOut);
+        assertTrue(checkedOut.contains(metamodelId), "...and which metamodel it came from: " + checkedOut);
+
+        // A project with no published metamodel gets no gate. Without this the assertion above would pass for a CLI
+        // that printed the banner unconditionally.
+        assertTrue(!cli.execute("checkout Widgets").contains("conformance gate"),
+                "a project with no published metamodel must not claim a gate");
+
+        // The conformant project commits, so the gate is not simply refusing everything.
+        cli.execute("checkout Notes");
+        assertTrue(cli.execute("attach / notes.txt hello").contains("notes.txt"));
+        String committed = cli.execute("commit add an attachment");
+        assertTrue(committed.contains("committed Notes"), committed);
+
+        // The one that does not conform is refused locally, with what to fix.
+        assertTrue(cli.execute("checkout Untitled").contains("conformance gate on"));
+        cli.execute("attach / notes.txt hello");
+        String refused = cli.execute("commit add an attachment");
+        assertTrue(refused.contains("commit refused on Untitled"),
+                "a project that does not conform must be refused before anything is sent: " + refused);
+        assertTrue(refused.contains("nothing sent"), "the user has to know the server was not reached: " + refused);
+        assertTrue(refused.contains("multiplicity") && refused.contains("title"),
+                "the violation itself must be shown, or the gate refuses without saying what to fix: " + refused);
     }
 
     @Test
