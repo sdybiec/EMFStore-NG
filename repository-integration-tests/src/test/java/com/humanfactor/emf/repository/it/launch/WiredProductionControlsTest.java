@@ -646,6 +646,44 @@ class WiredProductionControlsTest {
                 java.net.http.HttpClient.newHttpClient());
     }
 
+    // ---- tags survive the node that took the call --------------------------------------------------------
+
+    /**
+     * A tag written through the repository port is still there after the node is replaced.
+     *
+     * <p>This is asserted end to end, through the same HTTP route {@code vellum tag} uses, because the defect
+     * was never in the store — it was that {@code ServerLauncher} left {@code RepositoryService} on its in-heap
+     * default while two javadocs said a deployment "swaps in a durable implementation" and none existed. A unit
+     * test of {@code JdbcTagStore} passes whether or not anything installs it, which is exactly how the fleet
+     * lock, the commit-token store and the tenant status all stayed node-local behind the same promise.
+     */
+    @Test
+    void aTagSurvivesTheNodeThatTookTheCall() throws Exception {
+        String url = "jdbc:h2:mem:wired-tags;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL(url);
+
+        VersionId head;
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            RepositoryHttpClient client = repoClient(node);
+            client.login("admin", "secret");
+            InMemoryProject project = new InMemoryProject();
+            project.addElement(ModelElement.create(ModelElementId.fromString("b0"), "Book"));
+            head = client.share("tagged", project, LOG);
+            client.tag("tagged", head, "v1.0");
+            assertEquals(Map.of("v1.0", head), client.tags("tagged"), "the tag is readable on the node that took it");
+        }
+
+        // A new node over the same database — the restart, and equally a second node in a fleet.
+        try (ServerLauncher.Node restarted = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            RepositoryHttpClient client = repoClient(restarted);
+            client.login("admin", "secret");
+            assertEquals(Map.of("v1.0", head), client.tags("tagged"),
+                    "the tag an author bound to a release is gone after a restart: RepositoryService is still on "
+                            + "its in-heap default because nothing installed a durable TagStore");
+        }
+    }
+
     /**
      * A datasource whose first {@code n} acquisitions fail with an injected {@link SQLException}. The counter is
      * exposed so a test can assert the injector actually fired — a fault injector nobody checks is how a probe

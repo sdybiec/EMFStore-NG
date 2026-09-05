@@ -124,6 +124,12 @@ public final class VellumSchema {
         ddl.put("tenant_status", List.of(
                 "CREATE TABLE IF NOT EXISTS tenant_status ("
                         + "tenant VARCHAR PRIMARY KEY, status VARCHAR, updated_at BIGINT)"));
+        // A tag is (project, name) → version, and the name is unique within the project because re-tagging a
+        // name MOVES it. That uniqueness is the primary key rather than something the store enforces in Java,
+        // so two nodes racing to tag the same name cannot both succeed.
+        ddl.put("tags", List.of(
+                "CREATE TABLE IF NOT EXISTS tags (project VARCHAR, name VARCHAR, version VARCHAR, "
+                        + "PRIMARY KEY (project, name))"));
         ddl.put("acl", List.of(
                 "CREATE TABLE IF NOT EXISTS acl (project_id VARCHAR, username VARCHAR, role VARCHAR, "
                         + "PRIMARY KEY (project_id, username))"));
@@ -193,7 +199,15 @@ public final class VellumSchema {
             // back. Silent on the deployment shape that matters, and every catalog test ran on the in-memory
             // provider, which is the one substrate where it worked. Additive: an older node ignores the tables.
             Migration.sql(7, "add the metamodel catalog tables the durable provider never had",
-                    catalogStatements()));
+                    catalogStatements()),
+            // V8: tags. Same story as V6 one more time — a `ConcurrentHashMap` on RepositoryService, so a tag
+            // an author created through `vellum tag` or the HTTP route lived until that node bounced and was
+            // never visible to any other node. Two javadocs said a deployment "swaps in a durable
+            // implementation", and none existed to swap in; there was no table here for one to write to, and
+            // StoreBackup could not carry tags because they are not in PersistenceProvider at all. Additive, so
+            // a rolling upgrade is unaffected: an older node keeps its in-heap map, a newer one uses the table.
+            Migration.sql(8, "add tags so a named version survives a restart and is fleet-wide",
+                    TABLE_DDL.get("tags").toArray(new String[0])));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();

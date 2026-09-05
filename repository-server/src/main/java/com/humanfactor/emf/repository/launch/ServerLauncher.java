@@ -86,6 +86,7 @@ import com.humanfactor.emf.repository.server.snapshot.InMemorySnapshotPolicy;
 import com.humanfactor.emf.repository.server.commit.JdbcCommitCoordinator;
 import com.humanfactor.emf.repository.server.quota.JdbcIdentityQuota;
 import com.humanfactor.emf.repository.server.commit.JdbcCommitTokenStore;
+import com.humanfactor.emf.repository.server.tag.JdbcTagStore;
 import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
 import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.persistence.CachingProviderFactory;
@@ -1153,6 +1154,12 @@ public final class ServerLauncher {
             // the schema since V1 with nothing writing to them.
             repositoryService.withLockManager(new LockManager(new JdbcLockStore(ds)));
             repositoryService.withCommitTokenStore(new JdbcCommitTokenStore(ds));
+            // ...and tags, which were the same defect a third time and outlasted the other two. A tag is state
+            // an author creates deliberately and expects to find later: `vellum tag v1.0`, the history browser's
+            // label, the step both sample tours perform. It lived in a ConcurrentHashMap on RepositoryService,
+            // so it lapsed on restart and no other node ever saw it, and nothing said so — the seam's javadoc
+            // offered to swap in a durable store that did not exist.
+            repositoryService.withTagStore(new JdbcTagStore(ds));
         }
 
         // Version-event notifications (spec §14.5): when enabled, one shared transport carries each commit's

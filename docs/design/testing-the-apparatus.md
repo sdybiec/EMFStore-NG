@@ -537,6 +537,50 @@ profile-free module names.** It is a crude scan and it reported both of these im
 "which of this module's classes are only reachable from a suite behind a profile" — needs the profile boundary to be
 data rather than something a reader has to notice in a `pom.xml`.
 
+### 2.17 A seam can offer a durability that nobody implemented
+
+A store is defined as an interface. The interface's javadoc says the default is in-memory and *"a deployment swaps
+in a durable implementation"*. No durable implementation is ever written. The sentence is true of the interface and
+false of the system, and it reads as a design decision rather than an omission — which is why it survives review.
+The state is then lost on every restart and invisible to every other node in a fleet, silently, because losing it
+looks exactly like never having had it.
+
+This is not §2.11 (two halves of one component with different durability, where the durable half's correctness
+hides the other). Here there are no halves: there is one store, one implementation, and a promise attached to the
+interface above it. Nor is it §2.3 — the class *is* reached, constantly; it does its job perfectly until the
+process ends.
+
+Vellum has now found this four times, years of commits apart, each by accident:
+
+| State | How it was lost | Found by |
+|---|---|---|
+| fleet locks, commit tokens | `locks` and `commit_tokens` in the schema since V1, nothing writing to them | a fleet-correctness review |
+| tenant ACTIVE/SUSPENDED | a `ConcurrentHashMap` on the lifecycle — a suspension lapsed on restart (V6) | §2.11's audit of the shred's quiet half |
+| metamodel catalog | four `default` methods returning empty on `PersistenceProvider`; a durable node accepted a publish and served nothing back (V7) | a conformance-TCK completeness check |
+| tags | a `ConcurrentHashMap` on `RepositoryService`; `vellum tag v1.0` bound a label that died with the node (V8) | asking this question deliberately |
+
+The last row is the point. **Every instrument in this repository could have run forever without finding it.** A
+conformance contract asks whether a seam's members are exercised — a store with one implementation that happens to
+be a `HashMap` satisfies it. The schema guards ask whether the migrator and the stores describe the same tables —
+which says nothing about a store with no table because nobody wrote one. The reachability audit asks whether a
+cited control is reached — this one is. The falsification manifest proves the tests that exist catch what they
+claim, not that a claim exists to catch.
+
+The detection is a different question, and it is one line: **if someone wrote an `InMemory<X>`, then `X` is state,
+and "does it survive a restart?" is live.** That derivation is `DurableStoreCoverageTest`, which requires every such
+seam to have a non-in-memory implementation or a written reason why losing the state is correct. Ephemeral is a real
+answer — a best-effort event bus that says so in its own javadoc genuinely must not be durable — and the check is
+that the answer was *given*. Run against the tree the day it was written it produced seven seams, five of them
+correct-and-argued, one already fixed, and one recorded as debt (`EscrowVault`, whose javadoc carries the identical
+sentence tags carried).
+
+A footnote on writing the check, because it is the same lesson one level down: the first cut scanned Maven
+`src/main/java` roots, reported that `KeyValueStore` had no durable store, and I wrote an excuse for it. Its durable
+implementation is `EclipsePreferenceStore`, which lives in the RCP bundles — not a Maven module, not that layout,
+not scanned. The test's own staleness guard rejected the excuse within a minute of the scan being widened. **A
+completeness check is only complete over what it can see, and what it cannot see is invisible in exactly the shape
+of a finding.**
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)

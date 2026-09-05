@@ -167,7 +167,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return this;
     }
 
-    /** Swaps in a durable {@link TagStore} (default in-memory); a fleet uses a shared store so tags are global. */
+    /**
+     * Swaps in a durable {@link TagStore} so tags survive a restart and are fleet-wide —
+     * {@code com.humanfactor.emf.repository.server.tag.JdbcTagStore} over the deployment's datasource, which is
+     * what {@code ServerLauncher} installs whenever one is configured. The default stays in-memory for an
+     * embedded node with no database.
+     */
     public RepositoryService withTagStore(TagStore store) {
         this.tags = store;
         return this;
