@@ -295,7 +295,10 @@ def main():
         if head:
             write_state(state)
 
-    if incremental:
+    # An incremental run that skipped nothing covered every row, so it IS a full replay and may say so. The
+    # disclaimer belongs on a run that left something out -- claiming less than was done is its own inaccuracy,
+    # and it would make --incremental unable to refresh the checklist even when it had earned the right to.
+    if incremental and skipped:
         print("\n%d replayed, %d not reproducing, %d skipped — NOT a full replay (see the script header)"
               % (len(selected), len(selected) - good, len(skipped)))
     else:
