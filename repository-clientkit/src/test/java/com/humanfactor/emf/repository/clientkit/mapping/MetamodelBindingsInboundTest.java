@@ -89,8 +89,34 @@ class MetamodelBindingsInboundTest {
 
         MetamodelBindings byId = new MetamodelBindings(List.of(new BareIdProvider()));
         assertTrue(byId.forDefinition(ID, null).isPresent(), "a framework needing no blob answers from the id alone");
-        assertTrue(byId.forDefinition(ID, DEFINITION).isPresent(),
-                "...and still answers when bytes it does not read are present");
+        assertFalse(new MetamodelBindings(List.of(new BareIdProvider())).forDefinition(ID, DEFINITION).isPresent(),
+                "but not when a definition is present that it does not read — see the case below for why");
+    }
+
+    /**
+     * A definition nobody reads resolves to nothing, not to whoever will take the id.
+     *
+     * <p>This asserted the opposite one commit ago: "still answers when bytes it does not read are present", which
+     * read as generosity and was a substitution. A bare-id family binds <em>any</em> id, so an unreadable definition
+     * came back as that family's binding — a mapper keyed on the id as a {@code @context}, no validator, silently.
+     * Measured, not imagined: a Rubric project whose rubric had not been published resolved to a JSON-LD binding.
+     *
+     * <p>It was also inconsistent with {@link #twoFamiliesClaimingTheSameDefinitionIsRefused}. Two claimants is
+     * refused because picking one would depend on {@code ServiceLoader} order; zero claimants plus a catch-all is
+     * the same guess with the same dependency. The neutral substrate is the designed fallback for "no binding", and
+     * a wrong binding is not a fallback — it is a wrong answer.
+     */
+    @Test
+    void anUnreadableDefinitionDoesNotFallBackToWhoeverWillTakeTheId() {
+        MetamodelBindings registry = new MetamodelBindings(List.of(
+                new ToyProvider("cannot-parse-these", "other-format", false),  // declares a format, rejects these bytes
+                new BareIdProvider()));                                        // would claim the bare id
+
+        assertFalse(registry.forDefinition(ID, DEFINITION).isPresent(),
+                "bytes are the evidence; a provider that ignores them is not answering the question asked");
+        assertTrue(registry.forId(ID).isPresent(),
+                "and the bare-id route is still open to a caller that asks for it explicitly — this narrows "
+                        + "forDefinition, it does not withdraw forId");
     }
 
     /** A definition no installed family reads resolves to nothing — the neutral substrate stays the fallback. */

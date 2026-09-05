@@ -93,9 +93,13 @@ public final class MetamodelBindings {
      * through {@code metamodelArtifact()}, the one that goes <em>out</em>.
      *
      * <p>This asks each provider under each {@link MetamodelBindingProvider#formats() format it claims to read} and
-     * lets the parse decide, then falls back to a bare-id resolve for a framework that needs no blob. Bytes that are
-     * not what a format claims fail to parse, and a failed parse is "not mine" rather than an error — an Ecore
-     * provider handed Rubric JSON is not a broken provider.
+     * lets the parse decide. Bytes that are not what a format claims fail to parse, and a failed parse is "not mine"
+     * rather than an error — an Ecore provider handed Rubric JSON is not a broken provider.
+     *
+     * <p><b>A bare-id framework answers only when there is no definition at all.</b> With bytes in hand the bytes are
+     * the evidence, and a provider that ignores them is not answering the question asked; without them the id is all
+     * there is, which is exactly the JSON-LD {@code @context} case. So an unreadable definition resolves to empty and
+     * the caller falls back to the neutral substrate, which is what the substrate is for.
      *
      * <p><b>Two families claiming the same bytes is refused, not resolved.</b> It would mean two frameworks read one
      * definition differently, and picking the first would make the choice depend on {@code ServiceLoader} order —
@@ -126,7 +130,17 @@ public final class MetamodelBindings {
             byId.put(metamodelId, bound);
             return Optional.of(bound);
         }
-        return forId(metamodelId);
+        // A definition nobody read resolves to NOTHING, not to whoever will take the id. This used to fall through
+        // to forId, and a bare-id framework binds any id it is handed — so an unreadable definition produced the
+        // wrong binding rather than none: a mapper keyed on the id as a @context, no validator, silently. It was
+        // measured, not imagined: a Rubric project whose rubric had not been published came back as a JSON-LD
+        // binding. That is worse than empty, because the neutral substrate is a designed fallback and a wrong
+        // binding is a wrong answer.
+        //
+        // It was also inconsistent with the branch above. Two claimants is refused rather than guessed, on the
+        // ground that picking one would depend on ServiceLoader order. Zero claimants plus a catch-all is the same
+        // guess with the same dependency, and it was being allowed.
+        return Optional.empty();
     }
 
     /** A provider handed bytes that are not its format fails to parse them; that is an answer of "no", not a fault. */

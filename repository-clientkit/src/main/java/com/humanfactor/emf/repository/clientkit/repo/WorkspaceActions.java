@@ -48,38 +48,64 @@ public final class WorkspaceActions {
 
     /**
      * As {@link #shareLocal(RepositoryHttpClient, ServerSession, WorkspaceView, ProjectSpaceView, String, String)},
-     * with the project's {@link ContentType} supplied by the caller rather than read off its reserved structure.
+     * with the project's {@link MetamodelBinding} supplied by the caller — the family's own answer to both questions
+     * the share flow asks: what these models <em>are</em>, and what a peer needs in order to read them.
      *
-     * <h2>Who needs to declare it</h2>
+     * <h2>Who needs to supply it, and why a content-type alone was not enough</h2>
      * The neutral kit learns a project's content-type from a stamp on its <b>reserved-structure model node</b>. A
      * family that projects into that structure stamps it there and the six-argument form finds it. A family whose
      * models are a flat graph has no model node to stamp — the JSON-LD mapper synthesizes a containment root and no
-     * directory — so for those projects the derivation finds nothing and, before this overload, nothing else could
-     * supply it: they shared with a null id <em>and</em> a null content-type, which made share publish no metamodel
-     * and checkout resolve no binding. The whole distribution path was inert for them, silently.
+     * directory — so for those projects the derivation finds nothing.
      *
-     * <p>{@code declared} is the mapper's own {@link ModelMapper#contentType()}, so the value is the family's rather
-     * than a caller's guess. A stamp on the project still wins when there is one: a structured project has already
-     * said what it is, per model, and a heterogeneous one must not be flattened to a single declaration.
+     * <p>This overload first took a bare {@link ContentType}, which fixed the recording and left the publishing
+     * broken. Measured against a real server: the project recorded {@code jsonld:<id>} and its metamodel reached
+     * neither the catalog nor the attachment, because {@link #publishMetamodel} publishes only through a bound
+     * {@code ContentTypeHandler} or a bound {@code MetamodelDistribution.Access} — <b>and nothing in this tree binds
+     * either</b> outside the workbench's start-up, which is EMF-only and builds under the {@code tycho} profile. A
+     * peer could then read the id, fetch nothing, and resolve no binding. So the inbound path had bytes to work from
+     * only if somebody uploaded them by hand.
+     *
+     * <p>A binding closes both halves at once: {@code binding.mapper().contentType()} is what to record, and
+     * {@link MetamodelBinding#metamodelArtifact()} is what to publish, keyed by that content-type's identifier so
+     * the fetch and the publish agree on one key. It needs no global registry and no start-up wiring, which is what
+     * made the seam-bound routes unreachable. An empty artifact publishes nothing and is correct — a JSON-LD
+     * {@code @context} travels as its id.
+     *
+     * <p>A stamp on the project still wins when there is one: a structured project has already said what it is, per
+     * model, and a heterogeneous one must not be flattened to a single declaration.
+     *
+     * <h2>Its only caller here is a test, and that is the honest state</h2>
+     * Every share in this tree goes through the six-argument form: the workbench's {@code ShareActions} and its
+     * handlers, whose projects are EMF and therefore stamped, and which correctly need to supply nothing. The kit
+     * ships no flat-graph share consumer, so nothing in-tree needs this overload — the CLI only checks projects out.
+     *
+     * <p>Recorded rather than left to look like an oversight, because the difference matters and this codebase has
+     * been caught by it twice: a method with no production caller is usually a wire someone forgot, and the way to
+     * tell the two apart is whether anyone wrote down which it is. This is the same status as
+     * {@code RepositoryGateway}'s throwing defaults — a seam for a consumer outside this tree, kept honest by an
+     * end-to-end test that drives it exactly as such a consumer would. If a flat-graph sharer ever lands here, it
+     * calls this; if one never does, this paragraph is why it stayed.
      */
     public static VersionId shareLocal(RepositoryHttpClient client, ServerSession connection, WorkspaceView workspace,
                                        ProjectSpaceView node, String projectId, String message,
-                                       ContentType declared) {
+                                       MetamodelBinding<?> binding) {
         Project project = node.open().project();
         String author = connection.session().map(UserSession::username).orElse("");
         LogMessage log = new LogMessage(author, Instant.now(),
                 message == null || message.isBlank() ? "share " + projectId : message);
         // ADR 0014: the metamodel-neutral content-type (the generalization of the metamodel id) so a checkout can
         // decide, before materializing, whether it can already interpret the project. Read from the project's
-        // reserved structure when it carries one; else whatever the caller declared. Null (heterogeneous, or a family
-        // that neither stamps nor declares) is still allowed — an older server ignores the field either way.
+        // reserved structure when it carries one; else from the binding the caller supplied. Null (heterogeneous, or
+        // a family that neither stamps nor supplies a binding) is still allowed — an older server ignores it anyway.
         String stamped = ProjectMetamodel.contentTypeOf(project);
-        String contentType = stamped != null ? stamped : (declared == null ? null : declared.format());
+        String contentType = stamped != null ? stamped
+                : (binding == null ? null : binding.mapper().contentType().format());
         // ADR 0008: the metamodel id, so Open Version / Open Model resolve it later with no prompt. The content-type's
         // identifier IS that id, so the two cannot disagree about which metamodel the project uses.
         String metamodelId = contentType == null ? ProjectMetamodel.idOf(project)
                 : ContentType.parse(contentType).identifier();
         VersionId root = client.share(projectId, project, log, metamodelId, contentType);
+        publishBindingArtifact(client, projectId, metamodelId, binding);
         publishMetamodel(client, projectId, metamodelId, contentType);
         ServerRef origin = connection.server().ref();
         workspace.share(projectId, projectId, project, root, origin);
@@ -197,6 +223,28 @@ public final class WorkspaceActions {
             }
         }
         return false;
+    }
+
+    /**
+     * Publishes the definition the caller's binding carries, under the project's metamodel id.
+     *
+     * <p>The direct route, and the only one that needs nothing bound at start-up. {@link #publishMetamodel} below
+     * reaches the server through two seams — a {@code ContentTypeHandler} for the recorded content-type, or the
+     * legacy {@code MetamodelDistribution.Access} — and <b>a bare kit consumer has neither</b>, which is how a share
+     * came to record a metamodel id and publish nothing under it. Both routes still run after this one, for a
+     * consumer that has bound them; this is best-effort in the same way and for the same reason.
+     *
+     * <p>Publishing under {@code metamodelId} rather than any key of the binding's own is deliberate: that is the id
+     * recorded on the project and therefore the id {@link #bindingFor} will fetch by. A publish keyed on anything
+     * else is a definition nobody can find.
+     */
+    private static void publishBindingArtifact(RepositoryHttpClient client, String projectId, String metamodelId,
+                                               MetamodelBinding<?> binding) {
+        if (binding == null || metamodelId == null || metamodelId.isBlank()) {
+            return;
+        }
+        binding.metamodelArtifact().ifPresent(  // empty is correct for a family whose metamodel needs no blob
+                artifact -> putBackingArtifact(client, projectId, metamodelId, artifact.bytes()));
     }
 
     /**

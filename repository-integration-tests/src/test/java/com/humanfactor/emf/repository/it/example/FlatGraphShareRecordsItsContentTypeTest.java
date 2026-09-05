@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.example;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -11,8 +12,8 @@ import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping;
-import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricMetamodelBinding;
+import com.humanfactor.emf.repository.clientkit.jsonld.rubric.RubricParser;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
 import com.humanfactor.emf.repository.clientkit.repo.WorkspaceActions;
@@ -94,32 +95,37 @@ class FlatGraphShareRecordsItsContentTypeTest {
     }
 
     @Test
-    void aDeclaredContentTypeIsRecordedAndCarriesTheProjectBackToItsBinding(@TempDir Path root) {
-        alice.putCatalogMetamodel(RUBRIC_ID, RUBRIC);
+    void aSuppliedBindingIsRecordedPublishedAndCarriesTheProjectBackToItself(@TempDir Path root) {
         WorkspaceView workspace = WorkspaceView.atRoot(root);
         workspace.restore();
 
-        // The family's own answer, not the caller's guess: the mapper says what its models are.
-        JsonLdModelMapping mapper = new JsonLdModelMapping(RUBRIC_ID);
-        ContentType declared = mapper.contentType();
-        assertEquals("jsonld:" + RUBRIC_ID, declared.format(),
+        // Nothing is pre-published here. The earlier cut of this test uploaded the rubric to the catalog by hand
+        // before sharing, which is what let it pass while share published nothing at all.
+        assertNull(alice.catalogMetamodel(RUBRIC_ID), "the server holds no definition for this metamodel yet");
+
+        MetamodelBinding<?> supplied = new RubricMetamodelBinding(RubricParser.parse(new String(RUBRIC, UTF_8)), RUBRIC);
+        assertEquals("jsonld:" + RUBRIC_ID, supplied.mapper().contentType().format(),
                 "a JSON-LD graph described by a Rubric is a JSON-LD graph; the scheme says what to read it with");
 
         ProjectSpaceView node = workspace.createLocal("notes", "notes", flatGraph());
-        WorkspaceActions.shareLocal(alice, connection, workspace, node, "notes", "share notes", declared);
+        WorkspaceActions.shareLocal(alice, connection, workspace, node, "notes", "share notes", supplied);
 
-        assertEquals(declared.format(), alice.contentTypeOf("notes"),
-                "the server must record what the family declared, or a checkout has nothing to dispatch on");
+        assertEquals("jsonld:" + RUBRIC_ID, alice.contentTypeOf("notes"),
+                "the server must record what the family says its models are, or a checkout cannot dispatch");
         assertEquals(RUBRIC_ID, alice.metamodelOf("notes"),
                 "the content-type's identifier is the metamodel id, so the two cannot disagree");
+        assertArrayEquals(RUBRIC, alice.catalogMetamodel(RUBRIC_ID),
+                "and share must publish the definition itself — recording an id nobody can fetch bytes for leaves "
+                        + "a peer with a name and nothing to read");
 
-        // The point of recording it: a peer gets from the project back to the family's binding.
-        MetamodelBinding<?> binding = WorkspaceActions.bindingFor(alice, "notes").orElseThrow(
-                () -> new AssertionError("a project that records its metamodel must resolve back to a binding; "
-                        + "without the declaration there is no id to fetch a definition by, and this is empty"));
-        assertEquals(RUBRIC_ID, binding.metamodelId());
-        assertTrue(binding.validator().isPresent(),
-                "and it is the Rubric family's binding, which is the one that carries a validator");
+        // The whole loop: a peer with neither the rubric nor any bound seam gets back to the family's binding.
+        MetamodelBinding<?> resolved = WorkspaceActions.bindingFor(alice, "notes").orElseThrow(
+                () -> new AssertionError("a shared project must resolve back to its own binding from what the "
+                        + "server holds — the id it recorded and the definition it published"));
+        assertEquals(RUBRIC_ID, resolved.metamodelId());
+        assertTrue(resolved.validator().isPresent(),
+                "and it is the Rubric family's binding, not whichever family will take a bare id: only Rubric "
+                        + "carries a validator, so this is what distinguishes the right answer from the old one");
     }
 
     /**
@@ -140,7 +146,7 @@ class FlatGraphShareRecordsItsContentTypeTest {
         ProjectSpaceView node = workspace.createLocal("bare", "bare", flatGraph());
         WorkspaceActions.shareLocal(alice, connection, workspace, node, "bare", "share bare");
 
-        assertNull(alice.contentTypeOf("bare"), "nothing stamped it and nothing declared it");
+        assertNull(alice.contentTypeOf("bare"), "nothing stamped it and nothing supplied a binding");
         assertNull(alice.metamodelOf("bare"));
         assertFalse(WorkspaceActions.bindingFor(alice, "bare").isPresent(),
                 "so there is no id to fetch a definition by, and the binding path cannot start");
