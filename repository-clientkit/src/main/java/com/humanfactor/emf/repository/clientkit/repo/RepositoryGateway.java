@@ -19,6 +19,18 @@ import java.util.Map;
  *
  * Share and checkout themselves stay in the EMF/UI layer (they need {@code StructuredEmfRepository} and a
  * {@code ResourceSet}); this gateway covers only the catalog operations the repositories view drives.
+ *
+ * <h2>What the throwing defaults are for</h2>
+ * Six members below default to {@code UnsupportedOperationException}. That is for a <b>third-party or reduced</b>
+ * binding — one that compiles against this seam and fails predictably on a capability it does not have. It is not a
+ * licence for a binding shipped here: {@code RepositoryGatewayContract} exercises every member, so a kit gateway that
+ * inherited one would fail its own conformance run rather than pass it.
+ *
+ * <p>Worth stating because the opposite was true for a long time and cost exactly what you would expect. The contract
+ * covered four of these eleven members, so inheriting the other seven was <em>conformant</em>: the fake in
+ * {@code repository-clientkit-testkit} could not do metamodels or history at all, and the Hessian binding inherited
+ * the history pair behind a comment saying the port did not serve them — which had stopped being true. A default that
+ * throws is a decision about reduced implementations; it should never be reachable by accident in a complete one.
  */
 public interface RepositoryGateway {
 

@@ -72,4 +72,9 @@ class HttpRepositoryGatewayConformanceTest extends RepositoryGatewayContract {
     protected SessionId session() {
         return session;
     }
+
+    @Override
+    protected String principal() {
+        return "alice"; // the user that shared both contract projects, so ADMIN on both
+    }
 }

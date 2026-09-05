@@ -133,8 +133,23 @@ final class HessianGateways {
                 return vellum.metamodels().catalogMetamodel(nsUri);
             }
 
-            // exportHistory / importHistory keep the interface's throwing defaults: history bundles are bulk byte
-            // transfer and are not on this port, which the contract's optional-capability shape already allows.
+            /*
+             * These two used to keep the interface's throwing defaults, on the recorded ground that "history
+             * bundles are bulk byte transfer and are not on this port, which the contract's optional-capability
+             * shape already allows". Both halves had stopped being true. The port serves exportHistory and
+             * importHistory — Hessian is in fact the better wire for a byte[], which travels as native chunked
+             * binary rather than base64 — and the contract had no optional-capability shape: it did not mention
+             * these members at all, so the permission the comment claimed was granted by nothing.
+             */
+            @Override
+            public byte[] exportHistory(SessionId ignored, String projectId) {
+                return vellum.projects().exportHistory(projectId);
+            }
+
+            @Override
+            public void importHistory(SessionId ignored, String projectId, byte[] bundle) {
+                vellum.projects().importHistory(projectId, bundle);
+            }
         };
     }
 

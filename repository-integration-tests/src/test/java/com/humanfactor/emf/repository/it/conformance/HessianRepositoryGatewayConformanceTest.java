@@ -53,4 +53,9 @@ class HessianRepositoryGatewayConformanceTest extends RepositoryGatewayContract 
     protected SessionId session() {
         return harness.session();
     }
+
+    @Override
+    protected String principal() {
+        return HessianConformanceHarness.USER; // the user that shared both contract projects
+    }
 }
