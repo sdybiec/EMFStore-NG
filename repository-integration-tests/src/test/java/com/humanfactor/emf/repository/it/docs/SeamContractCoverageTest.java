@@ -48,7 +48,11 @@ class SeamContractCoverageTest {
             "repository-clientkit-testkit/src/main/java/com/humanfactor/emf/repository/clientkit/testkit/";
 
     /**
-     * A seam interface, its contract, and the number of members the parse must recover.
+     * A seam interface, its contract, and the number of distinct member <em>names</em> the parse must recover.
+     *
+     * <p>Names, not declarations: overloads collapse, because coverage is checked by looking for {@code .name(} in
+     * the contract and one such call reaches whichever overload the contract meant. {@code MetamodelBindingProvider}
+     * declares three members and counts as two for that reason.
      *
      * <p>The count is the floor. Both sides are read out of source by pattern, so a declaration style this parser
      * stops recognising would shrink the member set to nothing and leave every coverage assertion passing over an
@@ -73,7 +77,11 @@ class SeamContractCoverageTest {
             new Seam("PresenceTransport", SEAMS + "realtime/PresenceTransport.java",
                     CONTRACTS + "PresenceTransportContract.java", 1),
             new Seam("ProjectionCache", SEAMS + "projection/ProjectionCache.java",
-                    CONTRACTS + "ProjectionCacheContract.java", 4));
+                    CONTRACTS + "ProjectionCacheContract.java", 4),
+            new Seam("MetamodelBinding", SEAMS + "mapping/MetamodelBinding.java",
+                    CONTRACTS + "MetamodelBindingContract.java", 7),
+            new Seam("MetamodelBindingProvider", SEAMS + "mapping/MetamodelBindingProvider.java",
+                    CONTRACTS + "MetamodelBindingContract.java", 2));
 
     /**
      * Members a contract is right not to exercise, and why.

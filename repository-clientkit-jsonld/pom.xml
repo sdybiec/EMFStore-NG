@@ -28,6 +28,15 @@
       <artifactId>repository-clientkit</artifactId>
     </dependency>
 
+    <!-- The shared seam contracts (MetamodelBindingContract), so the JSON-LD and Rubric bindings are verified
+         against the same suite as the EMF one rather than against a test written per family. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-testkit</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
