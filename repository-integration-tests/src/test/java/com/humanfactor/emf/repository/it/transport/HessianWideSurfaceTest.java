@@ -162,9 +162,45 @@ class HessianWideSurfaceTest {
     }
 
     /**
-     * The new routes are guarded like the first one. Worth its own case because each route is a separate mount
-     * with its own skeleton, so "the port is guarded" is a claim about every mount and not about the port.
+     * The catalog's append-only rule, and its operator override, over the binary wire.
+     *
+     * <p>Both halves were added in-process and neither had crossed this port. That matters more here than it
+     * looks: the rule refuses with {@code AccessDeniedException}, and over Hessian that is a
+     * <b>type-reconstruction</b> path — the exception has to travel as a fault and arrive as its own type, or a
+     * caller cannot tell "publish under a new namespace" from "the port is broken". The mechanism is proven for
+     * other denials; this refusal is new and was not.
+     *
+     * <p>The override is the sharper half. {@code withCatalogOperators} is wired from {@code config.operators()}
+     * — {@code CompositionSurfaceTest} forced that, having caught it unwired — but "the builder is called" and
+     * "an operator can actually repoint a namespace on a launched node" are different claims, and only the first
+     * was checked. This node's operator set is {@code {admin}}, so mallory and admin are the two sides of it.
      */
+    @Test
+    void theCatalogsAppendOnlyRuleAndItsOperatorOverrideBothCrossTheWire() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            VellumHessianClient mallory = client(node).useSession(login(node, "mallory", "pw"));
+            byte[] revised = "<ecore:EPackage nsURI='http://vellum/lib' v='2'/>".getBytes(StandardCharsets.UTF_8);
+
+            String first = mallory.metamodels().putCatalogMetamodel("http://vellum/lib", ECORE);
+            assertEquals(first, mallory.metamodels().putCatalogMetamodel("http://vellum/lib", ECORE),
+                    "republishing identical bytes must stay idempotent across the wire, not be refused");
+
+            AccessDeniedException denied = assertThrows(AccessDeniedException.class,
+                    () -> mallory.metamodels().putCatalogMetamodel("http://vellum/lib", revised),
+                    "a repoint by a non-operator must arrive as a denial, not as a generic transport failure");
+            assertTrue(denied.getMessage().contains("append-only"),
+                    "the reason has to survive the wire too, or the caller cannot act on it: " + denied.getMessage());
+            assertArrayEquals(ECORE, mallory.metamodels().catalogMetamodel("http://vellum/lib"),
+                    "the refused repoint must have moved nothing");
+
+            // admin is this node's operator, so the correction path exists — and is reachable from here.
+            VellumHessianClient operator = client(node).useSession(login(node, "admin", "admin"));
+            operator.metamodels().putCatalogMetamodel("http://vellum/lib", revised);
+            assertArrayEquals(revised, mallory.metamodels().catalogMetamodel("http://vellum/lib"),
+                    "an operator override that does not reach a launched node is not an override");
+        }
+    }
+
     /**
      * A project's history exports and re-imports over the binary wire, ACL and all.
      *
@@ -219,6 +255,10 @@ class HessianWideSurfaceTest {
         }
     }
 
+    /**
+     * The new routes are guarded like the first one. Worth its own case because each route is a separate mount
+     * with its own skeleton, so "the port is guarded" is a claim about every mount and not about the port.
+     */
     @Test
     void theWiderRoutesRefuseAnUnauthenticatedCaller() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {

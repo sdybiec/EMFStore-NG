@@ -84,9 +84,12 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
   `X-Session-Id` — a session from the JSON port's `login`, so one login serves every port a node opens — and is
   checked against the project ACL, the tenant-lifecycle write gate, data residency and the identity quota before
   it reaches the repository — with one exception worth naming rather than glossing: the four **metamodel catalog**
-  calls are server-wide, not project-scoped, so none of those four checks has a subject to apply to. They require
-  a session, and a namespace pointer is append-only for everyone (`SecuredRepositoryService.putCatalogMetamodel`),
-  which is what stands in for an ACL there. A call with no session is refused with `AuthenticationException`; a session without
+  calls are server-wide, not project-scoped, so none of those four checks has a subject to apply to. Reading the
+  catalog needs only a session, deliberately: a metamodel is a *schema* rather than data — it says what shapes
+  exist, not what anyone modelled, and a client that cannot read it cannot interpret a project it does have
+  access to. Writing is where the edge was: a namespace pointer is **append-only for everyone**
+  (`SecuredRepositoryService.putCatalogMetamodel`), with the node's operators as the only correction path, and
+  that is what stands in for an ACL there. A call with no session is refused with `AuthenticationException`; a session without
   the right grant, with `AccessDeniedException`; an unauthenticated `/checkout` gets `401`. The `owner` argument
   the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
   commit or take a lock in someone else's name.

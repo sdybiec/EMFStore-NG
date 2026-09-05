@@ -488,7 +488,24 @@ public final class SecuredRepositoryService {
         return delegate.putCatalogMetamodel(nsUri, ecore);
     }
 
-    /** The catalog metamodel for {@code nsUri} (Option B(ii)), or empty; requires only an authenticated session. */
+    /**
+     * The catalog metamodel for {@code nsUri} (Option B(ii)), or empty; requires only an authenticated session.
+     *
+     * <h2>The catalog's read posture, decided rather than inherited</h2>
+     * These three reads — this, {@link #catalogMetamodelHash} and {@link #catalogNsUris} — are
+     * <b>authentication-only and server-wide</b>: any user with a session can list every namespace the node holds
+     * and download its bytes. No ACL, because there is no project to check one against.
+     *
+     * <p>That is a decision, and the reason is that a metamodel is a <em>schema</em> rather than data. It says
+     * what shapes exist, not what anyone modelled; a client that cannot read it cannot interpret a project it has
+     * legitimate access to, and the catalog exists precisely so a client need not ship one. The confidential
+     * thing is the model, and the model is behind the project ACL.
+     *
+     * <p>Written down because it stops reading like an oversight only once it is. The <em>write</em> side is
+     * where the sharp edge was, and it is closed differently: a namespace pointer is append-only for everyone
+     * (see {@link #putCatalogMetamodel}), with the node's operators as the correction path. If a deployment ever
+     * needs private schemas, this is the paragraph to argue with — not a silence to fill in.
+     */
     public java.util.Optional<byte[]> catalogMetamodel(SessionId sid, String nsUri) {
         sessions.resolve(sid);
         return delegate.catalogMetamodel(nsUri);
