@@ -89,12 +89,17 @@ public final class SynchronizationController {
      * merge would risk divergence, which is why ingress uses repair instead. {@code null} (the default) leaves
      * commits ungated. Returns {@code this} for chaining.
      *
-     * <p><b>Where the validator comes from.</b> A metamodel binding contributes one, and the way to ask for it is
-     * {@code MetamodelBindings.validatorFor(artifact)} in the kit tier. This sentence used to name
-     * {@code MetamodelBinding.validator()} and stop there, which read like a description of a wiring that existed:
-     * it did not. No line in any module — production, sample or test — went from a binding to this method, and the
-     * helper that would have joined them was absent. A javadoc that names a collaborator is a claim about the code,
-     * and this one was false for as long as it took someone to check.
+     * <p><b>Where the validator comes from.</b> A metamodel binding contributes one, and the way to ask for it in the
+     * kit tier is {@code WorkspaceActions.bindingFor(client, projectId)} — which rebuilds the binding from the
+     * metamodel the server holds — followed by {@code MetamodelBinding.validator()}.
+     *
+     * <p>This sentence has now been wrong twice, in opposite ways, and both times a replay of the falsification
+     * manifest is what said so. First it named {@code MetamodelBinding.validator()} and stopped, describing a wiring
+     * that did not exist: no line in any module went from a binding to this method. Then it named a
+     * {@code validatorFor(artifact)} helper written to be that wiring — which the inbound binding path superseded a
+     * commit later, leaving the helper with no callers while this text still sent readers to it. <b>A javadoc that
+     * names a collaborator is a claim about the code, and it decays exactly like a test does: silently, and while
+     * everything still compiles.</b>
      */
     public SynchronizationController withPreCommitValidator(ModelValidator validator) {
         this.preCommitValidator = validator;

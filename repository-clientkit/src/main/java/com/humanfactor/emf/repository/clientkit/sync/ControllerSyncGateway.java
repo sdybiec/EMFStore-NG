@@ -70,11 +70,12 @@ public final class ControllerSyncGateway implements SyncGateway {
      * ({@code CommitResult.Status.INVALID}). Returns {@code this} for chaining; passing {@code null} leaves commits
      * ungated, which is the default.
      *
-     * <p>The validator to pass is the one a metamodel binding contributes:
-     * {@code MetamodelBindings.serviceLoaded().validatorFor(artifact)}. Until this existed there was no route to the
-     * gate through the kit at all — the gateway builds its own {@link SynchronizationController} and never exposed
-     * it, so a consumer holding a {@link SyncGateway} could not reach the one method ADR 0013's client half is made
-     * of. The seam had both ends and no middle.
+     * <p>The validator to pass is the one a metamodel binding contributes, and the way to get from a checked-out
+     * project to it is {@code WorkspaceActions.bindingFor(client, projectId)} followed by
+     * {@code MetamodelBinding.validator()}. Until this method existed there was no route to the gate through the kit
+     * at all — the gateway builds its own {@link SynchronizationController} and never exposed it, so a consumer
+     * holding a {@link SyncGateway} could not reach the one method ADR 0013's client half is made of. The seam had
+     * both ends and no middle.
      */
     public ControllerSyncGateway withPreCommitValidator(
             com.humanfactor.emf.repository.validate.ModelValidator validator) {
