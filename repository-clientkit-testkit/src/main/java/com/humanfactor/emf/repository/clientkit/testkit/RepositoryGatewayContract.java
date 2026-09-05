@@ -143,7 +143,8 @@ public abstract class RepositoryGatewayContract {
     void repointingAPublishedNamespaceIsRefusedAndMovesNothing() {
         gateway().publishMetamodel(session(), NS_URI, METAMODEL);
         byte[] revised = "<schema for alpha, revised/>".getBytes(StandardCharsets.UTF_8);
-        assertThrows(RuntimeException.class, () -> gateway().publishMetamodel(session(), NS_URI, revised));
+        assertThrows(RuntimeException.class, () -> gateway().publishMetamodel(session(), NS_URI, revised),
+                "a namespace that already publishes different bytes must refuse the repoint");
         assertArrayEquals(METAMODEL, gateway().fetchCatalogMetamodel(session(), NS_URI),
                 "a refused repoint must leave the namespace on the bytes it already published");
     }

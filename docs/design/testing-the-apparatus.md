@@ -504,6 +504,39 @@ result. **A claim about how a guard fails is itself a claim, and the honest form
 sentence.** Its own anti-vacuity control comes first, because an exclusion that excluded nothing would leave the
 rule passing for the ordinary reason and demonstrate nothing at all.
 
+The same shape recurs one level up, at the scale of a whole suite. `RepositoryGatewayContract` is the conformance
+TCK for a clientkit seam, run against three bindings; it exercised four of the seam's eleven members, and the other
+seven are `default` methods that throw. So an implementation inheriting them was *conformant* — the suite passed
+because the members were missing from it. Two of the three bindings were inheriting, including the fake the kit
+ships. The repair is the same floor at the same scale: `SeamContractCoverageTest` compares each seam to its own
+contract, with a per-seam member count so a parser that stops recognising declarations fails instead of finding
+nothing. Both of that parser's wrong cuts were caught by the count rather than by reading it.
+
+### 2.16 A refactor *for* testability can leave the tests where they were
+
+A capability is buried in a UI layer; it is promoted into a headless module precisely so it can be tested without
+the UI; the promotion lands and the tests do not follow. The module now compiles a class whose whole justification
+is that it is testable, and nothing tests it. This is §2.3 — nothing reaches it — but with a cause worth naming
+separately, because the move that *enables* the test is easy to mistake for the test.
+
+Two instances, both from the same promotion out of `repository-rcp`, and both invisible for the same second reason:
+`repository-rcp` declares no modules outside the `tycho` profile, which needs a pinned Eclipse target platform and
+is invoked deliberately. So the tests that did exist ran nowhere in the default build.
+
+- `HistoryPortability` — its javadoc gives the promotion's reason in as many words: a caller owns only the
+  file/dialog interaction, *"so the whole wiring is exercised without a native `FileDialog`"*. Its only coverage
+  stayed in `com.vellum.workbench.tests`. What was tested was the part that was already easy — the bundle format
+  had a unit test — while the composition around it, which holds the decisions, ran not at all.
+- `WorkspaceActions.shareLocal` — the kit's share primitive. Every caller is RCP production code or an RCP
+  `*LiveTest`. The integration tests around it say *"exactly what `shareLocal` does"* and then do it by hand, which
+  is a §2.12 substitution made routine: the subject is imitated in a dozen places and driven in none. The metamodel
+  precedence defect lived in the half that only `shareLocal` reaches.
+
+The detection is cheap and worth doing once per promotion: **list the module's production classes that no test in a
+profile-free module names.** It is a crude scan and it reported both of these immediately. The stronger version —
+"which of this module's classes are only reachable from a suite behind a profile" — needs the profile boundary to be
+data rather than something a reader has to notice in a `pom.xml`.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
