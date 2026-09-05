@@ -130,6 +130,15 @@ public final class VellumSchema {
         ddl.put("tags", List.of(
                 "CREATE TABLE IF NOT EXISTS tags (project VARCHAR, name VARCHAR, version VARCHAR, "
                         + "PRIMARY KEY (project, name))"));
+        // Escrowed data keys: one row per (tenant, generation), holding the key WRAPPED under the escrow key.
+        // The column is ciphertext and useless without the recovery key, which is why this table can live in the
+        // ordinary operational database rather than needing the separate lower-trust store the seam permits.
+        // Unlike tenant_key_salts there is NO tombstone column: a shred deletes the rows outright, because the
+        // point of destroying an escrow copy is that no recovery path remains, and a tombstone is a record that
+        // there was one — the salt keeps its row for the opposite reason, to refuse re-issuing a fresh salt.
+        ddl.put("escrow_vault", List.of(
+                "CREATE TABLE IF NOT EXISTS escrow_vault ("
+                        + "tenant VARCHAR, generation INT, wrapped_key BLOB, PRIMARY KEY (tenant, generation))"));
         ddl.put("acl", List.of(
                 "CREATE TABLE IF NOT EXISTS acl (project_id VARCHAR, username VARCHAR, role VARCHAR, "
                         + "PRIMARY KEY (project_id, username))"));
@@ -207,7 +216,15 @@ public final class VellumSchema {
             // StoreBackup could not carry tags because they are not in PersistenceProvider at all. Additive, so
             // a rolling upgrade is unaffected: an older node keeps its in-heap map, a newer one uses the table.
             Migration.sql(8, "add tags so a named version survives a restart and is fleet-wide",
-                    TABLE_DDL.get("tags").toArray(new String[0])));
+                    TABLE_DDL.get("tags").toArray(new String[0])),
+            // V9: the escrow vault. Unlike V6/V8 this is not a store the shipped launcher was quietly running
+            // in heap — the shipped node runs DerivedTenantKeyring, which has no wrapped copy to escrow, so
+            // ServerLauncher passes a null vault deliberately and that stays true. The table is for the
+            // deployment the escrow API exists for: a random per-tenant keyring armed with a depositor, where
+            // InMemoryEscrowVault was the only vault and the recovery copies died with the process while the
+            // seam's javadoc offered a durable one. Additive and unused by a default node.
+            Migration.sql(9, "add escrow_vault so an escrowed key survives the process that wrapped it",
+                    TABLE_DDL.get("escrow_vault").toArray(new String[0])));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();

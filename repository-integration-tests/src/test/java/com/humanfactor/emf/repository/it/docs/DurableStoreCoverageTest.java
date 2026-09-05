@@ -78,15 +78,10 @@ class DurableStoreCoverageTest {
                     "the same shape as MergeAuditLog and the same standing: a one-method sink whose durable "
                             + "destination is the audit-shipping pipeline rather than an implementation of this "
                             + "interface. AuditingTenantKeyring writes key usage here; ShippingAuditLog is what "
-                            + "carries it off the node when a deployment connects the two."),
-            new Ephemeral("EscrowVault",
-                    "DEBT, recorded rather than hidden: this one is not ephemeral. It holds each tenant data key "
-                            + "wrapped under the escrow key — a recovery path — and its javadoc offers that 'a "
-                            + "database- or object-store-backed vault drops in behind the same interface' while "
-                            + "none exists, which is the exact sentence tags carried. It is opt-in and nullable "
-                            + "(TenantLifecycle takes a null escrow and shreds nothing), so no deployment is "
-                            + "silently losing keys today; a deployment that turns escrow on gets a recovery path "
-                            + "that does not survive a restart."));
+                            + "carries it off the node when a deployment connects the two."));
+    // EscrowVault was listed here as recorded debt, with the note that its javadoc carried the same sentence
+    // tags carried. JdbcEscrowVault (schema V9) is that sentence made true, so the entry is deleted rather than
+    // reworded — an excuse outliving what excused it is the failure this list is most likely to produce.
 
     /**
      * Directories to scan for production sources. The RCP bundles are not Maven modules and do not use
