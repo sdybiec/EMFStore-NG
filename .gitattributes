@@ -1,0 +1,32 @@
+# Line endings are LF in the working tree on every platform, not just in the object store.
+#
+# WHY THIS IS NOT COSMETIC. A large part of this suite treats committed files as data and compares
+# them byte for byte: ConfigTest asserts docs/config-reference.md CONTAINS the exact table
+# ConfigSchema.toMarkdown() builds with '\n'; RenderedTwinsTest locks each design note to a SHA-256
+# of its bytes; FalsificationManifestTest and replay-falsifications.py locate multi-line anchors by
+# exact substring; CookbookTest extracts regions with regexes that spell '\n' literally. Under Git
+# for Windows' default core.autocrlf=true the checkout rewrites every one of those files to CRLF,
+# and all four fail at once — reporting drift, a stale anchor, or a changed rendering, none of which
+# happened. The first failure halts the reactor in repository-core, so the other three are not even
+# visible until it is fixed, which makes the symptom actively misleading.
+#
+# `text=auto eol=lf` normalises to LF on commit and checks out LF everywhere, so the bytes a test
+# reads are the bytes that were committed. An existing clone needs one renormalisation after this
+# lands: `git add --renormalize . && git status` (nothing should be listed on a clean tree).
+* text=auto eol=lf
+
+# Binary: never touched, never diffed as text.
+*.png binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.jar binary
+*.p12 binary
+*.jks binary
+*.keystore binary
+*.woff binary
+*.woff2 binary
+*.ttf binary

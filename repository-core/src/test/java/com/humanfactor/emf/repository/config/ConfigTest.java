@@ -151,12 +151,19 @@ class ConfigTest {
      * the reference was never regenerated). The doc wraps the generated `toMarkdown()` block in hand-written prose, so
      * we assert containment of the exact block rather than whole-file equality. Skips (rather than fails) only when the
      * doc isn't reachable from the module — e.g. an unusual build layout — so the normal reactor build still enforces it.
+     *
+     * <p>Line endings are normalised before the comparison, and the claim is the reason: what must not drift is the
+     * table's <em>content</em>, and a newline convention is not content. {@code toMarkdown()} builds the block with
+     * {@code '\n'}, so on a checkout that rewrote the doc to CRLF — Git for Windows does exactly that by default —
+     * the raw {@code contains} fails at the first line break and reports drift that has not happened. The repository
+     * pins LF in {@code .gitattributes}, which is the real fix; this keeps the assertion about the thing it is about
+     * even on a working copy that was made some other way.
      */
     @Test
     void theCommittedReferenceMatchesTheGeneratedTable() throws IOException {
         Path doc = Path.of(System.getProperty("user.dir"), "..", "docs", "config-reference.md").normalize();
         assumeTrue(Files.exists(doc), "config-reference.md not found at " + doc + " (build layout); skipping drift pin");
-        String committed = Files.readString(doc, StandardCharsets.UTF_8);
+        String committed = Files.readString(doc, StandardCharsets.UTF_8).replace("\r\n", "\n");
         String generated = VellumConfigKeys.SCHEMA.toMarkdown();
         assertTrue(committed.contains(generated),
                 "docs/config-reference.md has drifted from the schema — regenerate its key table from "
