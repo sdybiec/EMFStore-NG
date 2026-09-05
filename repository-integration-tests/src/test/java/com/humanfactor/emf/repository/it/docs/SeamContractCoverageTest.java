@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,7 +19,15 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every member a clientkit seam declares is exercised by that seam's conformance contract, or excluded with a reason.
+ * Every member a clientkit seam declares is exercised by that seam's conformance contract, or excluded with a reason
+ * — and every seam with more than one implementation is on the list at all, or excused with a reason.
+ *
+ * <h2>Two holes, one above the other</h2>
+ * The first is per-member and is what this file was written for; it is described below. The second was this file's
+ * own: {@link #SEAM_LIST} is hand-written, so the three original tests could say a listed seam was fully covered and
+ * could not say anything whatsoever about a seam nobody had listed. An instrument for catching uncontracted seams
+ * that is itself a restated list catches only the ones already thought of. That is closed by
+ * {@link #everyMultiplyImplementedSeamHasAContractOrARecordedReason}, which derives the seam set from the sources.
  *
  * <h2>The hole this closes</h2>
  * The kit's seams are verified by an abstract contract in {@code repository-clientkit-testkit}, run against the
@@ -100,6 +109,198 @@ class SeamContractCoverageTest {
                             + "repository-clientkit-emf owns toProject/toModel. What belongs here is what is true of "
                             + "every mapper regardless of framework — its id and its content-type.",
                     "toModel", "see toProject: the same family-specific round trip, in the same place."));
+
+    /**
+     * A seam with more than one implementation that deliberately has no shared contract, and why.
+     *
+     * <p>An entry is a decision, not a to-do. A seam whose implementations simply have not been brought under a
+     * contract yet belongs in {@link #SEAM_LIST}, not here.
+     */
+    private record Uncontracted(String seam, String why) { }
+
+    private static final List<Uncontracted> UNCONTRACTED = List.of(
+            new Uncontracted("UiExecutor",
+                    "a one-method thread-affinity adapter. DirectUiExecutor runs inline, DisplayUiExecutor and "
+                            + "SwtUiExecutor hand off to an SWT display; what they share is a signature, not a "
+                            + "behaviour a headless contract could observe — the whole difference IS which thread, "
+                            + "and a contract cannot assert that without an SWT display to assert it against."),
+            new Uncontracted("KeyValueStore",
+                    "the same shape: InMemoryKeyValueStore is the kit's own store and EclipsePreferenceStore is glue "
+                            + "onto the platform's. VellumPreferencesRawKeyAccessTest already pins the property that "
+                            + "matters across them — that callers go through the named accessors and not the raw "
+                            + "keys — which is the part a shared contract would be for."),
+            new Uncontracted("LocalServerLauncher",
+                    "one implementation, twice. ChildProcessServerLauncher is a thin RCP adapter over "
+                            + "ChildProcessLauncher (that extraction is what LocalServerChildProcessTest and "
+                            + "ChildProcessLauncherTest were written for); a contract would run the same code twice "
+                            + "through a different constructor."),
+            new Uncontracted("ServerHandle",
+                    "not two bindings of one seam but two roles: ChildProcessLauncher returns the handle it owns, "
+                            + "LocalServerReaper wraps one to add shutdown-hook cleanup. The wrapper's whole point is "
+                            + "that it behaves like what it wraps, which is a delegation test, not a conformance run."),
+            new Uncontracted("AutoUpdateReactions",
+                    "a notification sink whose two implementations differ precisely in what a user sees: "
+                            + "NoUiAutoUpdateReactions is silent by design and WorkbenchAutoUpdateReactions raises "
+                            + "workbench notices. There is no shared observable — a contract asserting both react "
+                            + "identically would assert the opposite of the design."),
+            new Uncontracted("UpdateAdmission",
+                    "two admission policies that are meant to disagree: IdleOnlyGuard defers while the user types, "
+                            + "DeferWhileDirtyGuard while the workspace is dirty. What is shared is not the decision "
+                            + "but AutoUpdater's handling of a refusal — that a deferred update is re-offered and a "
+                            + "burst collapses to one catch-up — and AutoUpdaterTest exercises that through both."),
+            new Uncontracted("PresenceChannel",
+                    "the handle PresenceTransport hands out, reached only through it. Both implementations are "
+                            + "already run against PresenceTransportContract by way of the transport that opens "
+                            + "them, so a separate channel contract would be the same run under another name."),
+            new Uncontracted("OperationRenderer",
+                    "presentation. BasicOperationRenderer names operations structurally and "
+                            + "ElementAwareOperationRenderer resolves element names first — the difference IS the "
+                            + "output, and the only law common to both (never empty, never throws on an unknown "
+                            + "operation kind) is asserted in each renderer's own test."),
+            new Uncontracted("RemoteCommitNotifier",
+                    "DEBT, recorded rather than hidden: this one is not exempt. Its stated guarantee — closing the "
+                            + "returned handle stops delivery — is asserted only against AutoUpdaterTest's own "
+                            + "in-test notifier, while NotificationTransportCommitNotifier (an AtomicBoolean soft "
+                            + "unsubscribe, because the transport has no real one) and SseCommitNotifier are reached "
+                            + "by integration tests that close the handle in try-with-resources and assert nothing "
+                            + "afterwards."));
+
+    /**
+     * A seam with two or more implementations and no shared contract is a claim nobody checks.
+     *
+     * <h2>The blind spot above this one</h2>
+     * {@link #SEAM_LIST} is written by hand. Its three tests check that every seam <em>on the list</em> is fully
+     * covered — and cannot say a word about a seam that is not on it. So the instrument that exists to catch an
+     * uncontracted seam was itself a restated list, and a new pluggable interface could arrive in the kit with two
+     * bindings, no contract, and nothing to notice. That is the same shape as the {@code RepositoryGateway} hole this
+     * file was written for, one level up.
+     *
+     * <p>The set is therefore derived, not restated: every {@code public interface} under the kit, matched against
+     * every class in the tree that implements it (production sources only — a test double is not a second binding
+     * unless it ships, which is why the testkit's fakes do count: they are what downstream consumers build on).
+     * More than one implementation is where "they must agree" starts being a claim; one implementation is its own
+     * specification and needs no contract to compare it to.
+     *
+     * <p>The rule is a floor, not an equality. {@code PresenceTransport} has a single implementation and a contract
+     * anyway, which is fine — writing the contract first is never the error being guarded against.
+     */
+    @Test
+    void everyMultiplyImplementedSeamHasAContractOrARecordedReason() {
+        List<String> contracted = SEAM_LIST.stream().map(Seam::label).toList();
+        List<String> excused = UNCONTRACTED.stream().map(Uncontracted::seam).toList();
+        List<String> unaccounted = new ArrayList<>();
+        multiplyImplementedSeams().forEach((seam, implementations) -> {
+            if (!contracted.contains(seam) && !excused.contains(seam)) {
+                unaccounted.add(seam + " is implemented by " + implementations + " and has no conformance contract");
+            }
+        });
+        assertTrue(unaccounted.isEmpty(),
+                unaccounted.size() + " kit seam(s) have more than one implementation and nothing that compares "
+                        + "them. Each binding is then correct only against its own tests, and the one property a "
+                        + "seam exists to assert — that a caller cannot tell which binding it got — is unstated. "
+                        + "Add a contract to SEAM_LIST, or record in UNCONTRACTED why this seam does not want one:"
+                        + "\n  " + String.join("\n  ", unaccounted));
+    }
+
+    /**
+     * An excuse decays two ways: the seam loses its second implementation (so the exemption is answering a question
+     * nobody asks any more), or it gains a contract (so the exemption now contradicts the list next to it).
+     */
+    @Test
+    void everyRecordedReasonStillNamesASeamThatNeedsOne() {
+        Map<String, TreeSet<String>> multiply = multiplyImplementedSeams();
+        List<String> contracted = SEAM_LIST.stream().map(Seam::label).toList();
+        List<String> stale = new ArrayList<>();
+        for (Uncontracted entry : UNCONTRACTED) {
+            if (!multiply.containsKey(entry.seam())) {
+                stale.add(entry.seam() + " is excused from having a contract, but no longer has two implementations "
+                        + "to compare — drop the entry");
+            }
+            if (contracted.contains(entry.seam())) {
+                stale.add(entry.seam() + " is on SEAM_LIST and in UNCONTRACTED at once — it has a contract, so the "
+                        + "excuse is now false");
+            }
+            assertTrue(entry.why().length() > 60,
+                    entry.seam() + "'s reason is too short to be a reason. An exemption that does not argue for "
+                            + "itself is a rubber stamp, and the next reader cannot tell whether it was ever true.");
+        }
+        assertTrue(stale.isEmpty(), String.join("\n  ", stale));
+    }
+
+    /**
+     * The floor under the derivation, in the shape this file's own javadoc warns about: a scan that stops
+     * recognising interfaces or {@code implements} clauses finds no multiply-implemented seams, and then
+     * {@link #everyMultiplyImplementedSeamHasAContractOrARecordedReason} passes over an empty map — green because
+     * it saw nothing, which is §2.3 exactly.
+     */
+    @Test
+    void theScanFindsTheKitsSeamsAndTheirImplementations() {
+        assertTrue(kitSeams().size() >= 30,
+                "only " + kitSeams().size() + " public interface(s) found under the kit; the scan has gone blind");
+        Map<String, TreeSet<String>> multiply = multiplyImplementedSeams();
+        assertTrue(multiply.size() >= 15,
+                "only " + multiply.size() + " multiply-implemented seam(s) found (" + multiply.keySet() + "); the "
+                        + "implements-clause scan has gone blind and every coverage assertion above is now vacuous");
+        assertTrue(multiply.getOrDefault("RepositoryGateway", new TreeSet<>()).size() >= 2,
+                "RepositoryGateway is implemented by the HTTP binding and the testkit fake at minimum; finding "
+                        + "fewer means the scan is not reading what it thinks it is");
+    }
+
+    /** Every {@code public interface} declared under the kit, by simple name. */
+    private static TreeSet<String> kitSeams() {
+        TreeSet<String> seams = new TreeSet<>();
+        for (Path file : javaFilesUnder(repoRoot().resolve(SEAMS))) {
+            Matcher m = Pattern.compile("(?m)^public interface (\\w+)").matcher(stripComments(readFile(file)));
+            if (m.find()) {
+                seams.add(m.group(1));
+            }
+        }
+        return seams;
+    }
+
+    /** Kit seams with two or more production implementations, mapped to the simple names of those implementations. */
+    private static Map<String, TreeSet<String>> multiplyImplementedSeams() {
+        TreeSet<String> seams = kitSeams();
+        Map<String, TreeSet<String>> found = new TreeMap<>();
+        for (Path file : javaFilesUnder(repoRoot())) {
+            String source = stripComments(readFile(file));
+            String name = file.getFileName().toString().replace(".java", "");
+            Matcher clause = Pattern.compile("implements\\s+([^{]+)\\{").matcher(source);
+            while (clause.find()) {
+                for (String seam : seams) {
+                    if (Pattern.compile("\\b" + seam + "\\b").matcher(clause.group(1)).find()) {
+                        found.computeIfAbsent(seam, k -> new TreeSet<>()).add(name);
+                    }
+                }
+            }
+        }
+        found.values().removeIf(implementations -> implementations.size() < 2);
+        return found;
+    }
+
+    /** Production {@code .java} under {@code dir} — no tests, no build output, no dot-directories. */
+    private static List<Path> javaFilesUnder(Path dir) {
+        try (var paths = Files.walk(dir)) {
+            return paths.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .filter(p -> {
+                        String s = p.toString();
+                        return !s.contains("/target/") && !s.contains("/src/test/") && !s.contains("/.");
+                    })
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot walk " + dir, e);
+        }
+    }
+
+    /** Lenient on encoding: one undecodable byte somewhere in the tree must not blind the whole scan. */
+    private static String readFile(Path file) {
+        try {
+            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read " + file, e);
+        }
+    }
 
     @Test
     void everySeamMemberIsExercisedByItsContract() {
