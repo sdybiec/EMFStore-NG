@@ -1,0 +1,11 @@
+# Replay state — the commit at which each manifest row was last observed to reproduce, and a
+# fingerprint of the row's own text at that commit. Read by `replay-falsifications.py
+# --incremental` to decide what it may skip; a cache, not a claim. Deleting it costs a full
+# replay and nothing else. A row is skipped only when this file says it was green, its text is
+# unchanged since, and nothing under its modules has moved — see the script's header for what
+# that rule cannot see.
+#
+# id	commit	row-fingerprint
+binding-fidelity-agrees	a404e19876a18e63be75331bd2fd94c53586fbd5	2ad75fb14a64ff12
+content-type-declared	a404e19876a18e63be75331bd2fd94c53586fbd5	5148e341ad971261
+content-type-stamp-pairs	a404e19876a18e63be75331bd2fd94c53586fbd5	742362838107d1f8

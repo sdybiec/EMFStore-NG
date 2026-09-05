@@ -29,3 +29,7 @@ repository-rcp/com.vellum.workbench.tests/screenshots/
 # above does not cover it). Generated on every `-Ptycho` build from the pom it sits next to — build output,
 # not source.
 .tycho-consumer-pom.xml
+
+# Python bytecode from the docs/design tooling (replay-falsifications.py and friends).
+__pycache__/
+*.pyc
