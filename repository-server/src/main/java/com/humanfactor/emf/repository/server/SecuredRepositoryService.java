@@ -58,7 +58,8 @@ public final class SecuredRepositoryService {
     private CommitQuota tenantQuota = new UnlimitedCommitQuota();
     private TenantResolver tenantResolver = new SingleTenantResolver();
     private ResidencyRegistry residency;
-    private com.humanfactor.emf.repository.admin.health.NodeHealth nodeHealth; // null ⇒ no drain gate
+    private com.humanfactor.emf.repository.admin.health.NodeHealth nodeHealth;
+    private java.util.Set<String> catalogOperators = java.util.Set.of(); // empty ⇒ strictly append-only
     private com.humanfactor.emf.repository.admin.tenant.TenantLifecycle tenants; // null ⇒ no lifecycle gate
     private java.util.function.Function<String, String> tenantOfProject;
     private CommitQuota projectQuota = new UnlimitedCommitQuota();
@@ -100,6 +101,20 @@ public final class SecuredRepositoryService {
      */
     public SecuredRepositoryService withNodeHealth(com.humanfactor.emf.repository.admin.health.NodeHealth health) {
         this.nodeHealth = health;
+        return this;
+    }
+
+    /**
+     * The usernames allowed to repoint a catalog namespace at different bytes; empty — the default — means
+     * nobody, and the catalog is then strictly append-only.
+     *
+     * <p>Deliberately a <em>narrow</em> override rather than an authorization model. The protection is that a
+     * namespace pointer does not move (see {@link #putCatalogMetamodel}); this exists so a correction is possible
+     * at all, by the same people who can already drain the node and shred a tenant. An unconfigured server has no
+     * override, which is the behaviour to reason about first.
+     */
+    public SecuredRepositoryService withCatalogOperators(java.util.Set<String> operators) {
+        this.catalogOperators = operators == null ? java.util.Set.of() : java.util.Set.copyOf(operators);
         return this;
     }
 
@@ -450,7 +465,26 @@ public final class SecuredRepositoryService {
      * publish a metamodel). Returns the content hash.
      */
     public String putCatalogMetamodel(SessionId sid, String nsUri, byte[] ecore) {
-        sessions.resolve(sid); // must be authenticated
+        Session session = sessions.resolve(sid); // must be authenticated
+        // Append-only, for everyone. The blobs were always content-addressed and immutable; the nsURI -> hash
+        // pointer was not, so any authenticated caller could repoint a namespace every project resolving it
+        // depends on, and nothing recorded that this was allowed. Republishing identical bytes stays idempotent,
+        // because the address is the same and the pointer does not move.
+        //
+        // A data-model answer to what presented as an authorization question, and the smaller change: a metamodel
+        // that genuinely differs is a different metamodel and takes its own namespace, which is what EMF's own
+        // conventions expect. The operator override exists so a correction is possible at all.
+        //
+        // Decided before delegating, not after. Publishing and then restoring on refusal would leave a window in
+        // which the pointer was wrong, and a refusal that has already half-happened is not a refusal.
+        String incoming = com.humanfactor.emf.repository.server.persistence.CatalogAddress.of(ecore);
+        java.util.Optional<String> current = delegate.catalogMetamodelHash(nsUri);
+        if (current.isPresent() && !current.get().equals(incoming)
+                && !catalogOperators.contains(session.username())) {
+            throw new AccessDeniedException("the catalog namespace " + nsUri + " already publishes a different "
+                    + "metamodel, and a namespace pointer is append-only: publish under a new namespace, or ask "
+                    + "an operator to repoint this one");
+        }
         return delegate.putCatalogMetamodel(nsUri, ecore);
     }
 
@@ -728,8 +762,57 @@ public final class SecuredRepositoryService {
         // share/commit/commit-stream and the guarded service named share/commit — which is the third time PROD-04's
         // rule has turned out to be as complete as a list somebody wrote out by hand.
         refuseWhileDraining();
-        delegate.importHistory(projectId, bundle);
+
+        // ...and the budgets, for the same reason. An import lands real work, and until now it landed all of it
+        // free: a caller at their commit ceiling could export a project and re-import it as many times as they
+        // liked. Reserved before applying and confirmed only if it lands, exactly as commit does, so a rejected
+        // import is charged nothing.
+        //
+        // FOUR of the eight, and which four is a decision rather than an oversight. Identity, tenant, project
+        // and the repository-wide window are all well defined for a project that does not exist yet. The other
+        // four are not: `branch` is keyed per branch and an import creates several at once; `role` is keyed on
+        // the caller's role in a project they do not yet have one in (they become owner on the line below); and
+        // the operation-type and metamodel-type quotas classify against a base version there is no base for.
+        // Charging a made-up subject would be worse than not charging, because it would look enforced.
+        int operations = importedOperationCount(projectId, bundle);
+        String user = session.username();
+        List<CommitQuota.Reservation> reservations = new ArrayList<>();
+        try {
+            reservations.add(identityQuota.reserve(user, operations));
+            reservations.add(tenantQuota.reserve(tenantResolver.tenantOf(user), operations));
+            reservations.add(projectQuota.reserve(projectId, operations));
+            reservations.add(windowQuota.reserve(WINDOW_SUBJECT, operations));
+        } catch (RuntimeException overBudget) {
+            reservations.forEach(CommitQuota.Reservation::cancel);
+            throw overBudget;
+        }
+        try {
+            delegate.importHistory(projectId, bundle);
+            reservations.forEach(CommitQuota.Reservation::confirm);
+        } catch (RuntimeException e) {
+            reservations.forEach(CommitQuota.Reservation::cancel);
+            throw e;
+        }
         authorization.grantOwner(projectId, session.username());
+    }
+
+    /**
+     * How many operations a bundle would land, decoded without applying anything.
+     *
+     * <p>A second decode of the same bytes, which the delegate then repeats. Deliberate: the alternative is to
+     * apply first and charge afterwards, and a budget that is checked after the work has landed is not a budget.
+     * A malformed bundle fails here, before any reservation is taken, which is also where a caller would rather
+     * hear about it.
+     */
+    private int importedOperationCount(String projectId, byte[] bundle) {
+        int operations = 0;
+        for (Version v : new com.humanfactor.emf.repository.server.codec.ProjectHistoryBundle()
+                .decode(projectId, bundle).versions()) {
+            if (v.changePackage() != null) {
+                operations += v.changePackage().size();
+            }
+        }
+        return operations;
     }
 
     private boolean canRead(Session session, String projectId) {

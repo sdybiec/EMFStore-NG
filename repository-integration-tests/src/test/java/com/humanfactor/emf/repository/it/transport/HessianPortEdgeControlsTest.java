@@ -260,6 +260,51 @@ class HessianPortEdgeControlsTest {
         }
     }
 
+    /**
+     * The same ceiling reaches the JSON port, from the same key.
+     *
+     * <p>Written here, beside the binary port's case, because the pair is the point. This port had a cap on
+     * exactly one route — a blob upload — and every other body went through {@code readAllBytes()}. That was
+     * symmetric with the Hessian port and unremarkable until the Hessian port got a ceiling, at which point
+     * fixing one half had made the other half the weaker one. A control that covers two of a node's three ports
+     * is the shape this whole sequence of passes keeps finding.
+     */
+    @Test
+    void theConfiguredBodyCeilingReachesTheJsonPortToo() throws Exception {
+        ServerLauncher.Config.Tuning.Operations ops = new ServerLauncher.Config.Tuning.Operations(
+                "none", false, 0L, 0L, 50, false, false, List.of(), null, null,
+                new ServerLauncher.Config.Tuning.Operations.Tunables(0, 256, 20_000L, 30_000L, 3, false, 4096));
+        ServerLauncher.Config.Tuning tuning = new ServerLauncher.Config.Tuning(
+                null, 60_000L, null, "INFO", 0, "jdk", 30_000,
+                false, false, "none", List.of(), null, null, null, null, null, ops);
+        ServerLauncher.Config config = new ServerLauncher.Config(0, 0, 0, null, null, null,
+                Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(),
+                null, null, 5, 4, null, null, null, null, null, null, 10, tuning);
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config)) {
+            HttpClient http = HttpClient.newHttpClient();
+            URI login = URI.create("http://localhost:" + node.repositoryPort() + "/login");
+            byte[] oversized = new byte[8192];
+            java.util.Arrays.fill(oversized, (byte) 'x');
+
+            var refused = http.send(HttpRequest.newBuilder(login)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofByteArray(oversized)).build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(413, refused.statusCode(),
+                    "an 8 KiB body against a 4 KiB ceiling was parsed rather than refused, so this port reads "
+                            + "request bodies with no limit while the binary port has one");
+
+            var ordinary = http.send(HttpRequest.newBuilder(login)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(
+                                    "{\"username\":\"admin\",\"password\":\"admin\"}")).build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, ordinary.statusCode(),
+                    "an ordinary login was refused too, so the cap is a closed port rather than a ceiling");
+        }
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     /**

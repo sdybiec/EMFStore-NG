@@ -83,7 +83,10 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 - **Security posture: authenticated and authorized, like every other port.** Each call carries the caller's
   `X-Session-Id` — a session from the JSON port's `login`, so one login serves every port a node opens — and is
   checked against the project ACL, the tenant-lifecycle write gate, data residency and the identity quota before
-  it reaches the repository. A call with no session is refused with `AuthenticationException`; a session without
+  it reaches the repository — with one exception worth naming rather than glossing: the four **metamodel catalog**
+  calls are server-wide, not project-scoped, so none of those four checks has a subject to apply to. They require
+  a session, and a namespace pointer is append-only for everyone (`SecuredRepositoryService.putCatalogMetamodel`),
+  which is what stands in for an ACL there. A call with no session is refused with `AuthenticationException`; a session without
   the right grant, with `AccessDeniedException`; an unauthenticated `/checkout` gets `401`. The `owner` argument
   the RPC interface carries is **ignored** in favour of the session's principal, so no authenticated caller can
   commit or take a lock in someone else's name.
@@ -96,9 +99,10 @@ VELLUM_SECRET_HESSIAN_TLS_PASSWORD=…
 
   All eight **commit quotas** apply here too — identity, tenant, project, branch, role, time-window,
   operation-type and metamodel-type — each refusing with its own exception so a client can tell which ceiling it
-  hit. It also observes the node's **drain state** and the **rate limit**: while the node is draining, `share` and
-  `commit` are refused here as on the JSON ports (the gate is on the guarded service, so no transport can miss
-  it), and `vellum.ratelimit.*` meters this port from the *same* per-caller budget — one session gets one
+  hit — and an `importHistory` is charged for the operations it lands, against the four of those eight that are
+  defined for a project that does not exist yet. It also observes the node's **drain state** and the **rate
+  limit**: while the node is draining, `share`, `commit` and `importHistory` are refused here as on the JSON
+  ports (the gate is on the guarded service, so no transport can miss it), and `vellum.ratelimit.*` meters this port from the *same* per-caller budget — one session gets one
   allowance however it spreads its traffic across ports. A throttled caller gets `429` with `Retry-After`.
 
   Bind it to an internal interface anyway. Defence in depth is worth having, and the port still exposes a wire
@@ -127,7 +131,7 @@ The six controls the launcher configures per port all reach this one, carried to
 | connection idle timeout | `vellum.request.timeout` |
 | drain window on shutdown | `vellum.drain.timeout` (PROD-04) |
 | request counters | one `RequestCounters` per node, so `/metrics` reports the node's request rate rather than the JSON ports' |
-| request body ceiling (413) | `vellum.request.max-bytes` — 256 MiB by default, matching the JSON port's blob cap. On the RPC route only, and it has to be there: a skeleton deserialises the whole argument graph before it invokes anything, so a call carrying a large `byte[]` (`importHistory`, `uploadMetamodel`) is in heap before any guarded method could object. A declared `Content-Length` is refused as `413`; a chunked body is stopped at the same ceiling by a cap on the request stream, which Hessian reports as a fault rather than a status |
+| request body ceiling (413) | `vellum.request.max-bytes` — 256 MiB by default, and now on **both** ports: the JSON port parsed every non-blob body with `readAllBytes()` until this port got a ceiling and became the stronger of the two. On the RPC route it has to be at the transport: a skeleton deserialises the whole argument graph before it invokes anything, so a call carrying a large `byte[]` (`importHistory`, `uploadMetamodel`) is in heap before any guarded method could object. A declared `Content-Length` is refused as `413`; a chunked body is stopped at the same ceiling by a cap on the request stream, which Hessian reports as a fault rather than a status |
 | node drain gate | below the transport, in `SecuredRepositoryService`, so no port can lack it |
 
 `vellum_http_errors_total` counts a request that failed, on all three ports. Both the HTTP-level refusals this

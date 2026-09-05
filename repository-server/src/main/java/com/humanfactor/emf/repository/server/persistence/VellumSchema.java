@@ -113,6 +113,14 @@ public final class VellumSchema {
         ddl.put("tenant_key_salts", List.of(
                 "CREATE TABLE IF NOT EXISTS tenant_key_salts ("
                         + "tenant VARCHAR PRIMARY KEY, salt BLOB, shredded_at BIGINT)"));
+        // Option B(ii)'s server-wide metamodel catalog, in two tables for the reason the in-memory provider uses
+        // two maps: the bytes are content-addressed and immutable, the nsURI -> hash pointer is not. Splitting
+        // them is what lets a republish of identical bytes dedupe, and what makes "which metamodel does this
+        // namespace mean" a single row that can be reasoned about on its own.
+        ddl.put("catalog_blobs", List.of(
+                "CREATE TABLE IF NOT EXISTS catalog_blobs (hash VARCHAR PRIMARY KEY, ecore BLOB)"));
+        ddl.put("catalog_ns_uris", List.of(
+                "CREATE TABLE IF NOT EXISTS catalog_ns_uris (ns_uri VARCHAR PRIMARY KEY, hash VARCHAR)"));
         ddl.put("tenant_status", List.of(
                 "CREATE TABLE IF NOT EXISTS tenant_status ("
                         + "tenant VARCHAR PRIMARY KEY, status VARCHAR, updated_at BIGINT)"));
@@ -178,7 +186,14 @@ public final class VellumSchema {
             // V4 is; this is the quiet half of the same lifecycle catching up. Additive, so a rolling upgrade is
             // unaffected: an older node keeps its in-heap map, a newer one reads and writes the table.
             Migration.sql(6, "add tenant_status so a suspension is durable and fleet-wide",
-                    TABLE_DDL.get("tenant_status").toArray(new String[0])));
+                    TABLE_DDL.get("tenant_status").toArray(new String[0])),
+            // V7: the metamodel catalog (Option B(ii)). It had no tables because JdbcPersistenceProvider never
+            // implemented it -- the four catalog methods are `default`s on PersistenceProvider that return
+            // empty, so a durable node accepted a publish, answered "" instead of a hash, and served nothing
+            // back. Silent on the deployment shape that matters, and every catalog test ran on the in-memory
+            // provider, which is the one substrate where it worked. Additive: an older node ignores the tables.
+            Migration.sql(7, "add the metamodel catalog tables the durable provider never had",
+                    catalogStatements()));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();
@@ -189,6 +204,13 @@ public final class VellumSchema {
             stmts.add(TABLE_DDL.get(table).get(0));
         }
         return Migration.sql(1, "baseline schema", stmts.toArray(new String[0]));
+    }
+
+    private static String[] catalogStatements() {
+        List<String> stmts = new ArrayList<>();
+        stmts.addAll(TABLE_DDL.get("catalog_blobs"));
+        stmts.addAll(TABLE_DDL.get("catalog_ns_uris"));
+        return stmts.toArray(new String[0]);
     }
 
     private static String[] v5Statements() {

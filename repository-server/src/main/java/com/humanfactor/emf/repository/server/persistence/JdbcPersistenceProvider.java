@@ -60,7 +60,8 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     private void init() {
-        VellumSchema.ensure(dataSource, "projects", "versions", "branches");
+        VellumSchema.ensure(dataSource, "projects", "versions", "branches",
+                "catalog_blobs", "catalog_ns_uris");
     }
 
     @Override
@@ -395,6 +396,136 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
             }
         } catch (SQLException e) {
             throw fail("query", e);
+        }
+    }
+
+    // ---- the server-wide metamodel catalog (Option B(ii)) ---------------------------------------------------
+
+    /**
+     * Publishes {@code ecore} under {@code nsUri}, returning its content hash.
+     *
+     * <p>These four methods had no implementation here at all. {@code PersistenceProvider} declares them as
+     * {@code default}s returning empty, so a durable node accepted a publish, answered {@code ""} instead of a
+     * hash, and served nothing back afterwards — with no error at any layer. Every catalog test ran against
+     * {@code InMemoryPersistenceProvider}, the one substrate where the feature worked, so nothing was red.
+     *
+     * <p>Two tables for the reason the in-memory provider uses two maps: bytes are content-addressed and
+     * immutable, the namespace pointer is not. Identical bytes republished under a second namespace store once.
+     */
+    @Override
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        String hash = CatalogAddress.of(ecore);
+        try (Connection c = dataSource.getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO catalog_blobs (hash, ecore) KEY (hash) VALUES (?, ?)")) {
+                ps.setString(1, hash);
+                ps.setBytes(2, ecore);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO catalog_ns_uris (ns_uri, hash) KEY (ns_uri) VALUES (?, ?)")) {
+                ps.setString(1, nsUri);
+                ps.setString(2, hash);
+                ps.executeUpdate();
+            }
+            return hash;
+        } catch (SQLException e) {
+            throw fail("putCatalogMetamodel", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<byte[]> catalogMetamodel(String nsUri) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT b.ecore FROM catalog_ns_uris n JOIN catalog_blobs b ON b.hash = n.hash "
+                             + "WHERE n.ns_uri = ?")) {
+            ps.setString(1, nsUri);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(rs.getBytes(1)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw fail("catalogMetamodel", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> catalogMetamodelHash(String nsUri) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT hash FROM catalog_ns_uris WHERE ns_uri = ?")) {
+            ps.setString(1, nsUri);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(rs.getString(1)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw fail("catalogMetamodelHash", e);
+        }
+    }
+
+    @Override
+    public java.util.Set<String> catalogNsUris() {
+        java.util.Set<String> uris = new java.util.LinkedHashSet<>();
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT ns_uri FROM catalog_ns_uris");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                uris.add(rs.getString(1));
+            }
+            return uris;
+        } catch (SQLException e) {
+            throw fail("catalogNsUris", e);
+        }
+    }
+
+    /**
+     * Drops catalog entries for namespaces no project references, then the blobs nothing points at any more.
+     *
+     * <p>The fifth catalog method, and it had the same hole as the other four: a durable node's retention sweep
+     * called it, got the interface default's {@code 0}, and reported having reclaimed nothing — truthfully, since
+     * there was nothing stored to reclaim.
+     */
+    @Override
+    public int retainCatalogMetamodels(java.util.Set<String> referencedNsUris) {
+        try (Connection c = dataSource.getConnection()) {
+            java.util.Set<String> live = new java.util.LinkedHashSet<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT ns_uri, hash FROM catalog_ns_uris");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (referencedNsUris.contains(rs.getString(1))) {
+                        live.add(rs.getString(2));
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM catalog_ns_uris WHERE ns_uri = ?")) {
+                for (String orphan : catalogNsUris()) {
+                    if (!referencedNsUris.contains(orphan)) {
+                        ps.setString(1, orphan);
+                        ps.addBatch();
+                    }
+                }
+                ps.executeBatch();
+            }
+            int reclaimed = 0;
+            java.util.List<String> hashes = new java.util.ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT hash FROM catalog_blobs");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    hashes.add(rs.getString(1));
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM catalog_blobs WHERE hash = ?")) {
+                for (String hash : hashes) {
+                    if (!live.contains(hash)) {
+                        ps.setString(1, hash);
+                        ps.addBatch();
+                        reclaimed++;
+                    }
+                }
+                ps.executeBatch();
+            }
+            return reclaimed;
+        } catch (SQLException e) {
+            throw fail("retainCatalogMetamodels", e);
         }
     }
 

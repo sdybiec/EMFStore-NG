@@ -147,4 +147,37 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
         maybeFail(failReads, "branch");
         return delegate.branch(projectId, name);
     }
+
+    // ---- the metamodel catalog, delegated ------------------------------------------------------------------
+    //
+    // A decorator that does not override a method inherits the interface's default, and PersistenceProvider's
+    // catalog defaults return empty rather than throwing. So wrapping a working provider in this one silently
+    // disabled the catalog — the decorator hazard, in the file whose whole job is to sit in front of a real
+    // provider. Delegated explicitly, and CatalogStorageParityTest fails if a sixth catalog method appears
+    // and is not.
+
+    @Override
+    public String putCatalogMetamodel(String nsUri, byte[] ecore) {
+        return delegate.putCatalogMetamodel(nsUri, ecore);
+    }
+
+    @Override
+    public java.util.Optional<byte[]> catalogMetamodel(String nsUri) {
+        return delegate.catalogMetamodel(nsUri);
+    }
+
+    @Override
+    public java.util.Optional<String> catalogMetamodelHash(String nsUri) {
+        return delegate.catalogMetamodelHash(nsUri);
+    }
+
+    @Override
+    public java.util.Set<String> catalogNsUris() {
+        return delegate.catalogNsUris();
+    }
+
+    @Override
+    public int retainCatalogMetamodels(java.util.Set<String> referencedNsUris) {
+        return delegate.retainCatalogMetamodels(referencedNsUris);
+    }
 }

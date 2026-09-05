@@ -1,0 +1,153 @@
+package com.humanfactor.emf.repository.server;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+import com.humanfactor.emf.repository.chaos.FaultInjectingPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
+
+/**
+ * The server-wide metamodel catalog behaves the same on every provider that ships.
+ *
+ * <h2>What this was</h2>
+ * {@code PersistenceProvider} declares the five catalog methods as {@code default}s that return empty — a
+ * convenience so a minimal provider need not implement them. {@link JdbcPersistenceProvider} never overrode
+ * them. So on a <b>durable</b> node a client published a metamodel, got {@code ""} back where a content hash
+ * was promised, and every later read returned nothing: no exception, no log line, no failing test. The retention
+ * sweep's catalog GC reported reclaiming zero, truthfully, because there was nothing stored to reclaim.
+ *
+ * <p>It stayed invisible because every catalog test in the repository ran against
+ * {@link InMemoryPersistenceProvider} — the one substrate where the feature worked. The tests were not weak
+ * about the catalog; they were about a different provider than the one a deployment uses.
+ *
+ * <p>{@link FaultInjectingPersistenceProvider} had the same hole for a different reason: it is a
+ * <em>decorator</em>, and a decorator that does not override a method inherits the interface default rather
+ * than delegating. Wrapping a working provider in it silently disabled the catalog.
+ *
+ * <h2>Why a parity test rather than a JDBC test</h2>
+ * The defect was not "JDBC is wrong", it was "these two disagree and nothing compared them". So the cases run
+ * the same script against each provider, and {@link #everyCatalogMethodIsOverriddenByEveryShippedProvider()}
+ * catches the next one by construction: add a sixth catalog method, or a seventh provider, and forgetting to
+ * implement it fails here rather than on a customer's durable node.
+ */
+class CatalogStorageParityTest {
+
+    private static final AtomicInteger DB = new AtomicInteger();
+    private static final byte[] ECORE = "<ecore:EPackage nsURI='http://vellum/lib'/>".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] OTHER = "<ecore:EPackage nsURI='http://vellum/other'/>".getBytes(StandardCharsets.UTF_8);
+    private static final String NS = "http://vellum/lib";
+
+    private static JdbcPersistenceProvider jdbc() {
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:catalog-" + DB.incrementAndGet() + ";DB_CLOSE_DELAY=-1");
+        return new JdbcPersistenceProvider(ds);
+    }
+
+    private static List<PersistenceProvider> shippedProviders() {
+        return List.of(new InMemoryPersistenceProvider(), jdbc(),
+                new FaultInjectingPersistenceProvider(new InMemoryPersistenceProvider()));
+    }
+
+    /** Publish, read back, and read the hash — the whole point of the catalog, on each provider in turn. */
+    @Test
+    void aPublishedMetamodelReadsBackOnEveryProvider() {
+        for (PersistenceProvider provider : shippedProviders()) {
+            String where = provider.getClass().getSimpleName();
+
+            String hash = provider.putCatalogMetamodel(NS, ECORE);
+
+            assertTrue(hash != null && !hash.isBlank(),
+                    where + " answered no content hash — the interface default returns \"\", which is what a "
+                            + "provider that never implemented this looks like from the outside");
+            assertArrayEquals(ECORE, provider.catalogMetamodel(NS).orElse(null),
+                    where + " stored a metamodel and served nothing back");
+            assertEquals(hash, provider.catalogMetamodelHash(NS).orElse(null), where + " lost the content hash");
+            assertEquals(Set.of(NS), provider.catalogNsUris(), where + " does not list the namespace it holds");
+        }
+    }
+
+    /** Identical bytes dedupe to one address; different bytes get a different one. */
+    @Test
+    void theCatalogIsContentAddressedOnEveryProvider() {
+        for (PersistenceProvider provider : shippedProviders()) {
+            String where = provider.getClass().getSimpleName();
+
+            String first = provider.putCatalogMetamodel(NS, ECORE);
+            assertEquals(first, provider.putCatalogMetamodel(NS, ECORE),
+                    where + " gave the same bytes two addresses, so a republish is not idempotent");
+            assertEquals(first, provider.putCatalogMetamodel("http://vellum/alias", ECORE),
+                    where + " gave the same bytes two addresses under two namespaces");
+            assertTrue(!first.equals(provider.putCatalogMetamodel("http://vellum/other", OTHER)),
+                    where + " gave different bytes the same address");
+        }
+    }
+
+    /** The GC drops what nothing references, and keeps what something does. */
+    @Test
+    void theCatalogGarbageCollectsOnEveryProvider() {
+        for (PersistenceProvider provider : shippedProviders()) {
+            String where = provider.getClass().getSimpleName();
+            provider.putCatalogMetamodel(NS, ECORE);
+            provider.putCatalogMetamodel("http://vellum/other", OTHER);
+
+            int reclaimed = provider.retainCatalogMetamodels(Set.of(NS));
+
+            assertEquals(1, reclaimed, where + " reclaimed the wrong number of unreferenced metamodels");
+            assertEquals(Set.of(NS), provider.catalogNsUris(), where + " kept a namespace nothing references");
+            assertArrayEquals(ECORE, provider.catalogMetamodel(NS).orElse(null),
+                    where + " collected a metamodel that is still referenced");
+        }
+    }
+
+    /**
+     * Every catalog method is overridden by every provider that ships — the floor, and the actual repair.
+     *
+     * <p>The defect was an interface default silently standing in for an implementation, so the durable check is
+     * structural: no shipped provider may inherit one. A sixth catalog method, or a new provider, fails here on
+     * the commit that adds it, which is the only place this class of gap is cheap to find.
+     */
+    @Test
+    void everyCatalogMethodIsOverriddenByEveryShippedProvider() {
+        List<String> inherited = new ArrayList<>();
+        List<Method> catalogMethods = new ArrayList<>();
+        for (Method m : PersistenceProvider.class.getDeclaredMethods()) {
+            if (m.getName().toLowerCase().contains("catalog")) {
+                catalogMethods.add(m);
+            }
+        }
+        for (PersistenceProvider provider : shippedProviders()) {
+            for (Method declared : catalogMethods) {
+                try {
+                    Method actual = provider.getClass().getMethod(declared.getName(), declared.getParameterTypes());
+                    if (actual.getDeclaringClass().isInterface()) {
+                        inherited.add(provider.getClass().getSimpleName() + " inherits the default "
+                                + declared.getName() + "(), which stores nothing and reports success");
+                    }
+                } catch (NoSuchMethodException impossible) {
+                    throw new AssertionError("a provider does not implement " + declared, impossible);
+                }
+            }
+        }
+
+        assertTrue(inherited.isEmpty(),
+                inherited.size() + " catalog method(s) fall through to an interface default that silently does "
+                        + "nothing:\n  " + String.join("\n  ", inherited));
+        assertEquals(5, catalogMethods.size(),
+                "expected the five catalog methods to be found on PersistenceProvider; got "
+                        + catalogMethods.size() + ". A different number means this scan is looking at the wrong "
+                        + "surface, and a scan that finds none would pass the assertion above vacuously.");
+    }
+}

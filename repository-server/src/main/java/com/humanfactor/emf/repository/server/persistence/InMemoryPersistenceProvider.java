@@ -133,7 +133,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
 
     @Override
     public String putCatalogMetamodel(String nsUri, byte[] ecore) {
-        String hash = sha256(ecore);
+        String hash = CatalogAddress.of(ecore);
         catalogBlobs.putIfAbsent(hash, ecore.clone()); // content-addressed: identical bytes are stored exactly once
         catalogByNsUri.put(nsUri, hash);
         return hash;
@@ -163,20 +163,6 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         int before = catalogBlobs.size();
         catalogBlobs.keySet().retainAll(liveHashes); // reclaim blobs no surviving nsURI still points to
         return before - catalogBlobs.size();
-    }
-
-    /** The lowercase hex SHA-256 of {@code bytes} — the catalog's content address (B(ii)). */
-    private static String sha256(byte[] bytes) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
-            StringBuilder hex = new StringBuilder(digest.length * 2);
-            for (byte b : digest) {
-                hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
-            }
-            return hex.toString();
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 must be available", impossible);
-        }
     }
 
     @Override

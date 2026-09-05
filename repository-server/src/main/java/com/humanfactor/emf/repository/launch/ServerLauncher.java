@@ -1183,6 +1183,10 @@ public final class ServerLauncher {
             secured.withIdentityQuota(identityQuota);
         }
         wireResidency(secured, config.tuning(), tenantOfProject);
+        // The node's operators are the catalog's operators. A namespace pointer is append-only for
+        // everyone else, so this is the only correction path — and it belongs to the same people who can
+        // already drain the node and shred a tenant rather than to a role of its own.
+        secured.withCatalogOperators(config.operators());
 
         // One shared health monitor: the admin port's drain flips readiness and gates commits on the repo port.
         NodeHealth health = new NodeHealth().addReadinessProbe(HealthProbe.of("store", provider::projectIds));
@@ -1414,6 +1418,9 @@ public final class ServerLauncher {
             repository.withRateLimiter(rateLimiter);
         }
         repository.withRequestCounters(requestCounters);
+        // The same ceiling the binary port reads from its policy, from the same key. Both ports parse
+        // request bodies and both can be handed a large one; a cap on one of them is half a control.
+        repository.maxRequestBytes(ops.tunables().maxRequestBytes());
         if (loadShedder != null) {
             repository.withLoadShedder(loadShedder);
         }

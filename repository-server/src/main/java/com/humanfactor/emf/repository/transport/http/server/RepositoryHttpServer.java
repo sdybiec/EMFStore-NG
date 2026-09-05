@@ -126,6 +126,17 @@ public final class RepositoryHttpServer {
     private int maxStreamedOperations = DEFAULT_MAX_STREAMED_OPS;
     private BlobStore blobs; // null ⇒ blob endpoints disabled
     private long maxBlobBytes = DEFAULT_MAX_BLOB_BYTES;
+    /**
+     * The largest request body this port will parse, defaulting to the same 256 MiB the binary port uses.
+     *
+     * <p>This port had a cap on exactly one route — a blob upload, read through {@code CappedInputStream}. Every
+     * other body went through {@code body()}, which is {@code readAllBytes()}: a {@code commit} or an
+     * {@code importHistory} of any size at all was buffered whole before anything looked at it. That was
+     * symmetric with the Hessian port and so easy to leave alone, right up until the Hessian port got a ceiling
+     * and this one became the weaker of the two — an asymmetry created by fixing the other half.
+     */
+    private long maxRequestBytes = com.humanfactor.emf.repository.transport.EmbeddedServerPolicy
+            .DEFAULT_MAX_REQUEST_BYTES;
     private RateLimiter rateLimiter; // null ⇒ no edge rate limiting
     private com.humanfactor.emf.repository.protocol.LoadShedder loadShedder; // null ⇒ no concurrency shedding
     private RequestCounters counters = new RequestCounters();
@@ -406,6 +417,12 @@ public final class RepositoryHttpServer {
     }
 
     /** Caps the size of a single streamed blob upload (DoS backstop). */
+    /** Caps the request body this port will parse; {@code vellum.request.max-bytes}, 256 MiB by default. */
+    public RepositoryHttpServer maxRequestBytes(long max) {
+        this.maxRequestBytes = max;
+        return this;
+    }
+
     public RepositoryHttpServer maxBlobBytes(long max) {
         this.maxBlobBytes = max;
         return this;
@@ -1411,7 +1428,8 @@ public final class RepositoryHttpServer {
         LogMessage log;
         List<AbstractOperation> operations = new ArrayList<>();
         boolean overflow = false;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(ex.requestBody(), StandardCharsets.UTF_8))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new CappedInputStream(ex.requestBody(), maxRequestBytes), StandardCharsets.UTF_8))) {
             String headerLine = nextNonBlank(reader);
             if (headerLine == null) {
                 throw new IllegalArgumentException("empty commit stream");
@@ -1635,7 +1653,7 @@ public final class RepositoryHttpServer {
     }
 
     private Map<String, Object> body(ServerExchange ex) throws IOException {
-        byte[] bytes = ex.requestBody().readAllBytes();
+        byte[] bytes = new CappedInputStream(ex.requestBody(), maxRequestBytes).readAllBytes();
         if (bytes.length == 0) {
             return Map.of();
         }
