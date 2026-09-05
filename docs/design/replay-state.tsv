@@ -2,7 +2,8 @@
 # fingerprint of the row's own text at that commit. Read by `replay-falsifications.py
 # --incremental` to decide what it may skip; a cache, not a claim. Deleting it costs a full
 # replay and nothing else. A row is skipped only when this file says it was green, its text is
-# unchanged since, and nothing under its modules has moved — see the script's header for what
+# unchanged since, and nothing it depends on has moved — its patched and install modules whole,
+# its test module minus the sibling test files it never names. See the script's header for what
 # that rule cannot see.
 #
 # id	commit	row-fingerprint
@@ -42,7 +43,7 @@ drain-gates-import	b8501d46beeb8f314c386277974ba5dc99291442	d17092627f9915dd
 emf-type-collision-refused	b8501d46beeb8f314c386277974ba5dc99291442	a1e2d8768afcc53a
 emf-type-nsuri-keyed	b8501d46beeb8f314c386277974ba5dc99291442	1d6c5e962f6f0efd
 exchange-address-has-no-port	b8501d46beeb8f314c386277974ba5dc99291442	0121dd597dac1b9d
-gate-count-reconciles	b8501d46beeb8f314c386277974ba5dc99291442	68f25ff6ae4130c6
+gate-count-reconciles	c31af02637009255340c0db5fb73b5adfb23cb59	68f25ff6ae4130c6
 hessian-acl-is-enforced	b8501d46beeb8f314c386277974ba5dc99291442	b80c7cc0270df68b
 hessian-admission-releases	b8501d46beeb8f314c386277974ba5dc99291442	5e6891ff30144ce2
 hessian-admission-sheds	b8501d46beeb8f314c386277974ba5dc99291442	0e5a2f6469946bc8
@@ -120,7 +121,7 @@ local-server-trial-credential	b8501d46beeb8f314c386277974ba5dc99291442	ba6e90eb8
 notifier-close-stops-bus	b8501d46beeb8f314c386277974ba5dc99291442	4e057bfbcbb263f7
 notifier-close-stops-sse	b8501d46beeb8f314c386277974ba5dc99291442	0efa4484f890b4e9
 parity-borrowed-reason	b8501d46beeb8f314c386277974ba5dc99291442	b2cd4ca3a69e02c5
-prefs-raw-key	b8501d46beeb8f314c386277974ba5dc99291442	8a05022a89f84e44
+prefs-raw-key	c31af02637009255340c0db5fb73b5adfb23cb59	8a05022a89f84e44
 reach-debt-paid	b8501d46beeb8f314c386277974ba5dc99291442	cfa6e2c4c383fd7d
 reach-new-isolated	b8501d46beeb8f314c386277974ba5dc99291442	79b53129226b029e
 recorder-live-across-commit	b8501d46beeb8f314c386277974ba5dc99291442	c5cec50b9d3093c5

@@ -40,18 +40,41 @@ than by the tests. Two changes, neither of which weakens a verdict:
    whole point is that an injected artifact must never outlive the row that made it.
 
 2. AN OPT-IN INCREMENTAL MODE. `--incremental` replays only rows that could have decayed: a row is skipped
-   only if it was recorded green at some commit, its own manifest line is unchanged since, and NOTHING under
-   its patched module, its install module or its test module has changed since -- committed or not. Changing
-   this script replays everything, because an instrument that changed has to be re-read against the whole set
-   (testing-the-apparatus.md 2.6).
+   only if it was recorded green at some commit, its own manifest line is unchanged since, and nothing it
+   depends on has moved since -- committed or not. Changing this script replays everything, because an
+   instrument that changed has to be re-read against the whole set (testing-the-apparatus.md 2.6).
 
-   WHAT INCREMENTAL CANNOT SEE, stated because a cheaper check that quietly claims the expensive one's result
-   is the exact failure this repository keeps finding. The module rule is coarse but it is not complete: a
-   change in module A can break a row in module B without touching B, and this will skip that row. That is not
-   hypothetical -- the full replay that prompted this work found a GREEN caused by a change to a test in a
-   DIFFERENT module from the injection, which the module rule happens to catch and a narrower file rule would
-   not have. So an incremental run REPORTS DIFFERENTLY and never records a full-replay marker: only a full run
-   can license the checklist's "all reproducing", and the tool will say so rather than let the two blur.
+   WHAT "DEPENDS ON" MEANS, AND WHY IT IS NOT THE TEST MODULE. The first cut treated all three of a row's
+   modules as lumps: patched, installed, and the one its test runs in. That third one made the mode nearly
+   useless, and the reason is the manifest's shape rather than the rule's logic. 143 of 186 rows run their
+   subject in repository-integration-tests, so a single new test file there invalidated three quarters of the
+   ledger: the first run after such a commit replayed 183 of 186 and skipped 3. A row about a residency guard
+   in repository-server was replayed because a notifier conformance test had been added three modules away.
+
+   The patched and install modules stay coarse -- an injection travels through its own module's production
+   code and the test runs against the installed artifact, so anything moving inside either can change a
+   verdict silently. The TEST module is narrowed: a changed .java under its src/test is ignored unless it is
+   the subject itself or the subject names it. Everything else under that module still invalidates, because a
+   pom, a resource or a META-INF/services entry can reach a row without being named.
+
+   It is not only a narrowing. A changed class the subject NAMES now invalidates wherever it lives, which the
+   module rule could not do at all: a row whose subject extends a contract in repository-clientkit-testkit
+   never listed that module, so a change to the contract was invisible.
+
+   ON THE GREEN THIS RULE IS OFTEN SAID TO MISS. An earlier version of this note claimed the full replay's one
+   GREEN -- clientkit-validator-join, where a rewired test stopped reaching the helper the row injected into --
+   was caught by the module rule and would be missed by a narrower one. That is wrong, and checking it is
+   cheap: the rewired file was RubricPreCommitGateOverHttpTest.java (commit 6fad980), which is that row's own
+   SUBJECT. Keying on the subject's source catches it directly. The claim was written from memory rather than
+   from the commit, which is the habit this manifest exists to break.
+
+   WHAT IT STILL CANNOT SEE, stated because a cheaper check that quietly claims the expensive one's result is
+   the exact failure this repository keeps finding: one hop, by name. A subject reaching a changed class only
+   through a helper it names is skipped, and so is a dependency carried by something other than a name. So an
+   incremental run REPORTS DIFFERENTLY and never records a full-replay marker: only a full run can license the
+   checklist's "all reproducing", and the tool will say so rather than let the two blur.
+
+   `--self-test` exercises the skip rule against table-driven cases and runs nothing else.
 
 Exit: 0 all replayed rows reproduced, 1 otherwise.
 """
@@ -121,7 +144,8 @@ def write_state(state):
                   "# fingerprint of the row's own text at that commit. Read by `replay-falsifications.py\n"
                   "# --incremental` to decide what it may skip; a cache, not a claim. Deleting it costs a full\n"
                   "# replay and nothing else. A row is skipped only when this file says it was green, its text is\n"
-                  "# unchanged since, and nothing under its modules has moved — see the script's header for what\n"
+                  "# unchanged since, and nothing it depends on has moved — its patched and install modules whole,\n"
+                  "# its test module minus the sibling test files it never names. See the script's header for what\n"
                   "# that rule cannot see.\n"
                   "#\n"
                   "# id\tcommit\trow-fingerprint\n")
@@ -155,12 +179,98 @@ def changed_paths_since(commit):
     return paths
 
 
-def modules_of(row):
-    """The modules a row's verdict can depend on: where it patches, what it installs, and where its test runs."""
-    mods = {row["file"].split("/")[0], row["module"]}
+def patched_modules(row):
+    """The scopes a row's verdict depends on: where it patches, what it installs, and where its test runs.
+
+    A scope is a Maven module directory, so anything moving inside it counts — production code the injection
+    travels through, the pom that builds it, a resource the test loads. Where the patched path is NOT in a
+    module (`docs/…`, `.github/…`) the scope is the patched FILE, because there is no build unit to speak of
+    and treating the whole of `docs` as one would let an unrelated design note invalidate the row.
+    """
+    scopes = set()
+    top = row["file"].split("/")[0]
+    scopes.add(top if os.path.exists(os.path.join(ROOT, top, "pom.xml")) else row["file"])
     if row["install"] != "-":
-        mods.add(row["install"])
-    return {m for m in mods if m}
+        scopes.add(row["install"])
+    scopes.add(row["module"])
+    return {s for s in scopes if s}
+
+
+_subject_sources = {}
+
+
+def subject_source(row):
+    """The test source file of the row's subject class, repo-relative, or None when it cannot be located.
+
+    None is not "no dependency" — it is "the rule cannot see", and callers must fail closed on it.
+    """
+    cls = row["subject"].split("#")[0]
+    module = row["module"]
+    key = (module, cls)
+    if key not in _subject_sources:
+        found = None
+        for base, _, files in os.walk(os.path.join(ROOT, module, "src", "test")):
+            if cls + ".java" in files:
+                found = os.path.relpath(os.path.join(base, cls + ".java"), ROOT).replace(os.sep, "/")
+                break
+        _subject_sources[key] = found
+    return _subject_sources[key]
+
+
+def names_referenced_by(path):
+    """Simple identifiers appearing in `path` — used to ask whether the subject names a changed class."""
+    try:
+        return set(re.findall(r"\b[A-Z]\w*\b", open(os.path.join(ROOT, path), encoding="utf-8").read()))
+    except OSError:
+        return set()
+
+
+def invalidating_change(row, changed):
+    """The change that means this row must be replayed, or None when nothing it depends on has moved.
+
+    A SIBLING TEST IS NOT A DEPENDENCY, and that is the whole of this rule. Exactly one test runs per row — the
+    subject — so another test class sitting in the same module cannot change the verdict. It is compiled by the
+    install and nothing more. Yet 143 of the manifest's rows run their subject in repository-integration-tests
+    and 50 more install it, so under a whole-module rule a single new test file there invalidated nearly the
+    whole ledger: the first run after such a commit replayed 183 of 186 and skipped 3. A row about a residency
+    guard in repository-server was replayed because a notifier conformance test had been added three modules
+    away, which is not a dependency by any reading.
+
+    So within every scope the row depends on, a changed `.java` under `src/test/` is ignored unless it is the
+    subject itself or the subject names it. Everything else in those scopes still invalidates — production
+    sources, poms, resources, a META-INF/services entry — because a row can depend on any of those without
+    naming them.
+
+    IT IS NOT ONLY A NARROWING. A changed class the subject names invalidates WHEREVER IT LIVES, which the
+    module rule could not express at all: a row whose subject extends a contract in repository-clientkit-testkit
+    never listed that module among its three, so a change to the contract was invisible to the old rule.
+
+    WHAT IT STILL CANNOT SEE. One hop, by name. A subject that reaches a changed test class only through a
+    helper it names — two hops — is skipped. The bound on the damage is that everything else in the row's
+    scopes is unchanged, so a miss has to be a test-side change reaching the subject indirectly.
+    """
+    if SELF in changed:
+        return "the replay script itself changed"
+    subject = subject_source(row)
+    if subject is None:
+        return "cannot locate the source of %s under %s/src/test" % (
+            row["subject"].split("#")[0], row["module"])
+    if subject in changed:
+        return "its own subject changed (%s)" % subject
+
+    named = names_referenced_by(subject)
+    for path in sorted(changed):
+        if path.endswith(".java") and path.rsplit("/", 1)[-1][:-len(".java")] in named:
+            return "%s changed and the subject names it" % path
+
+    for scope in sorted(patched_modules(row)):
+        for path in sorted(changed):
+            if path != scope and not path.startswith(scope + "/"):
+                continue
+            if path.endswith(".java") and "/src/test/" in path:
+                continue                      # a sibling test: compiled, never run, cannot move this verdict
+            return "%s changed (%s)" % (scope, path)
+    return None
 
 
 def skippable(row, state, changed):
@@ -172,13 +282,10 @@ def skippable(row, state, changed):
         return False, "the manifest row changed since it was green"
     if changed is None:
         return False, "cannot diff against %s" % (entry["commit"][:12] or "an unknown commit")
-    if any(p == SELF for p in changed):
-        return False, "the replay script itself changed"
-    for module in modules_of(row):
-        if any(p == module or p.startswith(module + "/") for p in changed):
-            return False, "%s changed" % module
-    return True, "green at %s, nothing under %s touched since" % (
-        entry["commit"][:12], "/".join(sorted(modules_of(row))))
+    reason = invalidating_change(row, changed)
+    if reason is not None:
+        return False, reason
+    return True, "green at %s, nothing it depends on touched since" % entry["commit"][:12]
 
 
 # ---- the replay itself ---------------------------------------------------------------------------------------
@@ -242,11 +349,99 @@ def grouped(selected):
     return [row for key in sorted(order, key=lambda k: (k != "-", order.index(k))) for row in groups[key]]
 
 
+def historical_case():
+    """The one real decay this manifest has recorded, replayed against the rule as a regression case.
+
+    clientkit-validator-join went GREEN in a full replay because commit 6fad980 rewired its subject onto the
+    production inbound path, so the injection into MetamodelBindings.validatorFor stopped being reached. When
+    the test-module lump was narrowed, the obvious worry was that this case would start being skipped — the
+    script's own header asserted for a while that it would. It does not: the file 6fad980 rewired IS that row's
+    subject, so the rule invalidates on the most direct ground it has. Asserted here rather than argued, since
+    the header's version of this was written from memory and was wrong.
+
+    Degrades to a skip rather than a failure when the history is not present (a shallow clone, a rewrite).
+    """
+    manifest = git("show", "e76b721:docs/design/falsification-manifest.tsv")
+    diff = git("diff", "--name-only", "6fad980^", "6fad980")
+    if manifest.returncode != 0 or diff.returncode != 0:
+        print("  %-42s SKIPPED (history not available)\n" % "the recorded decay, clientkit-validator-join")
+        return 0
+    line = next((l for l in manifest.stdout.splitlines() if l.startswith("clientkit-validator-join\t")), None)
+    if line is None:
+        print("  %-42s SKIPPED (row not in that revision)\n" % "the recorded decay, clientkit-validator-join")
+        return 0
+    row = dict(zip(FIELDS, line.split("\t")))
+    row["raw"] = line
+    reason = invalidating_change(row, set(diff.stdout.split()))
+    ok = reason is not None
+    print("  %-42s %-8s %s\n" % ("the recorded decay, at the commit that caused it", "ok" if ok else "WRONG",
+                                 reason or "SKIPS — the rule would now miss the one decay on record"))
+    return 0 if ok else 1
+
+
+def self_test():
+    """Exercise the skip rule against a real manifest row, and report what it would decide.
+
+    The rule decides what NOT to run, so a bug in it is silent by construction: it can only ever cause a row to
+    be skipped that should have been replayed, and the report then says "skipped" rather than anything red.
+    That is the one place in this tool where being wrong looks exactly like being right, so it is checked
+    directly rather than trusted.
+
+    The row is a real one, so the case cannot drift away from the format the manifest actually uses; the
+    changed-path sets are synthetic, because the point is to ask the rule about situations that are not
+    currently true.
+    """
+    row = next((r for r in rows() if r["module"] == "repository-integration-tests"
+                and subject_source(r) is not None), None)
+    if row is None:
+        raise SystemExit("self-test: no usable row in the manifest")
+    subject = subject_source(row)
+    patched = row["file"].split("/")[0]
+    sibling = next((s for s in (subject_source(r) for r in rows())
+                    if s and s != subject and s.startswith(row["module"] + "/src/test/")), None)
+    named = sorted(names_referenced_by(subject))
+
+    cases = [
+        ("nothing changed", set(), None),
+        ("the script itself", {SELF}, "the replay script itself changed"),
+        ("the module it patches", {patched + "/pom.xml"}, patched + " changed"),
+        ("its own subject", {subject}, "its own subject changed"),
+        ("a sibling test it never names", {sibling}, None),
+        ("the test module's pom", {row["module"] + "/pom.xml"}, row["module"] + " changed"),
+        ("a resource in the test module",
+         {row["module"] + "/src/test/resources/META-INF/services/x"}, row["module"] + " changed"),
+    ]
+    # A class the subject names, wherever it lives — the case the old module rule could not express at all.
+    jdk = {"Override", "String", "ArrayList", "IOException", "Pattern", "Matcher", "Files", "Path", "List", "Map"}
+    for name in named:
+        if len(name) > 8 and name not in jdk:
+            cases.append(("a class the subject names, in another module",
+                          {"repository-clientkit-testkit/src/main/java/x/%s.java" % name}, "names it"))
+            break
+
+    failures = 0
+    print("skip rule, against %s (subject %s)\n" % (row["id"], subject.rsplit("/", 1)[-1]))
+    failures += historical_case()
+    for label, changed, expected in cases:
+        if None in changed:
+            print("  %-42s SKIPPED (no fixture available)" % label)
+            continue
+        actual = invalidating_change(row, changed)
+        ok = (actual is None) if expected is None else (actual is not None and expected in actual)
+        failures += not ok
+        print("  %-42s %-8s %s" % (label, "ok" if ok else "WRONG",
+                                   "skips" if actual is None else "replays: " + actual))
+    print("\n%d case(s) wrong" % failures)
+    return 1 if failures else 0
+
+
 def main():
     args = sys.argv[1:]
+    if "--self-test" in args:
+        return self_test()
     incremental = "--incremental" in args
     wanted = {a for a in args if not a.startswith("--")}
-    unknown = {a for a in args if a.startswith("--")} - {"--incremental"}
+    unknown = {a for a in args if a.startswith("--")} - {"--incremental", "--self-test"}
     if unknown:
         raise SystemExit("unknown option: %s" % ", ".join(sorted(unknown)))
 
