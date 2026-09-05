@@ -201,10 +201,21 @@ class RenderedTwinsTest {
         }
     }
 
+    /**
+     * The note's content hash, with line endings normalised to LF first.
+     *
+     * <p>The lock exists to catch a note whose <em>prose</em> moved ahead of its rendered twin, and a newline
+     * convention is not prose. Hashing raw bytes made the guard report every locked row as drifted on any checkout
+     * that rewrote the files — Git for Windows does that by default, and the repository now pins LF in
+     * {@code .gitattributes} for exactly this reason. On an LF tree the normalised bytes <em>are</em> the raw bytes,
+     * so no row needed re-locking and the guard is no weaker: two notes differing by anything but line endings still
+     * hash apart.
+     */
     private static String sha256(Path file) {
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
-            byte[] digest = sha.digest(Files.readAllBytes(file));
+            String source = new String(Files.readAllBytes(file), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            byte[] digest = sha.digest(source.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(64);
             for (byte b : digest) {
                 hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));

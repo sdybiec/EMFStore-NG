@@ -91,10 +91,16 @@ class CookbookTest {
 
     // ---- region / doc-block extraction --------------------------------------------------------------------------
 
+    // The line breaks are matched as \r?\n, not \n. These patterns read files off disk, and a checkout that
+    // rewrote them to CRLF made both find nothing at all — seven regions became zero, so the recipes-match-the-doc
+    // assertion passed over two empty maps rather than failing. Everything downstream of the match is already
+    // newline-agnostic (dedent goes through String.lines(), which splits CRLF too), so this is the whole exposure.
+    // The repository pins LF in .gitattributes, which is the real fix; this keeps the parse honest on a working
+    // copy made some other way — and a parse that silently finds nothing is worse than one that fails.
     private static final Pattern REGION =
-            Pattern.compile("// #region (\\S+)\\n(.*?)\\n\\s*// #endregion \\1", Pattern.DOTALL);
+            Pattern.compile("// #region (\\S+)\\r?\\n(.*?)\\r?\\n\\s*// #endregion \\1", Pattern.DOTALL);
     private static final Pattern DOC_BLOCK =
-            Pattern.compile("<!-- recipe: (\\S+) -->\\s*\\n```java\\n(.*?)\\n```", Pattern.DOTALL);
+            Pattern.compile("<!-- recipe: (\\S+) -->\\s*\\r?\\n```java\\r?\\n(.*?)\\r?\\n```", Pattern.DOTALL);
 
     /** Extract each {@code // #region id … // #endregion id} body, dedented to its minimal indentation. */
     private static Map<String, String> regionsOf(String java) {
