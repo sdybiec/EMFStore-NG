@@ -127,8 +127,10 @@ public final class WorkspaceActions {
     /**
      * Makes the project's metamodel available on the server so a client that lacks it can fetch and register it on
      * checkout. <b>Prefers the server-wide catalog</b> (Option B(ii)) — content-addressed, so identical metamodels are
-     * stored once across projects — and falls back to a <b>per-project attachment</b> (Option B(i)) when the server has
-     * no catalog. Best-effort throughout: the project is shared regardless (older server, no EMF layer, or refusal).
+     * stored once across projects — and falls back to a <b>per-project attachment</b> (Option B(i)) when the catalog
+     * is unavailable <em>or refuses</em>: a namespace pointer is append-only, so a project sharing an evolved
+     * metamodel under a namespace another project already published lands on the attachment path by design.
+     * Best-effort throughout: the project is shared regardless (older server, no EMF layer, or refusal).
      */
     private static void publishMetamodel(RepositoryHttpClient client, String projectId, String metamodelId,
                                          String contentType) {
@@ -161,14 +163,24 @@ public final class WorkspaceActions {
         });
     }
 
-    /** Publishes {@code artifact} under {@code distributionKey}: server-wide catalog (B(ii)) first, per-project (B(i)) fallback. */
+    /**
+     * Publishes {@code artifact} under {@code distributionKey}: server-wide catalog (B(ii)) first, per-project (B(i))
+     * fallback.
+     *
+     * <p><b>The catch used to be called {@code noCatalog}</b>, and the name was the whole reason: when it was written,
+     * an unreachable route was the only way this call could fail, so the fallback was simply "an older server". A
+     * catalog namespace pointer is now <em>append-only</em>, so a second project sharing an evolved metamodel under
+     * the same nsURI is refused — and lands here, in a branch that believes the server has no catalog at all. The
+     * fallback it takes is still the right one (the project's true schema does reach the server, as an attachment),
+     * but only because {@link #fetchMetamodel} now reads the attachment first. The pair is the fix; neither half is.
+     */
     private static void putBackingArtifact(RepositoryHttpClient client, String projectId, String distributionKey,
                                            byte[] artifact) {
         try {
             client.putCatalogMetamodel(distributionKey, artifact); // B(ii): de-duplicated across projects
-        } catch (RuntimeException noCatalog) {
+        } catch (RuntimeException catalogUnavailableOrRefused) {
             try {
-                client.uploadMetamodel(projectId, artifact); // B(i): per-project fallback
+                client.uploadMetamodel(projectId, artifact); // B(i): this project's own copy, always exactly its schema
             } catch (RuntimeException attachFailed) {
                 // best-effort — the project is shared regardless
             }
@@ -176,19 +188,35 @@ public final class WorkspaceActions {
     }
 
     /**
-     * The project's metamodel bytes, <b>preferring the server-wide catalog</b> (Option B(ii), fetched by nsURI) and
-     * falling back to the <b>per-project attachment</b> (Option B(i)) when the catalog has no entry or the server has
-     * no catalog. Returns {@code null} when neither has it.
+     * The project's metamodel bytes, <b>preferring the per-project attachment</b> (Option B(i)) and falling back to the
+     * <b>server-wide catalog</b> (Option B(ii), fetched by nsURI). Returns {@code null} when neither has it.
+     *
+     * <h2>Why the attachment wins, which is the opposite of what this did</h2>
+     * The two stores are keyed differently: an attachment belongs to <em>this project</em>, a catalog entry to an
+     * <em>nsURI shared by every project that uses it</em>. Only the first is incapable of being wrong here — the
+     * catalog can hold a different revision of the same namespace, and this method's job is to hand back the schema
+     * <em>this</em> project was shared with.
+     *
+     * <p>Catalog-first was not merely made wrong by the append-only rule; it was already wrong, less visibly. While a
+     * namespace pointer was last-write-wins, project A sharing v1 and then project B sharing v2 left the catalog at
+     * v2, and <em>A's</em> checkout silently registered v2 against a v1 model. Append-only reversed which revision
+     * you get and made it permanent, which is what made the defect reproducible enough to find. So this is a fix to
+     * a pre-existing bug that a later rule turned from a race into a certainty.
+     *
+     * <p>The cost is one extra round trip in the common case: a project whose metamodel published to the catalog
+     * cleanly has no attachment, so the miss here is paid before the catalog read. It is one GET on the
+     * already-expensive path that is about to register a metamodel, and it buys the invariant that the bytes returned
+     * for a project are the bytes that project was shared with.
      */
     private static byte[] fetchMetamodel(RepositoryHttpClient client, String projectId, String nsUri) {
         try {
-            byte[] fromCatalog = client.catalogMetamodel(nsUri);
-            if (fromCatalog != null) {
-                return fromCatalog;
+            byte[] attached = client.downloadMetamodel(projectId);
+            if (attached != null) {
+                return attached;
             }
-        } catch (RuntimeException noCatalog) {
-            // fall through to the per-project attachment
+        } catch (RuntimeException noAttachment) {
+            // fall through to the catalog
         }
-        return client.downloadMetamodel(projectId);
+        return client.catalogMetamodel(nsUri);
     }
 }
