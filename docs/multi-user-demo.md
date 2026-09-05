@@ -16,7 +16,7 @@ each with its **own workspace**:
   directories**. (`WorkbenchAdvisor.postStartup()` → `WorkspaceView.atRoot(instanceArea)`.)
 
 > **The #1 trap:** do **not** click *Start Local Vellum* in *both* workbenches. Each Local Vellum spawns its own child
-> server with its own per-workspace H2 database (`ChildProcessServerLauncher` sets
+> server with its own per-workspace H2 database (`ChildProcessLauncher` sets
 > `VELLUM_DB_URL=jdbc:h2:file:<workspace>/vellum-local-server-data/db`) — that's **two servers**, no shared project,
 > no conflict. Run **one** server and connect the others to it.
 

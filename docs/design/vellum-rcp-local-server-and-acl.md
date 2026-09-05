@@ -191,12 +191,21 @@ stateDiagram-v2
 The **Start Local Vellum** action is on the **Vellum** menu (a new `local` group above Connect), with a matching
 **Stop Local Vellum**:
 
-- **`ChildProcessServerLauncher`** (`com.vellum.workbench.app`) is the shipped `LocalServerLauncher` binding: it
-  spawns a **child JVM** running `com.humanfactor.emf.repository.launch.ServerLauncher` — never linking
-  `repository-server` into an OSGi bundle (ADR 0001). It picks a free repository + admin port, seeds
-  `VELLUM_USERS=admin:admin`, and runs standalone/in-memory (plaintext). The controller polls the real
-  `ReadinessProbe.httpReadyz()` (`GET /readyz`) to `RUNNING`. *(Verified against the real launcher: a child booted
-  on the chosen port with `admin/admin` and `/readyz` returned `200`.)*
+- **`ChildProcessLauncher`** (`repository-clientkit`) is the shipped `LocalServerLauncher` binding: it spawns a
+  **child JVM** running `com.humanfactor.emf.repository.launch.ServerLauncher` — never linking `repository-server`
+  into an OSGi bundle (ADR 0001; the main class is a string and the dist a launch resource, which is what lets this
+  live in the kit). It picks a free repository + admin port, seeds `VELLUM_USERS=admin:admin`, and persists to a
+  per-workspace H2 file. The controller polls the real `ReadinessProbe.httpReadyz()` (`GET /readyz`) to `RUNNING`.
+  `ChildProcessServerLauncher` (`com.vellum.workbench.app`) is now a thin adapter that answers the three
+  host-dependent questions — `ChildProcessSettings`: the preferences, `Platform`'s instance/install locations, and
+  publishing the admin endpoint into `OperatorEndpoints`.
+  - **Why it moved.** It was the only production implementation of the seam, in a bundle `repository-rcp` declares
+    only under the `tycho` profile, so the default build compiled none of it and its own tests
+    (`ServerDistResolutionTest`) sat in the same profile-gated place. The seam was thoroughly tested against a fake
+    launcher and the one thing that actually starts a server was neither built nor run.
+  - *(Verified in the default build: `LocalServerChildProcessTest` spawns a real child with the real launcher,
+    drives the real controller to `RUNNING`, logs in as `admin/admin`, and asserts the run-record — the case a fake
+    cannot stand in for, because everything it proves is about the parts a fake replaces.)*
 - **`StartLocalServerHandler`** runs the blocking `start()` in a background `Job`, then — on `RUNNING` — connects to
   the child (`RepositoryConnector.connect(host, port, tls=false, "admin", "admin")`) and publishes the
   `RepositorySession`, lighting up the views without the Connect dialog. **`StopLocalServerHandler`** stops it and

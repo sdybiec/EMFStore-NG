@@ -239,7 +239,8 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   + `ConnectHandler`, on the Vellum menu) logs a `RepositoryHttpClient` in through `RepositoryConnector`, builds the
   M4/M7 gateways, and publishes the `RepositorySession` — lighting up both views; `DisconnectHandler` clears it. A
   **Start/Stop Local Vellum action** (M3: `StartLocalServerHandler`/`StopLocalServerHandler` over the kit's
-  `LocalServerController`) spawns the bundled server as a **child JVM** (`ChildProcessServerLauncher` — ADR 0001, no
+  `LocalServerController`) spawns the bundled server as a **child JVM** (the kit's `ChildProcessLauncher`, bound by the thin
+  `ChildProcessServerLauncher` adapter — ADR 0001, no
   OSGi link to `repository-server`), polls `/readyz` to ready, and auto-connects as `admin/admin` — so a first-run
   user gets a working server with no terminal or Connect dialog; `preShutdown` stops the child. (The child-launch
   contract — env-driven port + `admin:admin` + `/readyz`=200 — is verified against the real `ServerLauncher`.)
@@ -328,7 +329,7 @@ stream, with a second case asserting the frame carries the right `projectId`/`br
   about text, window title, perspective) is wired in the app bundle. The feature also **bundles the Local Vellum
   server dist** (M3): `maven-dependency-plugin` assembles the minimal runtime (`repository-server` + `repository-core`
   + `slf4j-api`) into `target/dist/server`, declared a **product root file** (`root.folder.server`) so the p2
-  director installs it to `<install>/server/` for `ChildProcessServerLauncher` — no OSGi link to the server
+  director installs it to `<install>/server/` for the kit's `ChildProcessLauncher` — no OSGi link to the server
   (ADR 0001). Verified end-to-end: the assembled dist boots with the child's env to `/readyz`=200.
 - **Tycho materialization + SWTBot (M11, authored; runs under `-Ptycho`)** — the `tycho` profile is wired to the
   Tycho lifecycle: `tycho-maven-plugin` (the build extension enabling the OSGi packagings),

@@ -1,0 +1,193 @@
+package com.humanfactor.emf.repository.clientkit.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The production child-JVM launcher's decisions, in a build that runs them.
+ *
+ * <h2>Where these came from</h2>
+ * The dist-resolution cases are moved verbatim in substance from
+ * {@code com.vellum.workbench.tests.ServerDistResolutionTest}. They were good tests in the wrong place:
+ * {@code repository-rcp} declares no modules outside the {@code tycho} profile, so neither they nor the class they
+ * cover was built by the default build. Nothing about them needed Eclipse — they are filesystem logic over temp
+ * directories — and the class they cover no longer lives there either.
+ *
+ * <p>The environment and settings cases are new. The child's environment is where the trial server's whole posture
+ * is decided — its operator credential, its durable database, its parent PID for self-reaping — and none of it had
+ * ever been asserted anywhere, in any profile. A launcher whose {@code VELLUM_DB_URL} silently stopped being set
+ * would produce a trial server that loses every ACL grant on restart, which is a support ticket that reads like a
+ * permissions bug.
+ */
+class ChildProcessLauncherTest {
+
+    // ---- the child's environment ---------------------------------------------------------------------------------
+
+    /**
+     * The trial server's posture, as a map. Asserted item by item because each entry is a separate decision and a
+     * missing one fails quietly: no operator credential is a server nobody can log into, no {@code VELLUM_DB_URL} is
+     * a server that forgets its grants, no parent PID is a child that outlives its host and holds the H2 files.
+     */
+    @Test
+    void theChildBootsAsAPersistentSingleUserTrialServer(@TempDir Path workspace) {
+        ProcessBuilder builder = new ProcessBuilder("true");
+        ChildProcessLauncher launcher = new ChildProcessLauncher(ChildProcessSettings.under(workspace));
+
+        boolean persistent = launcher.configure(builder, 8080, 9090, "token-1");
+
+        Map<String, String> env = builder.environment();
+        assertEquals("8080", env.get("VELLUM_REPOSITORY_PORT"));
+        assertEquals("9090", env.get("VELLUM_ADMIN_PORT"));
+        assertEquals("admin:admin", env.get("VELLUM_USERS"), "the trial operator");
+        assertEquals("local", env.get("VELLUM_AUTH_PROVIDER"),
+                "the local provider, so admin is a real manageable credential and User Management works out of the box");
+        assertEquals("admin", env.get("VELLUM_AUTH_LOCAL_BOOTSTRAP_USERNAME"));
+        assertEquals("admin", env.get("VELLUM_AUTH_LOCAL_BOOTSTRAP_PASSWORD"));
+        assertEquals("token-1", env.get("VELLUM_INSTANCE_TOKEN"));
+        assertEquals("jdk", env.get("VELLUM_HTTP_PROVIDER"));
+        assertEquals("true", env.get("VELLUM_EVENTS_ENABLED"));
+        assertEquals(Long.toString(ProcessHandle.current().pid()), env.get("VELLUM_PARENT_PID"),
+                "the child self-reaps on this pid if the host dies without an orderly teardown");
+
+        assertTrue(persistent, "a writable workspace must give the child a durable database");
+        assertNotNull(env.get("VELLUM_DB_URL"),
+                "the child must be pointed at a file database — without one it forgets every ACL grant on restart, "
+                        + "and the next session's commit is denied against a fresh, empty server");
+        assertTrue(env.get("VELLUM_DB_URL").startsWith("jdbc:h2:file:"),
+                "projects AND their ACL grants have to survive a restart: " + env.get("VELLUM_DB_URL"));
+        assertTrue(Files.isDirectory(workspace.resolve("vellum-local-server-data")),
+                "the database directory is provisioned before the child is told to use it");
+    }
+
+    /** Durable storage is best-effort: an unusable data directory downgrades the child rather than failing the launch. */
+    @Test
+    void anUnusableDataDirectoryFallsBackToAnEphemeralChild(@TempDir Path workspace) throws IOException {
+        Path blocked = workspace.resolve("blocked");
+        Files.createFile(blocked); // a regular file where a directory must go — createDirectories will fail
+        ChildProcessSettings settings = new ChildProcessSettings(0, "jdk", blocked, workspace, null,
+                ChildProcessSettings.NO_PUBLICATION, () -> { });
+        ProcessBuilder builder = new ProcessBuilder("true");
+
+        boolean persistent = new ChildProcessLauncher(settings).configure(builder, 1, 2, "token-2");
+
+        assertFalse(persistent, "the run-record must record ephemeral, matching what the child actually got");
+        assertNull(builder.environment().get("VELLUM_DB_URL"),
+                "an unset DB url is how the child knows to run in memory; a half-set one would fail at boot");
+    }
+
+    /** The pinned-port preference is honoured; the admin port is never pinned. */
+    @Test
+    void aPinnedRepositoryPortIsUsedAndTheAdminPortStaysFloating(@TempDir Path workspace) {
+        ChildProcessSettings pinned = new ChildProcessSettings(7777, "auto", null, workspace, null,
+                ChildProcessSettings.NO_PUBLICATION, () -> { });
+        assertEquals(7777, pinned.fixedRepositoryPort());
+        assertEquals("auto", pinned.httpProvider());
+        assertThrows(IllegalArgumentException.class,
+                () -> new ChildProcessSettings(-1, "jdk", null, workspace, null,
+                        ChildProcessSettings.NO_PUBLICATION, () -> { }),
+                "a negative port is a configuration error, not an ephemeral request");
+    }
+
+    // ---- where things live ---------------------------------------------------------------------------------------
+
+    /** The log, the run-record and the database share a workspace, so a reset can clear them together. */
+    @Test
+    void theWorkspacePathsAreSiblings(@TempDir Path workspace) {
+        ChildProcessSettings settings = ChildProcessSettings.under(workspace);
+        assertEquals(workspace.resolve("vellum-local-server.log"), settings.logPath());
+        assertEquals(workspace.resolve("vellum-local-server.pid"), settings.recordPath());
+        assertEquals(workspace.resolve("vellum-local-server-data"), settings.databaseDir());
+        assertNull(settings.bundledDist(), "a host with no install ships no bundled dist");
+    }
+
+    /** An explicit data directory is used verbatim — the Reset action targets the same one, so they must agree. */
+    @Test
+    void anExplicitDataDirectoryOverridesTheWorkspaceDefault(@TempDir Path workspace, @TempDir Path elsewhere) {
+        ChildProcessSettings settings = new ChildProcessSettings(0, "jdk", elsewhere, workspace, null,
+                ChildProcessSettings.NO_PUBLICATION, () -> { });
+        assertEquals(elsewhere, settings.databaseDir());
+        assertEquals(workspace.resolve("vellum-local-server.log"), settings.logPath(), "the log stays in the workspace");
+    }
+
+    /** Reset removes the database tree and the run-record, and says whether anything was left behind. */
+    @Test
+    void deletingDurableStateClearsTheDatabaseTree(@TempDir Path workspace) throws IOException {
+        ChildProcessLauncher launcher = new ChildProcessLauncher(ChildProcessSettings.under(workspace));
+        Path data = Files.createDirectories(workspace.resolve("vellum-local-server-data"));
+        Files.writeString(data.resolve("db.mv.db"), "not really a database");
+
+        assertTrue(launcher.deleteDurableState(), "nothing should be left behind");
+        assertFalse(Files.exists(data));
+        assertTrue(launcher.deleteDurableState(), "deleting state that is already gone is a success, not an error");
+    }
+
+    // ---- resolving the dist to launch against --------------------------------------------------------------------
+
+    /** A directory that actually carries the server jar resolves to its {@code dir/*} glob, verbatim. */
+    @Test
+    void aPopulatedDistResolvesToItsGlob(@TempDir Path root) throws IOException {
+        Path dist = seededServerDist(root.resolve("target").resolve("server-dist"));
+        assertEquals(dist.toAbsolutePath() + File.separator + "*",
+                ChildProcessLauncher.classpathForConfiguredDist(dist.toString()));
+    }
+
+    /** A non-directory value is a literal classpath the caller supplied — trusted verbatim, never validated. */
+    @Test
+    void aLiteralClasspathIsTrustedVerbatim() {
+        String literal = "/opt/vellum/a.jar" + File.pathSeparator + "/opt/vellum/b.jar";
+        assertEquals(literal, ChildProcessLauncher.classpathForConfiguredDist(literal));
+    }
+
+    /** The reported misconfiguration: pointed at {@code target/classes}; recovers to the sibling {@code server-dist}. */
+    @Test
+    void pointingAtTargetClassesRecoversToTheSiblingServerDist(@TempDir Path root) throws IOException {
+        Path target = Files.createDirectories(root.resolve("target"));
+        Path classes = Files.createDirectories(target.resolve("classes"));
+        Path dist = seededServerDist(target.resolve("server-dist"));
+        assertEquals(dist.toAbsolutePath() + File.separator + "*",
+                ChildProcessLauncher.classpathForConfiguredDist(classes.toString()));
+    }
+
+    /** Pointed at {@code target} itself (the module build dir): recovers to the child {@code server-dist}. */
+    @Test
+    void pointingAtTargetRecoversToTheChildServerDist(@TempDir Path root) throws IOException {
+        Path target = Files.createDirectories(root.resolve("target"));
+        Path dist = seededServerDist(target.resolve("server-dist"));
+        assertEquals(dist.toAbsolutePath() + File.separator + "*",
+                ChildProcessLauncher.classpathForConfiguredDist(target.toString()));
+    }
+
+    /** No jar and no recoverable {@code server-dist} nearby: an actionable failure that names the real directory. */
+    @Test
+    void anUnrecoverableDirectoryFailsWithActionableGuidance(@TempDir Path root) throws IOException {
+        Path classes = Files.createDirectories(root.resolve("target").resolve("classes"));
+
+        LocalServerException failure = assertThrows(LocalServerException.class,
+                () -> ChildProcessLauncher.classpathForConfiguredDist(classes.toString()));
+
+        assertTrue(failure.getMessage().contains(classes.toAbsolutePath().toString()),
+                "names the empty/missing dist directory: " + failure.getMessage());
+        assertTrue(failure.getMessage().contains("server-dist"),
+                "points the user at server-dist: " + failure.getMessage());
+    }
+
+    /** Creates {@code dir} and drops a plausible {@code repository-server-*.jar} into it, returning the directory. */
+    private static Path seededServerDist(Path dir) throws IOException {
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("repository-server-0.1.0-SNAPSHOT.jar"), "not really a jar");
+        return dir;
+    }
+}

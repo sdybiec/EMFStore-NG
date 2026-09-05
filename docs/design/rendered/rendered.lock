@@ -28,6 +28,6 @@ reserved-structure-metamodel.html	docs/design/reserved-structure-metamodel.md	9c
 tier-a-client.html	docs/design/tier-a-client.md	cae71b8deba582338c21f2c7160b0d055508eba3b9108e2fc117dbedc1b8389c
 tier-b-buildout.html	docs/design/tier-b-buildout.md	e687f7fc59b3d70749dc0e07597f4d87dcb1105377eb43f61766811423bd0894
 tier-bc-client.html	docs/design/tier-bc-client.md	79284aa7c6bf3cf5236a3af3783cb36b81be94646d6140d88a7b06220a2fc04d
-vellum-rcp-index.html	docs/design/vellum-rcp-index.md	cde4bbc24e0ced068503a59786cea040081d156a2b67abc81ad9d0f652b8fb9e
+vellum-rcp-index.html	docs/design/vellum-rcp-index.md	f6a6f425b6e5256bdb4236dda8cc28c6a66c4481dbcc3bbbec389a1e5f2d2d9e
 vellum-sdk-golden-paths.html	docs/design/vellum-sdk-golden-paths.md	58b3da539f4b5eb468578117f7252fff82ec873a6f1a914d5449c17c3ec2b725
 vellum-sdk.html	docs/design/vellum-sdk.md	1c141da6fbd3b2a5a66d8f9f2ed5631afba9153506d42bedc4367a202d494f2c
