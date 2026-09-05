@@ -92,7 +92,9 @@ class SeamContractCoverageTest {
             new Seam("MetamodelBindingProvider", SEAMS + "mapping/MetamodelBindingProvider.java",
                     CONTRACTS + "MetamodelBindingContract.java", 3),
             new Seam("ModelMapper", SEAMS + "mapping/ModelMapper.java",
-                    CONTRACTS + "MetamodelBindingContract.java", 4));
+                    CONTRACTS + "MetamodelBindingContract.java", 4),
+            new Seam("RemoteCommitNotifier", SEAMS + "realtime/RemoteCommitNotifier.java",
+                    CONTRACTS + "RemoteCommitNotifierContract.java", 1));
 
     /**
      * Members a contract is right not to exercise, and why.
@@ -156,14 +158,7 @@ class SeamContractCoverageTest {
                     "presentation. BasicOperationRenderer names operations structurally and "
                             + "ElementAwareOperationRenderer resolves element names first — the difference IS the "
                             + "output, and the only law common to both (never empty, never throws on an unknown "
-                            + "operation kind) is asserted in each renderer's own test."),
-            new Uncontracted("RemoteCommitNotifier",
-                    "DEBT, recorded rather than hidden: this one is not exempt. Its stated guarantee — closing the "
-                            + "returned handle stops delivery — is asserted only against AutoUpdaterTest's own "
-                            + "in-test notifier, while NotificationTransportCommitNotifier (an AtomicBoolean soft "
-                            + "unsubscribe, because the transport has no real one) and SseCommitNotifier are reached "
-                            + "by integration tests that close the handle in try-with-resources and assert nothing "
-                            + "afterwards."));
+                            + "operation kind) is asserted in each renderer's own test."));
 
     /**
      * A seam with two or more implementations and no shared contract is a claim nobody checks.
