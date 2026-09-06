@@ -4,6 +4,20 @@
 # falsification: inject `replacement` in place of `anchor` in `file`, run `subject` in `module`, and the
 # run must fail with `expect` in its output. `tools/replay-falsifications.sh` does exactly that.
 #
+# BEFORE ADDING A ROW, KNOW WHAT IT COSTS. Every row is ~15 seconds of every full replay, forever. This file
+# went from 107 rows to 191 in two days — about twelve minutes a day added to an audit nobody had agreed to
+# lengthen — because adding a row is easy and nothing asked whether the row was worth it.
+#
+# A row earns its seconds when the test could stop catching its defect SILENTLY. That is rarer than it feels:
+# in this file's whole history exactly one row has decayed for a real reason (clientkit-validator-join, whose
+# subject was rewired onto a different production path so the injection stopped reaching the code it was aimed
+# at). A test whose assertion names the defect directly, over a subject nothing is moving, decays slowly and a
+# row on it mostly buys reassurance. A row on a seam several callers reach by different routes buys a great
+# deal.
+#
+# FalsificationManifestTest holds the ceiling — currently 60 minutes of full replay — and its failure message
+# says what the legitimate moves are. Raising it is one of them; not asking is not.
+#
 # ON DURABILITY, which is the reason this is anchors and not patches. A diff goes stale on any nearby
 # edit and does so silently. An anchor also goes stale — but its decay is CHEAP TO DETECT: the anchor
 # either still occurs exactly once in the file or it does not, and FalsificationManifestTest asks that
@@ -212,3 +226,4 @@ tag-store-wired-durable	WiredProductionControlsTest#aTagSurvivesTheNodeThatTookT
 durable-store-question-asked	DurableStoreCoverageTest#everyEphemeralEntryStillNamesASeamThatHasNoDurableStore	repository-integration-tests	-	repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/DurableStoreCoverageTest.java	            new Ephemeral("NotificationTransport",	            new Ephemeral("TagStore",	the excuse is now false	2026-09-05
 escrow-survives-restart	JdbcEscrowVaultConformanceTest#anEscrowedKeyOutlivesTheProcessThatWrappedIt	repository-server	-	repository-server/src/main/java/com/humanfactor/emf/repository/server/crypto/JdbcEscrowVault.java	                insert(c, tenant, generation, wrappedKey);	                { }	A copy that does not survive one is not a recovery path	2026-09-05
 escrow-shred-is-durable	JdbcEscrowVaultConformanceTest#aShreddedTenantStaysShreddedAcrossARestart	repository-server	-	repository-server/src/main/java/com/humanfactor/emf/repository/server/crypto/JdbcEscrowVault.java	             PreparedStatement ps = c.prepareStatement("DELETE FROM escrow_vault WHERE tenant = ?")) {	             PreparedStatement ps = c.prepareStatement("DELETE FROM escrow_vault WHERE tenant = ? AND 1 = 0")) {	would leave the wrapped keys on disk	2026-09-05
+replay-budget-binds	FalsificationManifestTest#aFullReplayStaysWithinItsBudget	repository-integration-tests	-	repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/FalsificationManifestTest.java	            new Budget(60, "2026-09-06",	            new Budget(1, "2026-09-06",	minutes of full replay against a 1-minute ceiling	2026-09-06

@@ -131,6 +131,115 @@ class FalsificationManifestTest {
         return java.util.regex.Pattern.quote(literal);
     }
 
+    // ---- the replay budget ---------------------------------------------------------------------------------
+
+    /**
+     * Seconds a row costs in a full replay, measured rather than assumed.
+     *
+     * <p>2026-09-06: 191 rows in 48 minutes, isolated, against a warm worktree — 15.1 s a row. The cost is
+     * dominated by Maven rather than by the tests, so it moves when the install strategy moves and not when a
+     * test gets slower. Re-measure it after any change to how a row is built, and say so below.
+     */
+    private static final double SECONDS_PER_ROW = 15.1;
+
+    /** A ceiling on what a full replay may cost, the date it was set, and the argument for setting it there. */
+    private record Budget(int minutes, String since, String why) { }
+
+    /**
+     * The ceiling, and every ceiling before it. The last entry is in force.
+     *
+     * <p>Raising it is a legitimate move and deliberately a visible one: append an entry saying what the extra
+     * minutes buy. What this exists to stop is not growth but <em>drift</em> — 107 rows to 191 in two days, each
+     * one added because adding one is easy, none of them weighed against the twelve minutes a day they were
+     * putting onto every later full replay.
+     */
+    private static final List<Budget> BUDGET = List.of(
+            new Budget(60, "2026-09-06",
+                    "the first ceiling, set at 191 rows and 48 measured minutes. An hour is what a periodic "
+                            + "audit can cost without anyone scheduling around it, and the headroom is about a "
+                            + "day of yesterday's pace — which is the point. A budget that never binds is "
+                            + "theatre, and this one is meant to be reached and then argued with."));
+
+    /**
+     * A full replay stays inside the budget.
+     *
+     * <p><b>What a row actually costs, since retiring one for the wrong reason is the risk here.</b> Since the
+     * incremental rule keys on a row's own subject, a row in a quiet part of the tree is skipped by every
+     * ordinary run and costs nothing day to day. Its cost lands on a <em>full</em> replay — a verdict-engine
+     * change, or the periodic audit that licenses the checklist's "all reproducing". So this budget is a bound on
+     * that audit, not on the working day, and the row to retire is not the one that runs most often.
+     *
+     * <p><b>What earns a row its place.</b> A row is worth its seconds when the test could stop catching its
+     * defect <em>silently</em>. This manifest's own history is one real decay in 191 rows —
+     * {@code clientkit-validator-join}, where a subject was rewired onto a different production path and the
+     * injection stopped reaching the code it was aimed at. A test whose assertion names the defect directly, over
+     * a subject nothing is moving, decays slowly; a row on a seam that several callers reach by different routes
+     * decays quickly. That is the question to ask when this fails, and the row count is only what forces it to be
+     * asked.
+     */
+    @Test
+    void aFullReplayStaysWithinItsBudget() throws IOException {
+        Budget budget = BUDGET.get(BUDGET.size() - 1);
+        int rows = rows().size();
+        double minutes = rows * SECONDS_PER_ROW / 60.0;
+        int capacity = (int) (budget.minutes() * 60 / SECONDS_PER_ROW);
+
+        assertTrue(minutes <= budget.minutes(), String.format(
+                "the manifest is %d rows, which is %.0f minutes of full replay against a %d-minute ceiling set on "
+                        + "%s. Three moves are legitimate and one is not.%n"
+                        + "  RETIRE a row whose test could not plausibly stop catching its defect without anyone "
+                        + "noticing — see this method's javadoc for the criterion, which is not 'the one that "
+                        + "looks least interesting'.%n"
+                        + "  RAISE the ceiling by appending to BUDGET with what the extra minutes buy.%n"
+                        + "  MAKE ROWS CHEAPER and re-measure SECONDS_PER_ROW; the ceiling is in minutes, so the "
+                        + "capacity moves on its own.%n"
+                        + "  What is not legitimate is deleting the row you were about to add and calling the "
+                        + "claim covered, which is how a manifest quietly stops describing the system.%n"
+                        + "Capacity at the current cost is %d rows; you are %d over.",
+                rows, minutes, budget.minutes(), budget.since(), capacity, rows - capacity));
+    }
+
+    /**
+     * The budget log is a log: dates ascending, ceilings never quietly lowered, and every entry arguing.
+     *
+     * <p>The same rule the other declared lists in this suite carry, for the same reason. An entry that does not
+     * say what it bought is a number someone raised, and the next reader cannot tell whether it was ever weighed.
+     */
+    @Test
+    void everyBudgetEntryArguesForItself() {
+        assertTrue(!BUDGET.isEmpty(), "no budget is declared, so the cap above is vacuous");
+        List<String> problems = new ArrayList<>();
+        for (int i = 0; i < BUDGET.size(); i++) {
+            Budget b = BUDGET.get(i);
+            try {
+                LocalDate.parse(b.since());
+            } catch (DateTimeParseException e) {
+                problems.add(b.since() + " is not an ISO date");
+            }
+            if (b.why().length() <= 60) {
+                problems.add(b.since() + "'s reason is too short to be a reason");
+            }
+            if (b.minutes() <= 0) {
+                problems.add(b.since() + " sets a ceiling of " + b.minutes() + " minutes");
+            }
+            if (i > 0) {
+                Budget previous = BUDGET.get(i - 1);
+                if (b.since().compareTo(previous.since()) < 0) {
+                    problems.add(b.since() + " is dated before the entry it follows (" + previous.since() + ")");
+                }
+                if (b.minutes() < previous.minutes()) {
+                    // Lowering is allowed — it is how a budget gets paid back — but not silently, so it has to
+                    // be the thing the entry argues for rather than a number that drifted down.
+                    if (!b.why().toLowerCase(java.util.Locale.ROOT).contains("lower")) {
+                        problems.add(b.since() + " lowers the ceiling from " + previous.minutes() + " to "
+                                + b.minutes() + " without its reason saying so");
+                    }
+                }
+            }
+        }
+        assertEquals(List.of(), problems, "the budget log has entries that cannot be read as decisions");
+    }
+
     /**
      * Every subject names a test class that exists, and names it the way Surefire resolves — {@code Class} or
      * {@code Class#method}. Recorded because a selector of a bare <em>method</em> name matches nothing, and with
