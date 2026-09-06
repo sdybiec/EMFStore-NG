@@ -5,6 +5,7 @@
     replay-falsifications.py --incremental   # skip rows proven green and untouched since (see below)
     replay-falsifications.py --isolated ...  # in a private worktree and Maven repo; keep working meanwhile
     replay-falsifications.py --self-test     # check the skip rule; runs no build and no test
+    replay-falsifications.py --collect-coverage [subject ...]   # record what each subject loads (see 4)
 
 For each row: inject `replacement` in place of `anchor` in `file`, run `subject` in `module`, and require the
 run to fail with `expect` present in its output. The file is restored whatever happens.
@@ -27,16 +28,16 @@ verdict about a test: the failure class this whole manifest exists to record. `s
 collapse, so the trap is gone rather than worked around.
 
 --------------------------------------------------------------------------------------------------------------
-COST, AND THE TWO THINGS DONE ABOUT IT
+COST, AND THE FOUR THINGS DONE ABOUT IT
 
-A full replay is ~48 minutes over 191 rows — 15.5 s a row, and the cost is dominated by Maven rather than by the
+A full replay is ~48 minutes over 191 rows — 15.1 s a row, and the cost is dominated by Maven rather than by the
 tests. It grows with every row, and the manifest grew from 107 to 191 rows in two days, so the arithmetic is the
 problem: a day's work adds ~10 minutes to every later full replay.
 
 DURATION IS NOT THE WORST OF IT. A replay edits files in the tree and installs the injected artifact into the
 local Maven repository for the length of each row, so it does not merely occupy the machine — it makes the
 checkout and ~/.m2 untrustworthy while it runs. A developer could not build alongside it, which turned a
-48-minute audit into 48 minutes of stopped work. Three changes, none of which weakens a verdict:
+48-minute audit into 48 minutes of stopped work. Four changes, none of which weakens a verdict:
 
 1. ONE INSTALL PER ROW INSTEAD OF TWO. Each row used to install its module twice -- once carrying the
    injection, once to restore -- so 151 installing rows meant ~302 reactor builds. The restore-install exists
@@ -97,6 +98,30 @@ checkout and ~/.m2 untrustworthy while it runs. A developer could not build alon
    file and through a hard link that would write into the shared repository. Uncommitted tracked changes are
    carried in; untracked files are not.
 
+4. COVERAGE-KEYED INVALIDATION. The scopes above are whole modules, and repository-server is very coarse: a
+   change to one class there invalidated 90 rows, most of whose subjects never execute it.
+   `--collect-coverage` runs each subject under `-Xlog:class+load` and records the project classes it loads; a
+   changed production class inside a scope is then dismissed when the subject never loaded it. Collecting all
+   66 subjects takes about five minutes and produces ~200 KB.
+
+   CLASS GRANULARITY, NOT PACKAGE, and the difference is the whole point: HessianPortEdgeControlsTest -- the
+   biggest row-carrier at 13 rows -- loads eight classes in server.persistence and NOT VellumSchema, and three
+   in server.crypto and NOT JdbcEscrowVault. A package rule would have invalidated all thirteen.
+
+   WHAT IT IS WORTH, measured over five real commits rather than argued: 251 rows down to 197, 63 minutes to
+   50. The spread is what matters. A commit touching leaf classes gains a great deal (the escrow vault: 90 rows
+   to 52); one touching ServerLauncher or RepositoryService gains almost nothing (the tag store: 131 to 125),
+   because nearly every subject that boots a node really does load those. That is a true dependency, not a
+   weakness in the rule, and no amount of finer keying short of per-method execution would change it.
+
+   IT FAILS CLOSED FOUR WAYS. A subject with no record uses the module rule. A subject whose own source moved
+   since its record uses the module rule, because it may load a different set now. A changed file that did not
+   exist when the record was taken is never dismissed. And anything that is not a production .java -- a pom, a
+   resource, a services entry -- is never dismissed, because a row can depend on those without loading a class.
+   Collection itself fails closed too: a subject is only recorded if surefire reported tests run AND the
+   subject's own class appears in the load log, since a run that did not happen would otherwise be recorded as
+   depending on nothing and skip its rows forever.
+
    `--self-test` exercises the skip rule against table-driven cases and runs nothing else.
 
 Exit: 0 all replayed rows reproduced, 1 otherwise.
@@ -112,8 +137,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 MANIFEST = os.path.join(ROOT, "docs/design/falsification-manifest.tsv")
 STATE = os.path.join(ROOT, "docs/design/replay-state.tsv")
+COVERAGE = os.path.join(ROOT, "docs/design/replay-coverage.tsv")
 FIELDS = ["id", "subject", "module", "install", "file", "anchor", "replacement", "expect", "verified"]
 STATE_FIELDS = ["id", "commit", "row"]
+
+# Every project class name starts with this, so it is elided in the coverage file and put back on read.
+CLASS_PREFIX = "com.humanfactor.emf."
 
 # ---- which half of this script invalidates the ledger ---------------------------------------------------------
 #
@@ -141,9 +170,9 @@ STATE_FIELDS = ["id", "commit", "row"]
 VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "head_commit", "read_state",
                   "install", "replay", "grouped", "run"]
 SKIP_RULE = ["changed_paths_since", "patched_modules", "subject_source", "names_referenced_by",
-             "invalidating_change", "skippable"]
+             "invalidating_change", "skippable", "read_coverage", "class_of", "existed_at", "coverage_for"]
 NOT_AN_INSTRUMENT = ["write_state", "engine_fingerprint", "module_functions", "classification_is_complete",
-                     "isolated", "historical_case", "self_test", "main"]
+                     "isolated", "collect_coverage", "coverage_cases", "historical_case", "self_test", "main"]
 
 
 def engine_fingerprint():
@@ -315,7 +344,52 @@ def names_referenced_by(path):
         return set()
 
 
-def invalidating_change(row, changed):
+def read_coverage():
+    """`subject class -> (commit, {loaded project classes})`, for the subjects that have been collected."""
+    coverage = {}
+    if not os.path.exists(COVERAGE):
+        return coverage
+    for line in open(COVERAGE, encoding="utf-8"):
+        line = line.rstrip("\n")
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) == 3:
+            coverage[parts[0]] = (parts[1], {CLASS_PREFIX + c for c in parts[2].split(",") if c})
+    return coverage
+
+
+def class_of(path):
+    """The class a production source path declares, or None when the path is not one."""
+    marker = "/src/main/java/"
+    if not path.endswith(".java") or marker not in path:
+        return None
+    return path.split(marker, 1)[1][:-len(".java")].replace("/", ".")
+
+
+def existed_at(commit, path):
+    return git("cat-file", "-e", "%s:%s" % (commit, path)).returncode == 0
+
+
+def coverage_for(row, coverage, changed_since):
+    """The classes this row's subject loads, or None when that record cannot be trusted for this decision.
+
+    Trusted means: collected, and collected against a subject that has not moved since. A subject whose source
+    changed may load an entirely different set now, and a stale set is worse than none — it would dismiss a
+    changed class the test has started calling.
+    """
+    entry = coverage.get(row["subject"].split("#")[0])
+    if entry is None:
+        return None
+    commit, classes = entry
+    subject = subject_source(row)
+    moved = changed_since(commit)
+    if moved is None or subject is None or subject in moved:
+        return None
+    return classes
+
+
+def invalidating_change(row, changed, coverage=None, changed_since=None):
     """The change that means this row must be replayed, or None when nothing it depends on has moved.
 
     A SIBLING TEST IS NOT A DEPENDENCY, and that is the whole of this rule. Exactly one test runs per row — the
@@ -335,10 +409,30 @@ def invalidating_change(row, changed):
     module rule could not express at all: a row whose subject extends a contract in repository-clientkit-testkit
     never listed that module among its three, so a change to the contract was invisible to the old rule.
 
-    WHAT IT STILL CANNOT SEE. One hop, by name. A subject that reaches a changed test class only through a
-    helper it names — two hops — is skipped. The bound on the damage is that everything else in the row's
-    scopes is unchanged, so a miss has to be a test-side change reaching the subject indirectly.
+    PRODUCTION CODE IS NARROWED BY WHAT THE SUBJECT ACTUALLY LOADS, where that has been measured. The scopes
+    above are still whole modules, and for a module like repository-server that is very coarse: a change to one
+    class there invalidated 90 rows, most of whose subjects never execute it. `--collect-coverage` records the
+    project classes each subject loads, and a changed production class inside a scope is then dismissed when the
+    subject never loaded it. Measured on the commit that motivated this: HessianPortEdgeControlsTest, the single
+    biggest row-carrier at 13 rows, loads 193 project classes and neither of the two that commit changed — so
+    all 13 of its rows were replayed for nothing.
+
+    Class granularity, not package: that same subject loads eight classes in server.persistence and not
+    VellumSchema, and three in server.crypto and not JdbcEscrowVault. A package rule would have invalidated
+    every one of those rows, which is the case the whole exercise is about.
+
+    IT IS PARTIAL AND FAILS CLOSED, in four ways. A subject with no record uses the module rule. A subject whose
+    own source has moved since its record was taken uses the module rule, because it may load a different set
+    now. A changed file that did not exist when the record was taken cannot have been loaded, so it is never
+    dismissed. And anything that is not a production .java — a pom, a resource, a META-INF/services entry — is
+    never dismissed either, because a row can depend on those without loading a class from them.
+
+    WHAT IT STILL CANNOT SEE. One hop, by name, for test-side changes. A subject that reaches a changed test
+    class only through a helper it names — two hops — is skipped. And class loading is not execution: a class
+    loaded but never called still counts as a dependency here, which is the safe direction.
     """
+    coverage = coverage if coverage is not None else {}
+    changed_since = changed_since or (lambda commit: changed_paths_since(commit))
     subject = subject_source(row)
     if subject is None:
         return "cannot locate the source of %s under %s/src/test" % (
@@ -351,17 +445,23 @@ def invalidating_change(row, changed):
         if path.endswith(".java") and path.rsplit("/", 1)[-1][:-len(".java")] in named:
             return "%s changed and the subject names it" % path
 
+    loaded = coverage_for(row, coverage, changed_since)
+    record = coverage.get(row["subject"].split("#")[0])
     for scope in sorted(patched_modules(row)):
         for path in sorted(changed):
             if path != scope and not path.startswith(scope + "/"):
                 continue
             if path.endswith(".java") and "/src/test/" in path:
                 continue                      # a sibling test: compiled, never run, cannot move this verdict
+            if loaded is not None:
+                cls = class_of(path)
+                if cls is not None and cls not in loaded and existed_at(record[0], path):
+                    continue                  # the subject has never loaded this class
             return "%s changed (%s)" % (scope, path)
     return None
 
 
-def skippable(row, state, changed):
+def skippable(row, state, changed, coverage=None, changed_since=None):
     """Whether an incremental run may leave this row alone, and why not when it may not."""
     entry = state.get(row["id"])
     if entry is None:
@@ -370,7 +470,7 @@ def skippable(row, state, changed):
         return False, "the manifest row changed since it was green"
     if changed is None:
         return False, "cannot diff against %s" % (entry["commit"][:12] or "an unknown commit")
-    reason = invalidating_change(row, changed)
+    reason = invalidating_change(row, changed, coverage, changed_since)
     if reason is not None:
         return False, reason
     return True, "green at %s, nothing it depends on touched since" % entry["commit"][:12]
@@ -465,6 +565,75 @@ def run(selected, state):
         if head:
             write_state(state)
     return good
+
+
+def collect_coverage(wanted):
+    """Record which project classes each subject loads, so the skip rule can stop guessing from module names.
+
+    Measured by running the test under `-Xlog:class+load`, not by an instrumentation plugin. Loading is a coarser
+    signal than execution — a class loaded and never called still counts — and coarser is the safe direction
+    here, since over-recording a dependency costs a replay and under-recording costs a missed decay.
+
+    Collection is per subject CLASS, because that is what a test run selects; the rows sharing a subject share
+    its record. It is also incremental by design: name the subjects to collect, or collect the lot. A subject
+    with no record simply falls back to the module rule, so this can be paid for a few subjects at a time,
+    starting with the ones carrying the most rows.
+    """
+    subjects = sorted({r["subject"].split("#")[0]: r for r in rows()}.items())
+    if wanted:
+        subjects = [(name, row) for name, row in subjects if name in wanted]
+        missing = set(wanted) - {name for name, _ in subjects}
+        if missing:
+            raise SystemExit("no manifest row has subject: %s" % ", ".join(sorted(missing)))
+
+    coverage = read_coverage()
+    head = head_commit()
+    log = os.path.join(ROOT, "target-class-load.log")
+    for name, row in subjects:
+        if os.path.exists(log):
+            os.remove(log)
+        result = mvn(["-pl", row["module"], "test", "-Dtest=" + name,
+                      "-Dsurefire.failIfNoSpecifiedTests=false",
+                      "-DargLine=-Xlog:class+load=info:file=" + log])
+        if not os.path.exists(log):
+            print("  %-42s no class-load log — left on the module rule" % name)
+            continue
+        with open(log, encoding="utf-8", errors="replace") as handle:
+            classes = set(re.findall(r"\b" + re.escape(CLASS_PREFIX) + r"[A-Za-z0-9_.$]+", handle.read()))
+        classes = {c.split("$")[0] for c in classes}
+        os.remove(log)
+        # A run that did not exercise the subject -- a compile error, or a selector that matched no test --
+        # would be recorded as "depends on almost nothing" and skip its rows forever, which is the one way this
+        # feature could hide a decay rather than save a replay. So the check is whether the TEST RAN, asked two
+        # ways: surefire reported a non-zero count, and the subject's own class appears in the load log. A
+        # class-count floor was the first cut and it was wrong in the interesting direction -- it rejected
+        # HessianRouteCoverageTest, which reads sources and legitimately loads nineteen classes, and which is
+        # exactly the kind of subject that has the least to re-run.
+        ran = sum(int(n) for n in re.findall(r"Tests run: (\d+)", result.stdout))
+        if result.returncode != 0 or ran == 0 or not any(c.endswith("." + name) for c in classes):
+            print("  %-42s did not run (exit %d, %d test(s), subject %sloaded) — left on the module rule"
+                  % (name, result.returncode, ran,
+                     "" if any(c.endswith("." + name) for c in classes) else "not "))
+            continue
+        coverage[name] = (head, classes)
+        print("  %-42s %d project classes" % (name, len(classes)))
+
+    with open(COVERAGE, "w", encoding="utf-8") as out:
+        out.write("# What each manifest subject LOADS, so the incremental skip rule can dismiss a changed class\n"
+                  "# the subject never touches. Collected by `replay-falsifications.py --collect-coverage`, which\n"
+                  "# runs each subject under -Xlog:class+load. A cache, not a claim: deleting it costs replays\n"
+                  "# and nothing else, and a subject absent from it falls back to the module rule.\n"
+                  "#\n"
+                  "# Class names have '%s' stripped. The commit is when the record was taken; it is ignored\n"
+                  "# once the subject's own source has moved, because the set may be different now.\n"
+                  "#\n"
+                  "# subject\tcommit\tclasses\n" % CLASS_PREFIX)
+        for name in sorted(coverage):
+            commit, classes = coverage[name]
+            short = sorted(c[len(CLASS_PREFIX):] for c in classes)
+            out.write("%s\t%s\t%s\n" % (name, commit, ",".join(short)))
+    print("\n%d subject(s) recorded in %s" % (len(coverage), os.path.relpath(COVERAGE, ROOT)))
+    return 0
 
 
 def isolated(args):
@@ -585,6 +754,62 @@ def classification_is_complete():
     return 0 if ok else 1
 
 
+def coverage_cases():
+    """The coverage narrowing, against a real row whose subject has a real record.
+
+    The dangerous direction is dismissal, so both halves are checked on the same row: a class the subject loads
+    must still invalidate, and one it does not must not. A rule that dismissed everything would pass the second
+    and fail the first, which is why the first is here at all.
+    """
+    coverage = read_coverage()
+    if not coverage:
+        print("  %-42s SKIPPED (no coverage collected)" % "the coverage narrowing")
+        return 0
+    cache = {}
+
+    def since(commit):
+        if commit not in cache:
+            cache[commit] = changed_paths_since(commit)
+        return cache[commit]
+
+    row = next((r for r in rows()
+                if coverage_for(r, coverage, since) and len(coverage_for(r, coverage, since)) > 50), None)
+    if row is None:
+        print("  %-42s SKIPPED (no row with a usable record)" % "the coverage narrowing")
+        return 0
+    loaded = coverage_for(row, coverage, since)
+    scope = sorted(patched_modules(row))[0]
+
+    def source_for(cls):
+        return "%s/src/main/java/%s.java" % (scope, cls.replace(".", "/"))
+
+    # Both files must be REAL and in the scope, and neither may be named by the subject — otherwise the case
+    # proves something else. A synthetic "never loaded" path was the first cut and it failed correctly: a file
+    # that did not exist when the record was taken is never dismissed, which is one of the fail-closed rules.
+    named = names_referenced_by(subject_source(row))
+    listed = {source_for(c) for c in loaded}
+    inside = next((p for p in sorted(listed)
+                   if existed_at("HEAD", p) and p.rsplit("/", 1)[-1][:-5] not in named), None)
+    every = git("ls-files", scope + "/src/main/java").stdout.split()
+    outside = next((p for p in every
+                    if p.endswith(".java") and p not in listed and p.rsplit("/", 1)[-1][:-5] not in named), None)
+
+    failures = 0
+    for label, changed, expected in [
+            ("a production class the subject loads", {inside} if inside else None, "changed"),
+            ("a production class it never loads", {outside} if outside else None, None),
+            ("a resource beside a class it never loads", {scope + "/src/main/resources/x.properties"}, "changed")]:
+        if changed is None:
+            print("  %-42s SKIPPED (no loaded class resolves to a source file)" % label)
+            continue
+        actual = invalidating_change(row, changed, coverage, since)
+        ok = (actual is None) if expected is None else (actual is not None and expected in actual)
+        failures += not ok
+        print("  %-42s %-8s %s" % (label, "ok" if ok else "WRONG",
+                                   "skips" if actual is None else "replays: " + actual))
+    return failures
+
+
 def historical_case():
     """The one real decay this manifest has recorded, replayed against the rule as a regression case.
 
@@ -659,10 +884,12 @@ def self_test():
                           {"repository-clientkit-testkit/src/main/java/x/%s.java" % name}, "names it"))
             break
 
+
     failures = 0
     print("skip rule, against %s (subject %s)\n" % (row["id"], subject.rsplit("/", 1)[-1]))
     failures += classification_is_complete()
     failures += historical_case()
+    failures += coverage_cases()
     for label, changed, expected in cases:
         if None in changed:
             print("  %-42s SKIPPED (no fixture available)" % label)
@@ -682,9 +909,12 @@ def main():
         return self_test()
     incremental = "--incremental" in args
     wanted = {a for a in args if not a.startswith("--")}
-    unknown = {a for a in args if a.startswith("--")} - {"--incremental", "--self-test", "--isolated"}
+    unknown = ({a for a in args if a.startswith("--")}
+               - {"--incremental", "--self-test", "--isolated", "--collect-coverage"})
     if unknown:
         raise SystemExit("unknown option: %s" % ", ".join(sorted(unknown)))
+    if "--collect-coverage" in args:
+        return collect_coverage(wanted)
     if "--isolated" in args:
         if os.environ.get("VELLUM_REPLAY_ISOLATED"):
             raise SystemExit("--isolated inside an isolated run")
@@ -697,18 +927,26 @@ def main():
     selected = [r for r in all_rows if not wanted or r["id"] in wanted]
 
     state = read_state()
+    coverage = read_coverage()
     skipped = []
     if incremental:
         # Rows go green at different commits, so each is diffed against its own baseline. The diffs are cached
         # per commit because most rows share a handful of them and `git diff` is the expensive part.
         diffs = {}
+
+        def since(commit):
+            """Paths changed since `commit`, cached — coverage records and ledger entries share few commits."""
+            if commit not in diffs:
+                diffs[commit] = changed_paths_since(commit)
+            return diffs[commit]
+
         keep = []
         for row in selected:
             entry = state.get(row["id"])
             base = entry["commit"] if entry else None
             if base not in diffs:
                 diffs[base] = changed_paths_since(base)
-            skip, why = skippable(row, state, diffs[base])
+            skip, why = skippable(row, state, diffs[base], coverage, since)
             (skipped if skip else keep).append((row, why))
         selected = [row for row, _ in keep]
         for row, why in keep:
