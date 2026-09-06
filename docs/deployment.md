@@ -155,7 +155,8 @@ them or none, rather than whichever the person wiring it remembered.
 
 ### Connecting a client
 
-The port serves four routes, because an RPC skeleton dispatches exactly one interface per mount:
+The port serves six routes: four because an RPC skeleton dispatches exactly one interface per mount, and two
+more because the bulk calls are streamed rather than dispatched.
 
 | Route | Surface | Calls |
 |---|---|---|
@@ -163,6 +164,8 @@ The port serves four routes, because an RPC skeleton dispatches exactly one inte
 | `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, exportHistory, importHistory, tags, tag, removeTag, listGrants, grantRole, revokeRole |
 | `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, uploadMetamodel, downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
 | `/checkout` | streaming (NDJSON) | checkout, checkoutVersion |
+| `/commit-stream` | streaming (framed) | commit |
+| `/changes-stream` | streaming (framed) | getChanges |
 
 The **Calls** column is method names and nothing else, so it can be compared to the interfaces the routes
 dispatch —
@@ -171,6 +174,22 @@ fails the build on a call this table omits, a call it invents, or a route mounte
 and unmounted). It was written in prose until that check existed, and the prose had already stopped naming seven
 of the port's twenty-eight calls. `commit` has two forms — with and without a `CommitToken`, both on the wire;
 `/checkout` streams a whole project's baseline as newline-delimited JSON rather than returning it.
+
+**The two framed routes, and when a client uses them.** `/rpc` marshals one buffered object graph per call,
+which is the right shape for `headOf` and a lock and the wrong one for a change package that can be arbitrarily
+large. So `commit` and `getChanges` are served twice: over RPC, and over a length-framed stream that moves one
+operation at a time and never holds the payload whole at either end. A `VellumHessianClient` chooses per call
+without being asked — `headOf`, both lock calls, and a `commit` below 256 operations go over RPC; a larger
+commit, a commit carrying a `CommitToken`, and every `getChanges` are streamed. `withStreamThreshold(int)`
+moves that boundary, which is worth doing where operations are unusually large, since the threshold counts
+operations rather than bytes.
+
+Both framed routes carry the same edge controls as the RPC ones — the session header, the rate limit, the body
+ceiling, admission control, the drain window and the error counters — because they are mounted through the same
+`EmbeddedServerPolicy`. They add one limit of their own: a single frame may not exceed 16 MiB, and a streamed
+commit may not exceed 5,000,000 operations, which is the same backstop and the same number the JSON port's
+`/commit-stream` applies. An over-long commit is drained before it is refused, so the client reads a clean
+rejection rather than a reset connection.
 
 **Still JSON-only, and deliberately.** `login` — the one call that must work without a session, so it carries
 the throttle, the lockout and the password-hashing cost this binding does not implement; a second unthrottled
@@ -184,15 +203,9 @@ presence (WebSocket) cannot be RPC at all, because they push, and
 `healthz`, `readyz` and `metrics` are infrastructure endpoints for probes and scrapers rather than client
 capabilities.
 
-**Still JSON-only, and not deliberately: `logout` and `commit-stream`.** A `VellumHessianClient` can present a
-session and cannot end one, so a caller must keep a JSON client alive purely to tear down. And the deployed
-dialect marshals one buffered object graph per call, so a large commit is buffered whole on both sides with no
-streaming counterpart — *not* a property of Hessian, which was the reason first written here and is wrong:
-`HybridRepositoryServer` and `HessianFrames`, in this repository, implement exactly that route's bounded framed
-streaming. They are unadopted (see the reachability note in
-[transport-package-structure.md](design/transport-package-structure.md)), which makes this a debt rather than a
-decision. That is the same asymmetry the session
-refresh had in the other direction — an artefact of the order the two clients were written in, not a decision —
+**Still JSON-only, and not deliberately: `logout`.** A `VellumHessianClient` can present a session and cannot
+end one, so a caller must keep a JSON client alive purely to tear down. That is an artefact of the order the two
+clients were written in, not a decision — the same asymmetry the session refresh had in the other direction —
 and it is recorded as a debt rather than dressed up as a design choice. Both lists are held to the dispatch
 table by
 [`HessianSurfaceParityTest`](../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/HessianSurfaceParityTest.java),

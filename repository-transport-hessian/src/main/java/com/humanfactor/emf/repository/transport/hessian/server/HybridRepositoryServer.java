@@ -2,17 +2,8 @@ package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
-import com.humanfactor.emf.repository.change.ChangePackage;
-import com.humanfactor.emf.repository.change.LogMessage;
-import com.humanfactor.emf.repository.operation.AbstractOperation;
-import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
-import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.api.ValidationException;
-import com.humanfactor.emf.repository.version.Version;
-import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.transport.hessian.HessianFrames;
+import com.humanfactor.emf.repository.transport.hessian.HessianPaths;
 import com.humanfactor.emf.repository.transport.hessian.HessianTypeAllowlist;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
@@ -27,10 +18,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * The hybrid Hessian transport endpoint (spec §3.2, §14.7): one server, one port, two protocols
@@ -42,12 +29,25 @@ import java.util.Map;
  *       straight onto the interface methods, raw domain objects via
  *       {@link HessianDomainSerializerFactory}.</li>
  *   <li><b>{@code /commit-stream}</b> and <b>{@code /changes-stream}</b> — length-framed streaming
- *       ({@link HessianFrames}) for the bulk transfers, so a large change package or change set moves
- *       one bounded {@link WireCodec} frame at a time instead of one buffered graph. Frames are
- *       neutral maps guarded by the strict {@link HessianTypeAllowlist}.</li>
+ *       ({@link RepositoryStreamProtocol}) for the bulk transfers, so a large change package or change
+ *       set moves one bounded {@link WireCodec} frame at a time instead of one buffered graph. Frames
+ *       are neutral maps guarded by the strict {@link HessianTypeAllowlist}.</li>
  * </ul>
  *
  * Paired with {@link HybridRepositoryClient}, which routes each call to the right protocol by size.
+ *
+ * <h2>This host is the alternative, not the deployment</h2>
+ * The streaming routes are now mounted on the node's own Jetty host by {@link HessianStreamServlet}, which is
+ * what a launched node runs. This server keeps its place for the reason {@link HessianRpcServer} keeps its own:
+ * it is the JDK {@code com.sun.net.httpserver} host, for an embedding that ships no Jetty. What it no longer is
+ * is the <em>only</em> implementation of this wire — the protocol moved to {@link RepositoryStreamProtocol} so
+ * that both hosts drive one copy of it.
+ *
+ * <p>Two things it still does not have, because it binds its own socket below the SPI: an
+ * {@link com.humanfactor.emf.repository.transport.EmbeddedServerPolicy}'s edge controls, and a credential —
+ * {@link com.humanfactor.emf.repository.transport.EndpointResolver}. It serves one endpoint to every caller.
+ * That is the same trade {@link HessianRpcServer} makes and is only appropriate where the socket is not a trust
+ * boundary.
  */
 public final class HybridRepositoryServer {
 
@@ -55,7 +55,7 @@ public final class HybridRepositoryServer {
     private final HttpServer http;
     private final HessianSkeleton skeleton;
     private final SerializerFactory rpcSerializers = HessianDomainSerializerFactory.serializerFactory();
-    private final SerializerFactory frameSerializers = HessianTypeAllowlist.strict().serializerFactory();
+    private final RepositoryStreamProtocol protocol = new RepositoryStreamProtocol();
 
     public HybridRepositoryServer(RepositoryEndpoint endpoint, int port) {
         this(endpoint, port, null);
@@ -76,9 +76,9 @@ public final class HybridRepositoryServer {
         } catch (IOException e) {
             throw new TransportException("cannot bind hybrid server on port " + port, e);
         }
-        http.createContext("/rpc", this::rpc);
-        http.createContext("/commit-stream", this::commitStream);
-        http.createContext("/changes-stream", this::changesStream);
+        http.createContext(HessianPaths.RPC_PATH, this::rpc);
+        http.createContext(HessianPaths.COMMIT_STREAM_PATH, this::commitStream);
+        http.createContext(HessianPaths.CHANGES_STREAM_PATH, this::changesStream);
     }
 
     public HybridRepositoryServer start() {
@@ -113,108 +113,35 @@ public final class HybridRepositoryServer {
     }
 
     // ---- streaming (large payloads) --------------------------------------------
+    //
+    // Both routes are one line each because the wire lives in RepositoryStreamProtocol, which this server and
+    // HessianStreamServlet share. It used to live here, and moving it was the price of the port growing a second
+    // host: a frame format implemented once per host is a frame format that drifts in whichever host has fewer
+    // tests, and the node's host is not this one.
 
-    /** Reads a header frame then one operation frame at a time, commits, replies with one frame. */
+    /** Reads a header frame then one operation frame at a time, commits, and replies with one frame. */
     private void commitStream(HttpExchange exchange) throws IOException {
-        Object response;
-        try {
-            InputStream in = exchange.getRequestBody();
-            Map<String, Object> header = asMap(HessianFrames.readFrame(in, frameSerializers));
-            List<AbstractOperation> operations = new ArrayList<>();
-            for (Object frame = HessianFrames.readFrame(in, frameSerializers); frame != null;
-                 frame = HessianFrames.readFrame(in, frameSerializers)) {
-                operations.add(WireCodec.decodeOp(frame));
-            }
-            LogMessage log = WireCodec.decodeLog(header.get("log"));
-            Object tokenValue = header.get("token");
-            CommitToken token = tokenValue == null ? null : new CommitToken((String) tokenValue);
-            Version v = endpoint.commit((String) header.get("projectId"), (String) header.get("branch"),
-                    VersionId.of((String) header.get("expectedBase")),
-                    new ChangePackage(operations, log), log, (String) header.get("owner"), token);
-            response = map("result", map("version", v.id().value(), "branch", v.branch(),
-                    "sequence", (long) v.sequence()));
-        } catch (RuntimeException e) {
-            response = map("error", error(e));
-        } catch (Exception e) {
-            response = map("error", map("type", "error", "message", String.valueOf(e.getMessage())));
-        }
-        respondFrame(exchange, response);
+        stream(exchange, (in, out) -> protocol.commitStream(in, out, endpoint));
     }
 
     /** Reads a small query frame, then streams the change set one operation frame at a time. */
     private void changesStream(HttpExchange exchange) throws IOException {
-        List<AbstractOperation> operations = null;
-        Map<String, Object> errorFrame = null;
-        try {
-            Map<String, Object> query = asMap(HessianFrames.readFrame(exchange.getRequestBody(), frameSerializers));
-            operations = endpoint.getChanges((String) query.get("projectId"),
-                    VersionId.of((String) query.get("from")), VersionId.of((String) query.get("to")));
-        } catch (RuntimeException e) {
-            errorFrame = map("error", error(e));
-        }
+        stream(exchange, (in, out) -> protocol.changesStream(in, out, endpoint));
+    }
+
+    private void stream(HttpExchange exchange, Streamed call) throws IOException {
         try {
             exchange.sendResponseHeaders(200, 0);
-            try (OutputStream out = exchange.getResponseBody()) {
-                if (errorFrame != null) {
-                    HessianFrames.writeFrame(out, errorFrame, frameSerializers);
-                    return;
-                }
-                HessianFrames.writeFrame(out, map("ok", Boolean.TRUE), frameSerializers); // status frame
-                for (AbstractOperation op : operations) {
-                    HessianFrames.writeFrame(out, WireCodec.encodeOp(op), frameSerializers);
-                }
+            try (InputStream in = exchange.getRequestBody(); OutputStream out = exchange.getResponseBody()) {
+                call.run(in, out);
             }
         } finally {
             exchange.close();
         }
     }
 
-    // ---- helpers ---------------------------------------------------------------
-
-    private void respondFrame(HttpExchange exchange, Object frame) throws IOException {
-        try {
-            exchange.sendResponseHeaders(200, 0);
-            try (OutputStream out = exchange.getResponseBody()) {
-                HessianFrames.writeFrame(out, frame, frameSerializers);
-            }
-        } finally {
-            exchange.close();
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> asMap(Object o) {
-        if (!(o instanceof Map)) {
-            throw new IllegalArgumentException("expected a frame map, got " + o);
-        }
-        return (Map<String, Object>) o;
-    }
-
-    private static Map<String, Object> map(Object... keyValues) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        for (int i = 0; i < keyValues.length; i += 2) {
-            m.put((String) keyValues[i], keyValues[i + 1]);
-        }
-        return m;
-    }
-
-    private static Map<String, Object> error(RuntimeException e) {
-        return map("type", errorType(e), "message", String.valueOf(e.getMessage()));
-    }
-
-    private static String errorType(RuntimeException e) {
-        if (e instanceof CommitRejectedException) {
-            return "commit-rejected";
-        }
-        if (e instanceof LockUnavailableException) {
-            return "lock-unavailable";
-        }
-        if (e instanceof ValidationException) {
-            return "validation";
-        }
-        if (e instanceof IllegalArgumentException) {
-            return "illegal-argument";
-        }
-        return "error";
+    @FunctionalInterface
+    private interface Streamed {
+        void run(InputStream in, OutputStream out) throws IOException;
     }
 }

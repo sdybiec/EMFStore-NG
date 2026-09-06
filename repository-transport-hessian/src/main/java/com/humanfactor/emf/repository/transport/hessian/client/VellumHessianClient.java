@@ -51,6 +51,7 @@ public final class VellumHessianClient {
     private final URI base;
     private final JavaNetHessianConnectionFactory connections;
     private final SnapshotStreamClient snapshots;
+    private final HybridRepositoryClient hybrid;
     private final RepositoryEndpoint sync;
     private final ProjectManagementEndpoint projects;
     private final MetamodelEndpoint metamodels;
@@ -75,8 +76,13 @@ public final class VellumHessianClient {
         // A HessianRpcClient rather than the bare proxy: it is the only implementation of this interface that
         // overrides every one of its default methods, which is what keeps the token-carrying commit on the wire.
         // See the note on that class.
-        this.sync = retrying(RepositoryEndpoint.class,
-                new HessianRpcClient(base.resolve(HessianPaths.RPC_PATH), serializers, connections));
+        //
+        // Wrapped in a HybridRepositoryClient, which is what gives this port a streamed commit and a streamed
+        // getChanges rather than one buffered object graph per call. The RPC half is handed in rather than built
+        // inside, so all four routes still share one connection factory and one session binding.
+        HessianRpcClient rpc = new HessianRpcClient(base.resolve(HessianPaths.RPC_PATH), serializers, connections);
+        this.hybrid = new HybridRepositoryClient(base, http, rpc);
+        this.sync = retrying(RepositoryEndpoint.class, hybrid);
         this.projects = retrying(ProjectManagementEndpoint.class, HessianProxies.create(
                 ProjectManagementEndpoint.class, base.resolve(HessianPaths.RPC_PROJECTS_PATH),
                 serializers, connections));
@@ -95,6 +101,9 @@ public final class VellumHessianClient {
         this.session = sessionId;
         connections.headers(sessionId == null ? Map.of() : Map.of(TransportHeaders.SESSION, sessionId));
         snapshots.useSession(sessionId);
+        // The streaming commit and change routes do not go through Hessian's connection abstraction either, so
+        // they need the credential set on them directly — the omission that made this transport undeployable.
+        hybrid.useSession(sessionId);
         return this;
     }
 
@@ -183,9 +192,33 @@ public final class VellumHessianClient {
         return base;
     }
 
-    /** Commit, head, changes and the {@code sync} lock — what a {@code SynchronizationController} drives. */
+    /**
+     * Commit, head, changes and the {@code sync} lock — what a {@code SynchronizationController} drives.
+     *
+     * <p>Routed per call rather than all over RPC: {@code headOf} and the two lock calls, and a commit below
+     * {@link HybridRepositoryClient#DEFAULT_STREAM_THRESHOLD} operations, go over binary RPC; a larger commit
+     * and every {@code getChanges} are streamed a frame at a time. A caller sees one
+     * {@link RepositoryEndpoint} and does not choose.
+     */
     public RepositoryEndpoint sync() {
         return sync;
+    }
+
+    /** The operation count at or above which a commit streams instead of using RPC. */
+    public VellumHessianClient withStreamThreshold(int operations) {
+        hybrid.withStreamThreshold(operations);
+        return this;
+    }
+
+    /**
+     * Which wire the last {@link #sync()} commit used — {@code "rpc"} or {@code "stream"}; null before the first.
+     *
+     * <p>Exposed because the routing is otherwise unobservable from outside, and an unobservable choice cannot be
+     * tested for: a commit that lands is equally consistent with either wire, so a test asserting only that it
+     * landed would pass with the routing removed entirely.
+     */
+    public String lastCommitTransport() {
+        return hybrid.lastCommitTransport();
     }
 
     /** Share, branches, tags, history, merge commits and grants. */

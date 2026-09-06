@@ -6104,6 +6104,18 @@ cheap to avoid, committed by the person who had written that sentence down a day
 
 It is now in `KNOWN_GAPS`, and the same claim in `deployment.md` is corrected.
 
+**Resolved, later:** the debt was paid rather than only recorded. `/commit-stream` and `/changes-stream` are
+mounted on the Hessian port, by `HessianStreamServlet`, over the same `RepositoryStreamProtocol` that
+`HybridRepositoryServer` drives — so the counterexample stopped being a counterexample and became the
+implementation. Both routes are in `deployment.md`'s route table, held there by `HessianRouteCoverageTest`, and
+the entry for them is gone from the JSON-only list because there is nothing left to declare.
+
+Worth adding to the lesson rather than replacing it. The rationalisation was not corrected by re-examining it;
+it was corrected by the correction *itself* being written somewhere a reader would trip over — and then the debt
+was paid within a day of that. **Filing a thing as a debt rather than a decision is what makes it get fixed**,
+which is a stronger claim than the one this entry originally made for the split, and it is now evidenced rather
+than argued.
+
 ### The rule
 
 **Documenting a failure mode does not confer immunity to it**, and the interval between writing the warning and

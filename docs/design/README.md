@@ -265,7 +265,10 @@ same six-point structural contract (identity, type, features, containment, order
   `transport` was split by protocol binding into a nine-file shared wire core over `http`, `jetty`, and
   `hessian` (each sub-split by role where a module cut runs through it), the `top ← http ← jetty ← hessian`
   dependency DAG, the `ServerExchange` provider seam including its optional `detach()`, and why the Hessian
-  white-box tests moved with the code rather than widening its internals to public.
+  white-box tests moved with the code rather than widening its internals to public. Also the module's
+  reachability ledger — which of its classes a launched node actually runs — and what happened when writing that
+  down turned an invisible gap into one somebody could read: the hybrid streaming dialect was adopted, and two
+  of the claims in this note had to be deleted because they had stopped being true.
 - **[low-bandwidth-transport.md](low-bandwidth-transport.md)** — what a slow, high-latency link actually
   charges, measured on real payloads rather than argued: round trips (already pinned as protocol invariants),
   connection reuse (already HTTP/2 with the Hessian port sharing the pool), and bytes, which nothing addressed.

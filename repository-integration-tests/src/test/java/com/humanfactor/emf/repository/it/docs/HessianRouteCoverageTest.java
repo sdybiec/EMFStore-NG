@@ -72,8 +72,19 @@ class HessianRouteCoverageTest {
     private static final Pattern STREAM_MOUNT = Pattern.compile(
             "new SnapshotStreamServlet\\(endpoints, policy\\),\\s*(\\w+)\\)");
 
-    /** A row of the route table: {@code | `/rpc` | `RepositoryEndpoint` | commit, headOf, … |}. */
-    private static final Pattern TABLE_ROW = Pattern.compile("^\\| `(/[\\w/]*)` \\| (.+?) \\| (.+?) \\|\\s*$",
+    /** {@code new HessianStreamServlet(endpoints, policy, HessianStreamServlet.Route.COMMIT), COMMIT_STREAM_PATH)}. */
+    private static final Pattern FRAMED_MOUNT = Pattern.compile(
+            "new HessianStreamServlet\\(endpoints, policy, [\\w.]+\\),\\s*(\\w+)\\)");
+
+    /**
+     * A row of the route table: {@code | `/rpc` | `RepositoryEndpoint` | commit, headOf, … |}.
+     *
+     * <p>The path class admits {@code -}, which it did not until {@code /commit-stream} and {@code /changes-stream}
+     * were mounted. Worth a note because of how it failed: an unmatched row is not a parse error, it is a row that
+     * does not exist, so the table read as though it were missing two entries it plainly contained and the failure
+     * named the mounts rather than the pattern.
+     */
+    private static final Pattern TABLE_ROW = Pattern.compile("^\\| `(/[\\w/-]*)` \\| (.+?) \\| (.+?) \\|\\s*$",
             Pattern.MULTILINE);
 
     /** An identifier as it appears in a table cell, so {@code tags/tag/removeTag} yields all three. */
@@ -87,6 +98,20 @@ class HessianRouteCoverageTest {
     private static final String STREAM_CLIENT =
             "com.humanfactor.emf.repository.transport.hessian.client.SnapshotStreamClient";
     private static final Set<String> NOT_A_CALL = Set.of("useSession");
+
+    /**
+     * The framed streaming routes serve one {@code RepositoryEndpoint} call each, named here rather than derived.
+     *
+     * <p>Derivation is what the RPC rows get and it is not available for these: a framed route is one method
+     * reached through a codec, not an interface a skeleton dispatches, so there is no type whose methods are the
+     * route's calls. Mapping them to {@code RepositoryEndpoint} would be worse than naming them — the call-level
+     * check would then demand each row name all five of its methods, and a {@code /commit-stream} row promising
+     * {@code acquireLock} is exactly the kind of false table this test exists to prevent. {@code /checkout} is
+     * named the same way, through {@link #STREAM_CLIENT}, for the same reason.
+     */
+    private static final Map<String, Set<String>> FRAMED_ROUTE_CALLS = Map.of(
+            "/commit-stream", Set.of("commit"),
+            "/changes-stream", Set.of("getChanges"));
 
     // ---- the port's mounts, and the table that describes them ---------------------------------------------
 
@@ -106,6 +131,13 @@ class HessianRouteCoverageTest {
         Matcher stream = STREAM_MOUNT.matcher(source);
         while (stream.find()) {
             String path = constants.get(stream.group(1));
+            if (path != null) {
+                mounted.put(path, null);
+            }
+        }
+        Matcher framed = FRAMED_MOUNT.matcher(source);
+        while (framed.find()) {
+            String path = constants.get(framed.group(1));
             if (path != null) {
                 mounted.put(path, null);
             }
@@ -164,7 +196,7 @@ class HessianRouteCoverageTest {
         Map<String, Set<String>> rows = documented();
         mounts().forEach((path, api) -> {
             Set<String> named = rows.getOrDefault(path, Set.of());
-            for (String call : calls(api)) {
+            for (String call : calls(path, api)) {
                 if (!named.contains(call)) {
                     missing.add(path + ": serves " + call + "(), the table's row does not name it");
                 }
@@ -186,7 +218,7 @@ class HessianRouteCoverageTest {
             if (!mounted.containsKey(path)) {
                 return; // a phantom route, which everyDocumentedRouteIsActuallyMounted reports on its own terms
             }
-            Set<String> real = calls(mounted.get(path));
+            Set<String> real = calls(path, mounted.get(path));
             for (String call : named) {
                 if (!real.contains(call)) {
                     phantom.add(path + ": the table names " + call + ", the surface has no such method");
@@ -238,10 +270,17 @@ class HessianRouteCoverageTest {
      * by nothing anyone ships. Per-<em>client</em> parity would be the wrong rule here — {@code HessianRpcClient}
      * and {@code SnapshotStreamClient} are deliberately single-route stubs — so the check is against the facade
      * the documentation actually points callers at, which is the one client that must reach all of them.
+     *
+     * <p>"The facade" is the facade plus the route clients it constructs, which is a widening this test needed
+     * once the sync route stopped being one client. {@code VellumHessianClient} now composes a
+     * {@code HybridRepositoryClient}, and the two framed streaming paths are named in that class rather than in
+     * the facade — so a source-text check on the facade alone would have called two mounted, documented,
+     * reachable routes unreachable. What is being asserted is that a caller holding the facade can get to the
+     * route, not that the facade's own file spells the constant.
      */
     @Test
     void everyMountedRouteIsReachableThroughTheFacade() {
-        String facade = read(FACADE);
+        String facade = facadeClosure();
         List<String> unreached = new ArrayList<>();
         for (Map.Entry<String, String> constant : pathConstants().entrySet()) {
             if (!mounts().containsKey(constant.getValue())) {
@@ -265,17 +304,23 @@ class HessianRouteCoverageTest {
     @Test
     void theMountsAndTheTableBothParseIntoRoutes() {
         Map<String, Class<?>> mounted = mounts();
-        assertTrue(mounted.size() >= 4,
-                "only " + mounted.size() + " mount(s) were recovered from JettyHessianServer, expected at least 4 "
-                        + "(three RPC routes and the stream). The mount style probably changed; fix the patterns "
-                        + "in this test, because until you do the coverage checks are comparing empty sets.");
+        assertTrue(mounted.size() >= 6,
+                "only " + mounted.size() + " mount(s) were recovered from JettyHessianServer, expected at least 6 "
+                        + "(three RPC routes, the checkout stream and the two framed streams). The mount style "
+                        + "probably changed; fix the patterns in this test, because until you do the coverage "
+                        + "checks are comparing empty sets.");
         assertTrue(mounted.values().stream().filter(java.util.Objects::nonNull).count() >= 3,
                 "no interface was resolved for the RPC mounts, so the call-level checks have nothing to compare: "
                         + mounted);
         assertTrue(documented().size() >= 4,
                 "only " + documented().size() + " row(s) parsed out of the route table in " + DOC);
-        assertTrue(calls(null).containsAll(Set.of("checkout", "checkoutVersion")),
-                "the streaming route's calls no longer resolve from SnapshotStreamClient: " + calls(null));
+        assertTrue(calls("/checkout", null).containsAll(Set.of("checkout", "checkoutVersion")),
+                "the streaming route's calls no longer resolve from SnapshotStreamClient: "
+                        + calls("/checkout", null));
+        assertTrue(mounted.keySet().containsAll(FRAMED_ROUTE_CALLS.keySet()),
+                "the framed streaming routes " + FRAMED_ROUTE_CALLS.keySet() + " are not among the mounts "
+                        + mounted.keySet() + "; the FRAMED_MOUNT pattern has probably stopped matching, which "
+                        + "would leave those two routes silently exempt from every check above");
     }
 
     /**
@@ -296,6 +341,26 @@ class HessianRouteCoverageTest {
 
     // ---- helpers ------------------------------------------------------------------------------------------
 
+    /**
+     * The facade's source, plus that of every client class it constructs — one hop, which is the depth the
+     * facade actually delegates at.
+     */
+    private static String facadeClosure() {
+        StringBuilder closure = new StringBuilder(read(FACADE));
+        Matcher delegates = Pattern.compile("new (\\w*Client)\\(").matcher(closure.toString());
+        Set<String> seen = new LinkedHashSet<>();
+        while (delegates.find()) {
+            seen.add(delegates.group(1));
+        }
+        for (String delegate : seen) {
+            Path source = Path.of(FACADE).getParent().resolve(delegate + ".java");
+            if (Files.exists(repoRoot().resolve(source))) {
+                closure.append('\n').append(read(source.toString()));
+            }
+        }
+        return closure.toString();
+    }
+
     /** The public path constants the host mounts at, by field name. */
     private static Map<String, String> pathConstants() {
         Map<String, String> constants = new LinkedHashMap<>();
@@ -313,13 +378,17 @@ class HessianRouteCoverageTest {
     }
 
     /** The call names a route serves: an interface's methods, or the stream client's for the streaming route. */
-    private static Set<String> calls(Class<?> api) {
+    private static Set<String> calls(String path, Class<?> api) {
         Set<String> names = new TreeSet<>();
         if (api != null) {
             for (Method m : api.getMethods()) {
                 names.add(m.getName());
             }
             return names;
+        }
+        Set<String> framed = FRAMED_ROUTE_CALLS.get(path);
+        if (framed != null) {
+            return new TreeSet<>(framed);
         }
         for (Method m : forName(STREAM_CLIENT).getDeclaredMethods()) {
             if (Modifier.isPublic(m.getModifiers()) && !NOT_A_CALL.contains(m.getName())) {

@@ -43,4 +43,16 @@ public final class HessianPaths {
 
     /** Where the metamodel + catalog RPC endpoint is mounted. */
     public static final String RPC_METAMODELS_PATH = "/rpc/metamodels";
+
+    /**
+     * Where a streamed commit is posted — one header frame, then one operation frame at a time.
+     *
+     * <p>Deliberately the same spelling as the JSON port's {@code /commit-stream}. The two speak different
+     * codecs, but they are the same route in the sense a reader cares about, and the JSON name was already in
+     * {@code docs/deployment.md} being described as the thing this port lacked.
+     */
+    public static final String COMMIT_STREAM_PATH = "/commit-stream";
+
+    /** Where a change set is streamed back — one status frame, then one operation frame at a time. */
+    public static final String CHANGES_STREAM_PATH = "/changes-stream";
 }

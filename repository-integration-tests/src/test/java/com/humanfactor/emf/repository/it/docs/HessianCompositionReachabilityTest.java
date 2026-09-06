@@ -93,27 +93,17 @@ class HessianCompositionReachabilityTest {
             Map.entry("HessianRepositoryServer", "neutral-map dialect (server), paired with "
                     + "RemoteRepositoryService; not adopted"),
 
-            // Island 2: the hybrid dialect. RPC for the chatty calls, length-framed streaming above a size
-            // threshold so a large change package moves one bounded frame at a time. This is a CAPABILITY the
-            // deployed port does not have, not merely a different encoding of the same one: VellumHessianServlet
-            // marshals one buffered object graph per call.
-            Map.entry("HybridRepositoryClient", "hybrid dialect (client): RPC below a size threshold, framed "
-                    + "streaming above it; not adopted, so the deployed port buffers each call whole"),
-            Map.entry("HybridRepositoryServer", "hybrid dialect (server), paired with HybridRepositoryClient; "
-                    + "not adopted"),
-            Map.entry("HessianFrames", "the length-framed streaming envelope the hybrid dialect is built on; "
-                    + "reachable only from it"),
-
-            // Shared support for islands 1 and 2 — and worth its own note, because a reader looking for how the
-            // DEPLOYED port guards deserialization will find the wrong file. It inlines its own allowlist in
-            // HessianDomainSerializerFactory and does not touch this class.
-            Map.entry("HessianWire", "the neutral-map envelope both undeployed dialects share"),
-            Map.entry("HessianTypeAllowlist", "the deserialization guard of the two undeployed dialects. The "
-                    + "deployed port does not use it — HessianDomainSerializerFactory declares its own allowlist "
-                    + "inline — so this is not the file that guards a running node"),
-
-            // Island 3: alternative hosts for the adopted dialect. Both serve the same interface; the SPI boots
+            // Island 2: alternative hosts. Each serves a dialect the port does deploy, on a host it does not:
+            // the JDK com.sun.net.httpserver, and Caucho's own servlet through a transformed jar. The SPI boots
             // JettyHessianServer.
+            //
+            // HybridRepositoryServer belongs here now rather than to a dialect island of its own. Its WIRE was
+            // adopted — the two streaming routes are mounted, by HessianStreamServlet, and both hosts drive one
+            // copy of the protocol — so what is left undeployed about this class is only its host.
+            Map.entry("HybridRepositoryServer", "the JDK com.sun.net.httpserver host for the streaming routes, "
+                    + "for an embedding that ships no Jetty. Its wire is deployed — HessianStreamServlet mounts "
+                    + "the same RepositoryStreamProtocol on Jetty — so this is a host that lost, not a "
+                    + "capability the port lacks"),
             Map.entry("HessianRpcServer", "the JDK com.sun.net.httpserver host for the adopted dialect, for an "
                     + "embedding that ships no Jetty; the SPI boots JettyHessianServer"),
             Map.entry("TransformedHessianServer", "the alternative Jetty deployment mounting Caucho's own "

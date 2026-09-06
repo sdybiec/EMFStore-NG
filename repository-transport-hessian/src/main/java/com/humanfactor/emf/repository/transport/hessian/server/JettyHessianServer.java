@@ -47,6 +47,12 @@ public final class JettyHessianServer {
     /** The context path the metamodel/catalog RPC servlet is mounted at. */
     public static final String RPC_METAMODELS_PATH = HessianPaths.RPC_METAMODELS_PATH;
 
+    /** The context path a streamed commit is posted to. */
+    public static final String COMMIT_STREAM_PATH = HessianPaths.COMMIT_STREAM_PATH;
+
+    /** The context path a change set is streamed from. */
+    public static final String CHANGES_STREAM_PATH = HessianPaths.CHANGES_STREAM_PATH;
+
     private final Server server;
     private final ServerConnector connector;
 
@@ -114,6 +120,13 @@ public final class JettyHessianServer {
                     RPC_PROJECTS_PATH);
             context.addServlet(new VellumHessianServlet(endpoints, policy, MetamodelEndpoint.class),
                     RPC_METAMODELS_PATH);
+            // The two streaming routes, which is what makes a large commit or change set move one bounded frame
+            // at a time rather than as one buffered object graph. They ride the same mount condition as the rest:
+            // a bare RepositoryEndpoint embedding does not serve them, a resolver-backed node serves all of them.
+            context.addServlet(new HessianStreamServlet(endpoints, policy, HessianStreamServlet.Route.COMMIT),
+                    COMMIT_STREAM_PATH);
+            context.addServlet(new HessianStreamServlet(endpoints, policy, HessianStreamServlet.Route.CHANGES),
+                    CHANGES_STREAM_PATH);
         }
         server.setHandler(context);
     }

@@ -53,50 +53,48 @@ byte-exact for the shipped framing.
 
 ## 3. Which protocol is most efficient
 
-Answered twice below, because the best transport in this repository and the best transport a deployment can
-actually mount are not the same one, and an earlier draft of this section conflated them.
+**`VellumHessianClient` over the node's Hessian port**, and the answer is no longer split between what this
+repository contains and what a deployment can mount — an earlier draft of this section had to be, and the split
+is what got the section rewritten twice.
 
-### What a launched node offers
+The port routes per call, and a caller does not choose:
 
-The **JSON port with gzip on** (§4). On the Hessian port, `/rpc` dispatches `RepositoryEndpoint` — `commit`,
-`headOf`, `getChanges`, `acquireLock`, `releaseLock`, all five, per the route table in
-[deployment.md](../deployment.md) — and note what is *not* there: there is no `update` call. An update is a
-client-side composition of `headOf` + `getChanges`, which is why `HighLatencyTransportBenchmarkTest` pins it at
-two round trips rather than one. That shape is the same on every port and no transport choice changes it.
+| Call | Wire |
+|---|---|
+| `headOf`, `acquireLock`, `releaseLock` | binary Hessian RPC at `/rpc` |
+| `commit` below 256 operations | binary Hessian RPC at `/rpc` |
+| `commit` at or above 256, or carrying a `CommitToken` | framed stream to `/commit-stream` |
+| `getChanges` | framed stream from `/changes-stream` |
+| `checkout` | NDJSON stream from `/checkout` |
 
-What a transport choice does change is framing, and here the deployed Hessian port is the weaker one: it marshals
-**one buffered object graph per call**, so a large `commit` or `getChanges` is held whole at both ends. It is the
-JSON port that has the streaming routes (`/commit-stream`, `/checkout-stream`), and their absence from Hessian is
-recorded as a debt, not a decision — see *"Still JSON-only, and not deliberately"* in
-[deployment.md](../deployment.md), which says so in the same breath as noting that this repository contains a
-working implementation of exactly that framing.
+Chatty calls stay cheap, bulk stays bounded, and nothing is buffered as one object graph at either end.
+`withStreamThreshold(int)` moves the boundary; it counts operations rather than bytes, so a deployment whose
+operations are unusually large should lower it.
 
-### The transport that would be better, and is not wired
+**There is still no `update` call**, on this port or any other. An update is a client-side composition of
+`headOf` + `getChanges`, which is why `HighLatencyTransportBenchmarkTest` pins it at two round trips. No
+transport choice changes that, and it is the one cost on a high-latency link that compression cannot touch.
 
-That implementation is `HybridRepositoryClient` over `HybridRepositoryServer`. It routes per call: `headOf`, lock
-acquire/release and commits below `DEFAULT_STREAM_THRESHOLD` (256 operations) go over binary Hessian RPC at
-`/rpc`; larger commits stream to `/commit-stream` a frame at a time and `getChanges` streams from
-`/changes-stream`, so bulk is never buffered as one graph. Chatty calls stay cheap and bulk stays bounded.
+### What this section used to say
 
-**Nothing mounts it.** The hybrid dialect is one of three unadopted islands in `repository-transport-hessian`: no
-composition root constructs either half, and the only callers are `HybridTransportTest` and
-`HybridTlsTransportTest`. See the reachability table in
-[transport-package-structure.md](transport-package-structure.md), which states the consequence plainly — the
-hybrid dialect is *a capability the shipped port does not have*, not a different spelling of one it does — and
-which `HessianCompositionReachabilityTest` holds to the code. So this is a transport you would have to wire up,
-not one you can select.
+Until the streaming routes were mounted, this recommended `HybridRepositoryClient` over `HybridRepositoryServer`
+with the hedge "for a client that can use it" — and no client could. Both halves were an unadopted island: built
+by two tests, by no composition root, and the deployed port buffered every call whole. The hedge was too quiet
+to be a warning, and a reader following the recommendation would have gone looking for a mount that was not
+there.
 
-*One trap if you do wire it up:* `DEFAULT_STREAM_THRESHOLD` names two different numbers in this repository.
-`HybridRepositoryClient`'s is **256** and is public API; `RepositoryHttpClient` carries a private **1024**, and
-the browser SDK exports **1024** under the same name. All three mean "at or above this many operations, stream" —
-only the count differs. It counts operations, not bytes, so a change package of 255 unusually fat operations
-still goes RPC and is buffered; `withStreamThreshold(int)` is how a deployment with heavy operations lowers it.
+Adopting it cost more than mounting it, and the difference is the useful part of the story. The wire worked; what
+it lacked was everything that only exists behind a node's front door — it sent no session, it had no edge
+controls, and its frames were unbounded. Those are not bugs in the dialect. They are what "not adopted" meant,
+and they are invisible to a test that stands the server up on its own socket with one endpoint served to
+everybody. See [`HessianStreamingRoutesTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/transport/HessianStreamingRoutesTest.java),
+whose cases are one-for-one the properties the pre-adoption tests could not have had.
 
 ### The ranking
 
-Given the table above: **turn on compression first.** Framing and round trips are what the hybrid transport would
-buy, and they matter — but they are not where the bytes are, and compression is available on a port that is
-actually running.
+Given the table in §2: **turn on compression first.** Framing and round trips are what the hybrid routing buys,
+and they matter — but they are not where the bytes are. Compression is on the JSON port; the Hessian port is
+where the framing is. Neither has both yet (§6).
 
 ## 4. What was implemented
 
@@ -177,13 +175,13 @@ runs without that property, the test would be skipped, and a skip is not a red. 
 
 ## 6. What is still open
 
-- **`getChanges` compresses; `checkout` compresses; blobs and SSE do not** — that is the whole port. The Hessian
-  and hybrid ports are untouched, and compressing them would buy the ~9% the table above measures over gzipped
-  JSON.
-- **The deployed Hessian port still buffers every call whole**, which on a slow link costs memory at both ends
-  rather than bytes on the wire. The fix already exists unwired (§3), so this is one adoption decision rather
-  than a build: see the debt in [deployment.md](../deployment.md) and the reachability table in
-  [transport-package-structure.md](transport-package-structure.md).
+- **`getChanges` compresses; `checkout` compresses; blobs and SSE do not** — that is the whole JSON port. The
+  Hessian port is uncompressed, and compressing it would buy the ~9% the table above measures over gzipped JSON.
+- **The two ports have opposite halves of the answer.** The JSON port compresses and does not frame the Hessian
+  routes; the Hessian port frames and does not compress. A client on a bad link currently picks which of the two
+  costs it would rather pay. Compressing the framed routes is the obvious next step and is not done: gzip is a
+  stream format, so it composes with framing in principle, but a frame is already a bounded unit and the right
+  granularity to compress at — per frame, per response, or not at all — is a measurement nobody has taken.
 - **Compression and secrets.** App-level compression inside TLS is standard practice (TLS-level compression is
   off by default because of CRIME), but a response that mixed a secret with attacker-influenced data in one body
   would be a BREACH-shaped concern. Vellum's compressed bodies carry model data and version metadata; nothing

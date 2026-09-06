@@ -62,42 +62,48 @@ role splits exist to preserve, and it is what lets the reactor assign each packa
 | `transport.http.client` | `repository-client` | 3 | the JSON client stubs — `Repository`/`Admin`/`EditView` `HttpClient` |
 | `transport.http.server` | `repository-server` | 6 | the JSON servers — `Repository`/`Admin`/`EditView` `HttpServer`, plus `JdkServerExchange` (the `com.sun.net.httpserver` binding of `ServerExchange`), `StaticSite`, and `StreamTicketStore` |
 | `transport.jetty` | `repository-server` | 4 | the embedded **Jetty 12** (`jakarta.servlet` / EE10, `provided`) HTTP-provider binding — `JettyServerExchange`, `VellumServlet` (wraps any `RequestHandler`), `JettyHttpServer` (server + TLS/rotation + per-connection timeout + the WebSocket presence mount), and `JettyConnectors` (the shared HTTP/2 connector factory, also used by the Hessian Jetty servers); serves the same `handle(ServerExchange)` routing as the JDK default |
-| `transport.hessian` | `repository-transport-hessian` | 6 | the Hessian codec both halves share — `HessianWire`, `HessianFrames`, `HessianTypeAllowlist`, `HessianDomainSerializerFactory`, and the two wire-contract vocabularies: `SnapshotStreamProtocol` (the query-param names) and `HessianPaths` (the routes `/rpc` and `/checkout`) |
+| `transport.hessian` | `repository-transport-hessian` | 6 | the Hessian codec both halves share — `HessianWire`, `HessianFrames`, `HessianTypeAllowlist`, `HessianDomainSerializerFactory`, and the two wire-contract vocabularies: `SnapshotStreamProtocol` (the query-param names) and `HessianPaths` (the six routes) |
 | `transport.hessian.client` | `repository-transport-hessian` | 8 | the Hessian client half — `VellumHessianClient` (the facade over all four routes), `HessianRpcClient`, `HybridRepositoryClient`, `RemoteRepositoryService`, `SnapshotStreamClient`, `HessianRemoteEndpointProvider`, `JavaNetHessianConnectionFactory`, `HessianProxies` |
-| `transport.hessian.server` | `repository-transport-hessian` | 9 | the Hessian server half — `HessianRpcServer`, `HessianRepositoryServer`, `HybridRepositoryServer`, `JettyHessianServer`, `TransformedHessianServer`, the two servlets (`VellumHessianServlet`, mounted once per dispatched interface, and `SnapshotStreamServlet`), `RateLimitKey`, and `HessianEmbeddedServerProvider` |
+| `transport.hessian.server` | `repository-transport-hessian` | 12 | the Hessian server half — `HessianRpcServer`, `HessianRepositoryServer`, `HybridRepositoryServer`, `JettyHessianServer`, `TransformedHessianServer`, the servlets (`PolicyGuardedServlet` carrying the edge controls, `VellumHessianServlet` mounted once per dispatched interface, `SnapshotStreamServlet`, and `HessianStreamServlet` mounted once per framed route), `RepositoryStreamProtocol`, `RateLimitKey`, and `HessianEmbeddedServerProvider` |
 
 ### Which of those a deployment actually runs
 
-The three `transport.hessian*` rows list twenty-three classes. **A launched node reaches fourteen.** The module
+The three `transport.hessian*` rows list twenty-six classes. **A launched node reaches twenty-one.** The module
 is optional and is entered only through its two SPIs, so "reachable" here means the transitive closure from
 `HessianEmbeddedServerProvider` and `HessianRemoteEndpointProvider`, plus `VellumHessianClient` — a client facade
 is a composition root, just one that somebody else's `main` builds.
 
-The other nine are three self-contained islands, none of them adopted:
+The other five are two self-contained islands, neither adopted:
 
 | Island | Classes | What it is |
 |---|---|---|
 | Neutral-map dialect | `RemoteRepositoryService`, `HessianRepositoryServer` | each call as a `WireCodec` neutral map inside a Hessian-2 body — the JSON transport's representation, in binary. The interface-proxy dialect was taken instead |
-| Hybrid dialect | `HybridRepositoryClient`, `HybridRepositoryServer`, `HessianFrames` | RPC below a size threshold, length-framed streaming above it, so a large change package moves one bounded frame at a time |
-| Alternative hosts | `HessianRpcServer`, `TransformedHessianServer` | the JDK `com.sun.net.httpserver` host for an embedding shipping no Jetty, and the Jetty deployment mounting Caucho's own servlet through an Eclipse-Transformer-ported jar |
+| Alternative hosts | `HessianRpcServer`, `HybridRepositoryServer`, `TransformedHessianServer` | the JDK `com.sun.net.httpserver` hosts for the RPC and streaming routes, for an embedding shipping no Jetty, and the Jetty deployment mounting Caucho's own servlet through an Eclipse-Transformer-ported jar |
 
-`HessianWire` and `HessianTypeAllowlist` are shared by the first two islands and are unreached with them.
+The consequence worth stating rather than leaving to be inferred: **an alternative that was not adopted and a
+control nobody wired look identical from outside**, and this repository has shipped both — the neutral-map
+dialect on one hand and `ReloadableSslContext`, which no composition root built for its whole life, on the other.
+That is the defect this section exists to close, and writing it down was not the whole of the fix.
 
-Two consequences worth stating rather than leaving to be inferred:
+### What writing it down then changed
 
-- **The hybrid dialect is a capability the shipped port does not have**, not a different spelling of one it does.
-  `VellumHessianServlet` marshals one buffered object graph per call, so a large commit over the deployed Hessian
-  port is buffered whole on both sides — as it is over the plain JSON commit, whose streaming alternative
-  (`/commit-stream`) also has no Hessian counterpart.
-- **`HessianTypeAllowlist` does not guard a running node.** It is the deserialization guard of the two undeployed
-  dialects; the deployed port declares its own allowlist inline in `HessianDomainSerializerFactory`. A reader
-  looking for how a live port refuses a gadget class will otherwise find the wrong file, which several javadocs
-  point them at.
+This section used to describe a third island, the **hybrid dialect**, and say two things about it that were
+true when written and are no longer:
 
-None of this was written down anywhere before, and that was the actual defect: **an alternative that was not
-adopted and a control nobody wired look identical from outside**, and this repository has shipped both — the
-neutral-map dialect on one hand and `ReloadableSslContext`, which no composition root built for its whole life,
-on the other.
+- *"The hybrid dialect is a capability the shipped port does not have."* It is now one the shipped port has.
+  `JettyHessianServer` mounts `/commit-stream` and `/changes-stream` through `HessianStreamServlet`, so a large
+  commit and every `getChanges` move one bounded frame at a time instead of as one buffered graph.
+  `HybridRepositoryServer` stayed behind and moved into the alternative-hosts island, because what was left
+  undeployed about it was only its host: both hosts now drive one copy of the wire, `RepositoryStreamProtocol`.
+- *"`HessianTypeAllowlist` does not guard a running node."* It does. The framed routes carry neutral maps under
+  the strict allowlist, so it is now the deserialization guard on two of the port's six routes. The other four
+  still declare their allowlist inline in `HessianDomainSerializerFactory`, so a reader looking for how a live
+  port refuses a gadget class has two files to look at rather than the wrong one.
+
+The sequence is the point. The hybrid dialect sat unmounted for as long as its absence was invisible; it was
+adopted within a day of being a sentence someone could read. **A written-down gap is a gap with an owner** — and
+`HessianCompositionReachabilityTest` is what forced the entries to be deleted in the same commit that adopted
+them, rather than left behind as notes claiming a deployment does not run code it now runs.
 [`HessianCompositionReachabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/HessianCompositionReachabilityTest.java)
 holds this section to the module: a class that is neither reachable nor declared fails the build, a declared one
 that becomes reachable fails, and a declaration naming a deleted class fails. It is the composition-root half
