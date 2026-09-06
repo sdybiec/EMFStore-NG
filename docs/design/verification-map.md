@@ -34,7 +34,7 @@ look identical in a build log, so each entry names the exact invocation.
 | Gate | Tests | How to run it |
 |---|---|---|
 | `-Dvellum.torture=true` | 15 | `mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — the long convergence soaks in `TierATortureTest`, `HttpTortureTest`, `JdbcTortureTest`, `HessianTortureTest`, `TortureContentionTest`. Budget ~5 minutes, almost all of it one class: `HttpTortureTest` is 258s and the whole rest of the tier is under 40s. |
-| `-Dvellum.bench=true` | 14 | `mvn test -Dvellum.bench=true` — throughput and retained-heap benchmarks across server, transport, and client. Budget ~2m25s. They measure, and they also assert: each of the 14 carries real invariants (round-trip counts, monotonicity, "every commit lands"), and a falsification confirmed the assertions bite. Read the caveat below before trusting a timing one. |
+| `-Dvellum.bench=true` | 15 | `mvn test -Dvellum.bench=true` — throughput, retained-heap and payload-size benchmarks across server, transport, and client. Budget ~2m25s. They measure, and they also assert: each of the 15 carries real invariants (round-trip counts, monotonicity, "every commit lands", compression ratios that improve with payload size), and a falsification confirmed the assertions bite. Read the caveat below before trusting a timing one. |
 | `POSTGRES_URL` **and** `-Ppostgres-it` | 5 | **Now also run in CI** — `supply-chain`'s `postgres-dialect` job, against a `postgres:16` service. By hand: `POSTGRES_URL=jdbc:postgresql://localhost:5432/db POSTGRES_USER=… POSTGRES_PASSWORD=… mvn -Ppostgres-it -pl repository-server test -Dtest=PostgresStoreIntegrationTest`. 4.9s. |
 
 > **A benchmark's clock is not its assertion.** `SnapshotCacheBenchmarkTest` asserted "the cache must make a
@@ -151,7 +151,7 @@ holding working checks. **The third was not.**
 > runnable gates are healthy, and each one's documented size is confirmed by arithmetic rather than trust: the
 > ungated reactor skips 34, opening `-Dvellum.torture=true` leaves **19** — measured, not derived: the
 > integration module reports 28 skips ungated and 13 with the gate open, and `repository-server`'s 6 skips are
-> unrelated to it. `-Dvellum.bench=true` leaves **20** (34 − 14) by the same arithmetic. Torture: `TierATortureTest`
+> unrelated to it. `-Dvellum.bench=true` leaves **19** (34 − 15) by the same arithmetic. Torture: `TierATortureTest`
 > 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `HessianTortureTest` 5/5, `TortureContentionTest` 5/5,
 > `TortureShrinkerTest` 4/4, no skips. Bench: 2,527 run, 0 failures, including the three that this gate was once
 > hiding.

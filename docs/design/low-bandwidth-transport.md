@@ -101,6 +101,33 @@ against a 64 KB ceiling and asserts a **413** — the same status, at the same b
 It first asserts the compressed body is *under* the ceiling, because otherwise the test would pass for the wrong
 reason.
 
+### What it is worth end to end
+
+Section 2 weighed payloads through the encoders. `PayloadSizeBenchmarkTest` weighs them **on the wire** against a
+running server — responses are the bytes that crossed the socket, uploads are the bytes of a request the server
+returned 2xx on:
+
+```
+elements   share upload               checkout download
+1          263 / 203 (1.3x)           215 / 215 (1.0x)
+10         1,676 / 264 (6.3x)         1,628 / 235 (6.9x)
+100        15,986 / 762 (21.0x)       15,938 / 723 (22.0x)
+1000       160,886 / 5,857 (27.5x)    160,838 / 5,809 (27.7x)
+```
+
+The single-element checkout is the threshold working: 215 bytes both ways, because nothing under 512 is
+compressed. From ten elements up the ratio climbs to **27×**, which is the number that matters on a slow link —
+a thousand-element checkout is 157 KB plain and 5.7 KB compressed.
+
+It asserts the *shape* rather than the values, because a wider attribute changes every number: that compression
+pays off more as payloads grow, that a large payload clears a 4× floor (measured 27×, so the floor has room), and
+that a sub-threshold response is byte-identical whether or not gzip was offered. A regression that switches
+compression off fails `GzipOnTheJsonPortTest` in the default build; this is where the magnitude lives.
+
+It is opt-in (`-Dvellum.bench=true`) like its sibling, and therefore **cannot carry a manifest row** — the replay
+runs without that property, the test would be skipped, and a skip is not a red. The falsification duty stays with
+`GzipOnTheJsonPortTest`, which has three rows.
+
 ## 5. What was deliberately not done
 
 - **zstd / brotli.** Better ratios, but a new dependency and content negotiation against a baseline already at
@@ -115,10 +142,8 @@ reason.
 
 - **`getChanges` compresses; `checkout` compresses; blobs and SSE do not** — that is the whole port. The Hessian
   and hybrid ports are untouched.
-- **No benchmark asserts payload size.** `HighLatencyTransportBenchmarkTest` says in as many words that "the
-  number of round-trips per operation — *not bandwidth* — is what to minimize", which was true when nothing
-  measured bytes and is now half the story. A companion benchmark pinning bytes-per-operation would keep that
-  claim honest and give a compression regression somewhere to fail.
+- **The Hessian and hybrid ports are untouched**, and compressing them would buy the ~9% the table above
+  measures over gzipped JSON.
 - **Compression and secrets.** App-level compression inside TLS is standard practice (TLS-level compression is
   off by default because of CRIME), but a response that mixed a secret with attacker-influenced data in one body
   would be a BREACH-shaped concern. Vellum's compressed bodies carry model data and version metadata; nothing
