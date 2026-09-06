@@ -16,8 +16,6 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotSource;
-import com.humanfactor.emf.repository.logging.CorrelationContext;
-import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.HttpCompression;
@@ -27,8 +25,6 @@ import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -48,11 +44,10 @@ import jakarta.servlet.http.HttpServletResponse;
  *
  * @see JettyHessianServer the embedded Jetty 12 host that mounts this alongside the RPC servlet
  */
-public final class SnapshotStreamServlet extends HttpServlet {
+public final class SnapshotStreamServlet extends PolicyGuardedServlet {
 
     /** Credential → the snapshot surface it earns, or null when the resolved endpoint serves no snapshots. */
     private final transient Function<String, SnapshotSource> sources;
-    private final transient EmbeddedServerPolicy policy;
 
     /**
      * Streams the snapshot the caller's {@code X-Session-Id} entitles them to — the guarded form. A whole
@@ -60,71 +55,27 @@ public final class SnapshotStreamServlet extends HttpServlet {
      * same READ check the RPC one does; it does not get it for free from being a different servlet.
      */
     public SnapshotStreamServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy) {
+        super(endpoints, policy, "GET");
         this.sources = credential ->
                 endpoints.resolve(credential) instanceof SnapshotSource snapshots ? snapshots : null;
-        this.policy = policy;
-    }
-
-    /** Serves one source to every caller, unauthenticated and unmetered — see {@link EndpointResolver#fixed}. */
-    public SnapshotStreamServlet(SnapshotSource source) {
-        this.sources = credential -> source;
-        this.policy = EmbeddedServerPolicy.none();
     }
 
     /**
-     * Counted and method-checked here rather than in {@link #doGet}, because a request that arrives with the wrong
-     * method is still a request that arrived. Left below the dispatch, a {@code POST} to this route reached
-     * {@code HttpServlet}'s own {@code 405} and appeared in no counter at all — while the RPC route counted the
-     * identical refusal as both a request and an error. An asymmetry in the direction of under-reporting, which is
-     * the failure the counters exist to prevent.
+     * Serves one source to every caller, unauthenticated and unmetered — see {@link EndpointResolver#fixed}.
+     *
+     * <p>The resolver handed up is a refusal rather than {@code EndpointResolver.fixed(source)}, because a
+     * {@link SnapshotSource} is not a {@code RepositoryEndpoint} and this route does not read
+     * {@link #endpoints} at all — it resolves through {@link #sources}. Passing something that resolves to
+     * nothing says that plainly; passing null would leave a field the base is entitled to use holding a
+     * surprise for whoever next reaches for it.
      */
-    @Override
-    protected void service(HttpServletRequest request, HttpServletResponse response)
-            throws ServletException, IOException {
-        policy.countRequest();
-        if (!"GET".equalsIgnoreCase(request.getMethod())) {
-            policy.countError();
-            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "checkout streaming requires GET");
-            return;
-        }
-        super.service(request, response); // → doGet
+    public SnapshotStreamServlet(SnapshotSource source) {
+        super(credential -> null, EmbeddedServerPolicy.none(), "GET");
+        this.sources = credential -> source;
     }
 
     @Override
-    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        try (CorrelationContext.Scope correlation =
-                     CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
-             TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER))) {
-            stream(request, response);
-        }
-    }
-
-    private void stream(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        // Metered before any work: a checkout is the largest thing this port will serve, so it is the last route
-        // that should be exempt from the limit the RPC route observes.
-        if (!policy.admits(RateLimitKey.of(request))) {
-            policy.countRateLimited();
-            response.setHeader("Retry-After", String.valueOf(policy.retryAfterSeconds()));
-            response.sendError(429, "rate limit exceeded");
-            return;
-        }
-        // Admission control, as on the RPC route: the limiter refuses a caller asking too often, this refuses
-        // everybody when the node is at its ceiling. A checkout holds a slot for as long as it streams, which is
-        // the point — a whole-project snapshot is the most expensive thing this port serves.
-        if (!policy.admitInFlight()) {
-            policy.countError();
-            response.setHeader("Retry-After", "1");
-            response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server overloaded; retry");
-            return;
-        }
-        try {
-            serve(request, response);
-        } finally {
-            policy.releaseSlot(); // the slot is held for the whole stream, so it must be freed on every exit
-        }
-    }
-
-    private void serve(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    protected void dispatch(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String projectId = request.getParameter(PROJECT_PARAM);
         if (projectId == null || projectId.isBlank()) {
             policy.countError();

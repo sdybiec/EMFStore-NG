@@ -1,8 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.logging.CorrelationContext;
-import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.HttpCompression;
@@ -110,13 +108,9 @@ public final class HessianStreamServlet extends PolicyGuardedServlet {
             response.setHeader("Content-Encoding", HttpCompression.GZIP);
         }
         boolean ok;
-        // The caller's request context, bound for the dispatch exactly as the RPC servlet binds it. A streamed
-        // commit is the longest call this port serves and therefore the one most worth being able to find in a
-        // trace afterwards; begin() mints an id when the header is absent.
-        try (CorrelationContext.Scope correlation =
-                     CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
-             TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER));
-             InputStream in = capped(request);
+        // The caller's context is already bound by PolicyGuardedServlet. A streamed commit is the longest call
+        // this port serves and therefore the one most worth being able to find in a trace afterwards.
+        try (InputStream in = capped(request);
              OutputStream out = compress
                      ? new GZIPOutputStream(response.getOutputStream())
                      : response.getOutputStream()) {

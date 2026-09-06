@@ -271,6 +271,10 @@ afterwards.
 - **The compression is gzip everywhere.** zstd and brotli have better ratios but mean a dependency and content
   negotiation against a baseline that already reaches 3–5%. Unchanged from §5, and now applies to six routes
   rather than two.
+- **The edge controls are one class now.** All six routes reach their compression through
+  `PolicyGuardedServlet`, which also carries the rate limit, the body ceiling, admission control and the
+  caller's correlation id and trace. That was three hand-rolled copies when this note was started; the third
+  survived the first extraction because it was not the servlet being edited at the time.
 - **Compression and secrets.** App-level compression inside TLS is standard practice (TLS-level compression is
   off by default because of CRIME), but a response that mixed a secret with attacker-influenced data in one body
   would be a BREACH-shaped concern. Vellum's compressed bodies carry model data and version metadata; nothing

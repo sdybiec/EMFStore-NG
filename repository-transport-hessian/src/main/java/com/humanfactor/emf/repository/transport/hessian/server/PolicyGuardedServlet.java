@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
+import com.humanfactor.emf.repository.logging.CorrelationContext;
+import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.HttpCompression;
@@ -25,6 +27,11 @@ import java.io.InputStream;
  * not compile — which is the same argument the policy record makes for the five travelling together, applied to
  * the bindings rather than to the knobs.
  *
+ * <p>It took two passes to actually mean that. The first extracted the sequence from the RPC servlet so a second
+ * servlet could not be written without it — and left a <b>third</b> copy in {@link SnapshotStreamServlet}, which
+ * was not being touched at the time. A base class two of three routes extend is not the control it looks like;
+ * the one that would drift is exactly the one nobody had open. All three extend it now.
+ *
  * <h2>The order, which is the part that matters</h2>
  * <ol>
  *   <li><b>Count</b> first, so the node's request rate is the node's — every refusal below is also a request
@@ -44,10 +51,23 @@ abstract class PolicyGuardedServlet extends HttpServlet {
 
     protected final transient EndpointResolver endpoints;
     protected final transient EmbeddedServerPolicy policy;
+    /** The one HTTP method this route serves; anything else is a counted {@code 405}. */
+    private final transient String method;
 
+    /** A {@code POST} route — the RPC and framed-streaming shape. */
     PolicyGuardedServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy) {
+        this(endpoints, policy, "POST");
+    }
+
+    /**
+     * @param method the only method this route answers. Parameterised rather than assumed, because the checkout
+     *     stream is a {@code GET} and that single difference was most of why it kept its own copy of everything
+     *     below.
+     */
+    PolicyGuardedServlet(EndpointResolver endpoints, EmbeddedServerPolicy policy, String method) {
         this.endpoints = endpoints;
         this.policy = policy;
+        this.method = method;
     }
 
     @Override
@@ -55,9 +75,10 @@ abstract class PolicyGuardedServlet extends HttpServlet {
         // Counted first, so the node's request rate is the node's and not the JSON ports'. Every refusal below
         // is also a request that arrived.
         policy.countRequest();
-        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+        if (!method.equalsIgnoreCase(request.getMethod())) {
             policy.countError();
-            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "this Hessian route requires POST");
+            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED,
+                    "this Hessian route requires " + method);
             return;
         }
         // Metered before the body is decoded and before any endpoint is resolved: shedding load is the whole
@@ -79,6 +100,10 @@ abstract class PolicyGuardedServlet extends HttpServlet {
         // stream in dispatch(), which stops the read at the same ceiling — but Hessian converts a failed read
         // into a fault inside the 200 it has already begun, so that path refuses without being able to say 413.
         // Worth stating rather than hiding: the protection is the same, the diagnosis is worse.
+        //
+        // Vacuous on a GET, which declares no length and gets -1. Left unconditional rather than guarded by the
+        // method: a check that costs one comparison and can only ever fire on a body is not worth a branch that
+        // a future body-carrying GET would have to remember to remove.
         long declared = request.getContentLengthLong();
         if (declared > policy.maxRequestBytes()) {
             policy.countError();
@@ -95,14 +120,26 @@ abstract class PolicyGuardedServlet extends HttpServlet {
             response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "server overloaded; retry");
             return;
         }
-        try {
+        // The request context the caller carried (PROD-03/07), bound around the dispatch exactly as
+        // RepositoryHttpServer binds it. Without this a call over this port has no correlation id and starts its
+        // own trace, so its audit lines and spans cannot be joined to the request that caused them — the work is
+        // still done correctly and is simply unfindable afterwards, which is the failure mode that only shows up
+        // when someone is already trying to explain an incident. begin() mints one when the header is absent.
+        //
+        // Here rather than in each dispatch(), which is where all three servlets used to do it identically. One
+        // consequence worth naming: it now wraps the refusals above as well on the two POST routes, where it
+        // previously began after them — so a 429 or a 503 is inside the caller's trace instead of outside it,
+        // which is the half of the traffic someone reading a trace is most often looking for.
+        try (CorrelationContext.Scope correlation =
+                     CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
+             TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER))) {
             dispatch(request, response);
         } finally {
             policy.releaseSlot(); // in a finally, or the ceiling ratchets down one leaked slot at a time
         }
     }
 
-    /** Serves the request, with the five controls above already applied. */
+    /** Serves the request, with the controls above already applied and the caller's context bound. */
     protected abstract void dispatch(HttpServletRequest request, HttpServletResponse response) throws IOException;
 
     /**

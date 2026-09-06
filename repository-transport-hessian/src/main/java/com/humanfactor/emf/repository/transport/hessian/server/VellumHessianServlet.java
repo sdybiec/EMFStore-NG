@@ -1,8 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
-import com.humanfactor.emf.repository.logging.CorrelationContext;
-import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
 import com.humanfactor.emf.repository.transport.HttpCompression;
@@ -94,15 +92,9 @@ public final class VellumHessianServlet extends PolicyGuardedServlet {
         // copy of something already in heap, rather than turning a streamed response into a buffered one. The
         // routes where that distinction would matter are the framed ones, and they are not this servlet.
         ByteArrayOutputStream reply = new ByteArrayOutputStream();
-        // The request context the caller carried (PROD-03/07), bound for the duration of the dispatch exactly as
-        // RepositoryHttpServer binds it. Without this a call over this port has no correlation id and starts its
-        // own trace, so its audit lines and spans cannot be joined to the request that caused them — the work is
-        // still done correctly and is simply unfindable afterwards, which is the failure mode that only shows up
-        // when someone is already trying to explain an incident. begin() mints one when the header is absent.
-        try (CorrelationContext.Scope correlation =
-                     CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
-             TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER));
-             InputStream in = capped(request)) {
+        // The caller's correlation id and trace are already bound — PolicyGuardedServlet does it around every
+        // dispatch on this port, which is where all three servlets used to do it identically.
+        try (InputStream in = capped(request)) {
             skeleton.invoke(in, reply, serializers); // marshals the call onto the RepositoryEndpoint method
         } catch (IOException e) {
             throw e;
