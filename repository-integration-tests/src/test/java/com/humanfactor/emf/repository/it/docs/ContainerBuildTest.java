@@ -23,6 +23,7 @@ import java.util.zip.ZipFile;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Guards the deployable artifacts — {@code deploy/Dockerfile}, its {@code .dockerignore}, the CI step that
@@ -35,6 +36,12 @@ import static org.junit.jupiter.api.Assertions.fail;
  * quietly reverted.
  */
 class ContainerBuildTest {
+
+    private static final Pattern TIMESTAMP = Pattern.compile(
+            "<project\\.build\\.outputTimestamp>([^<]+)</project\\.build\\.outputTimestamp>");
+
+    /** The root pom's artifactId — a module inherits the timestamp property by naming it as its parent. */
+    private static final String PARENT = "repository-parent";
 
     @Test void theImageBuildsTheModuleThatProducesTheServer() {
         String dockerfile = read(repoRoot().resolve("deploy/Dockerfile"));
@@ -154,46 +161,97 @@ class ContainerBuildTest {
     }
 
     /**
-     * Reproducibility, asserted where it is real: the root pom declares the property Maven actually reads, and
-     * the jar it produced carries that instant on every entry. Setting {@code SOURCE_DATE_EPOCH} in the
-     * environment does none of this, which an earlier Dockerfile header wrongly claimed it did.
+     * The property Maven actually reads is declared, valid, and declared in exactly one place.
+     *
+     * <p>Split from the jar check below, and the split is the point. The two were one test, which returned early
+     * and green whenever no jar had been packaged — so under {@code mvn clean test}, the mode this suite is
+     * normally run in, it reported a pass having verified only the half you are reading now. That is the failure
+     * mode where a check is satisfied by absence: nothing was wrong, and nothing was examined, and the two look
+     * identical from the outside. Now the half that can always run always runs, under its own name, and the half
+     * that cannot is <em>skipped</em> rather than passed — a skip shows in the counts, a green does not.
+     *
+     * <p>The single-declaration assertion is new and is what makes this half worth its own test. Maven resolves
+     * this property per module, so a child pom setting a different value silently de-normalises that module's
+     * jar while the root pom goes on claiming reproducibility — an override the jar check would only catch for
+     * whichever module it happened to sample.
      */
-    @Test void jarsAreTimestampNormalisedByThePropertyMavenReads() {
+    @Test void theTimestampPropertyMavenReadsIsDeclaredOnceAndValid() {
         String rootPom = read(repoRoot().resolve("pom.xml"));
-        Matcher m = Pattern.compile(
-                "<project\\.build\\.outputTimestamp>([^<]+)</project\\.build\\.outputTimestamp>").matcher(rootPom);
+        Matcher m = TIMESTAMP.matcher(rootPom);
         assertTrue(m.find(),
                 "the root pom must declare <project.build.outputTimestamp>; without it `mvn package` stamps "
                         + "every jar entry with the wall clock and no two builds agree");
 
+        String declared = m.group(1).strip();
+        parse(declared); // fails the test with a specific message when it is neither ISO-8601 nor epoch seconds
+
+        List<String> conflicting = new ArrayList<>();
+        List<Path> inheriting = inheritingPoms();
+        assertTrue(inheriting.size() >= 20,
+                "only " + inheriting.size() + " pom(s) were found inheriting " + PARENT + "; the override check "
+                        + "below cannot see what it is not given, and passes on a short list");
+        for (Path pom : inheriting) {
+            Matcher child = TIMESTAMP.matcher(read(pom));
+            while (child.find()) {
+                if (!child.group(1).strip().equals(declared)) {
+                    conflicting.add(repoRoot().relativize(pom) + " declares " + child.group(1).strip());
+                }
+            }
+        }
+        assertTrue(conflicting.isEmpty(),
+                "the timestamp is resolved per module, so a child pom declaring a different value de-normalises "
+                        + "that module's artifacts while the root pom goes on claiming reproducibility: "
+                        + conflicting);
+    }
+
+    /**
+     * Every entry of every jar this build produced carries that instant.
+     *
+     * <p>Reproducibility asserted where it is real. Setting {@code SOURCE_DATE_EPOCH} in the environment does
+     * none of this, which an earlier Dockerfile header wrongly claimed it did.
+     *
+     * <p>This needs a packaged jar and so cannot run in a {@code test}-phase build, where the reactor reaches
+     * {@code test} in every module and {@code package} in none. It aborts rather than returning green, because
+     * those are different facts and only one of them is honest about what was checked. It also sweeps every
+     * module's {@code target/} rather than sampling {@code repository-core} alone — a per-module override is
+     * exactly the shape that a single-module sample cannot see, and jars are cheap to walk.
+     */
+    @Test void everyEntryInEveryPackagedJarCarriesThatTimestamp() {
+        String rootPom = read(repoRoot().resolve("pom.xml"));
+        Matcher m = TIMESTAMP.matcher(rootPom);
+        assertTrue(m.find(), "the root pom must declare <project.build.outputTimestamp>");
         Instant expected = parse(m.group(1).strip());
 
-        Path jar = jarUnder(repoRoot().resolve("repository-core/target"), "repository-core-");
-        if (jar == null) {
-            return; // not packaged in this invocation; the property assertion above still holds.
-        }
+        List<Path> jars = reactorJars();
+        assumeTrue(!jars.isEmpty(),
+                "no module has been packaged in this build, so there is no jar whose entries could carry the "
+                        + "timestamp — run `mvn package` (or `install`) to exercise this. Reported as a skip "
+                        + "rather than a pass: nothing was verified here.");
+
         // A zip entry stores a DOS timestamp — a bare wall-clock with no zone — so ZipEntry.getTime() reads it
         // back through the JVM's default zone and returns a different instant on every runner. Comparing that
         // instant to the configured one passes only under TZ=UTC. Recover the stored wall clock instead, which
         // is what maven-archiver actually normalised and is the same on every machine.
         LocalDateTime expectedWallClock = LocalDateTime.ofInstant(expected, ZoneOffset.UTC);
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            List<String> wrong = new ArrayList<>();
-            for (Enumeration<? extends ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
-                ZipEntry entry = e.nextElement();
-                LocalDateTime stored =
-                        LocalDateTime.ofInstant(Instant.ofEpochMilli(entry.getTime()), ZoneId.systemDefault());
-                if (!stored.equals(expectedWallClock) && wrong.size() < 5) {
-                    wrong.add(entry.getName() + " @ " + stored);
+        List<String> wrong = new ArrayList<>();
+        for (Path jar : jars) {
+            try (ZipFile zip = new ZipFile(jar.toFile())) {
+                for (Enumeration<? extends ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
+                    ZipEntry entry = e.nextElement();
+                    LocalDateTime stored =
+                            LocalDateTime.ofInstant(Instant.ofEpochMilli(entry.getTime()), ZoneId.systemDefault());
+                    if (!stored.equals(expectedWallClock) && wrong.size() < 5) {
+                        wrong.add(repoRoot().relativize(jar) + " ! " + entry.getName() + " @ " + stored);
+                    }
                 }
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot read " + jar, e);
             }
-            assertTrue(wrong.isEmpty(),
-                    "entries in " + jar.getFileName() + " are not normalised to " + expectedWallClock
-                            + " — every entry must carry the same stamp or no two builds produce the same bytes: "
-                            + wrong);
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot read " + jar, e);
         }
+        assertTrue(wrong.isEmpty(),
+                "entries across " + jars.size() + " packaged jar(s) are not normalised to " + expectedWallClock
+                        + " — every entry must carry the same stamp or no two builds produce the same bytes: "
+                        + wrong);
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------
@@ -281,18 +339,63 @@ class ContainerBuildTest {
         }
     }
 
-    private static Path jarUnder(Path dir, String prefix) {
-        if (!Files.isDirectory(dir)) {
-            return null;
-        }
-        try (var files = Files.list(dir)) {
-            return files.filter(p -> {
-                String n = p.getFileName().toString();
-                return n.startsWith(prefix) && n.endsWith(".jar") && !n.contains("-sources") && !n.contains("-javadoc");
-            }).findFirst().orElse(null);
+    /**
+     * The poms that inherit the root's properties: every one declaring it as {@code <parent>}.
+     *
+     * <p>Inheritance is the rule rather than the directory tree, because the two are not the same thing here and
+     * the difference produced a false failure the first time this was written. {@code repository-rcp/emf-codegen}
+     * sits inside the checkout, has no {@code <parent>}, and is listed as a module by nobody — its own pom says
+     * so: "NOT part of the Tycho reactor… a developer tool run on demand". It is not covered by the root pom's
+     * reproducibility claim and its jar is not normalised, correctly. A sweep of the tree flagged it; a sweep of
+     * what actually inherits the property does not.
+     */
+    private static List<Path> inheritingPoms() {
+        Path root = repoRoot();
+        Pattern parent = Pattern.compile("<parent>.*?<artifactId>\\s*" + PARENT + "\\s*</artifactId>.*?</parent>",
+                Pattern.DOTALL);
+        try (var paths = Files.walk(root)) {
+            return paths.filter(p -> p.getFileName().toString().equals("pom.xml"))
+                    .filter(p -> !p.equals(root.resolve("pom.xml")))
+                    .filter(p -> !p.toString().contains("/target/"))
+                    .filter(p -> parent.matcher(read(p)).find())
+                    .sorted()
+                    .toList();
         } catch (IOException e) {
-            throw new UncheckedIOException("cannot list " + dir, e);
+            throw new UncheckedIOException("cannot walk " + root + " for module poms", e);
         }
+    }
+
+    /**
+     * Jars produced by the modules that inherit the timestamp property — the exact set the claim covers.
+     *
+     * <p>Deliberately not the local repository, tempting as it is for firing more often: a jar in {@code ~/.m2}
+     * can predate a change to the property, and this test would then report a real mismatch against an artifact
+     * no current build produces. A module's own {@code target/} only holds output of the build in hand.
+     *
+     * <p>Only the immediate {@code target/} directory, never below it. A module that <em>stages</em> other
+     * people's jars puts them deeper — the RCP feature copies its whole server classpath into
+     * {@code target/dist} — and slf4j's jar is not normalised by this project's property and never will be.
+     */
+    private static List<Path> reactorJars() {
+        List<Path> jars = new ArrayList<>();
+        for (Path pom : inheritingPoms()) {
+            Path target = pom.resolveSibling("target");
+            if (!Files.isDirectory(target)) {
+                continue;
+            }
+            try (var files = Files.list(target)) {
+                files.filter(p -> {
+                            String name = p.getFileName().toString();
+                            return name.endsWith(".jar")
+                                    && !name.contains("-sources") && !name.contains("-javadoc");
+                        })
+                        .forEach(jars::add);
+            } catch (IOException e) {
+                throw new UncheckedIOException("cannot list " + target, e);
+            }
+        }
+        jars.sort(null);
+        return jars;
     }
 
     private static Path repoRoot() {

@@ -149,12 +149,18 @@ holding working checks. **The third was not.**
 
 > **Re-checked since**, which is the point of saying a gate needs a schedule rather than an invocation. Both
 > runnable gates are healthy, and each one's documented size is confirmed by arithmetic rather than trust: the
-> ungated reactor skips 37, opening `-Dvellum.torture=true` leaves **22** — measured, not derived: the
+> ungated reactor skips 37 opt-in tests, opening `-Dvellum.torture=true` leaves **22** — measured, not derived: the
 > integration module reports 31 skips ungated and 16 with the gate open, so that gate carries all 15 of its
 > tests there, and `repository-server`'s 6 skips are unrelated to it. `-Dvellum.bench=true` leaves **20**,
 > also measured rather than subtracted: integration falls 31 → 15 and `repository-server` 6 → 5, which is the
 > 17 this gate carries and the one place the arithmetic would have been wrong if taken on trust — the bench
-> gate is the only one of the two with a test outside the integration module. Torture: `TierATortureTest`
+> gate is the only one of the two with a test outside the integration module.
+>
+> One further skip is not a gate and does not enter that arithmetic:
+> `ContainerBuildTest.everyEntryInEveryPackagedJarCarriesThatTimestamp` aborts when the build in hand has not
+> packaged anything, so a `mvn clean test` run reports 38 and a run after `package` reports 37. It is a skip
+> rather than a pass on purpose — it needs a jar, and reporting green having examined none is the thing it was
+> changed to stop doing. Torture: `TierATortureTest`
 > 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `HessianTortureTest` 5/5, `TortureContentionTest` 5/5,
 > `TortureShrinkerTest` 4/4, no skips. Bench: the whole reactor green with the gate open, 0 failures, including
 > the three it was once hiding and the two that measured the frame-compression granularity.
