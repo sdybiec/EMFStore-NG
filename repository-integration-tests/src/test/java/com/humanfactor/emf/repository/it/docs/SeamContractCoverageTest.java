@@ -273,14 +273,23 @@ class SeamContractCoverageTest {
         return found;
     }
 
-    /** Production {@code .java} under {@code dir} — no tests, no build output, no dot-directories. */
+    /**
+     * Production {@code .java} under {@code dir} — no tests, no build output, no dot-directories.
+     *
+     * <p>Every exclusion is matched against the path <em>relative to {@code dir}</em>, never the absolute one.
+     * Testing the absolute path for {@code "/."} was meant to skip dot-directories inside the repository and
+     * instead skipped the repository: a checkout under any dotted parent — {@code ~/.cache/vellum-replay/tree},
+     * where an isolated replay runs — matched on its own location, filtered every file away, and left the seam
+     * scan finding nothing. A coverage check over an empty set passes, so the bug read as a green.
+     */
     private static List<Path> javaFilesUnder(Path dir) {
         try (var paths = Files.walk(dir)) {
             return paths.filter(Files::isRegularFile)
                     .filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> {
-                        String s = p.toString();
-                        return !s.contains("/target/") && !s.contains("/src/test/") && !s.contains("/.");
+                        String s = dir.relativize(p).toString();
+                        return !s.contains("target/") && !s.contains("src/test/") && !s.startsWith(".")
+                                && !s.contains("/.");
                     })
                     .toList();
         } catch (IOException e) {

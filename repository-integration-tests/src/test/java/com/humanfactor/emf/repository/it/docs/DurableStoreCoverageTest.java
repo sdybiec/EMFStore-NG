@@ -216,9 +216,16 @@ class DurableStoreCoverageTest {
             try (var paths = Files.walk(dir)) {
                 paths.filter(Files::isRegularFile)
                         .filter(p -> p.toString().endsWith(".java"))
+                        // Relative to the scanned root, never the absolute path. Testing the absolute path for
+                        // "/." was meant to skip dot-directories inside the repository and instead skipped the
+                        // repository: a checkout under any dotted parent — ~/.cache/vellum-replay/tree, which is
+                        // where an isolated replay runs — matched on its own location and filtered every file
+                        // away. The scan then found no seams, and a check over an empty set passes. The floor
+                        // below is what turned that into a verdict instead of a green.
                         .filter(p -> {
-                            String s = p.toString();
-                            return !s.contains("/target/") && !s.contains("/src/test/") && !s.contains("/.");
+                            String s = dir.relativize(p).toString();
+                            return !s.contains("target/") && !s.contains("src/test/") && !s.startsWith(".")
+                                    && !s.contains("/.");
                         })
                         .forEach(files::add);
             } catch (IOException e) {
