@@ -27,7 +27,10 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     private ProjectSpace projectSpace;
     private EContentAdapter adapter;
     private Consumer<AbstractOperation> sink; // null ⇒ append straight to the pending list
-    private boolean suspended; // while true, translated operations are dropped, not recorded
+    /** Nesting depth, not a flag: an inner resume must not un-suspend an outer apply. */
+    private int suspendDepth;
+    private long droppedWhileSuspended;
+    private Consumer<AbstractOperation> droppedSink; // null ⇒ dropped operations are counted and not kept
 
     public NotificationChangeRecorder(XMIResource resource) {
         this.resource = resource;
@@ -71,16 +74,45 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
      * synchronizing client applies <em>incoming remote</em> changes to its live EMF model without
      * echoing them straight back as new local edits: the {@code SynchronizationController.update()}
      * mutates the model (firing EMF notifications), but while suspended those notifications are
-     * dropped instead of appended to the pending change set. Idempotent; safe to nest around a single
-     * update because {@link #resume()} simply clears the flag.
+     * dropped instead of appended to the pending change set.
+     *
+     * <p>Counted rather than flagged. It was a boolean, and the javadoc claimed that made it safe to nest —
+     * which is exactly backwards: a boolean is safe to set <em>twice</em>, and a nested bracket's inner
+     * {@code finally} would clear it while the outer apply was still running, silently re-enabling the echo
+     * the bracket exists to prevent.
      */
+    @Override
     public void suspend() {
-        this.suspended = true;
+        suspendDepth++;
     }
 
-    /** Resumes recording after {@link #suspend()}. */
+    /** Ends one {@link #suspend()}; recording resumes when the outermost is ended. Never goes below zero. */
+    @Override
     public void resume() {
-        this.suspended = false;
+        if (suspendDepth > 0) {
+            suspendDepth--;
+        }
+    }
+
+    @Override
+    public boolean isSuspended() {
+        return suspendDepth > 0;
+    }
+
+    @Override
+    public long droppedWhileSuspended() {
+        return droppedWhileSuspended;
+    }
+
+    /**
+     * Receives every operation dropped while suspended, for a caller that wants to look at them rather than
+     * only count them; null clears it.
+     *
+     * <p>The sink runs inside the apply, so it must not mutate the model — that would be the very hazard this
+     * exists to measure, committed by the instrument measuring it.
+     */
+    public void onDropped(Consumer<AbstractOperation> sink) {
+        this.droppedSink = sink;
     }
 
     @Override
@@ -96,8 +128,15 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     // ---- recording -------------------------------------------------------------
 
     private void record(AbstractOperation operation) {
-        if (suspended) {
-            return; // applying an incoming remote update — don't re-record it as a local edit
+        if (isSuspended()) {
+            // Applying an incoming remote update — don't re-record it as a local edit. Counted on the way out,
+            // because "dropped" and "was never going to be recorded" are different facts and only one of them
+            // used to be observable.
+            droppedWhileSuspended++;
+            if (droppedSink != null) {
+                droppedSink.accept(operation);
+            }
+            return;
         }
         if (sink != null) {
             sink.accept(operation);

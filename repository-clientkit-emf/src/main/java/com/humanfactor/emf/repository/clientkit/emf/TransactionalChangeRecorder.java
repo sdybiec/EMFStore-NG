@@ -62,7 +62,9 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
 
     private final NotificationTranslator translator;
     private ProjectSpace projectSpace;
-    private boolean suspended; // while true, a recorded transaction is dropped (applying a remote update)
+    /** Nesting depth, not a flag — see {@link com.humanfactor.emf.repository.client.ChangeRecorder#suspend()}. */
+    private int suspendDepth;
+    private long droppedWhileSuspended;
     private boolean coalesce;
 
     public TransactionalChangeRecorder(XMIResource resource) {
@@ -95,8 +97,16 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
      * {@link CompositeOperation}; a lone operation is recorded as-is (no singleton composite).
      */
     public void recordTransaction(Collection<? extends Notification> notifications) {
-        if (suspended) {
-            return; // applying an incoming remote update — don't echo it back as new local edits
+        if (isSuspended()) {
+            // Applying an incoming remote update — don't echo it back as new local edits. Translated first so
+            // the count is in operations: a transaction is an arbitrary batch, and "three transactions dropped"
+            // says nothing a reader could compare against the size of the span being applied.
+            for (Notification n : notifications) {
+                if (!n.isTouch()) {
+                    translator.translate(n, op -> droppedWhileSuspended++);
+                }
+            }
+            return;
         }
         List<AbstractOperation> raw = new ArrayList<>();
         for (Notification n : notifications) {
@@ -143,13 +153,31 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
      * remote update (which runs in its own transaction, firing notifications) without echoing it back as local
      * edits. Idempotent.
      */
+    @Override
     public void suspend() {
-        this.suspended = true;
+        suspendDepth++;
     }
 
     /** Resumes recording after {@link #suspend()}. */
+    @Override
     public void resume() {
-        this.suspended = false;
+        if (suspendDepth > 0) {
+            suspendDepth--;
+        }
+    }
+
+    @Override
+    public boolean isSuspended() {
+        return suspendDepth > 0;
+    }
+
+    /**
+     * Counted per <em>operation</em> the dropped transactions would have produced, not per transaction, so the
+     * number means the same thing here as on the notification recorder and the two can be compared.
+     */
+    @Override
+    public long droppedWhileSuspended() {
+        return droppedWhileSuspended;
     }
 
     @Override

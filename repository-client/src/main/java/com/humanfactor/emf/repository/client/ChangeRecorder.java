@@ -30,4 +30,39 @@ public interface ChangeRecorder {
 
     /** Closes the current command boundary, emitting a composite operation. */
     void endComposite();
+
+    /**
+     * Stops recording until a matching {@link #resume()}.
+     *
+     * <p>On the SPI because bracketing an apply is a property every backend needs and only some had. It lived on
+     * {@code NotificationChangeRecorder} alone, so the wrapper that exists to make the bracketing structural
+     * could only accept that one class — and {@code CommandStackChangeRecorder}, which its own javadoc calls "the
+     * notification recorder's intended production wiring", could not be bracketed at all.
+     *
+     * <p><b>Nesting counts.</b> Two suspends need two resumes. A boolean here is not merely imprecise: the inner
+     * {@code finally} of a nested bracket un-suspends while the outer apply is still running, which silently
+     * re-enables the echo the bracket exists to prevent.
+     *
+     * <p><b>What suspension costs.</b> Everything a backend would have recorded in the window is discarded — not
+     * only the applied span it was opened for. A mutation made by anything else during an apply (a notification
+     * listener maintaining a derived feature, say) is lost with it. {@link #droppedWhileSuspended()} is what makes
+     * that visible rather than silent.
+     */
+    void suspend();
+
+    /** Ends one {@link #suspend()}; recording resumes when the outermost is ended. */
+    void resume();
+
+    /** Whether recording is currently suspended. */
+    boolean isSuspended();
+
+    /**
+     * How many operations this recorder has discarded while suspended, over its lifetime.
+     *
+     * <p>Not a defect count. Most of it is the applied span being correctly ignored — that is what suspension is
+     * for. It is evidence, and the question it answers is the one nobody could answer before: whether anything is
+     * being dropped <em>beyond</em> the span, and where. Deciding that soundly needs operation-level attribution;
+     * this is the cheap measurement that says whether such a thing is worth building.
+     */
+    long droppedWhileSuspended();
 }

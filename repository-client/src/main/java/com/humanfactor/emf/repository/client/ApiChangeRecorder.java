@@ -34,6 +34,10 @@ import java.util.Map;
  */
 public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
 
+    /** Nesting depth, not a flag — see {@link ChangeRecorder#suspend()}. */
+    private int suspendDepth;
+    private long droppedWhileSuspended;
+
     private ProjectSpace projectSpace;
 
     @Override
@@ -292,7 +296,43 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     // ---- internals -------------------------------------------------------------
 
     private void record(AbstractOperation op) {
+        if (isSuspended()) {
+            // The edit has already been applied by the caller above; suspended means it is not to be recorded.
+            droppedWhileSuspended++;
+            return;
+        }
         requireInstalled().record(op);
+    }
+
+    /**
+     * Stops recording until {@link #resume()}.
+     *
+     * <p>Sharper here than on the observing backends, and worth saying plainly: this recorder mutates and records
+     * in one step, so a suspended edit made through this API <b>changes the model and is not written down</b>.
+     * That is what suspension means everywhere — the observing recorders simply make it harder to see, because
+     * the mutation arrives from somewhere else. Suspend around an apply, never around editing.
+     */
+    @Override
+    public void suspend() {
+        suspendDepth++;
+    }
+
+    /** Ends one {@link #suspend()}; recording resumes when the outermost is ended. Never goes below zero. */
+    @Override
+    public void resume() {
+        if (suspendDepth > 0) {
+            suspendDepth--;
+        }
+    }
+
+    @Override
+    public boolean isSuspended() {
+        return suspendDepth > 0;
+    }
+
+    @Override
+    public long droppedWhileSuspended() {
+        return droppedWhileSuspended;
     }
 
     private Project project() {

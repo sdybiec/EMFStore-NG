@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
@@ -22,7 +23,9 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Supplier;
 
+import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
@@ -198,6 +201,112 @@ class RecorderManagedControllerTest {
 
         assertEquals(before, endpoint.duringCommit,
                 "sync brackets its whole span, so its commit does not record either");
+    }
+
+    /**
+     * A nested bracket's inner resume must not un-suspend the outer one.
+     *
+     * <p>The case a boolean cannot express, and the javadoc used to claim it could: "safe to nest around a single
+     * update because {@code resume()} simply clears the flag" — which is backwards. A flag is safe to <em>set</em>
+     * twice; clearing it once ends every suspension at once, so an inner bracket returning mid-apply silently
+     * re-enabled the recording the outer bracket existed to prevent, and the applied span echoed back into the
+     * pending log as fresh local edits.
+     *
+     * <p>Nesting is not hypothetical here: {@link RecorderManagedController#suspended(Supplier)} is public and
+     * documented for "callers that apply an incoming span through a path this wrapper does not name", so a caller
+     * bracketing a sequence that itself calls {@code update()} nests two deep by design.
+     */
+    @Test
+    void anInnerBracketDoesNotResumeTheOuterOne() {
+        managed.suspended(() -> {
+            managed.suspended(() -> "inner");
+            // Still inside the outer bracket. With a flag this edit is recorded; with a counter it is not.
+            editLiveModel();
+            return "outer";
+        });
+
+        assertFalse(space.hasPendingOperations(),
+                "an edit made after an inner bracket returned but while the outer was still open was recorded — "
+                        + "the inner resume ended the outer suspension, which is the whole reason the depth is "
+                        + "counted rather than flagged");
+
+        editLiveModel();
+        assertEquals(1, space.pendingOperations().size(),
+                "and the outermost resume must still restore recording, or the counter never reaches zero");
+    }
+
+    /**
+     * What suspension discards is counted, so a silent drop becomes a visible one.
+     *
+     * <p>Not a defect detector, and the assertion is careful to claim only what is sound: most of this count is
+     * the applied span being correctly ignored. What it buys is that "nothing was recorded here" and "seventeen
+     * operations were thrown away here" stop being the same observation, which is the prerequisite for ever
+     * telling an echo apart from a reaction to one.
+     */
+    @Test
+    void operationsDiscardedWhileSuspendedAreCounted() {
+        long before = managed.droppedDuringApplies();
+
+        managed.suspended(() -> {
+            editLiveModel();
+            editLiveModel();
+            return null;
+        });
+
+        assertFalse(space.hasPendingOperations(), "the suspension did not hold");
+        assertEquals(before + 2, managed.droppedDuringApplies(),
+                "two operations were dropped by the suspension and the recorder did not count them; a drop that "
+                        + "is not counted is indistinguishable from no edit having happened at all");
+    }
+
+    /** The per-window observer reports the drop count for that window, which a lifetime total cannot localise. */
+    @Test
+    void eachApplyWindowReportsWhatItDropped() {
+        List<Long> windows = new java.util.ArrayList<>();
+        managed.onApplyWindow(windows::add);
+
+        managed.suspended(() -> {
+            editLiveModel();
+            return null;
+        });
+        managed.suspended(() -> null); // a window that drops nothing still reports
+
+        assertEquals(List.of(1L, 0L), windows,
+                "each apply window must report its own drop count: a cumulative total cannot say which apply was "
+                        + "the one that discarded something it should not have");
+    }
+
+    /**
+     * The command-stack recorder can be bracketed by this wrapper at all — which it could not be.
+     *
+     * <p>{@code CommandStackChangeRecorder} calls itself "the notification recorder's intended production wiring":
+     * it is what an EMF editor deploys. It exposed no suspend, held its inner recorder privately, and this wrapper
+     * demanded a {@code NotificationChangeRecorder} — so the recorder most likely to be in production was the one
+     * that could not be handed to the class whose entire purpose is to bracket the apply. Nothing failed; the
+     * combination simply did not compile, and every integrator quietly used something else or hand-rolled it.
+     *
+     * <p>The type is the assertion as much as the behaviour: this test would not compile before the SPI carried
+     * suspend/resume. The behaviour is asserted too, so that a delegation which forwards to nothing cannot pass.
+     */
+    @Test
+    void theCommandStackRecorderIsBracketableThroughTheSpi() {
+        BasicCommandStack commands = new BasicCommandStack();
+        ProjectSpace ownSpace = new ProjectSpace("P2", new InMemoryProject(), BASE);
+        RecorderManagedController stackManaged = new RecorderManagedController(
+                new CommandStackChangeRecorder(resource, commands),
+                new SynchronizationController(new ProbeEndpoint(), ownSpace));
+
+        stackManaged.suspended(() -> {
+            editLiveModel();
+            return null;
+        });
+        commands.flush(); // a boundary, so anything buffered would reach the pending log
+
+        assertFalse(ownSpace.hasPendingOperations(),
+                "an edit applied inside the bracket reached the pending log, so the command-stack recorder's "
+                        + "suspend does not reach the notification recorder it wraps");
+        assertEquals(1, stackManaged.droppedDuringApplies(),
+                "the drop was not counted through the delegation, so the accounting stops at the wrapper");
     }
 
     @Test

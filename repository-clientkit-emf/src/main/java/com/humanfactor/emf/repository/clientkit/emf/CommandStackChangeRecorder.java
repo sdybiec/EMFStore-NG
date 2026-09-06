@@ -50,6 +50,34 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         commandStack.addCommandStackListener(this);
     }
 
+    /**
+     * Delegates to the wrapped notification recorder, which is what makes this recorder bracketable at all.
+     *
+     * <p>It was not, and the gap was invisible: this class calls itself "the notification recorder's intended
+     * production wiring", exposed no suspend, and held its inner recorder privately — so
+     * {@code RecorderManagedController}, whose whole purpose is to bracket the apply, could not accept the
+     * recorder an EMF editor would actually deploy.
+     */
+    @Override
+    public void suspend() {
+        inner.suspend();
+    }
+
+    @Override
+    public void resume() {
+        inner.resume();
+    }
+
+    @Override
+    public boolean isSuspended() {
+        return inner.isSuspended();
+    }
+
+    @Override
+    public long droppedWhileSuspended() {
+        return inner.droppedWhileSuspended();
+    }
+
     @Override
     public void uninstall() {
         commandStack.removeCommandStackListener(this);
