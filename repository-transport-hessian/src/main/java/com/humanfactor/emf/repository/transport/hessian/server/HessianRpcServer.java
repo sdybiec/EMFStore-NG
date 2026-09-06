@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
+import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
@@ -65,13 +66,29 @@ public final class HessianRpcServer {
     private void dispatch(HttpExchange exchange) throws IOException {
         try {
             exchange.getResponseHeaders().set("Content-Type", "x-application/hessian");
-            exchange.sendResponseHeaders(200, 0); // chunked; the skeleton streams the reply (or fault)
-            try (InputStream in = exchange.getRequestBody(); OutputStream out = exchange.getResponseBody()) {
-                skeleton.invoke(in, out, serializers); // marshals the call onto the RepositoryEndpoint method
+            // Inflate the request and compress the reply on the same terms the servlet host uses. A client
+            // offers gzip to whichever host answers and cannot tell them apart, so a host that ignored the
+            // offer would be handed compressed bytes it fed straight to the decoder — which surfaces as
+            // Hessian's "unknown code" complaint about the gzip magic byte, naming a codec problem for what is
+            // really a missing feature one layer up.
+            java.io.ByteArrayOutputStream reply = new java.io.ByteArrayOutputStream();
+            try (InputStream in = HttpCompression.inflate(exchange.getRequestBody(),
+                    exchange.getRequestHeaders().getFirst("Content-Encoding"))) {
+                skeleton.invoke(in, reply, serializers); // marshals the call onto the RepositoryEndpoint method
             } catch (IOException e) {
                 throw e;
             } catch (Exception e) {
                 throw new IOException("Hessian RPC dispatch failed", e);
+            }
+            byte[] body = reply.toByteArray();
+            if (HttpCompression.worthCompressing(
+                    exchange.getRequestHeaders().getFirst("Accept-Encoding"), body.length)) {
+                body = HttpCompression.deflate(body);
+                exchange.getResponseHeaders().set("Content-Encoding", HttpCompression.GZIP);
+            }
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
             }
         } finally {
             exchange.close();

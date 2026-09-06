@@ -171,7 +171,12 @@ runs without that property, the test would be skipped, and a skip is not a red. 
   what the hash identifies.
 - **A config key.** The threshold is a constant with its measurement written next to it. A knob nobody can tune
   from evidence is a knob that gets set wrong.
-- **Compressing the Hessian port.** It is already dense, and the measured gain over gzipped JSON is ~9%.
+- ~~**Compressing the Hessian port.** It is already dense, and the measured gain over gzipped JSON is ~9%.~~
+  **Done, and the reasoning here was wrong in an instructive way** — see §8. "The measured gain over gzipped
+  JSON is ~9%" is a true sentence about a different question. It compares *gzipped Hessian* to *gzipped JSON*,
+  and was used to decide whether to compress Hessian **at all** — for which the number that matters is Hessian
+  against gzipped Hessian, which is 8.1x on a real change set. Two ratios out of one table, and the argument
+  reached for the one that was already on the page.
 
 ## 6. Compressing the framed routes, and at what granularity
 
@@ -257,16 +262,82 @@ afterwards.
 ## 7. What is still open
 
 - **`getChanges` compresses; `checkout` compresses; blobs and SSE do not** — that is the whole JSON port.
-- **The Hessian port's RPC route is still uncompressed.** Only the two framed routes are (§6). A small
-  `commit`, `headOf` and the lock calls go over `/rpc` as one buffered Hessian graph with no `Content-Encoding`,
-  and the table in §2 says that is worth about 15% of those payloads — real, but they are the payloads chosen
-  for being small. Doing it means compressing inside Hessian's own connection factory rather than at a route,
-  which is a different seam from the one §6 uses.
-- **`checkout` over Hessian is NDJSON and uncompressed.** The JSON port's `/checkout` compresses and the
-  Hessian port's does not, and a checkout is the largest single transfer there is (§2: 80 KB → 2.9 KB). This is
-  the biggest remaining number on either port and it is a separate servlet — `SnapshotStreamServlet` — from the
-  two §6 touched.
+- **Every route on both ports now compresses except the ones that shouldn't** — SSE, because a deflater holds
+  bytes back and a notification channel cannot wait; and blobs, which are content-addressed and usually
+  compressed already. §8 covers the last two routes.
+- **No RPC request is compressed, and it cannot safely be.** `Accept-Encoding` negotiates the *response*; HTTP
+  gives a client no way to learn, before sending, whether a server can decode a compressed *request*. On the
+  JSON port that is moot because its server is always ours. On the Hessian port it is not — see §8.
+- **The compression is gzip everywhere.** zstd and brotli have better ratios but mean a dependency and content
+  negotiation against a baseline that already reaches 3–5%. Unchanged from §5, and now applies to six routes
+  rather than two.
 - **Compression and secrets.** App-level compression inside TLS is standard practice (TLS-level compression is
   off by default because of CRIME), but a response that mixed a secret with attacker-influenced data in one body
   would be a BREACH-shaped concern. Vellum's compressed bodies carry model data and version metadata; nothing
   here mixes a token into a compressible response, and it is worth keeping that true.
+
+## 8. The last two routes: RPC and the checkout stream
+
+Three surfaces, three different answers, and the differences are the content rather than an inconsistency.
+
+| Route | Requests | Responses | Threshold |
+|---|---|---|---|
+| `/commit-stream`, `/changes-stream` (framed) | gzip | gzip | none — the routing is the threshold |
+| `/rpc`, `/rpc/projects`, `/rpc/metamodels` | **never** | gzip | 512 bytes |
+| `/checkout` (NDJSON) | n/a — a GET | gzip | none — length unknown, and it is the biggest response |
+
+Measured on the wire against a running node, in `HessianPortCompressionTest`:
+
+```
+rpc getChanges, 400 ops      8,858 plain  →  1,090 gzipped   (8.1x)
+checkout, 500 elements      55,814 plain  →  2,833 gzipped  (19.7x)
+```
+
+### The RPC threshold, which the framed routes did not need
+
+`/rpc` carries `headOf` and the two lock calls as well as a change set, so it is the one route on this port
+where a reply can be smaller than gzip's own header and trailer. The framed routes have no threshold because
+nothing small reaches them — the client routes it to `/rpc` instead — and this is the route it gets routed *to*.
+So the JSON port's 512-byte `MIN_WORTH_COMPRESSING` applies here and only here.
+
+Applying it costs something worth naming: the reply is marshalled into memory so its size is known before
+anything is written. That is a real cost and a small one *on this route specifically*, because a Hessian
+skeleton already materialises the whole reply object graph before it serialises a byte — buffering the encoding
+adds one copy of something already in heap rather than turning a streamed response into a buffered one. On the
+framed routes the same change would have destroyed the property they exist for, which is why they compress
+without measuring first.
+
+### Why no RPC request is compressed
+
+Not an omission, and not a threshold decision: **HTTP has no way to ask.** `Accept-Encoding` negotiates what the
+server may send back. Nothing tells a client, before it sends, whether the server can decode a compressed
+request — so compressing one is unilateral and fails outright against a server that cannot.
+
+On the JSON port that is safe, because its server is always ours. On this port it is not. A documented
+deployment mounts **Caucho's own `HessianServlet`** through an Eclipse-Transformer-ported jar
+(`TransformedHessianServer`), and it will never inflate. The first version of this work compressed RPC requests
+and failed exactly the way that shape fails:
+
+```
+HTTP 500: java.io.IOException: 0x1f is an unknown Hessian message code
+```
+
+`0x1f` is gzip's first magic byte reaching the Hessian decoder — a missing feature one layer up, reported as a
+codec fault. Two of the four hosts that serve this port are ours and now inflate a compressed request if one
+arrives, so a client that knows what it is talking to may do it; the default cannot assume it. The framed routes
+have no such constraint and do compress their uploads, because Caucho's servlet does not serve them at all.
+
+### The checkout stream
+
+No threshold, for the two reasons the JSON port's own checkout stream has none: the length is not known before
+it streams — the whole point is not to build the snapshot as one body — and it is the single largest response
+the node serves. It stays streamed, deflated a line at a time, chunked with no `Content-Length`.
+
+### The correction this measurement forced
+
+§5 listed "compressing the Hessian port" under *deliberately not done*, with the reason that it is already dense
+and "the measured gain over gzipped JSON is ~9%". That sentence is true and it answered a different question.
+The ~9% compares **gzipped Hessian to gzipped JSON** — a transport-choice number. The number that decides
+whether to compress this port at all is **Hessian against gzipped Hessian**, which is 8.1× on a real change set.
+Both come out of the table in §2; the argument reached for the one already on the page. Hessian is dense per
+value and still repeats a field name per object, which is precisely what a dictionary is for.

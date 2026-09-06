@@ -101,13 +101,26 @@ public final class HybridRepositoryServer {
     private void rpc(HttpExchange exchange) throws IOException {
         try {
             exchange.getResponseHeaders().set("Content-Type", "x-application/hessian");
-            exchange.sendResponseHeaders(200, 0);
-            try (InputStream in = exchange.getRequestBody(); OutputStream out = exchange.getResponseBody()) {
-                skeleton.invoke(in, out, rpcSerializers);
+            // Inflate the request and compress the reply on the same terms the servlet host uses, because a
+            // client cannot tell the two hosts apart and should not have to: it offers gzip to both.
+            java.io.ByteArrayOutputStream reply = new java.io.ByteArrayOutputStream();
+            try (InputStream in = HttpCompression.inflate(exchange.getRequestBody(),
+                    exchange.getRequestHeaders().getFirst("Content-Encoding"))) {
+                skeleton.invoke(in, reply, rpcSerializers);
             } catch (IOException e) {
                 throw e;
             } catch (Exception e) {
                 throw new IOException("hybrid RPC dispatch failed", e);
+            }
+            byte[] body = reply.toByteArray();
+            if (HttpCompression.worthCompressing(
+                    exchange.getRequestHeaders().getFirst("Accept-Encoding"), body.length)) {
+                body = HttpCompression.deflate(body);
+                exchange.getResponseHeaders().set("Content-Encoding", HttpCompression.GZIP);
+            }
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
             }
         } finally {
             exchange.close();

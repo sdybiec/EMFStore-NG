@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.transport.hessian.client;
 
 import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
@@ -74,7 +75,10 @@ public final class SnapshotStreamClient {
     }
 
     private CheckoutResult receive(String query) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET()
+                // java.net.http neither offers gzip nor decodes it, unlike most HTTP clients, so both halves
+                // are ours: asking without decoding below would turn every checkout into garbage.
+                .header("Accept-Encoding", HttpCompression.GZIP);
         TransportHeaders.stampContext(builder::header);
         String session = sessionId;
         if (session != null) {
@@ -91,7 +95,10 @@ public final class SnapshotStreamClient {
             throw new TransportException("interrupted streaming checkout from " + checkoutEndpoint, e);
         }
         try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                new InputStreamReader(
+                        HttpCompression.inflate(response.body(),
+                                response.headers().firstValue("content-encoding").orElse(null)),
+                        StandardCharsets.UTF_8))) {
             int status = response.statusCode();
             if (status != 200) {
                 // The two the caller can act on get their own types, matching what the RPC routes raise and what

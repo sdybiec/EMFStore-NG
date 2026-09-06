@@ -5,6 +5,7 @@ import com.caucho.hessian.client.HessianConnectionException;
 import com.caucho.hessian.client.HessianConnectionFactory;
 import com.caucho.hessian.client.HessianProxyFactory;
 
+import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
 
 import java.io.ByteArrayInputStream;
@@ -77,6 +78,8 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
         private final ByteArrayOutputStream requestBody = new ByteArrayOutputStream();
         private final Map<String, String> headers = new LinkedHashMap<>();
         private HttpResponse<byte[]> response;
+        /** The reply as the decoder should see it: inflated when the server gzipped it. */
+        private byte[] body;
 
         Connection(HttpClient http, URI uri, Map<String, String> extraHeaders) {
             this.http = http;
@@ -98,7 +101,25 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
         @Override
         public void sendRequest() throws IOException {
             HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody.toByteArray()));
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody.toByteArray()))
+                    // Both halves are ours: java.net.http neither offers gzip nor decodes it, so asking without
+                    // the inflate below would hand the Hessian decoder compressed bytes and produce its famous
+                    // "unknown code" complaint about the first byte.
+                    .header("Accept-Encoding", HttpCompression.GZIP);
+            // The REQUEST body is deliberately not compressed, and the reason is a property of HTTP rather than
+            // of this codec. Accept-Encoding negotiates the response; there is no header by which a client
+            // learns, before sending, whether a server can decode a compressed request — so compressing one is
+            // unilateral, and it fails against any server that cannot.
+            //
+            // On the JSON port that is safe, because its server is always ours. This port's is not: a documented
+            // deployment mounts Caucho's own HessianServlet through a transformed jar (TransformedHessianServer),
+            // and it will never inflate. Trying it produced exactly the failure that shape produces — "0x1f is
+            // an unknown Hessian message code", the gzip magic byte reaching the decoder and being reported as a
+            // codec fault rather than a missing feature one layer up. The framed routes have no such problem and
+            // do compress their uploads: Caucho's servlet does not serve them at all.
+            //
+            // Our own hosts still inflate a compressed request if one arrives, so a client that knows what it is
+            // talking to may do this; the default cannot assume it.
             // Read from this thread now, not when the client was built: the correlation id and trace change per
             // call, and the server binds its request context from them.
             TransportHeaders.stampContext(builder::header);
@@ -128,6 +149,18 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
                 throw new HessianConnectionException(
                         "HTTP " + status + " from " + uri + excerpt(response.body()));
             }
+            // Inflated once, here, rather than in getInputStream(): getContentEncoding() is part of the
+            // HessianConnection contract and Caucho's proxy consults it, so leaving the header visible while
+            // handing over decoded bytes invites a second decode of an already-plain body.
+            String encoding = response.headers().firstValue("content-encoding").orElse(null);
+            if (HttpCompression.isGzipped(encoding)) {
+                try (InputStream inflating = HttpCompression.inflate(
+                        new ByteArrayInputStream(response.body()), encoding)) {
+                    body = inflating.readAllBytes();
+                }
+            } else {
+                body = response.body();
+            }
         }
 
         /** A short, single-line glimpse of an error body — enough to identify it, never enough to spam a log. */
@@ -150,14 +183,20 @@ final class JavaNetHessianConnectionFactory implements HessianConnectionFactory 
             return "HTTP " + response.statusCode();
         }
 
+        /**
+         * Always null, because {@link #getInputStream()} hands back bytes that are already decoded.
+         *
+         * <p>Reporting the wire's encoding here would be accurate about the socket and wrong about the stream
+         * this connection actually exposes, which is the only thing the caller uses it for.
+         */
         @Override
         public String getContentEncoding() {
-            return response.headers().firstValue("content-encoding").orElse(null);
+            return null;
         }
 
         @Override
         public InputStream getInputStream() {
-            return new ByteArrayInputStream(response.body());
+            return new ByteArrayInputStream(body);
         }
 
         @Override

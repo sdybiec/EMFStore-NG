@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.logging.CorrelationContext;
 import com.humanfactor.emf.repository.tracing.TraceContext;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
+import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
 import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 
@@ -12,6 +13,7 @@ import com.caucho.hessian.io.SerializerFactory;
 import com.caucho.hessian.server.HessianSkeleton;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -85,6 +87,13 @@ public final class VellumHessianServlet extends PolicyGuardedServlet {
 
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("x-application/hessian");
+        // The reply is marshalled into memory rather than straight onto the socket, so its size is known before
+        // anything is written and the 512-byte honesty threshold can be applied to it. That is a real cost and
+        // it is small here for a specific reason: a skeleton materialises the entire reply object graph before
+        // it serialises a byte, so this route already holds the whole answer — buffering its encoding adds one
+        // copy of something already in heap, rather than turning a streamed response into a buffered one. The
+        // routes where that distinction would matter are the framed ones, and they are not this servlet.
+        ByteArrayOutputStream reply = new ByteArrayOutputStream();
         // The request context the caller carried (PROD-03/07), bound for the duration of the dispatch exactly as
         // RepositoryHttpServer binds it. Without this a call over this port has no correlation id and starts its
         // own trace, so its audit lines and spans cannot be joined to the request that caused them — the work is
@@ -93,13 +102,30 @@ public final class VellumHessianServlet extends PolicyGuardedServlet {
         try (CorrelationContext.Scope correlation =
                      CorrelationContext.begin(request.getHeader(CorrelationContext.HEADER));
              TraceContext.Scope trace = TraceContext.begin(request.getHeader(TraceContext.HEADER));
-             InputStream in = capped(request);
-             OutputStream out = response.getOutputStream()) {
-            skeleton.invoke(in, out, serializers); // marshals the call onto the RepositoryEndpoint method
+             InputStream in = capped(request)) {
+            skeleton.invoke(in, reply, serializers); // marshals the call onto the RepositoryEndpoint method
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
             throw new IOException("Hessian servlet dispatch failed", e);
+        }
+
+        // Below the threshold the reply is sent as it is: headOf returns a few dozen bytes, and gzip's header
+        // and trailer alone are about twenty. Above it — a change set, a project listing, a downloaded metamodel
+        // — it is worth far more than the density of Hessian's encoding suggests: a 400-operation change set
+        // measures 8,858 bytes plain and 1,090 gzipped, 8.1x. Hessian is dense per value and still repeats a
+        // field name per object, which is exactly what a dictionary is for.
+        byte[] body = reply.toByteArray();
+        boolean gzip = HttpCompression.worthCompressing(request.getHeader("Accept-Encoding"), body.length);
+        if (gzip) {
+            body = HttpCompression.deflate(body);
+            response.setHeader("Content-Encoding", HttpCompression.GZIP);
+        }
+        // An exact Content-Length either way, because the bytes are in hand. Hessian's own client reads to the
+        // end of the body rather than trusting a length, but a proxy in between does not have to.
+        response.setContentLength(body.length);
+        try (OutputStream out = response.getOutputStream()) {
+            out.write(body);
         }
     }
 
