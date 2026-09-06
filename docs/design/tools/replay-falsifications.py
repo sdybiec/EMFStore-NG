@@ -3,6 +3,8 @@
     replay-falsifications.py                 # every row (a full replay)
     replay-falsifications.py [id ...]        # just the named rows
     replay-falsifications.py --incremental   # skip rows proven green and untouched since (see below)
+    replay-falsifications.py --isolated ...  # in a private worktree and Maven repo; keep working meanwhile
+    replay-falsifications.py --self-test     # check the skip rule; runs no build and no test
 
 For each row: inject `replacement` in place of `anchor` in `file`, run `subject` in `module`, and require the
 run to fail with `expect` present in its output. The file is restored whatever happens.
@@ -27,8 +29,14 @@ collapse, so the trap is gone rather than worked around.
 --------------------------------------------------------------------------------------------------------------
 COST, AND THE TWO THINGS DONE ABOUT IT
 
-A full replay is ~90 minutes and grows with every row, because the cost is dominated by Maven installs rather
-than by the tests. Two changes, neither of which weakens a verdict:
+A full replay is ~48 minutes over 191 rows — 15.5 s a row, and the cost is dominated by Maven rather than by the
+tests. It grows with every row, and the manifest grew from 107 to 191 rows in two days, so the arithmetic is the
+problem: a day's work adds ~10 minutes to every later full replay.
+
+DURATION IS NOT THE WORST OF IT. A replay edits files in the tree and installs the injected artifact into the
+local Maven repository for the length of each row, so it does not merely occupy the machine — it makes the
+checkout and ~/.m2 untrustworthy while it runs. A developer could not build alongside it, which turned a
+48-minute audit into 48 minutes of stopped work. Three changes, none of which weakens a verdict:
 
 1. ONE INSTALL PER ROW INSTEAD OF TWO. Each row used to install its module twice -- once carrying the
    injection, once to restore -- so 151 installing rows meant ~302 reactor builds. The restore-install exists
@@ -74,22 +82,74 @@ than by the tests. Two changes, neither of which weakens a verdict:
    incremental run REPORTS DIFFERENTLY and never records a full-replay marker: only a full run can license the
    checklist's "all reproducing", and the tool will say so rather than let the two blur.
 
+   WHAT INVALIDATES THE LEDGER IS NOW HALF THIS SCRIPT, NOT ALL OF IT. §2.6 -- an instrument that changed must be
+   re-read against the whole set -- was applied to the file, so any edit here replayed every row. Three of the
+   most expensive runs on record were exactly that, twice for changes that could not have altered a verdict. The
+   rule conflates two instruments: the VERDICT ENGINE decides what a recorded "ok" meant, and changing it does
+   invalidate everything; the SKIP RULE only decides what to look at next, and a row observed red at commit X
+   stays a fact about commit X however the tool later chooses what to re-check. See the lists below the imports;
+   `--self-test` fails if a function is in neither or both.
+
+3. AN ISOLATED MODE. `--isolated` runs the whole thing in a detached git worktree against a private Maven
+   repository, so the developer's checkout and ~/.m2 are untouched and work continues alongside. The worktree is
+   kept between runs for its build output; the repository is seeded once by hard-linking the shared one (25 MB of
+   real extra disk out of 491 MB) with the project's own group copied for real, because an install replaces a
+   file and through a hard link that would write into the shared repository. Uncommitted tracked changes are
+   carried in; untracked files are not.
+
    `--self-test` exercises the skip rule against table-driven cases and runs nothing else.
 
 Exit: 0 all replayed rows reproduced, 1 otherwise.
 """
 import hashlib
+import inspect
 import os
 import re
+import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 MANIFEST = os.path.join(ROOT, "docs/design/falsification-manifest.tsv")
 STATE = os.path.join(ROOT, "docs/design/replay-state.tsv")
-SELF = os.path.relpath(os.path.abspath(__file__), ROOT)
 FIELDS = ["id", "subject", "module", "install", "file", "anchor", "replacement", "expect", "verified"]
 STATE_FIELDS = ["id", "commit", "row"]
+
+# ---- which half of this script invalidates the ledger ---------------------------------------------------------
+#
+# testing-the-apparatus.md §2.6 says an instrument that changed has to be re-read against the whole set. That is
+# right, and it was applied to the whole file: ANY edit here replayed every row, including an edit to a print
+# statement. Three of this manifest's most expensive runs were that — 191 rows, ~49 minutes each, twice for a
+# change that could not have altered a single verdict.
+#
+# The rule conflates two instruments with different standing.
+#
+# The VERDICT ENGINE decides what a recorded "ok" MEANT: how a row is parsed, how the injection is applied and
+# restored, what is installed, how the test is run, how its output is judged, and what gets written down. Change
+# any of that and every stored verdict is a claim made by a machine that no longer exists. It invalidates the
+# whole ledger, and must.
+#
+# The SKIP RULE only decides what to LOOK AT next time. A row observed red-for-its-stated-reason at commit X is a
+# fact about commit X however the tool later chooses what to re-check. Changing it cannot make a past observation
+# wrong — it can only make a future skip wrong, which is the new rule's problem and not the ledger's. So it
+# invalidates nothing, and the skip-rule rewrite that would have cost 49 minutes now costs zero.
+#
+# Everything else — the header, the CLI, the self-test, the isolation wrapper, the reporting — is neither.
+#
+# Membership is checked, not trusted: `--self-test` fails if a module-level function is in none of these lists or
+# in more than one, so adding a function forces the classification rather than defaulting to "harmless".
+VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "head_commit", "read_state",
+                  "install", "replay", "grouped", "run"]
+SKIP_RULE = ["changed_paths_since", "patched_modules", "subject_source", "names_referenced_by",
+             "invalidating_change", "skippable"]
+NOT_AN_INSTRUMENT = ["write_state", "engine_fingerprint", "module_functions", "classification_is_complete",
+                     "isolated", "historical_case", "self_test", "main"]
+
+
+def engine_fingerprint():
+    """A hash of the verdict engine's source — what the ledger's stored verdicts were produced by."""
+    source = "".join(inspect.getsource(globals()[name]) for name in sorted(VERDICT_ENGINE))
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()[:16]
 
 
 def rows():
@@ -110,7 +170,16 @@ def rows():
 
 
 def mvn(args):
-    return subprocess.run(["mvn"] + args, cwd=ROOT, capture_output=True, text=True)
+    """Maven, into an isolated local repository when one is set — see `isolated`.
+
+    An install carrying an injection goes into the local repository for the length of the row, so a build started
+    anywhere else on the machine can resolve a poisoned artifact. That is not hypothetical: this script's own
+    header records a hand-run falsification that failed for the wrong reason because of a stale installed jar.
+    Pointing the run at its own repository is what makes it safe to work while a replay is in flight.
+    """
+    repo = os.environ.get("VELLUM_REPLAY_M2")
+    prefix = ["-Dmaven.repo.local=" + repo] if repo else []
+    return subprocess.run(["mvn"] + prefix + args, cwd=ROOT, capture_output=True, text=True)
 
 
 def git(*args):
@@ -125,16 +194,30 @@ def row_fingerprint(row):
 
 
 def read_state():
+    """The ledger, or nothing when it was written by a different verdict engine.
+
+    The engine line is checked here rather than left to a caller because it is the one place the ledger's whole
+    validity is decided: verdicts recorded by a machine this file no longer describes are not evidence about
+    anything. A file with no engine line — written before the check existed — is discarded for the same reason.
+    """
     if not os.path.exists(STATE):
         return {}
     state = {}
+    engine = None
     for line in open(STATE, encoding="utf-8"):
         line = line.rstrip("\n")
+        if line.startswith("#engine\t"):
+            engine = line.split("\t", 1)[1].strip()
+            continue
         if not line.strip() or line.startswith("#"):
             continue
         parts = line.split("\t")
         if len(parts) == len(STATE_FIELDS):
             state[parts[0]] = dict(zip(STATE_FIELDS, parts))
+    if engine != engine_fingerprint():
+        print("  the ledger was written by a different verdict engine (%s, now %s) — replaying everything"
+              % (engine or "none recorded", engine_fingerprint()))
+        return {}
     return state
 
 
@@ -147,6 +230,13 @@ def write_state(state):
                   "# unchanged since, and nothing it depends on has moved — its patched and install modules whole,\n"
                   "# its test module minus the sibling test files it never names. See the script's header for what\n"
                   "# that rule cannot see.\n"
+                  "#\n"
+                  "# The engine line is the hash of the verdict engine that produced these observations. A run\n"
+                  "# whose engine differs discards the whole file: those verdicts were made by a machine the\n"
+                  "# script no longer describes. A change to the SKIP rule does not appear here and does not\n"
+                  "# invalidate anything, because it cannot make a past observation wrong.\n"
+                  "#\n"
+                  "#engine\t" + engine_fingerprint() + "\n"
                   "#\n"
                   "# id\tcommit\trow-fingerprint\n")
         for rid in sorted(state):
@@ -249,8 +339,6 @@ def invalidating_change(row, changed):
     helper it names — two hops — is skipped. The bound on the damage is that everything else in the row's
     scopes is unchanged, so a miss has to be a test-side change reaching the subject indirectly.
     """
-    if SELF in changed:
-        return "the replay script itself changed"
     subject = subject_source(row)
     if subject is None:
         return "cannot locate the source of %s under %s/src/test" % (
@@ -349,6 +437,154 @@ def grouped(selected):
     return [row for key in sorted(order, key=lambda k: (k != "-", order.index(k))) for row in groups[key]]
 
 
+def run(selected, state):
+    """Replay each row, updating `state`, and return how many reproduced.
+
+    The install deferral and its `finally` flush live here rather than in `main` because they are what makes a
+    verdict mean anything: an injected artifact left installed would make the NEXT row's red belong to the
+    previous row's defect. That is why this is verdict-engine code and the CLI around it is not.
+    """
+    head = head_commit()
+    good, dirty = 0, None
+    try:
+        for row in grouped(selected):
+            if dirty is not None and dirty != row["install"]:
+                install(dirty)                    # flush the previous group before leaving its module
+                dirty = None
+            verdict, detail = replay(row)
+            dirty = row["install"] if row["install"] != "-" else dirty
+            print("  %-26s %-13s %s" % (row["id"], verdict, detail))
+            good += verdict == "ok"
+            if verdict == "ok" and head:
+                state[row["id"]] = {"id": row["id"], "commit": head, "row": row_fingerprint(row)}
+            else:
+                state.pop(row["id"], None)
+    finally:
+        if dirty is not None:
+            install(dirty)                        # never leave an injected artifact installed, even on Ctrl-C
+        if head:
+            write_state(state)
+    return good
+
+
+def isolated(args):
+    """Re-run this replay against a private worktree and a private Maven repository, and return its exit code.
+
+    WHY A REPLAY IS EXCLUSIVE, which is a worse cost than its duration. Every row edits a file in the tree and
+    every installing row publishes the injected artifact into the local Maven repository for the length of that
+    row. So a replay does not merely occupy the machine — it makes the checkout and `~/.m2` untrustworthy while it
+    runs, and a build started alongside it can compile against an injected source or resolve an injected jar. The
+    developer's only safe move was to stop working for the length of the run.
+
+    Both hazards are per-location, so both are answered by giving the run its own location: a detached
+    `git worktree` at HEAD, and a Maven repository of its own. The worktree is created fresh each time and removed
+    afterwards; the repository is seeded once by HARD-LINKING the shared one — near-instant, near-zero disk — with
+    the project's own group removed so the reactor's artifacts are always rebuilt into the private copy and can
+    never write through a link into the shared one.
+
+    Uncommitted tracked changes are carried across and said so; untracked files are not, because a file git does
+    not know about is not part of what a manifest row is a claim about. The ledger the run produces is copied back
+    at the end, since a skip earned in the worktree is a skip that should count here.
+    """
+    scratch = os.environ.get("VELLUM_REPLAY_SCRATCH",
+                             os.path.join(os.path.expanduser("~"), ".cache", "vellum-replay"))
+    tree, repo = os.path.join(scratch, "tree"), os.path.join(scratch, "m2")
+    os.makedirs(scratch, exist_ok=True)
+    head = head_commit()
+
+    # The worktree is REUSED between runs, and its build output is the reason. A fresh checkout has no target/
+    # anywhere, so every isolated run would start with a cold full compile of twenty-five modules; kept, the
+    # bootstrap below is incremental and costs a fraction of that. `reset --hard` is enough to make it match the
+    # commit under test — an injection only ever edits tracked files, and every row restores its own.
+    if os.path.isdir(os.path.join(tree, ".git")) or os.path.isfile(os.path.join(tree, ".git")):
+        subprocess.run(["git", "checkout", "--detach", "--force", head], cwd=tree, capture_output=True, text=True)
+        subprocess.run(["git", "reset", "--hard", head], cwd=tree, capture_output=True, text=True)
+    else:
+        shutil.rmtree(tree, ignore_errors=True)
+        git("worktree", "prune")
+        added = git("worktree", "add", "--detach", tree, head)
+        if added.returncode != 0:
+            raise SystemExit("cannot create the replay worktree at %s:\n%s" % (tree, added.stderr))
+
+    pending = git("diff", "HEAD").stdout
+    if pending.strip():
+        applied = subprocess.run(["git", "apply", "-"], cwd=tree, input=pending, capture_output=True, text=True)
+        if applied.returncode != 0:
+            raise SystemExit("cannot carry uncommitted changes into the worktree:\n" + applied.stderr)
+        print("carried %d line(s) of uncommitted tracked changes; untracked files are not"
+              % len(pending.splitlines()))
+
+    # Hard-linked from the shared repository so the third-party half costs no time and no disk — except for the
+    # project's own group, which is copied for real. An install publishes its artifact by REPLACING the file, and
+    # through a hard link that would write into the shared repository, which is the hazard this whole function
+    # exists to remove. Copied rather than deleted: `com.humanfactor.emf` also holds a build plugin that this
+    # reactor does not produce, so deleting the group left the build unable to resolve its own codegen plugin.
+    if not os.path.isdir(repo):
+        shared = os.path.join(os.path.expanduser("~"), ".m2", "repository")
+        if os.path.isdir(shared):
+            print("seeding a private Maven repository from %s (hard links)" % shared)
+            subprocess.run(["cp", "-al", shared, repo], check=True)
+            group = os.path.join("com", "humanfactor")
+            if os.path.isdir(os.path.join(shared, group)):
+                shutil.rmtree(os.path.join(repo, group), ignore_errors=True)
+                subprocess.run(["cp", "-a", os.path.join(shared, group), os.path.join(repo, group)], check=True)
+        else:
+            os.makedirs(repo, exist_ok=True)
+
+    # The private repository holds no Vellum artifacts on its first use, and on later ones holds whatever the
+    # previous run left. Rows that install nothing (`install` of `-`) run against what is already installed, so
+    # the reactor is installed once here before any row runs. Without it those rows resolve last week's jars, or
+    # nothing at all — which is not a wrong verdict but a missing one, reported as NO-RUN.
+    print("bootstrapping the private repository from the tree under test")
+    boot = subprocess.run(["mvn", "-q", "-o", "-Dmaven.repo.local=" + repo, "-DskipTests", "install"],
+                          cwd=tree, capture_output=True, text=True)
+    if boot.returncode != 0:
+        raise SystemExit("the bootstrap install failed, so no verdict here would mean anything:\n"
+                         + boot.stdout[-4000:] + boot.stderr[-2000:])
+
+    print("replaying in %s against %s — this checkout and ~/.m2 stay yours\n" % (tree, repo))
+    env = dict(os.environ, VELLUM_REPLAY_M2=repo, VELLUM_REPLAY_ISOLATED="1")
+    script = os.path.join(tree, "docs", "design", "tools", os.path.basename(__file__))
+    code = subprocess.run([sys.executable, script] + args, env=env).returncode
+
+    produced = os.path.join(tree, "docs", "design", "replay-state.tsv")
+    if os.path.exists(produced):
+        shutil.copyfile(produced, STATE)
+        print("\nledger copied back to %s" % os.path.relpath(STATE, ROOT))
+    return code
+
+
+def module_functions():
+    """Every function defined in this file, by name."""
+    return {name for name, value in sorted(globals().items())
+            if inspect.isfunction(value) and value.__module__ == __name__}
+
+
+def classification_is_complete():
+    """Every function is in exactly one of the three lists.
+
+    Without this the classification degrades in the direction that costs nothing to nobody and quietly matters: a
+    new helper called by `replay` but named in no list is, by omission, declared harmless to the ledger. The
+    default has to be a decision, so an unclassified function is a failure rather than a shrug.
+    """
+    defined = module_functions()
+    listed = VERDICT_ENGINE + SKIP_RULE + NOT_AN_INSTRUMENT
+    problems = []
+    for name in sorted(defined - set(listed)):
+        problems.append("%s is defined and classified nowhere" % name)
+    for name in sorted(set(listed) - defined):
+        problems.append("%s is classified but no longer defined" % name)
+    for name in sorted(listed):
+        if listed.count(name) > 1:
+            problems.append("%s is classified more than once" % name)
+    ok = not problems
+    print("  %-42s %-8s %s" % ("every function is classified, exactly once", "ok" if ok else "WRONG",
+                               "%d in the verdict engine, %d in the skip rule, %d neither"
+                               % (len(VERDICT_ENGINE), len(SKIP_RULE), len(NOT_AN_INSTRUMENT))
+                               if ok else "; ".join(problems)))
+    return 0 if ok else 1
+
+
 def historical_case():
     """The one real decay this manifest has recorded, replayed against the rule as a regression case.
 
@@ -403,7 +639,11 @@ def self_test():
 
     cases = [
         ("nothing changed", set(), None),
-        ("the script itself", {SELF}, "the replay script itself changed"),
+        # This script is not in any row's scopes any more. Editing it used to invalidate all 191 rows; now only a
+        # change to the VERDICT ENGINE does, through the ledger's engine line, and a skip-rule or prose edit does
+        # not. The case is here because the change is easy to make accidentally and expensive to make wrongly.
+        ("an edit to this very script",
+         {os.path.relpath(os.path.abspath(__file__), ROOT)}, None),
         ("the module it patches", {patched + "/pom.xml"}, patched + " changed"),
         ("its own subject", {subject}, "its own subject changed"),
         ("a sibling test it never names", {sibling}, None),
@@ -421,6 +661,7 @@ def self_test():
 
     failures = 0
     print("skip rule, against %s (subject %s)\n" % (row["id"], subject.rsplit("/", 1)[-1]))
+    failures += classification_is_complete()
     failures += historical_case()
     for label, changed, expected in cases:
         if None in changed:
@@ -441,9 +682,13 @@ def main():
         return self_test()
     incremental = "--incremental" in args
     wanted = {a for a in args if not a.startswith("--")}
-    unknown = {a for a in args if a.startswith("--")} - {"--incremental", "--self-test"}
+    unknown = {a for a in args if a.startswith("--")} - {"--incremental", "--self-test", "--isolated"}
     if unknown:
         raise SystemExit("unknown option: %s" % ", ".join(sorted(unknown)))
+    if "--isolated" in args:
+        if os.environ.get("VELLUM_REPLAY_ISOLATED"):
+            raise SystemExit("--isolated inside an isolated run")
+        return isolated([a for a in args if a != "--isolated"])
 
     all_rows = rows()
     missing = wanted - {r["id"] for r in all_rows}
@@ -469,26 +714,7 @@ def main():
         for row, why in keep:
             print("  %-26s %-13s %s" % (row["id"], "replay", why))
 
-    head = head_commit()
-    good, dirty = 0, None
-    try:
-        for row in grouped(selected):
-            if dirty is not None and dirty != row["install"]:
-                install(dirty)                    # flush the previous group before leaving its module
-                dirty = None
-            verdict, detail = replay(row)
-            dirty = row["install"] if row["install"] != "-" else dirty
-            print("  %-26s %-13s %s" % (row["id"], verdict, detail))
-            good += verdict == "ok"
-            if verdict == "ok" and head:
-                state[row["id"]] = {"id": row["id"], "commit": head, "row": row_fingerprint(row)}
-            else:
-                state.pop(row["id"], None)
-    finally:
-        if dirty is not None:
-            install(dirty)                        # never leave an injected artifact installed, even on Ctrl-C
-        if head:
-            write_state(state)
+    good = run(selected, state)
 
     # An incremental run that skipped nothing covered every row, so it IS a full replay and may say so. The
     # disclaimer belongs on a run that left something out -- claiming less than was done is its own inaccuracy,
