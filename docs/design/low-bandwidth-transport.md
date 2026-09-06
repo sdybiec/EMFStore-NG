@@ -93,8 +93,8 @@ whose cases are one-for-one the properties the pre-adoption tests could not have
 ### The ranking
 
 Given the table in §2: **turn on compression first.** Framing and round trips are what the hybrid routing buys,
-and they matter — but they are not where the bytes are. Compression is on the JSON port; the Hessian port is
-where the framing is. Neither has both yet (§6).
+and they matter — but they are not where the bytes are. Both ports now have both: §6 measures the compression on
+the framed routes, which is what closed the last gap between them.
 
 ## 4. What was implemented
 
@@ -173,15 +173,99 @@ runs without that property, the test would be skipped, and a skip is not a red. 
   from evidence is a knob that gets set wrong.
 - **Compressing the Hessian port.** It is already dense, and the measured gain over gzipped JSON is ~9%.
 
-## 6. What is still open
+## 6. Compressing the framed routes, and at what granularity
 
-- **`getChanges` compresses; `checkout` compresses; blobs and SSE do not** — that is the whole JSON port. The
-  Hessian port is uncompressed, and compressing it would buy the ~9% the table above measures over gzipped JSON.
-- **The two ports have opposite halves of the answer.** The JSON port compresses and does not frame the Hessian
-  routes; the Hessian port frames and does not compress. A client on a bad link currently picks which of the two
-  costs it would rather pay. Compressing the framed routes is the obvious next step and is not done: gzip is a
-  stream format, so it composes with framing in principle, but a frame is already a bounded unit and the right
-  granularity to compress at — per frame, per response, or not at all — is a measurement nobody has taken.
+The framed Hessian routes are gzipped in both bulk directions: a streamed commit's request body, and a change
+stream's response. The question that took measuring was not *whether* but *where the boundaries go*, because a
+framed protocol offers three defensible answers and the intuitive one is wrong.
+
+Measured through the production encoder, on frames built exactly as `HybridRepositoryClient` builds them
+([`FrameCompressionGranularityBenchmarkTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/transport/FrameCompressionGranularityBenchmarkTest.java)):
+
+| ops | raw | per-frame | batch-16 | batch-64 | whole stream | whole ÷ raw |
+|--:|--:|--:|--:|--:|--:|--:|
+| 2 | 427 | 453 | 250 | 250 | 250 | 58.5% |
+| 20 | 2,977 | 3,150 | 580 | 444 | 444 | 14.9% |
+| 200 | 28,901 | 30,589 | 3,814 | 2,420 | **2,060** | 7.1% |
+| 2,000 | 292,717 | 306,357 | 36,338 | 21,470 | **15,920** | 5.4% |
+| 20,000 | 2,974,857 | 3,089,148 | 359,888 | 209,521 | 148,428 | 5.0% |
+
+**Per-frame compression is larger than no compression at every size** — 1.04× to 1.06×. An operation frame is
+about 150 bytes and gzip's header and trailer are about 20, so the overhead alone eats the gain, and with the
+dictionary reset every frame there is nothing left to find. This is the answer that would have been chosen by
+reasoning from the protocol's shape rather than from its bytes: per-frame *looks* right for a framed wire,
+because it keeps each unit independent and self-describing, which is what framing is for.
+
+**Effectively the whole saving is the shared dictionary.** At 2,000 operations, resetting every 16 frames
+reaches 12.4% of the raw bytes and every 64 frames 7.3%, against whole-stream's 5.4% — and the gap widens with
+payload size, because a longer stream is a better-trained dictionary. There is no interior optimum to find.
+
+### The objection to one member per stream, and why it does not hold
+
+Compressing the whole stream as one gzip member sounds like buffering the payload, which is precisely what the
+framing exists to avoid — and if it were true it would be a good reason to pay for per-frame. It is not true:
+
+- gzip's window is **32 KiB regardless of payload size**, so the deflater's memory is a constant.
+- The client drains the deflater after every frame rather than accumulating, so what it holds is a window and
+  not the change package.
+- The server reads frames **one at a time out of the inflated stream**, so a commit of any size is still bounded
+  at both ends.
+
+`FrameCompressionGranularityBenchmarkTest.framesSurviveOneMember` asserts the last point rather than arguing it:
+2,001 frames in, one member, 2,001 frames back out.
+
+### No size threshold, which is a decision
+
+The JSON port skips compression below 512 bytes (`MIN_WORTH_COMPRESSING`) because it carries small bodies as
+well as large ones. The framed routes have no such threshold, and that is not an omission: **the routing is the
+threshold.** A client only reaches `/commit-stream` at or above 256 operations or when carrying a
+`CommitToken`, and anything smaller has already gone to `/rpc`. Even the smallest payload that can arrive here —
+a two-operation tokened commit — measures 427 → 250 bytes, so there is no size at which compressing this route
+loses.
+
+### What it is worth on the wire
+
+Measured against a running node rather than through the encoders, in `HessianStreamingRoutesTest`:
+
+```
+upload,   400 ops    42,290 raw framed  →  1,354 gzipped   (31.2x)
+download, 300 ops    31,724 plain       →    958 gzipped   (33.1x)
+```
+
+The ratio is also the assertion. `HessianStreamingRoutesTest` requires better than 4× in both directions, which
+fails for per-frame compression and for none as surely as it does for a regression that switches gzip off — a
+floor that only a shared dictionary can clear, chosen so the test discriminates between the three candidates
+rather than merely detecting absence.
+
+### The ceiling, again, and in the other order
+
+Accepting a compressed request body means the byte ceiling has to move **underneath** the decompressor, exactly
+as it did on the JSON port (§4). `PolicyGuardedServlet.capped` inflates first and caps second:
+
+```java
+new CappedInputStream(
+        HttpCompression.inflate(request.getInputStream(), request.getHeader("Content-Encoding")),
+        policy.maxRequestBytes())
+```
+
+Backwards, this fails silently and completely: the cap still refuses at its number, so every test of it passes,
+while the number now means *compressed* size and a few tens of kilobytes of repeated frames buy gigabytes of
+decoding. `HessianStreamingRoutesTest.aRequestThatInflatesPastTheCeilingIsRefused` sends ~32 MiB of zeros
+compressed to well under a megabyte and requires both that the node refuses it and that the port keeps serving
+afterwards.
+
+## 7. What is still open
+
+- **`getChanges` compresses; `checkout` compresses; blobs and SSE do not** — that is the whole JSON port.
+- **The Hessian port's RPC route is still uncompressed.** Only the two framed routes are (§6). A small
+  `commit`, `headOf` and the lock calls go over `/rpc` as one buffered Hessian graph with no `Content-Encoding`,
+  and the table in §2 says that is worth about 15% of those payloads — real, but they are the payloads chosen
+  for being small. Doing it means compressing inside Hessian's own connection factory rather than at a route,
+  which is a different seam from the one §6 uses.
+- **`checkout` over Hessian is NDJSON and uncompressed.** The JSON port's `/checkout` compresses and the
+  Hessian port's does not, and a checkout is the largest single transfer there is (§2: 80 KB → 2.9 KB). This is
+  the biggest remaining number on either port and it is a separate servlet — `SnapshotStreamServlet` — from the
+  two §6 touched.
 - **Compression and secrets.** App-level compression inside TLS is standard practice (TLS-level compression is
   off by default because of CRIME), but a response that mixed a secret with attacker-influenced data in one body
   would be a BREACH-shaped concern. Vellum's compressed bodies carry model data and version metadata; nothing

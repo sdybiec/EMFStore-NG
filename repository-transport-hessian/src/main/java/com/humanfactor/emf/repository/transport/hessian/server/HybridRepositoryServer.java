@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
+import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
@@ -18,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * The hybrid Hessian transport endpoint (spec §3.2, §14.7): one server, one port, two protocols
@@ -121,18 +123,34 @@ public final class HybridRepositoryServer {
 
     /** Reads a header frame then one operation frame at a time, commits, and replies with one frame. */
     private void commitStream(HttpExchange exchange) throws IOException {
-        stream(exchange, (in, out) -> protocol.commitStream(in, out, endpoint));
+        stream(exchange, false, (in, out) -> protocol.commitStream(in, out, endpoint));
     }
 
     /** Reads a small query frame, then streams the change set one operation frame at a time. */
     private void changesStream(HttpExchange exchange) throws IOException {
-        stream(exchange, (in, out) -> protocol.changesStream(in, out, endpoint));
+        stream(exchange, true, (in, out) -> protocol.changesStream(in, out, endpoint));
     }
 
-    private void stream(HttpExchange exchange, Streamed call) throws IOException {
+    /**
+     * @param compressible whether this route's reply is bulk enough to gzip — the change stream is, a commit's
+     *     one-frame result is not. Kept in step with {@link HessianStreamServlet} deliberately: two hosts that
+     *     negotiate encodings differently are two wire protocols wearing one name.
+     */
+    private void stream(HttpExchange exchange, boolean compressible, Streamed call) throws IOException {
+        boolean gzip = compressible
+                && HttpCompression.accepts(exchange.getRequestHeaders().getFirst("Accept-Encoding"));
         try {
+            if (gzip) {
+                exchange.getResponseHeaders().set("Content-Encoding", HttpCompression.GZIP);
+            }
             exchange.sendResponseHeaders(200, 0);
-            try (InputStream in = exchange.getRequestBody(); OutputStream out = exchange.getResponseBody()) {
+            // Inflate before anything counts or parses, as the servlet host does; this host has no byte ceiling
+            // to put underneath it, which is one of the reasons it is not the host a node runs.
+            try (InputStream in = HttpCompression.inflate(exchange.getRequestBody(),
+                         exchange.getRequestHeaders().getFirst("Content-Encoding"));
+                 OutputStream out = gzip
+                         ? new GZIPOutputStream(exchange.getResponseBody())
+                         : exchange.getResponseBody()) {
                 call.run(in, out);
             }
         } finally {

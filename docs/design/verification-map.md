@@ -34,7 +34,7 @@ look identical in a build log, so each entry names the exact invocation.
 | Gate | Tests | How to run it |
 |---|---|---|
 | `-Dvellum.torture=true` | 15 | `mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — the long convergence soaks in `TierATortureTest`, `HttpTortureTest`, `JdbcTortureTest`, `HessianTortureTest`, `TortureContentionTest`. Budget ~5 minutes, almost all of it one class: `HttpTortureTest` is 258s and the whole rest of the tier is under 40s. |
-| `-Dvellum.bench=true` | 15 | `mvn test -Dvellum.bench=true` — throughput, retained-heap and payload-size benchmarks across server, transport, and client. Budget ~2m25s. They measure, and they also assert: each of the 15 carries real invariants (round-trip counts, monotonicity, "every commit lands", compression ratios that improve with payload size), and a falsification confirmed the assertions bite. Read the caveat below before trusting a timing one. |
+| `-Dvellum.bench=true` | 17 | `mvn test -Dvellum.bench=true` — throughput, retained-heap, payload-size and frame-compression-granularity benchmarks across server, transport, and client. Budget ~2m25s. They measure, and they also assert: each of the 17 carries real invariants (round-trip counts, monotonicity, "every commit lands", compression ratios that improve with payload size, a gzip member inflating back into the frames that went into it), and a falsification confirmed the assertions bite. Read the caveat below before trusting a timing one. |
 | `POSTGRES_URL` **and** `-Ppostgres-it` | 5 | **Now also run in CI** — `supply-chain`'s `postgres-dialect` job, against a `postgres:16` service. By hand: `POSTGRES_URL=jdbc:postgresql://localhost:5432/db POSTGRES_USER=… POSTGRES_PASSWORD=… mvn -Ppostgres-it -pl repository-server test -Dtest=PostgresStoreIntegrationTest`. 4.9s. |
 
 > **A benchmark's clock is not its assertion.** `SnapshotCacheBenchmarkTest` asserted "the cache must make a
@@ -149,12 +149,15 @@ holding working checks. **The third was not.**
 
 > **Re-checked since**, which is the point of saying a gate needs a schedule rather than an invocation. Both
 > runnable gates are healthy, and each one's documented size is confirmed by arithmetic rather than trust: the
-> ungated reactor skips 34, opening `-Dvellum.torture=true` leaves **19** — measured, not derived: the
-> integration module reports 28 skips ungated and 13 with the gate open, and `repository-server`'s 6 skips are
-> unrelated to it. `-Dvellum.bench=true` leaves **19** (34 − 15) by the same arithmetic. Torture: `TierATortureTest`
+> ungated reactor skips 37, opening `-Dvellum.torture=true` leaves **22** — measured, not derived: the
+> integration module reports 31 skips ungated and 16 with the gate open, so that gate carries all 15 of its
+> tests there, and `repository-server`'s 6 skips are unrelated to it. `-Dvellum.bench=true` leaves **20**,
+> also measured rather than subtracted: integration falls 31 → 15 and `repository-server` 6 → 5, which is the
+> 17 this gate carries and the one place the arithmetic would have been wrong if taken on trust — the bench
+> gate is the only one of the two with a test outside the integration module. Torture: `TierATortureTest`
 > 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `HessianTortureTest` 5/5, `TortureContentionTest` 5/5,
-> `TortureShrinkerTest` 4/4, no skips. Bench: 2,527 run, 0 failures, including the three that this gate was once
-> hiding.
+> `TortureShrinkerTest` 4/4, no skips. Bench: the whole reactor green with the gate open, 0 failures, including
+> the three it was once hiding and the two that measured the frame-compression granularity.
 >
 > The **Postgres gate** was initially not runnable on that occasion — the environment had the `psql` client but
 > no server — and was recorded as *unverified rather than passing*, which is the whole reason this table exists.

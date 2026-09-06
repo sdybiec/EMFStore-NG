@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.transport.hessian.server;
 
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
 import com.humanfactor.emf.repository.transport.EndpointResolver;
+import com.humanfactor.emf.repository.transport.HttpCompression;
 
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
@@ -104,9 +105,22 @@ abstract class PolicyGuardedServlet extends HttpServlet {
     /** Serves the request, with the five controls above already applied. */
     protected abstract void dispatch(HttpServletRequest request, HttpServletResponse response) throws IOException;
 
-    /** The request body, failing the read past the policy's ceiling rather than buffering the excess. */
+    /**
+     * The request body — inflated when the caller declared gzip, then capped at the policy's ceiling.
+     *
+     * <p><b>That order is the whole of the protection and it is easy to get backwards.</b> The cap counts bytes
+     * as they are read, so wrapping it around the <em>compressed</em> stream would silently convert every
+     * request-size limit on this port into a limit on the compressed size — and a few hundred kilobytes of
+     * repeated frames inflate to gigabytes. Inflating first keeps the ceiling a ceiling on what the servlet
+     * actually allocates, and a zip bomb then trips it at the same byte a plain oversized body does.
+     *
+     * <p>This is the same ordering {@code RepositoryHttpServer} applies on the JSON port, for the same reason,
+     * and it is written out in both places rather than referenced from one because getting it wrong is silent.
+     */
     protected final InputStream capped(HttpServletRequest request) throws IOException {
-        return new CappedInputStream(request.getInputStream(), policy.maxRequestBytes());
+        return new CappedInputStream(
+                HttpCompression.inflate(request.getInputStream(), request.getHeader("Content-Encoding")),
+                policy.maxRequestBytes());
     }
 
     /**
