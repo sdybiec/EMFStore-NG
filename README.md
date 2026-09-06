@@ -33,7 +33,22 @@ partitioning (via **Tessera**).
 
 ## Build
 
-Maven, **Java 17+**:
+Maven, **Java 17+**. On a fresh checkout, once:
+
+```bash
+tools/setup.sh                               # git hooks + the one out-of-reactor plugin (idempotent)
+```
+
+It is safe to re-run and it reports what is already in place, so it is also the thing to try when a build
+behaves as though a prerequisite went missing. It points `core.hooksPath` at [`.githooks`](.githooks) — whose
+pre-commit hook refuses a commit that breaks a
+[falsification-manifest](docs/design/falsification-manifest.tsv) anchor, a check the build already performs but
+minutes later and from a module you were not working in — and installs the
+[out-of-reactor plugin](#one-out-of-reactor-dependency) below if `~/.m2` does not have it. It leaves a
+`core.hooksPath` you set yourself alone, and it does not touch the browser tier; both are reported rather than
+assumed. `tools/setup.sh --hooks-only` stays entirely inside the checkout.
+
+Then:
 
 ```bash
 mvn test                                     # compile + run the test suite
@@ -74,6 +89,12 @@ Extended Library sources from `extlibrary.genmodel` ([`emf-goldenpaths-sample.md
 so on a machine that has never built it a full `mvn test` stops there with
 `Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT`. Build and install
 it once:
+
+```bash
+tools/setup.sh                               # does exactly this, if ~/.m2 does not already have it
+```
+
+or by hand:
 
 ```bash
 git clone https://github.com/sdybiec/EMF-Model-Evolution.git
