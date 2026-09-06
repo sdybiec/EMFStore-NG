@@ -5,6 +5,7 @@
     replay-falsifications.py --incremental   # skip rows proven green and untouched since (see below)
     replay-falsifications.py --isolated ...  # in a private worktree and Maven repo; keep working meanwhile
     replay-falsifications.py --self-test     # check the skip rule; runs no build and no test
+    replay-falsifications.py --anchors [path ...]  # which rows anchor these files (default: your changes)
     replay-falsifications.py --collect-coverage [subject ...]   # record what each subject loads (see 4)
 
 For each row: inject `replacement` in place of `anchor` in `file`, run `subject` in `module`, and require the
@@ -172,7 +173,7 @@ VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "head_commit", "read_
 SKIP_RULE = ["changed_paths_since", "patched_modules", "subject_source", "names_referenced_by",
              "invalidating_change", "skippable", "read_coverage", "class_of", "existed_at", "coverage_for"]
 NOT_AN_INSTRUMENT = ["write_state", "engine_fingerprint", "module_functions", "classification_is_complete",
-                     "isolated", "collect_coverage", "coverage_cases", "historical_case", "self_test", "main"]
+                     "isolated", "collect_coverage", "coverage_cases", "anchors", "historical_case", "self_test", "main"]
 
 
 def engine_fingerprint():
@@ -567,6 +568,63 @@ def run(selected, state):
     return good
 
 
+def anchors(paths):
+    """Report which manifest rows anchor into `paths`, and whether each anchor still resolves.
+
+    THE PROBLEM THIS SOLVES IS TIMING, NOT COVERAGE. FalsificationManifestTest already proves every anchor still
+    occurs exactly once, on every build. But an anchor is INVISIBLE WHILE YOU ARE EDITING THE LINE IT POINTS AT:
+    nothing in the file says a row depends on it, so the first news is a red build in a module you were not
+    working in, minutes later, naming a row you had never heard of. That happened three times in one afternoon —
+    a request-body cap, a verification-map count, and that count's `expect` string, each broken by an edit that
+    was correct on its own terms.
+
+    So this answers the question at the moment it is cheap to ask: before touching a file, what claims does it
+    carry? With no paths it reports on everything currently modified, which is the pre-commit case. It runs no
+    build and no test, and it is the same anchor arithmetic the build does — one place, two callers.
+
+    Exits non-zero when an anchor in one of those files no longer resolves, so it can be a hook as well as a
+    question.
+    """
+    if not paths:
+        status = git("status", "--porcelain")
+        paths = []
+        for line in status.stdout.splitlines():
+            path = line[3:].strip()
+            paths.extend(p.strip() for p in path.split(" -> ")) if " -> " in path else paths.append(path)
+        paths = [p for p in paths if p]
+
+    by_file = {}
+    for row in rows():
+        if row["file"] in paths:
+            by_file.setdefault(row["file"], []).append(row)
+
+    if not by_file:
+        print("no manifest row anchors %s" % (", ".join(paths) if paths else "anything you have changed"))
+        return 0
+
+    broken = 0
+    for path in sorted(by_file):
+        print("\n%s" % path)
+        try:
+            body = open(os.path.join(ROOT, path), encoding="utf-8").read()
+        except OSError as missing:
+            print("  cannot read it: %s" % missing)
+            broken += len(by_file[path])
+            continue
+        for row in sorted(by_file[path], key=lambda r: r["id"]):
+            hits = body.count(row["anchor"])
+            where = ("line %d" % (body[:body.index(row["anchor"])].count("\n") + 1)) if hits == 1 else "—"
+            state = "ok" if hits == 1 else "BROKEN: occurs %d time(s)" % hits
+            broken += hits != 1
+            print("  %-9s %-30s %-28s %s" % (where, row["id"], state, row["subject"]))
+    if broken:
+        print("\n%d anchor(s) no longer resolve. Re-anchor the row on a line that still exists and replay it; "
+              "the claim is still true, only its address moved." % broken)
+    else:
+        print("\nAll anchors resolve. Editing an anchored line is fine — move the row with it.")
+    return 1 if broken else 0
+
+
 def collect_coverage(wanted):
     """Record which project classes each subject loads, so the skip rule can stop guessing from module names.
 
@@ -915,9 +973,11 @@ def main():
     incremental = "--incremental" in args
     wanted = {a for a in args if not a.startswith("--")}
     unknown = ({a for a in args if a.startswith("--")}
-               - {"--incremental", "--self-test", "--isolated", "--collect-coverage"})
+               - {"--incremental", "--self-test", "--isolated", "--collect-coverage", "--anchors"})
     if unknown:
         raise SystemExit("unknown option: %s" % ", ".join(sorted(unknown)))
+    if "--anchors" in args:
+        return anchors(sorted(wanted))
     if "--collect-coverage" in args:
         return collect_coverage(wanted)
     if "--isolated" in args:

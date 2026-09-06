@@ -1,0 +1,46 @@
+#!/bin/sh
+# Refuse a commit that breaks a falsification-manifest anchor.
+#
+# WHY A HOOK AND NOT ONLY A TEST. FalsificationManifestTest already proves, on every build, that each anchor
+# still occurs exactly once. The gap is timing, not coverage: an anchor is invisible while you are editing the
+# line it points at, so the first news is a red build in a module you were not working in, minutes later, naming
+# a row you had never heard of. That happened three times in one afternoon — a request-body cap, a
+# verification-map count, and that count's own `expect` string.
+#
+# This is the same anchor arithmetic the build does, run at the moment it is cheap: no compile, no test, and the
+# row is named while its old line is still on your screen.
+#
+# It is a WARNING for rows you touched and a REFUSAL for rows you broke. Breaking one is not a mistake — code
+# moves — but it has to be paid for in the same commit, by re-anchoring the row and replaying it. A row whose
+# address has rotted proves nothing and says nothing about it.
+#
+# Install:  git config core.hooksPath .githooks
+# Bypass:   git commit --no-verify   (for a commit that deliberately leaves the manifest to a follow-up)
+
+set -e
+
+root=$(git rev-parse --show-toplevel)
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "pre-commit: python3 not found, skipping the manifest anchor check" >&2
+    exit 0
+fi
+
+# shellcheck disable=SC2086
+if ! python3 "$root/docs/design/tools/replay-falsifications.py" --anchors $staged; then
+    cat >&2 <<'MSG'
+
+pre-commit: refused — this commit moves a line a falsification-manifest row is anchored on.
+
+  The row's claim is probably still true; only its address changed. Re-anchor it on a line that
+  still exists, replay it, and commit both together:
+
+      python3 docs/design/tools/replay-falsifications.py --isolated <row-id>
+
+  If the claim itself is gone, delete the row and say so in the commit message.
+  To commit anyway and fix it next:  git commit --no-verify
+MSG
+    exit 1
+fi

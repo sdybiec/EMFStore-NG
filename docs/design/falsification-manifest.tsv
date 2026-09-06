@@ -18,6 +18,17 @@
 # FalsificationManifestTest holds the ceiling — currently 60 minutes of full replay — and its failure message
 # says what the legitimate moves are. Raising it is one of them; not asking is not.
 #
+# IF YOU ARE HERE BECAUSE A BUILD TOLD YOU AN ANCHOR BROKE: an anchor is invisible while you are editing the
+# line it points at, which is why that news arrives late and from a module you were not working in. Ask before
+# instead of after:
+#
+#     python3 docs/design/tools/replay-falsifications.py --anchors [path ...]
+#
+# With no paths it reports on everything you have changed. `git config core.hooksPath .githooks` makes it run on
+# every commit, refusing one that breaks an anchor. Breaking an anchor is not a mistake — code moves — but it is
+# paid for in the same commit: re-anchor the row on a line that still exists and replay it. A row whose address
+# has rotted proves nothing, and says nothing about it.
+#
 # ON DURABILITY, which is the reason this is anchors and not patches. A diff goes stale on any nearby
 # edit and does so silently. An anchor also goes stale — but its decay is CHEAP TO DETECT: the anchor
 # either still occurs exactly once in the file or it does not, and FalsificationManifestTest asks that
