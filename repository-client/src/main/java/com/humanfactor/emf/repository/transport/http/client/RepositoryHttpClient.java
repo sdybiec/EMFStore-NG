@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.http.client;
 
+import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.VersionSummary;
@@ -38,6 +39,7 @@ import com.humanfactor.emf.repository.transport.TransportHeaders;
 
 import javax.net.ssl.SSLContext;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1068,8 +1070,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     /** Reads a streamed (NDJSON) checkout: header line, then one element per line. */
     private CheckoutResult receiveCheckoutStream(String pathAndQuery) {
-        HttpResponse<InputStream> resp = exchangeStream(HttpRequest.newBuilder(base.resolve(pathAndQuery)).GET());
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+        HttpResponse<InputStream> resp = exchangeStream(
+                HttpRequest.newBuilder(base.resolve(pathAndQuery)).header("Accept-Encoding", HttpCompression.GZIP).GET());
+        // Inflated here rather than by the handler, because this path deliberately never buffers the body: gzip
+        // is a stream format, so a GZIPInputStream keeps the element-at-a-time decode the caller asked for.
+        try (InputStream body = HttpCompression.inflate(
+                     resp.body(), resp.headers().firstValue("content-encoding").orElse(null));
+             BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
             if (resp.statusCode() / 100 != 2) {
                 throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null);
             }
@@ -1109,16 +1116,37 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     private Map<String, Object> post(String path, Map<String, Object> body, Map<String, String> headers) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(path))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8));
+                .header("Content-Type", "application/json");
+        builder.POST(jsonBody(body, builder));
         headers.forEach(builder::header);
         return send(builder);
     }
 
     private Map<String, Object> put(String path, Map<String, Object> body) {
-        return send(HttpRequest.newBuilder(base.resolve(path))
-                .header("Content-Type", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(Json.write(body), StandardCharsets.UTF_8)));
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(path))
+                .header("Content-Type", "application/json");
+        return send(builder.PUT(jsonBody(body, builder)));
+    }
+
+    /**
+     * The JSON body, gzipped above {@link HttpCompression#MIN_WORTH_COMPRESSING} with the header to say so.
+     *
+     * <p>Uploads are the direction that matters on an asymmetric link — a commit carries the operations, and a
+     * 200-operation package is 29 KB of JSON against 1.2 KB gzipped. A commit below the threshold goes as it is,
+     * because a {@code headOf} does not need a compressor.
+     */
+    private static HttpRequest.BodyPublisher jsonBody(Map<String, Object> body, HttpRequest.Builder builder) {
+        byte[] json = Json.write(body).getBytes(StandardCharsets.UTF_8);
+        if (json.length < HttpCompression.MIN_WORTH_COMPRESSING) {
+            return HttpRequest.BodyPublishers.ofByteArray(json);
+        }
+        try {
+            byte[] gzipped = HttpCompression.deflate(json);
+            builder.header("Content-Encoding", HttpCompression.GZIP);
+            return HttpRequest.BodyPublishers.ofByteArray(gzipped);
+        } catch (IOException e) {
+            return HttpRequest.BodyPublishers.ofByteArray(json); // compression is an optimisation, never a gate
+        }
     }
 
     private Map<String, Object> delete(String path) {
@@ -1126,6 +1154,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     private Map<String, Object> send(HttpRequest.Builder builder) {
+        // Asked for on every request, at the one place every request passes through. A server that does not
+        // compress ignores it and sends plain bytes, which INFLATING passes straight through.
+        builder.header("Accept-Encoding", HttpCompression.GZIP);
         builder.header(com.humanfactor.emf.repository.logging.CorrelationContext.HEADER,
                 com.humanfactor.emf.repository.logging.CorrelationContext.currentOrNew());
         builder.header(com.humanfactor.emf.repository.tracing.TraceContext.HEADER,
@@ -1146,10 +1177,42 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return parse(resp);
     }
 
-    /** Sends a built request, translating transport failures — no session/retry policy (that is {@link #send}'s job). */
+    /**
+     * A body handler that reads bytes and inflates them when the response says {@code Content-Encoding: gzip}.
+     *
+     * <p>Written as a handler rather than a wrapper around {@link HttpResponse} because a handler is given the
+     * {@code ResponseInfo} — headers included — which is exactly what deciding whether to inflate needs, and it
+     * hands back an {@code HttpResponse<String>} that every caller here already expects.
+     */
+    private static final HttpResponse.BodyHandler<String> INFLATING = info ->
+            HttpResponse.BodySubscribers.mapping(
+                    HttpResponse.BodySubscribers.ofByteArray(),
+                    bytes -> inflate(bytes, info.headers().firstValue("content-encoding").orElse(null)));
+
+    private static String inflate(byte[] bytes, String contentEncoding) {
+        if (!HttpCompression.isGzipped(contentEncoding)) {
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+        try (InputStream in = HttpCompression.inflate(new ByteArrayInputStream(bytes), contentEncoding)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new TransportException("the server sent a gzipped body that could not be inflated", e);
+        }
+    }
+
+    /**
+     * Sends a built request, translating transport failures — no session/retry policy (that is {@link #send}'s
+     * job).
+     *
+     * <p><b>The body is read as bytes and inflated here because {@code java.net.http.HttpClient} will not do
+     * it.</b> Unlike most HTTP clients it neither sends {@code Accept-Encoding} nor decodes
+     * {@code Content-Encoding}: ask for gzip without decoding and every response parses as garbage. So the
+     * header is set on the way out (see {@link #withCompression}) and the response is decoded on the way back,
+     * as a pair. A server that ignores the header sends plain bytes and this passes them through.
+     */
     private HttpResponse<String> exchange(HttpRequest.Builder builder) {
         try {
-            HttpResponse<String> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> resp = http.send(builder.build(), INFLATING);
             lastResponseVersion = resp.version();
             return resp;
         } catch (HttpTimeoutException e) {

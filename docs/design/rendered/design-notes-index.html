@@ -293,6 +293,10 @@
           <p>The sibling decomposition: how <code>transport</code> was split by protocol binding into a nine-file shared wire core over <code>http</code>, <code>jetty</code>, and <code>hessian</code>, the <code>top ← http ← jetty ← hessian</code> dependency DAG, the <code>ServerExchange</code> provider seam and its optional <code>detach()</code>, and why the white-box tests moved with the code.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../low-bandwidth-transport.md">low-bandwidth transport</a></span><span class="src">low-bandwidth-transport.md</span></div>
+          <p>What a slow, high-latency link charges, measured rather than argued: round trips and connection reuse were already handled, bytes were not. A 200-operation change package is 29,668 bytes of JSON and 1,177 gzipped, so gzipped JSON beats <em>uncompressed</em> Hessian six times over — compression dominates the transport choice. Records the gzip implementation on the JSON port and why the size ceiling had to move underneath the decompressor.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../admin-package-structure.md">admin package structure</a></span><span class="src">admin-package-structure.md</span></div>
           <p>The third decomposition: how <code>admin</code> was split from a 39-file catch-all into a three-file control surface over six operator subsystems (<code>audit</code>, <code>retention</code>, <code>job</code>, <code>health</code>, <code>event</code>, <code>tenant</code>), with <code>audit</code> extracted first as the dependency hub.</p>
         </div>

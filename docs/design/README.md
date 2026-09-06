@@ -266,6 +266,13 @@ same six-point structural contract (identity, type, features, containment, order
   `hessian` (each sub-split by role where a module cut runs through it), the `top ← http ← jetty ← hessian`
   dependency DAG, the `ServerExchange` provider seam including its optional `detach()`, and why the Hessian
   white-box tests moved with the code rather than widening its internals to public.
+- **[low-bandwidth-transport.md](low-bandwidth-transport.md)** — what a slow, high-latency link actually
+  charges, measured on real payloads rather than argued: round trips (already pinned as protocol invariants),
+  connection reuse (already HTTP/2 with the Hessian port sharing the pool), and bytes, which nothing addressed.
+  A 200-operation change package is 29,668 bytes of JSON and 1,177 gzipped, so gzipped JSON beats *uncompressed*
+  Hessian six times over and compression dominates the transport choice. Records the gzip implementation on the
+  JSON port, why the event stream is excluded for flushing rather than chunking, and why the request-size
+  ceiling had to move underneath the decompressor before any of it was safe.
 - **[admin-package-structure.md](admin-package-structure.md)** — the third decomposition: how `admin` was
   split from a 39-file catch-all into a three-file control surface over six operator subsystems (`audit`,
   `retention`, `job`, `health`, `event`, `tenant`), why `audit` was extracted first as the dependency hub, and

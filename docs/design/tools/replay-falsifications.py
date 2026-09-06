@@ -668,6 +668,11 @@ def isolated(args):
     if os.path.isdir(os.path.join(tree, ".git")) or os.path.isfile(os.path.join(tree, ".git")):
         subprocess.run(["git", "checkout", "--detach", "--force", head], cwd=tree, capture_output=True, text=True)
         subprocess.run(["git", "reset", "--hard", head], cwd=tree, capture_output=True, text=True)
+        # `reset --hard` does not remove UNTRACKED files, and the carried diff below adds files that are
+        # untracked here — so a second run's `git apply` collided with the first run's leftovers and the whole
+        # replay failed before it started. `target` is excluded by name, which gitignore semantics apply at every
+        # level, because those directories are the reason this worktree is kept between runs at all.
+        subprocess.run(["git", "clean", "-fdq", "-e", "target"], cwd=tree, capture_output=True, text=True)
     else:
         shutil.rmtree(tree, ignore_errors=True)
         git("worktree", "prune")
