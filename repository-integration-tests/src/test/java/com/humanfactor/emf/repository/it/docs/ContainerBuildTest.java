@@ -56,6 +56,29 @@ class ContainerBuildTest {
      * The entrypoint must name a file the distribution actually contains. It also has to be executable in the
      * image: repository-dist stages bin/ with maven-resources-plugin, which drops the mode, so the tree this
      * asserts against is genuinely mode 0644 on disk and the Dockerfile chmods it.
+     *
+     * <h2>Why this reads the pom rather than the packaged tree</h2>
+     * It used to assert against {@code repository-dist/target/vellum-server}, which is a <b>build output of a
+     * later phase than the one this test runs in</b>. Nothing in a {@code mvn test} run produces it: the reactor
+     * reaches {@code test} in every module and {@code package} in none, so the file existed only when a previous
+     * build had left it there. On a clean checkout — and in any CI job that runs {@code mvn clean test} — the
+     * assertion failed while the Dockerfile and the distribution were both perfectly correct.
+     *
+     * <p>That is worse than a flake, because of which direction it points. A test that reads another module's
+     * build output passes when the output is <em>stale</em> just as readily as when it is current: had the
+     * launcher been deleted from the sources, this would have gone on passing against yesterday's {@code target/}
+     * for as long as nobody ran {@code clean}. So the fix is not to make the artifact available; it is to assert
+     * the chain that <em>determines</em> what the artifact contains, all of which is source:
+     *
+     * <ol>
+     *   <li>the Dockerfile's {@code ENTRYPOINT} lives inside the tree it {@code COPY}s;</li>
+     *   <li>repository-dist stages {@code src/main/dist} into that tree — read from its pom, not assumed;</li>
+     *   <li>the entrypoint's path exists under {@code src/main/dist};</li>
+     *   <li>the Dockerfile chmods it.</li>
+     * </ol>
+     *
+     * <p>The packaged tree is still checked when a packaging build has produced one, because that is free and
+     * catches a staging step that silently stopped copying. It is an extra, not the load-bearing assertion.
      */
     @Test void theEntrypointExistsInTheDistributionAndIsMadeExecutable() {
         String dockerfile = read(repoRoot().resolve("deploy/Dockerfile"));
@@ -70,12 +93,23 @@ class ContainerBuildTest {
         String to = copy.group(2);            // /opt/vellum
 
         assertTrue(entrypoint.startsWith(to), "the entrypoint must live inside the copied tree, was " + entrypoint);
-        Path inDist = repoRoot()
-                .resolve(from.replace("/src/", ""))
-                .resolve(entrypoint.substring(to.length() + 1));
-        assertTrue(Files.exists(inDist),
-                "the entrypoint does not exist in the built distribution: " + inDist
-                        + " — run `mvn -pl repository-dist -am package` first, or the image ships without one");
+        String relative = entrypoint.substring(to.length() + 1);   // bin/vellum-server
+
+        Path staged = stagedDistSources(from);
+        Path source = staged.resolve(relative);
+        assertTrue(Files.exists(source),
+                "the entrypoint names " + relative + ", which " + repoRoot().relativize(staged) + " does not "
+                        + "contain — the image would build cleanly and have no entrypoint. This is the "
+                        + "assertion that holds on a clean checkout; the packaged tree is checked below only "
+                        + "when one exists.");
+
+        Path builtRoot = repoRoot().resolve(from.replace("/src/", ""));
+        if (Files.isDirectory(builtRoot)) {
+            assertTrue(Files.exists(builtRoot.resolve(relative)),
+                    "a packaged distribution exists at " + repoRoot().relativize(builtRoot) + " and does not "
+                            + "contain " + relative + ", although the sources do — so the staging step that "
+                            + "copies src/main/dist into it has stopped copying this file");
+        }
 
         assertTrue(dockerfile.contains("chmod 0755 " + entrypoint),
                 "the launcher is staged mode 0644 (copy-resources does not preserve the bit; only the assembly "
@@ -163,6 +197,41 @@ class ContainerBuildTest {
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------
+
+    /**
+     * The directory repository-dist stages into the tree the Dockerfile copies, read from its own pom.
+     *
+     * <p>Read rather than hardcoded, and the reason is the failure this whole test guards against: the container
+     * path rotted through the module split because every party to it named a path independently. A test that
+     * hardcodes {@code src/main/dist} has done the same thing — it would keep passing after the pom started
+     * staging from somewhere else, asserting about a directory the build no longer reads.
+     *
+     * @param copiedFrom the Dockerfile's source path, e.g. {@code /src/repository-dist/target/vellum-server}
+     */
+    private static Path stagedDistSources(String copiedFrom) {
+        String module = copiedFrom.replace("/src/", "").split("/")[0];   // repository-dist
+        Path pom = repoRoot().resolve(module).resolve("pom.xml");
+        assertTrue(Files.exists(pom), "the Dockerfile copies from " + module + ", which has no pom: " + pom);
+
+        String text = read(pom);
+        // The copy-resources execution that assembles the distribution tree: its outputDirectory is the tree the
+        // Dockerfile copies, and its resource directory is where those files come from.
+        Matcher output = Pattern.compile(
+                "<outputDirectory>\\$\\{project\\.build\\.directory\\}/([\\w.-]+)</outputDirectory>\\s*"
+                        + "<resources>\\s*<resource>\\s*"
+                        + "<directory>\\$\\{project\\.basedir\\}/([\\w./-]+)</directory>").matcher(text);
+        assertTrue(output.find(),
+                module + "/pom.xml no longer stages a distribution tree with copy-resources in the shape this "
+                        + "test reads. Point it at the new one — until then the entrypoint check below is "
+                        + "asserting about a directory nothing copies from.");
+
+        String tree = output.group(1);           // vellum-server
+        String sources = output.group(2);        // src/main/dist
+        assertTrue(copiedFrom.endsWith("/" + tree),
+                "the Dockerfile copies " + copiedFrom + " but " + module + " assembles target/" + tree
+                        + " — the image would ship a tree the build does not produce");
+        return repoRoot().resolve(module).resolve(sources);
+    }
 
     /**
      * The build-context exclusions, with the corpus asserted non-trivial where it is parsed.
