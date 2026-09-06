@@ -204,6 +204,33 @@ class RecorderManagedControllerTest {
     }
 
     /**
+     * An edit recorded while a commit is in flight survives the commit.
+     *
+     * <p>The other half of {@link #commitKeepsTheRecorderLive()}, and for a long time the missing half. That test
+     * asserts the edit is <em>recorded</em> during the commit, which it was — and then
+     * {@code doCommit} called {@code clearPending()}, which cleared the whole log rather than the batch it had
+     * just sent, and the edit was gone. Recorded and discarded is indistinguishable from never recorded once the
+     * commit returns, so keeping the recorder live achieved exactly nothing without this.
+     *
+     * <p>The probe endpoint edits the live model from inside {@code commit}, which is the shape the window
+     * actually takes: not a second thread, but a reentrant edit — a notification listener, a UI callback — during
+     * the round trip.
+     */
+    @Test
+    void anEditRecordedDuringACommitSurvivesIt() {
+        editLiveModel(); // one operation to commit
+        assertEquals(1, space.pendingOperations().size(), "the fixture did not record the edit to be committed");
+
+        managed.commit(LOG);
+
+        assertEquals(2, endpoint.duringCommit,
+                "the probe's edit was not recorded during the commit, so this test is not exercising the window");
+        assertEquals(1, space.pendingOperations().size(),
+                "the edit made during the commit did not survive it: the commit sent one operation and cleared "
+                        + "two, so an edit that was correctly recorded was discarded by the clear that followed");
+    }
+
+    /**
      * A nested bracket's inner resume must not un-suspend the outer one.
      *
      * <p>The case a boolean cannot express, and the javadoc used to claim it could: "safe to nest around a single

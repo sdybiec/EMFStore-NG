@@ -130,10 +130,15 @@ public final class SynchronizationController {
         // both together, only on success. Rewriting the durable log here (an in-place canonizePending) would
         // truncate-then-refill it, opening a window where a crash loses uncommitted offline work; keeping it
         // faithful is what preserves offline-reconcile durability.
-        List<AbstractOperation> operations = Canonization.canonize(projectSpace.pendingOperations());
+        // One snapshot, and its size remembered: everything below clears exactly what this commit carried, so an
+        // operation recorded while the commit is in flight survives it. The recorder is deliberately left live
+        // across a commit to capture such an edit; clearing the whole log afterwards discarded it again.
+        List<AbstractOperation> snapshot = projectSpace.pendingOperations();
+        int committed = snapshot.size();
+        List<AbstractOperation> operations = Canonization.canonize(snapshot);
         if (operations.isEmpty()) {
-            projectSpace.clearPending(); // the local edits net to nothing — drop them (nothing to lose)
-            projectSpace.clearCommitToken();
+            // The local edits net to nothing — drop them (nothing to lose), but only them.
+            projectSpace.clearCommitted(committed);
             return nothingToCommit();
         }
         ChangePackage cp = new ChangePackage(operations, log);
@@ -148,8 +153,7 @@ public final class SynchronizationController {
             // pending is still present the token stays too, so a retry (even at the advanced base) dedups to
             // the same version instead of double-applying; recovery normalizes an empty-pending lingering token.
             projectSpace.setBaseVersion(created.id());
-            projectSpace.clearPending();
-            projectSpace.clearCommitToken();
+            projectSpace.clearCommitted(committed);
             return committed(created.id());
         } catch (CommitRejectedException rejected) {
             // A rejection never recorded the token server-side, so keep pending and the token: after an
@@ -264,6 +268,15 @@ public final class SynchronizationController {
         if (result.isAborted()) {
             return conflict(head); // workspace left untouched
         }
+        // clearPending() here, not clearCommitted(): this is a rebase, replacing the pending log with its merged
+        // re-expression rather than confirming a batch. The window that makes the difference on the commit path —
+        // an operation recorded between the snapshot and the clear — is not reachable here, because every caller
+        // that has a live recorder runs this whole call with it suspended (RecorderManagedController brackets
+        // update and resolve), so such an operation is dropped before it can reach the pending list at all.
+        //
+        // That is a property of the bracketing, not of this code. Narrowing the bracket to the applying phase —
+        // which is a reasonable thing to want, and was tried — makes the recorder live across the merge and this
+        // clear starts losing edits. Whoever does that must scope these two the way doCommit is scoped.
         projectSpace.clearPending();
         for (AbstractOperation op : result.mergedPending()) {
             projectSpace.record(op);
@@ -294,6 +307,7 @@ public final class SynchronizationController {
         MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
+            // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.
             projectSpace.clearPending();
             for (AbstractOperation op : result.mergedPending()) {
                 projectSpace.record(op);

@@ -173,6 +173,48 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     /**
+     * Drops the first {@code committed} pending operations and the commit token, keeping anything recorded after
+     * them — what a confirmed commit should actually clear.
+     *
+     * <h2>Why a prefix and not the whole list</h2>
+     * A commit snapshots the pending log, sends it, and clears on success. {@link #clearPending()} clears
+     * <em>everything</em>, so an operation recorded between the snapshot and the clear is committed by nobody and
+     * discarded by this — silently, and with no way to notice: the edit was recorded exactly as intended and the
+     * log it went into was thrown away a few statements later.
+     *
+     * <p>That window is not theoretical. {@code RecorderManagedController} deliberately leaves the change recorder
+     * <b>live across a commit</b>, for the stated reason that "a commit reads the pending log and sends it upward,
+     * applying nothing locally, so the recorder must stay live to capture any concurrent edit". It captured them
+     * and this threw them away. The two halves of that intention were never joined.
+     *
+     * <p>Recording only ever appends, and canonization for the wire operates on a copy, so the first
+     * {@code committed} entries at this point are exactly the entries that existed at the snapshot. A prefix is
+     * therefore the precise answer rather than an approximation.
+     *
+     * <h2>The order inside, which is a crash-safety trade</h2>
+     * The token goes first. A surviving tail must never carry a token the server has already seen: a retry would
+     * be de-duplicated against the commit that just succeeded, the client would take that as confirmation, and the
+     * tail would be dropped — silent loss, which is what this method exists to stop. Clearing the token first
+     * means a crash mid-method leaves the whole log pending with no token, so a retry re-commits the prefix and
+     * duplicates it. <b>Visible duplication rather than silent loss</b> is the direction to fail in.
+     *
+     * <p>When nothing was recorded during the commit — overwhelmingly the common case — {@code committed} equals
+     * the whole list and this is exactly {@link #clearPending()} plus the token clear the caller did anyway.
+     */
+    public void clearCommitted(int committed) {
+        clearCommitToken();
+        int drop = Math.min(Math.max(committed, 0), pending.size());
+        pending.subList(0, drop).clear();
+        if (log != null) {
+            if (pending.isEmpty()) {
+                log.clear();
+            } else {
+                rewriteLog();
+            }
+        }
+    }
+
+    /**
      * Reverts the working copy to its committed base version (spec §5.3): unwinds every pending operation (applies
      * their reverses, newest-first) so {@link #project()} returns to the base state, then clears the pending list, the
      * durable log, and the commit token. A no-op when nothing is pending. Discards uncommitted work — there is no undo.
