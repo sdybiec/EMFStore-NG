@@ -9,13 +9,17 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -106,6 +110,168 @@ class FalsificationManifestTest {
                 "docs/design/falsification-manifest.tsv no longer describes this tree. Each row is a claim that "
                         + "someone watched this test fail for this reason; re-establish it with "
                         + "tools/replay-falsifications.py and update the row, rather than deleting it");
+    }
+
+    /**
+     * Every row's <b>subject</b> still names a test that exists.
+     *
+     * <h2>The half nothing checked</h2>
+     * Two guards already stood either side of this one and left a gap between them.
+     * {@link #everyRowStillResolvesAgainstTheTree()} verifies a row's <em>address</em> — its anchor still occurs
+     * once in the file it points at. {@link #everySubjectNamesATestClassThatExists()} verifies the <em>class</em>
+     * half of its subject, and was written after three falsifications printed no failure and proved nothing. What
+     * neither asks is whether the <em>method</em> still exists, or whether the class lives in the module the row
+     * says to run it in — and a selector that resolves to no test exits 0 under
+     * {@code -Dsurefire.failIfNoSpecifiedTests=false}, which is the same silence as a passing build.
+     *
+     * <p>These rot independently. Renaming a test method leaves every anchor resolving and the class still
+     * present, so both existing guards stay green while the row becomes unreplayable.
+     *
+     * <p>Found the way such things usually are — by accident. Re-anchoring {@code hessian-route-calls-real} after
+     * widening a documented table, its replay came back {@code NO-RUN}: "the selector matched no test". That
+     * turned out to be a false alarm from an unrelated collision and the method was fine, but the time spent
+     * proving so made the real gap obvious: had the subject genuinely been stale, the only thing that would ever
+     * have said so is a full replay — an hour of build time, run occasionally, to discover a typo.
+     *
+     * <p><b>Fail fast means failing on the cheap check.</b> A stale subject costs a string comparison to detect
+     * here and fifteen seconds of replay to detect by running it — and the replay only reports it when somebody
+     * runs the whole file. This runs on every build.
+     *
+     * <h2>Inheritance is the whole difficulty</h2>
+     * A conformance test's methods are declared on a shared contract rather than on the subclass a row names:
+     * nine rows point at {@code *ConformanceTest} classes whose method lives in a base class or an interface, and
+     * a check that looked only at the named file would call all nine stale on its first run. So resolution walks
+     * {@code extends} and {@code implements} through the tree's own sources — JUnit 5 runs {@code @Test} methods
+     * inherited from an interface, so both directions matter.
+     *
+     * <p>Source-level rather than reflective, deliberately: these subjects live in a dozen modules' test sources
+     * and no single classpath sees them all, which the tree-wide serialVersionUID scan learned the expensive way.
+     */
+    @Test
+    void everyRowsSubjectStillNamesATestThatExists() throws IOException {
+        List<String> stale = new ArrayList<>();
+        Map<String, List<Path>> sources = sourcesByClassName();
+
+        for (Row r : rows()) {
+            String subject = r.subject();
+            int hash = subject.indexOf('#');
+            String className = hash < 0 ? subject : subject.substring(0, hash);
+            String method = hash < 0 ? null : subject.substring(hash + 1);
+
+            // Deliberately "under this row's module", not "anywhere" — the class half is already checked
+            // tree-wide by everySubjectNamesATestClassThatExists. What it cannot see is a class that exists in
+            // some other module, which the replay runs as `mvn -pl <module>` and so never selects.
+            boolean inModule = sources.getOrDefault(className, List.of()).stream()
+                    .anyMatch(p -> REPO.relativize(p).startsWith(Path.of(r.module())));
+            if (!inModule) {
+                stale.add(r.id() + ": " + className + " exists but not under " + r.module()
+                        + ", so `mvn -pl " + r.module() + " -Dtest=" + subject + "` selects nothing");
+                continue;
+            }
+            if (method != null && !declaresOrInherits(className, method, sources, new LinkedHashSet<>())) {
+                stale.add(r.id() + ": " + className + " has no test method " + method
+                        + " — not declared, and not inherited from anything in this tree");
+            }
+        }
+
+        assertEquals(List.of(), stale,
+                "These rows name a test the replay cannot select, so each is unreplayable and proves nothing. "
+                        + "The anchor check passes for them: a row's address and its subject rot independently, "
+                        + "and renaming a test method breaks only the second. Re-point the subject at the test "
+                        + "that now carries the claim and replay the row. If the test is gone because the claim "
+                        + "is gone, delete the row — but that is a decision about evidence, and the manifest "
+                        + "header says how to take it");
+    }
+
+    /** Anti-vacuity for the subject check: the scan must actually find this tree's test sources. */
+    @Test
+    void theSubjectScanFindsTheSourcesItSearches() throws IOException {
+        Map<String, List<Path>> sources = sourcesByClassName();
+
+        assertTrue(sources.size() > 500,
+                "the source scan found only " + sources.size() + " classes, too few to be this tree — it is "
+                        + "looking in the wrong place, and a subject check that finds nothing passes vacuously");
+        assertTrue(sources.containsKey("FalsificationManifestTest"),
+                "the scan cannot see its own file, so it is not scanning test sources at all");
+        assertTrue(declaresOrInherits("FalsificationManifestTest", "everyRowsSubjectStillNamesATestThatExists",
+                        sources, new LinkedHashSet<>()),
+                "the resolver cannot find a method that is declared right here");
+        assertFalse(declaresOrInherits("FalsificationManifestTest", "aMethodNobodyDeclared",
+                        sources, new LinkedHashSet<>()),
+                "the resolver claims a method that does not exist, so it would never report a stale subject");
+    }
+
+    /** {@code SimpleName -> the .java files declaring it}, over every module's sources. */
+    private static Map<String, List<Path>> sourcesByClassName() throws IOException {
+        Map<String, List<Path>> byName = new LinkedHashMap<>();
+        try (Stream<Path> all = Files.walk(REPO)) {
+            all.filter(p -> p.toString().endsWith(".java"))
+                    .filter(p -> !p.toString().contains("/target/"))
+                    .filter(p -> p.toString().contains("/src/"))
+                    .forEach(p -> byName.computeIfAbsent(
+                            p.getFileName().toString().replace(".java", ""), k -> new ArrayList<>()).add(p));
+        }
+        return byName;
+    }
+
+    /**
+     * Whether {@code className} carries {@code method}, following {@code extends} and {@code implements} upward.
+     *
+     * <p>A textual match on the method name rather than a signature parse, because the question is "does the
+     * selector resolve" and surefire matches on the name alone — so the name is the right granularity.
+     */
+    private static boolean declaresOrInherits(String className, String method,
+                                              Map<String, List<Path>> sources, Set<String> seen) {
+        if (!seen.add(className)) {
+            return false; // a cycle in declared supertypes cannot introduce a method
+        }
+        Pattern declaration = Pattern.compile("\\b" + Pattern.quote(method) + "\\s*\\(");
+        for (Path p : sources.getOrDefault(className, List.of())) {
+            String body;
+            try {
+                body = Files.readString(p, StandardCharsets.UTF_8);
+            } catch (IOException unreadable) {
+                continue;
+            }
+            if (declaration.matcher(body).find()) {
+                return true;
+            }
+            for (String supertype : supertypesOf(body, className)) {
+                if (declaresOrInherits(supertype, method, sources, seen)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<String> supertypesOf(String body, String className) {
+        List<String> out = new ArrayList<>();
+        Matcher head = Pattern.compile("\\b(?:class|interface)\\s+" + Pattern.quote(className) + "\\b([^{]*)\\{",
+                Pattern.DOTALL).matcher(body);
+        if (!head.find()) {
+            return out;
+        }
+        String declared = head.group(1);
+        Matcher extended = Pattern.compile("\\bextends\\s+([\\w.]+)").matcher(declared);
+        if (extended.find()) {
+            out.add(simpleName(extended.group(1)));
+        }
+        Matcher implemented = Pattern.compile("\\bimplements\\s+([^{]+)").matcher(declared);
+        if (implemented.find()) {
+            for (String type : implemented.group(1).split(",")) {
+                String name = simpleName(type.trim().split("<")[0]);
+                if (!name.isBlank()) {
+                    out.add(name);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String simpleName(String type) {
+        int dot = type.lastIndexOf('.');
+        return dot < 0 ? type : type.substring(dot + 1);
     }
 
     /**
