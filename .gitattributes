@@ -11,8 +11,20 @@
 # visible until it is fixed, which makes the symptom actively misleading.
 #
 # `text=auto eol=lf` normalises to LF on commit and checks out LF everywhere, so the bytes a test
-# reads are the bytes that were committed. An existing clone needs one renormalisation after this
-# lands: `git add --renormalize . && git status` (nothing should be listed on a clean tree).
+# reads are the bytes that were committed. It beats core.autocrlf=true, so a FRESH clone is already
+# LF on Windows and needs nothing (verified, not assumed).
+#
+# An EXISTING clone is the problem case: Git does not re-convert files it already has, so everything
+# untouched since this landed keeps the endings it was first written with. Commit or stash first —
+# the second command discards uncommitted work — then:
+#
+#     git rm --cached -r .
+#     git reset --hard
+#
+# That empties the index and re-checks-out every file through this filter, which is what rewrites
+# the working tree. `git add --renormalize .` is NOT enough on its own, and is the natural thing to
+# reach for: it fixes the index while leaving every file on disk exactly as it was, so the byte-exact
+# tests go on failing while `git status` reports a clean tree.
 #
 # WorkingTreeLineEndingsTest (repository-core, the first module in the reactor) enforces this by
 # reading the working tree, and it is deliberately the first thing to fail: none of the four suites

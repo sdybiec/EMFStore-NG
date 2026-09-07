@@ -74,12 +74,21 @@ class WorkingTreeLineEndingsTest {
             }
         }
 
-        assertTrue(crlf.isEmpty(), () -> crlf.size() + " file(s) in the working tree have CRLF line endings. "
-                + "Nothing is wrong with their content and nothing has drifted — this is a checkout made before "
-                + ".gitattributes pinned the tree to LF, or one made with core.autocrlf=true. Renormalise once:\n\n"
-                + "    git add --renormalize .\n    git status\n\n"
-                + "(a clean tree lists nothing afterwards). Until then the byte-exact checks — ConfigTest, "
-                + "RenderedTwinsTest, CookbookTest — will report drift that did not happen. First "
+        assertTrue(crlf.isEmpty(), () -> crlf.size() + " file(s) in the working tree have CRLF line endings.\n\n"
+                + "Nothing is wrong with their content and nothing has drifted. This is a checkout that predates "
+                + ".gitattributes, or one made with core.autocrlf=true: Git does not re-convert files it already "
+                + "has, so everything untouched since keeps the endings it was first written with.\n\n"
+                + "COMMIT OR STASH ANYTHING YOU CARE ABOUT FIRST — the second command discards uncommitted work:\n\n"
+                + "    git rm --cached -r .\n"
+                + "    git reset --hard\n\n"
+                + "That empties the index and re-checks-out every file through the .gitattributes filter, which is "
+                + "what rewrites them to LF. `git add --renormalize .` is NOT enough on its own and is the natural "
+                + "thing to reach for: it fixes the index while leaving every file on disk exactly as it was, so "
+                + "this test goes on failing and `git status` reports a clean tree. Verified both ways rather than "
+                + "assumed.\n\n"
+                + "Until the tree is LF the byte-exact checks — ConfigTest, RenderedTwinsTest, CookbookTest — will "
+                + "report drift that did not happen, in three different modules, about files nobody edited. That is "
+                + "why this check runs first and stops the build here. First "
                 + Math.min(10, crlf.size()) + " of " + crlf.size() + ":\n  "
                 + String.join("\n  ", crlf.subList(0, Math.min(10, crlf.size()))));
     }
