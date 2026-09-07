@@ -13,6 +13,21 @@ import java.util.List;
  */
 public final class SyncOutcomeException extends RuntimeException {
 
+    /**
+     * Pinned to the value the JVM had been computing, so declaring an identity here changes nothing that already
+     * exists on a wire or in a file.
+     *
+     * <p>Serializable only by inheritance — every {@link RuntimeException} is — and nothing writes this class to
+     * storage, so unlike the operation taxonomy it carries the fragility without the exposure. It is pinned anyway
+     * for one reason: an undeclared identity is a hash over the class's own member signatures, which makes "adding
+     * a method to an exception" a thing whose safety depends on knowing every place instances of it might have
+     * been serialized. Pinning removes the question rather than answering it each time.
+     *
+     * <p>Recovered rather than chosen, on the same principle as the durable classes: an invented value would be a
+     * bet that nothing anywhere has ever serialized this, and the recovered one needs no such bet.
+     */
+    private static final long serialVersionUID = -4790254341021141841L;
+
     private final transient List<Violation> violations;
 
     public SyncOutcomeException(String message) {

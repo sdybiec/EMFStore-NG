@@ -46,6 +46,20 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 public final class SnapshotStreamServlet extends PolicyGuardedServlet {
 
+    /**
+     * Pinned to the value the JVM had been computing, so declaring an identity here changes nothing.
+     *
+     * <p>Serializable only by inheritance: {@code jakarta.servlet.http.HttpServlet} implements it, so every servlet
+     * does. Nothing serializes this one — a container persists sessions, not servlet instances — so it carries the
+     * fragility of an undeclared identity without the exposure. Pinned for the same reason the rest of the tree is:
+     * an identity computed from the class's own member signatures makes "add a method" a question about where
+     * instances might have been written, and pinning removes the question instead of re-answering it.
+     *
+     * <p>Found by the reflective sweep rather than the source one, which had walked the type graph from the JDK's
+     * serializable bases and did not know {@code HttpServlet} was one.
+     */
+    private static final long serialVersionUID = 2137334469550174496L;
+
     /** Credential → the snapshot surface it earns, or null when the resolved endpoint serves no snapshots. */
     private final transient Function<String, SnapshotSource> sources;
 
