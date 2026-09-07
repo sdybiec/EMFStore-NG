@@ -47,37 +47,38 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
     private static final String MODEL_NAME = "Extended Library";
 
     /**
-     * DISABLED — recorded operations do not survive their project space being re-materialized.
+     * DISABLED — a closed {@code ProjectSpace} accepts edits and drops them.
      *
-     * <h2>What is measured, after the editor stopped holding a stale space</h2>
+     * <h2>The measurement</h2>
+     * The previous note here named two candidates — that the durable append never happens on {@code record}, or that
+     * it happens and is not flushed before {@code close}. Both are wrong. {@code SpaceRecycleMeasurementTest} (in
+     * {@code repository-clientkit}) measures the recycle directly: {@code record} appends to {@code pending.log} as
+     * it goes, {@code close} neither truncates nor needs to flush it, and a re-materialized space replays what was
+     * recorded. The durable path is sound.
+     *
+     * <p>What it found instead: the recycle <em>forks</em>. {@code ProjectSpaceView.close()} drops the space it was
+     * handing out, but the dropped object stays alive and stays writable, and {@code ProjectSpace.close()} has set
+     * its pending log to null. A {@code record} on it therefore takes the in-memory branch only — it returns
+     * normally, the operation shows up in that object's {@code pendingOperations()}, and nothing is written. Nobody
+     * resolving through the node sees it and no recovery replays it. The edit is accepted and lost, silently.
+     *
+     * <p>That reads the earlier numbers correctly for the first time:
      * <pre>
-     *   capturedSpace=845519198  capturedPending=2
-     *   testSpace = liveSpace = 1981414375, pending 0
-     *   modelTitleNow=Edited via the generated editor
+     *   capturedSpace=845519198  capturedPending=2      &lt;- the orphan, holding the edits in memory
+     *   testSpace = liveSpace = 1981414375, pending 0    &lt;- what the node hands out, which never received them
      * </pre>
+     * The operations were correct and went to an object that had been discarded. Resolving through the node was
+     * necessary and is not sufficient, because {@code VellumLiveResource.currentSpace()} falls back to the space it
+     * captured at install time whenever the workspace cannot be resolved — which is exactly what a cleared
+     * repository session causes, and why this test needs {@code HistoryTreePrototypeTest} to have run first. The
+     * order dependence is a symptom of the fallback, not a race.
      *
-     * The edit applied, and both operations were recorded — into the space the node was handing out at the time.
-     * Between the edit and the assertion that node is closed and {@code open()} re-materializes a different space,
-     * which carries none of them. So the operations were correct, went to the right place, and were dropped when
-     * that place was rebuilt.
-     *
-     * <p>That is not the same defect this test was quarantined for last time, and the earlier note was wrong about
-     * the cause. It said the editor held an orphan; {@code VellumLiveResource} now resolves its space by project id
-     * through the current workspace on every recorded edit, everyone agrees on one instance, and this still fails.
-     * Resolving through the node was necessary and is not sufficient.
-     *
-     * <p>What remains is durability: a re-materialized space replays its durable pending log, and these operations
-     * were not in it — either the durable append does not happen on {@code record}, or it is not flushed before
-     * {@code ProjectSpace.close()}. Either way an in-flight edit is lost whenever a project space is recycled, which
-     * a repository-session change does. Naming the two candidates rather than picking one, because I have not
-     * measured which.
-     *
-     * <p>Order-dependent, and that is a symptom rather than the disease: it needs
-     * {@code HistoryTreePrototypeTest} to have set and cleared a repository session first, because that is what
-     * causes the recycle. And it could not report any of this until assertions inside {@code syncExec} could fail.
+     * <p>So the fix is in {@code ProjectSpace}: a space whose log has been closed must not silently accept a
+     * {@code record}. Until then an in-flight edit is lost whenever a project space is recycled. None of this was
+     * reportable until assertions inside {@code syncExec} could fail.
      */
-    @Ignore("recorded operations are lost when a project space is closed and re-materialized; the editor now "
-            + "resolves through the workspace, which was necessary and not sufficient — durability is the rest")
+    @Ignore("a closed ProjectSpace accepts edits into memory and writes nothing; the editor's fallback to its "
+            + "captured space hands edits to exactly such an orphan when the repository session is cleared")
     @Test
     public void openModelFromExplorerOpensTheGeneratedEditor() throws Exception {
         WorkspaceView workspace = WorkbenchSession.workspaceView();
