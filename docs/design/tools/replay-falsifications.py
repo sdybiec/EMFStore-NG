@@ -168,12 +168,13 @@ CLASS_PREFIX = "com.humanfactor.emf."
 #
 # Membership is checked, not trusted: `--self-test` fails if a module-level function is in none of these lists or
 # in more than one, so adding a function forces the classification rather than defaulting to "harmless".
-VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "head_commit", "read_state",
+VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "tool", "remove_tree", "head_commit", "read_state",
                   "install", "replay", "grouped", "run"]
 SKIP_RULE = ["changed_paths_since", "patched_modules", "subject_source", "names_referenced_by",
              "invalidating_change", "skippable", "read_coverage", "class_of", "existed_at", "coverage_for"]
 NOT_AN_INSTRUMENT = ["write_state", "engine_fingerprint", "module_functions", "classification_is_complete",
-                     "isolated", "collect_coverage", "coverage_cases", "anchors", "historical_case", "self_test", "main"]
+                     "isolated", "link_tree", "collect_coverage", "coverage_cases", "anchors", "historical_case",
+                     "self_test", "main"]
 
 
 def engine_fingerprint():
@@ -199,6 +200,22 @@ def rows():
     return out
 
 
+def tool(name):
+    """The absolute path to an external tool, resolved the way the platform spells it.
+
+    `subprocess.run(["mvn", ...])` works on Unix and does not on Windows, where Maven is `mvn.cmd`: the exec
+    family does not consult PATHEXT, so the bare name is simply not found. `shutil.which` does consult it, and
+    returns the full path, which also removes any ambiguity about which Maven a shell alias might have picked.
+
+    Failing loudly here rather than at the first call site is deliberate. A missing Maven surfaced through a
+    subprocess error is a stack trace about a file not found; this says which tool and that a replay needs it.
+    """
+    found = shutil.which(name)
+    if found is None:
+        raise SystemExit("cannot find '%s' on PATH — a replay drives both Maven and git, and needs both" % name)
+    return found
+
+
 def mvn(args):
     """Maven, into an isolated local repository when one is set — see `isolated`.
 
@@ -209,11 +226,44 @@ def mvn(args):
     """
     repo = os.environ.get("VELLUM_REPLAY_M2")
     prefix = ["-Dmaven.repo.local=" + repo] if repo else []
-    return subprocess.run(["mvn"] + prefix + args, cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run([tool("mvn")] + prefix + args, cwd=ROOT, capture_output=True, text=True)
 
 
 def git(*args):
-    return subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run([tool("git")] + list(args), cwd=ROOT, capture_output=True, text=True)
+
+
+def link_tree(source, destination):
+    """Mirror a directory tree using hard links, falling back to real copies where they cannot be made.
+
+    This was `cp -al`, which Windows has no equivalent of. The links are the whole point — a Maven repository is
+    gigabytes, and the seeding has to cost neither the time nor the disk of a real copy — so the fallback is
+    per-file rather than whole-tree: os.link works on NTFS, but not across volumes, and a scratch directory on a
+    different drive from ~/.m2 is an ordinary Windows arrangement rather than an exotic one. Falling back file by
+    file means such a setup is slower to seed and still correct, instead of failing outright.
+
+    Safety here is the same as it was: nothing WRITES through these links. Maven publishes an artifact by
+    replacing the file, which breaks the link rather than following it, and the project's own group is copied for
+    real by the caller precisely because that is the group a replay does replace.
+    """
+    def link_or_copy(src, dst):
+        try:
+            os.link(src, dst)
+        except (OSError, NotImplementedError, AttributeError):
+            shutil.copy2(src, dst)
+
+    shutil.copytree(source, destination, copy_function=link_or_copy, symlinks=True)
+
+
+def remove_tree(path):
+    """Delete a directory tree, or do nothing if it is not there.
+
+    This was `subprocess.run(["rm", "-rf", path])`, which is not a command Windows has. Silence made it worse
+    than a plain break: `rm` missing is a non-zero exit that nothing checked, so the deletion simply did not
+    happen and the replay carried on against build output it believed it had cleared — a row would then be
+    checked against stale classes, which is the one failure mode this tool exists to be trustworthy about.
+    """
+    shutil.rmtree(path, ignore_errors=True)
 
 
 # ---- incremental bookkeeping ---------------------------------------------------------------------------------
@@ -252,7 +302,10 @@ def read_state():
 
 
 def write_state(state):
-    with open(STATE, "w", encoding="utf-8") as out:
+    # newline="\n" for the same reason the subjects are restored that way: this file is COMMITTED, and
+    # .gitattributes pins the tree to LF. Text mode on Windows would write CRLF, so a replay would leave two
+    # ledgers modified in every line and the tree dirty against its own rule, having changed nothing.
+    with open(STATE, "w", encoding="utf-8", newline="\n") as out:
         out.write("# Replay state — the commit at which each manifest row was last observed to reproduce, and a\n"
                   "# fingerprint of the row's own text at that commit. Read by `replay-falsifications.py\n"
                   "# --incremental` to decide what it may skip; a cache, not a claim. Deleting it costs a full\n"
@@ -501,9 +554,9 @@ def replay(row):
     try:
         open(path, "w", encoding="utf-8", newline="\n").write(
             original.replace(row["anchor"], row["replacement"], 1))
-        for d in (os.path.join(ROOT, pmod, "target/classes"),
-                  os.path.join(ROOT, row["module"], "target/test-classes")):
-            subprocess.run(["rm", "-rf", d])
+        for d in (os.path.join(ROOT, pmod, "target", "classes"),
+                  os.path.join(ROOT, row["module"], "target", "test-classes")):
+            remove_tree(d)
         install(row["install"])
         run = mvn(["-pl", row["module"], "-Dtest=" + row["subject"],
                    "-Dsurefire.failIfNoSpecifiedTests=false", "test"])
@@ -512,7 +565,7 @@ def replay(row):
         # Drop the injected classes so the next build recompiles from the restored source. The matching install
         # is deferred to the group flush; until it happens the local repository still holds the injected jar,
         # which is why the flush is unconditional and runs even on an interrupt.
-        subprocess.run(["rm", "-rf", os.path.join(ROOT, pmod, "target/classes")])
+        remove_tree(os.path.join(ROOT, pmod, "target", "classes"))
 
     log = run.stdout + run.stderr
     # "Tests run: 0" means the selector matched nothing. That is neither a pass nor a failure of the test --
@@ -681,7 +734,7 @@ def collect_coverage(wanted):
         coverage[name] = (head, classes)
         print("  %-42s %d project classes" % (name, len(classes)))
 
-    with open(COVERAGE, "w", encoding="utf-8") as out:
+    with open(COVERAGE, "w", encoding="utf-8", newline="\n") as out:  # committed, LF — see write_state
         out.write("# What each manifest subject LOADS, so the incremental skip rule can dismiss a changed class\n"
                   "# the subject never touches. Collected by `replay-falsifications.py --collect-coverage`, which\n"
                   "# runs each subject under -Xlog:class+load. A cache, not a claim: deleting it costs replays\n"
@@ -729,13 +782,14 @@ def isolated(args):
     # bootstrap below is incremental and costs a fraction of that. `reset --hard` is enough to make it match the
     # commit under test — an injection only ever edits tracked files, and every row restores its own.
     if os.path.isdir(os.path.join(tree, ".git")) or os.path.isfile(os.path.join(tree, ".git")):
-        subprocess.run(["git", "checkout", "--detach", "--force", head], cwd=tree, capture_output=True, text=True)
-        subprocess.run(["git", "reset", "--hard", head], cwd=tree, capture_output=True, text=True)
+        subprocess.run([tool("git"), "checkout", "--detach", "--force", head],
+                       cwd=tree, capture_output=True, text=True)
+        subprocess.run([tool("git"), "reset", "--hard", head], cwd=tree, capture_output=True, text=True)
         # `reset --hard` does not remove UNTRACKED files, and the carried diff below adds files that are
         # untracked here — so a second run's `git apply` collided with the first run's leftovers and the whole
         # replay failed before it started. `target` is excluded by name, which gitignore semantics apply at every
         # level, because those directories are the reason this worktree is kept between runs at all.
-        subprocess.run(["git", "clean", "-fdq", "-e", "target"], cwd=tree, capture_output=True, text=True)
+        subprocess.run([tool("git"), "clean", "-fdq", "-e", "target"], cwd=tree, capture_output=True, text=True)
     else:
         shutil.rmtree(tree, ignore_errors=True)
         git("worktree", "prune")
@@ -745,7 +799,7 @@ def isolated(args):
 
     pending = git("diff", "HEAD").stdout
     if pending.strip():
-        applied = subprocess.run(["git", "apply", "-"], cwd=tree, input=pending, capture_output=True, text=True)
+        applied = subprocess.run([tool("git"), "apply", "-"], cwd=tree, input=pending, capture_output=True, text=True)
         if applied.returncode != 0:
             raise SystemExit("cannot carry uncommitted changes into the worktree:\n" + applied.stderr)
         print("carried %d line(s) of uncommitted tracked changes; untracked files are not"
@@ -760,11 +814,11 @@ def isolated(args):
         shared = os.path.join(os.path.expanduser("~"), ".m2", "repository")
         if os.path.isdir(shared):
             print("seeding a private Maven repository from %s (hard links)" % shared)
-            subprocess.run(["cp", "-al", shared, repo], check=True)
+            link_tree(shared, repo)
             group = os.path.join("com", "humanfactor")
             if os.path.isdir(os.path.join(shared, group)):
                 shutil.rmtree(os.path.join(repo, group), ignore_errors=True)
-                subprocess.run(["cp", "-a", os.path.join(shared, group), os.path.join(repo, group)], check=True)
+                shutil.copytree(os.path.join(shared, group), os.path.join(repo, group), symlinks=True)
         else:
             os.makedirs(repo, exist_ok=True)
 
@@ -773,7 +827,7 @@ def isolated(args):
     # the reactor is installed once here before any row runs. Without it those rows resolve last week's jars, or
     # nothing at all — which is not a wrong verdict but a missing one, reported as NO-RUN.
     print("bootstrapping the private repository from the tree under test")
-    boot = subprocess.run(["mvn", "-q", "-o", "-Dmaven.repo.local=" + repo, "-DskipTests", "install"],
+    boot = subprocess.run([tool("mvn"), "-q", "-o", "-Dmaven.repo.local=" + repo, "-DskipTests", "install"],
                           cwd=tree, capture_output=True, text=True)
     if boot.returncode != 0:
         raise SystemExit("the bootstrap install failed, so no verdict here would mean anything:\n"
