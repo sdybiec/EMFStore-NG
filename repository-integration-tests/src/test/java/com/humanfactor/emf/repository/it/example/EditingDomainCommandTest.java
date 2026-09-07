@@ -55,14 +55,16 @@ class EditingDomainCommandTest {
         assertEquals("The Annotated Fairy Tales", book.eGet(title));
         assertEquals(1, space.pendingOperations().size());
 
-        // Undo: the model reverts, and the reverse is itself recorded.
+        // Undo: the model reverts, and the recorded operation is REMOVED rather than compensated. This read
+        // 1 -> 2 -> 3 while an undo appended its inverse and the commit path canonized the pair away; the recorder
+        // now pops the entry the command recorded, so nothing has to be cancelled later.
         stack.undo();
         assertEquals(original, book.eGet(title));
-        assertEquals(2, space.pendingOperations().size());
+        assertEquals(0, space.pendingOperations().size());
 
-        // Redo: the edit returns, recorded again.
+        // Redo: the edit returns, recorded fresh against the state it lands on.
         stack.redo();
         assertEquals("The Annotated Fairy Tales", book.eGet(title));
-        assertEquals(3, space.pendingOperations().size());
+        assertEquals(1, space.pendingOperations().size());
     }
 }

@@ -8,7 +8,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
-import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -50,7 +50,7 @@ import org.eclipse.ui.views.properties.PropertySheetPage;
  * The reflective model editor (M2; drill-down {@code vellum-rcp-emf-onboarding.md} §5). Materializes the versioned
  * {@code Project} of a checked-out model back into an EMF {@link XMIResource} ({@link EmfModelMapper}) against its
  * metamodel, and edits it reflectively — an EMF.Edit {@link ReflectiveItemProviderAdapterFactory} drives the tree and
- * the Properties view with no generated code. A {@link NotificationChangeRecorder} installed on the resource turns
+ * the Properties view with no generated code. A {@link CommandStackChangeRecorder} installed on the resource turns
  * every EMF edit into a recorded operation on the {@link ProjectSpace}, so edits flow into the same pending change set
  * the M5 Commit dialog sends. Because those edits auto-persist as they are made (and are mirrored to the workspace's
  * durable pending log), the editor is never "dirty" ({@link #isDirty()} is always {@code false}) — there is no
@@ -81,7 +81,7 @@ public final class ReflectiveModelEditor extends EditorPart
     private boolean readOnly;
     private EPackage metamodel;                 // resolved once in init(); reused by reload()
     private ProjectSpace space;                 // the live checked-out space (null in read-only mode)
-    private NotificationChangeRecorder recorder; // installed on the current resource (null in read-only mode)
+    private CommandStackChangeRecorder recorder; // installed on the current resource (null in read-only mode)
 
     @Override
     public void init(IEditorSite site, IEditorInput input) throws PartInitException {
@@ -168,17 +168,29 @@ public final class ReflectiveModelEditor extends EditorPart
 
     /**
      * Wire an already-built resource into the editor: a fresh reflective adapter factory, editing domain, command
-     * stack, and a {@link NotificationChangeRecorder} installed so EMF edits become recorded operations on the space.
+     * stack, and a {@link CommandStackChangeRecorder} installed so EMF edits become recorded operations on the space,
+     * scoped to the command that made them.
+     *
+     * <h2>Why the recorder is command-scoped, which it was not</h2>
+     * This editor edits through {@link AdapterFactoryEditingDomain} commands — that is what makes the workbench's
+     * retargeted Undo/Redo work at all — and yet recorded through a plain {@link NotificationChangeRecorder}, which
+     * groups nothing. One user command therefore arrived in the pending log as a scatter of individual operations,
+     * so conflict detection and merging saw N unrelated edits where the user made one, and an undo had no recorded
+     * unit corresponding to the command it was undoing.
+     *
+     * <p>{@code CommandStackChangeRecorder} calls itself "the notification recorder's intended production wiring".
+     * The production editor was the one place not using it — the same shape of gap as the suspend it could not
+     * offer: a class documented as the right answer, wired nowhere that mattered.
+     *
+     * <p>The command stack is built before the recorder because the recorder listens to it; the editor still keeps
+     * no save state of its own, since edits are recorded on the {@link ProjectSpace} rather than held for a save.
      */
     private void wireLiveResource(XMIResource built) {
         resource = built;
         adapterFactory = newAdapterFactory();
-        // The command stack backs undo/redo, which the action-bar contributor (via IEditingDomainProvider) retargets
-        // to the workbench edit actions. Edits are recorded on the ProjectSpace independently, so the editor keeps no
-        // save state of its own — hence no command-stack listener and no dirty tracking.
         editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack(), resource.getResourceSet());
-        recorder = new NotificationChangeRecorder(resource);
-        recorder.install(space); // EMF edits → recorded operations on the space
+        recorder = new CommandStackChangeRecorder(resource, editingDomain.getCommandStack());
+        recorder.install(space); // EMF edits → recorded operations on the space, one composite per command
     }
 
     /**
@@ -217,7 +229,7 @@ public final class ReflectiveModelEditor extends EditorPart
      * sample does — its generated ItemProviders drive the tree, Properties view, labels/icons and New Child/Sibling
      * menus; a metamodel without generated code falls through to the {@link ReflectiveItemProviderAdapterFactory}.
      * This picks up generated providers with no compile-time dependency on any specific metamodel, and it does not
-     * change how edits are recorded — the {@link NotificationChangeRecorder} still turns every edit into a
+     * change how edits are recorded — the {@link CommandStackChangeRecorder} still turns every edit into a
      * {@code ProjectSpace} operation regardless of which item provider produced the change.
      *
      * <p>Registration order is deliberate but not a priority list. {@code ComposedAdapterFactory.getFactoryForTypes}

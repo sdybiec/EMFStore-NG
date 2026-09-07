@@ -558,15 +558,22 @@ public final class ExtendedLibraryTour {
         require(edited.equals(book.eGet(title)), "do: the title is set");
         require(space.pendingOperations().size() == 1, "do: one operation recorded");
 
-        // Undo — the model reverts and the reverse is itself recorded.
+        // Undo — the model reverts and the command's operation is REMOVED from the log, not compensated.
+        //
+        // This used to read "the reverse is itself recorded", with the pending count going 1 → 2 → 3: an undo fired
+        // the inverse notifications, the recorder observed them, and the log carried [op, inverse] until the commit
+        // path canonized the pair away. That worked and it leaned on reverse() equality holding for every operation
+        // shape — the assumption that fails for a rebased index-bearing operation, which is the ordered-list
+        // divergence the torture harness found. The recorder now pops the entry the command recorded instead, so
+        // the count goes 1 → 0 → 1 and nothing has to be cancelled later.
         stack.undo();
         require(java.util.Objects.equals(original, book.eGet(title)), "undo: the title reverted");
-        require(space.pendingOperations().size() == 2, "undo: its reverse recorded");
+        require(space.pendingOperations().isEmpty(), "undo: the recorded operation was removed, not compensated");
 
-        // Redo — the edit returns, recorded again.
+        // Redo — the edit returns, recorded fresh against the state it lands on.
         stack.redo();
         require(edited.equals(book.eGet(title)), "redo: the title restored");
-        require(space.pendingOperations().size() == 3, "redo: recorded again");
+        require(space.pendingOperations().size() == 1, "redo: recorded again");
 
         // Commit the (net) edit; a peer checkout sees the redone title at head.
         CommitResult r = controller.commit(log("Ada", "retitle b1 via command stack (do/undo/redo)"));
@@ -575,7 +582,8 @@ public final class ExtendedLibraryTour {
                 .element(ModelElementId.fromString("b1")).getAttribute("title");
         require(edited.equals(headTitle), "a peer sees the redone title at head");
 
-        say("7. Do / undo — SetCommand on b1.title, undo, redo (pending 1→2→3), committed; a peer reads \"" + edited + "\"");
+        say("7. Do / undo — SetCommand on b1.title, undo, redo (pending 1→0→1: undo pops, it does not compensate), "
+                + "committed; a peer reads \"" + edited + "\"");
     }
 
     /**

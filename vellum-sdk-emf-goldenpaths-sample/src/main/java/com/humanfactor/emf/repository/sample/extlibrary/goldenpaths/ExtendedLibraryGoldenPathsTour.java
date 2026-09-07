@@ -366,16 +366,20 @@ public final class ExtendedLibraryGoldenPathsTour {
 
         stack.execute(SetCommand.create(domain, book, EXTLibraryPackage.Literals.BOOK__TITLE, edited)); // do
         require(edited.equals(book.getTitle()) && space.pendingOperations().size() == 1, "do: title set, one op recorded");
+        // 1 → 0 → 1, not 1 → 2 → 3. An undo removes the operation the command recorded rather than appending its
+        // inverse, so the log never carries a compensating pair for the commit path to canonize away.
         stack.undo();                                                                                   // undo
-        require(original.equals(book.getTitle()) && space.pendingOperations().size() == 2, "undo: reverted, reverse recorded");
+        require(original.equals(book.getTitle()) && space.pendingOperations().isEmpty(),
+                "undo: reverted, and the recorded operation removed rather than compensated");
         stack.redo();                                                                                   // redo
-        require(edited.equals(book.getTitle()) && space.pendingOperations().size() == 3, "redo: restored, recorded again");
+        require(edited.equals(book.getTitle()) && space.pendingOperations().size() == 1, "redo: restored, recorded again");
 
         controller.commit(new LogMessage("ada", Instant.now(), "retitle b0 via command stack (do/undo/redo)"));
         XMIResource peer = mapper.toResource(conn.checkout(proj).project(), EXTLibraryPackage.eINSTANCE,
                 mapper.newResourceSet(EXTLibraryPackage.eINSTANCE), URI.createURI("undo-peer.xmi"));
         require(edited.equals(((Book) peer.getEObject("b0")).getTitle()), "a peer sees the redone title at head");
-        say("7. Do / undo — SetCommand on b0.title, undo, redo (pending 1→2→3), committed; a peer reads it at head");
+        say("7. Do / undo — SetCommand on b0.title, undo, redo (pending 1→0→1: undo pops rather than compensating), "
+                + "committed; a peer reads it at head");
     }
 
     // ---- Scene 8: attachments (content-addressed blobs) ---------------------------------------------------------

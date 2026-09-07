@@ -5,11 +5,14 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 
+import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.command.CommandStackListener;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EventObject;
 import java.util.List;
 
@@ -35,7 +38,19 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private final NotificationChangeRecorder inner;
     private final CommandStack commandStack;
     private final List<AbstractOperation> commandBuffer = new ArrayList<>();
+    /**
+     * What each undoable command put in the pending log, newest last — the ledger an undo pops from.
+     *
+     * <p>It mirrors the command stack rather than indexing the log, because undo here is restricted to the top of
+     * the stack: a command that is not on top cannot be undone, so a ledger that can only be pushed and popped is
+     * the exact shape of what is undoable. An entry's operation is null when its command recorded nothing.
+     */
+    private final Deque<Entry> undoable = new ArrayDeque<>();
+    private final Deque<Entry> redoable = new ArrayDeque<>();
     private ProjectSpace projectSpace;
+
+    /** One command and the single pending entry it produced (null when it recorded nothing). */
+    private record Entry(Command command, AbstractOperation recorded) { }
 
     public CommandStackChangeRecorder(XMIResource resource, CommandStack commandStack) {
         this.inner = new NotificationChangeRecorder(resource);
@@ -63,9 +78,36 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         inner.suspend();
     }
 
+    /**
+     * Ends one suspension — and when the outermost ends, <b>discards the undo history</b>.
+     *
+     * <p>A suspension on this recorder means a span was applied to the model from outside: an update, a resolve, a
+     * revert. Afterwards the command stack still offers to undo commands recorded before it, and those commands'
+     * operations are no longer the last thing in the pending log — an incoming span is. Undo is a pop here, and a
+     * pop is only meaningful at the top, so an update that lands under the stack is exactly the case where undo
+     * must stop being offered rather than quietly pop the wrong entry.
+     *
+     * <p>Clearing rather than reconciling is the decision: an editor that lets a user undo across an update is
+     * offering to unwind an edit whose base has moved, which is a merge dressed up as an undo.
+     */
     @Override
     public void resume() {
         inner.resume();
+        if (!inner.isSuspended()) {
+            discardUndoHistory();
+        }
+    }
+
+    /**
+     * Forgets every recorded command and empties the stack, so nothing can be undone across the boundary.
+     *
+     * <p>{@code CommandStack.flush()} is what makes it visible to the user: the workbench's Undo action greys out
+     * because the stack says there is nothing to undo, rather than staying enabled and failing later.
+     */
+    public void discardUndoHistory() {
+        undoable.clear();
+        redoable.clear();
+        commandStack.flush();
     }
 
     @Override
@@ -91,21 +133,105 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         inner.uninstall();
     }
 
-    /** A command completed (execute/undo/redo): group its operations into one composite. */
+    /**
+     * A command boundary: execute, undo, or redo — and the three are no longer the same thing.
+     *
+     * <h2>Undo is a pop, not a compensating transaction</h2>
+     * Every boundary used to flush the buffer into the log, so an undo appended the inverse operations of the
+     * command it was undoing and the log grew {@code [op, inverse]}. That is correct only because the commit path
+     * canonizes, and canonization's inverse-annihilation assumes each operation applied exactly as recorded — the
+     * assumption that fails for a rebased index-bearing operation.
+     *
+     * <p>An undo now removes what the command recorded instead. It compares nothing for cancellation; it asks
+     * whether the top of the log is the entry that command produced, and drops exactly that. The inverse
+     * operations the undo fired are discarded rather than recorded, because they are how the model got back, not
+     * something the user did.
+     *
+     * <h2>When the pop cannot be trusted, undo stops being offered</h2>
+     * The guard is {@link ProjectSpace#dropLastRecorded}, and its refusal is not an error to route around. If the
+     * top of the log is not this command's entry, something else recorded after it — a direct edit outside a
+     * command, most likely — and the stack has stopped describing the log. Then the old behaviour is the correct
+     * fallback for <em>this</em> undo (record the inverses, which is always sound), and the undo history is
+     * discarded so the next one cannot compound the divergence.
+     *
+     * <p>Redo re-records what the redone command fires. It does not replay the popped entry: the operations are
+     * observed fresh against the state they actually land on, which is the same reason the update path replays a
+     * raw span rather than a canonized one.
+     */
     @Override
     public void commandStackChanged(EventObject event) {
-        flush();
+        Command mostRecent = commandStack.getMostRecentCommand();
+        if (mostRecent == null) {
+            // The stack was flushed (by us, or by a client discarding history). Nothing is undoable any more, and
+            // anything buffered is an ordinary edit that still belongs in the log.
+            undoable.clear();
+            redoable.clear();
+            flush();
+            return;
+        }
+        if (mostRecent == commandStack.getRedoCommand()) {
+            undone(mostRecent);
+            return;
+        }
+        if (!redoable.isEmpty() && redoable.peek().command() == mostRecent) {
+            redoable.pop();
+            undoable.push(new Entry(mostRecent, flush()));
+            return;
+        }
+        // An execute: a new command, so anything that could have been redone is now unreachable.
+        redoable.clear();
+        undoable.push(new Entry(mostRecent, flush()));
     }
 
-    private void flush() {
-        if (commandBuffer.isEmpty()) {
+    /**
+     * Pops the command's recorded entry out of the log, or compensates — and the two failures differ.
+     *
+     * <h2>Why a refused pop is not one situation but two</h2>
+     * <b>The entry is gone from the log entirely.</b> Overwhelmingly that means it was <em>committed</em>: the
+     * commit cleared the pending list, and the edit now lives in a version on the server. Undoing it cannot be a
+     * pop, because there is nothing local left to remove — it has to be a new forward edit that reverses it, which
+     * is what recording the inverses produces. That is not a divergence and undo keeps working: the command is
+     * still on the stack, so redo re-executes it and records it fresh. This is the ordinary
+     * edit-commit-undo-commit cycle, and it must not disable anything.
+     *
+     * <p><b>The entry is still in the log, just not on top.</b> Something recorded after it — a direct edit that
+     * bypassed the command stack — so the stack has stopped describing the log. Compensating is still sound, but
+     * continuing to offer undo is not: the next pop would reach further into operations that were never this
+     * stack's. So the history goes.
+     *
+     * <p>Collapsing the two, which the first version of this did, breaks the common case to defend against the rare
+     * one: an undo after a commit discarded the redo history, and a redo the user was entitled to silently did
+     * nothing.
+     */
+    private void undone(Command command) {
+        Entry entry = undoable.isEmpty() ? null : undoable.pop();
+        if (entry != null && entry.command() == command
+                && (entry.recorded() == null || projectSpace.dropLastRecorded(entry.recorded()))) {
+            commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
+            redoable.push(entry);
             return;
+        }
+        boolean buried = entry != null && entry.recorded() != null
+                && projectSpace.pendingOperations().contains(entry.recorded());
+        flush(); // the inverses become a compensating edit — always sound, merely noisier than a pop
+        if (buried || entry == null || entry.command() != command) {
+            discardUndoHistory(); // the stack no longer describes the log; stop offering a pop that cannot land
+        } else {
+            redoable.push(entry); // committed away, not diverged: redo is still the user's to take
+        }
+    }
+
+    /** Groups the buffer into one pending entry and records it; returns what was recorded, or null. */
+    private AbstractOperation flush() {
+        if (commandBuffer.isEmpty()) {
+            return null;
         }
         AbstractOperation grouped = commandBuffer.size() == 1
                 ? commandBuffer.get(0)
                 : new CompositeOperation(List.copyOf(commandBuffer));
         commandBuffer.clear();
         projectSpace.record(grouped);
+        return grouped;
     }
 
     @Override

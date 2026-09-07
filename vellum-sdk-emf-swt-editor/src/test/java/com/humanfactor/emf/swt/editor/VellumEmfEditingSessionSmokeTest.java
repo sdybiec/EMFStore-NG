@@ -113,10 +113,18 @@ class VellumEmfEditingSessionSmokeTest {
                 "the tree's top-level elements must be the resource's root objects");
     }
 
+    /**
+     * Edit then undo leaves nothing pending — and now leaves nothing to canonize either.
+     *
+     * <p>The assertion is unchanged; what it proves is not. It used to hold because the inverse was recorded and
+     * {@code canonizePending} annihilated the adjacent pair, so the same green covered "the pair cancelled" and
+     * "the entry was removed". The recorder pops the command's entry now, so this passes without any cancellation
+     * having to be sound — see {@code CommandStackChangeRecorderTest}, which asserts the mechanism directly.
+     */
     @Test
-    void undoCanonizesTheEditAway() {
+    void undoLeavesNothingPending() {
         session.commandStack().execute(SetCommand.create(session.editingDomain(), book(), title, "EMF"));
-        session.undo(); // records the inverse; canonizePending annihilates the adjacent pair
+        session.undo();
 
         assertFalse(space.hasPendingOperations(), "edit-then-undo should leave nothing pending");
     }

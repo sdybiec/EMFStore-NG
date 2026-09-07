@@ -103,10 +103,22 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
 
     // --- do / undo (feature 8): stock EMF command stack, framework-neutral ------------------------------------------
 
+    /**
+     * Undo the last command — the recorder removes what it recorded, so nothing needs collapsing afterwards.
+     *
+     * <p>This used to read {@code commandStack.undo(); space.canonizePending();}, because an undo appended the
+     * inverse operations and the pair had to be annihilated to leave the log clean. Two costs came with that. The
+     * annihilation relied on {@code reverse()} equality holding for every operation shape, which is exactly the
+     * assumption that fails for a rebased index-bearing operation; and {@code canonizePending} rewrites the
+     * <em>durable</em> log in place, truncate-then-refill, which {@code doCommit} deliberately refuses to do for
+     * crash safety — an eager rewrite here opened the window that one avoids.
+     *
+     * <p>{@code CommandStackChangeRecorder} now pops the command's entry instead, so the log is already clean and
+     * the durable log is only appended to and cleared, never rewritten mid-edit.
+     */
     public void undo() {
         if (commandStack.canUndo()) {
-            commandStack.undo();      // the undo is itself a recorded inverse; canonizePending collapses adjacent pairs
-            space.canonizePending();
+            commandStack.undo();
         }
     }
 

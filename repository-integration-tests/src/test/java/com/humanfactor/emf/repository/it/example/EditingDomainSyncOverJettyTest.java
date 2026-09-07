@@ -112,10 +112,12 @@ class EditingDomainSyncOverJettyTest {
         // Offline editing through commands: retitle, recategorize, then undo the recategorize.
         a.stack.execute(SetCommand.create(a.domain, aBook, title, ANNOTATED));
         a.stack.execute(SetCommand.create(a.domain, aBook, category, literal(a.pkg, "ScienceFiction")));
-        a.stack.undo(); // category reverts to Biography; the reverse is itself recorded
+        a.stack.undo(); // category reverts to Biography; the recorded category-set is removed, not compensated
         assertEquals(ANNOTATED, aBook.eGet(title));
         assertEquals("Biography", name(aBook.eGet(category)));
-        assertEquals(3, a.space.pendingOperations().size()); // title-set, category-set, category-reverse
+        // One, not three. The undo pops the entry its command recorded, so the log holds the title-set alone
+        // rather than [title-set, category-set, category-reverse] waiting for canonization to cancel the pair.
+        assertEquals(1, a.space.pendingOperations().size());
 
         // Commit the whole offline batch over the wire; B converges to the net state (title + Biography).
         assertEquals(CommitResult.Status.COMMITTED, a.controller.commit(log).status());

@@ -164,6 +164,46 @@ public final class ProjectSpace implements EditSessionSpace {
         }
     }
 
+    /**
+     * Removes the last recorded operation if it is {@code expected}, and reports whether it did (spec §5.2).
+     *
+     * <h2>Undo as a pop rather than as a compensating transaction</h2>
+     * An undo through an EMF command stack fires the inverse notifications, which a live recorder observes and
+     * appends — so the pending log grows {@code [op, inverse]} and the commit path relies on canonization to
+     * annihilate the pair. That works, and it rests on {@code reverse()} equality holding for every operation
+     * shape; the ordered-list divergence the torture harness found is what it looks like when that assumption is
+     * wrong for an index-bearing operation.
+     *
+     * <p>Removing what was recorded asks a smaller question. It never compares two operations for cancellation —
+     * it asks whether the top of the log <em>is</em> the entry a command produced, and removes exactly that.
+     *
+     * <p><b>The guard is the whole point.</b> If the top is something else, the caller did not have a stack, and
+     * an unguarded pop would silently delete a different edit — which is what removing the equality check does:
+     * it drops the foreign entry and leaves the command's own operation behind, corrupting the log in both
+     * directions at once. Refusing hands the decision back to the caller, whose correct response is to record the
+     * inverse as before and stop offering an undo it cannot honour.
+     *
+     * <p><b>Durable, in the same order a commit uses.</b> The log is rewritten to match, because a pending list
+     * that disagrees with its log is a crash away from resurrecting the undone edit.
+     *
+     * @return true when the last pending operation was {@code expected} and has been removed; false when the
+     *     pending list is empty or ends in something else, in which case nothing is changed
+     */
+    public boolean dropLastRecorded(AbstractOperation expected) {
+        if (pending.isEmpty() || !pending.get(pending.size() - 1).equals(expected)) {
+            return false;
+        }
+        pending.remove(pending.size() - 1);
+        if (log != null) {
+            if (pending.isEmpty()) {
+                log.clear();
+            } else {
+                rewriteLog();
+            }
+        }
+        return true;
+    }
+
     /** Clears the pending list — called after a confirmed commit (spec §7.1). */
     public void clearPending() {
         pending.clear();
