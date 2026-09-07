@@ -9,13 +9,13 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
@@ -188,7 +188,13 @@ public final class ReflectiveModelEditor extends EditorPart
     private void wireLiveResource(XMIResource built) {
         resource = built;
         adapterFactory = newAdapterFactory();
-        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack(), resource.getResourceSet());
+        // NestingAwareCommandStack rather than BasicCommandStack: a plain stack notifies listeners at the end of
+        // EVERY execute, nested ones included, so a command that runs another command through the stack announces a
+        // boundary in the middle of the user's action. The recorder then files the outer command's first edits under
+        // the inner command and orphans the rest. A listener cannot tell that case from two ordinary commands — only
+        // the stack knows an outer execute is still running — so the fix has to be here, where the domain is built.
+        editingDomain = new AdapterFactoryEditingDomain(
+                adapterFactory, new NestingAwareCommandStack(), resource.getResourceSet());
         recorder = new CommandStackChangeRecorder(resource, editingDomain.getCommandStack());
         recorder.install(space); // EMF edits → recorded operations on the space, one composite per command
     }

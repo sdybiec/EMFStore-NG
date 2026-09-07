@@ -280,6 +280,91 @@ class CommandStackChangeRecorderTest {
         assertInstanceOf(AttributeOperation.class, ops.get(0)); // recorded as-is, no composite
     }
 
+    /**
+     * A command that throws part-way through leaves its partial edit in the log, on its own.
+     *
+     * <h2>Why recording it is right, and not a leak</h2>
+     * EMF does not roll back. {@code BasicCommandStack.execute} catches the {@code RuntimeException}, passes it to
+     * {@code handleError} — which logs rather than rethrows — sets {@code mostRecentCommand} to null and disposes the
+     * command. The edits the command managed to make before throwing are still in the model. A recorder that
+     * discarded them would leave the log describing a model that no longer exists, and the next commit would send a
+     * span that does not produce the state the user is looking at.
+     *
+     * <p>So the operation is kept. What matters is <b>where</b> it lands: the null {@code mostRecentCommand} is the
+     * signal this recorder treats as "the stack was flushed", and its branch flushes the buffer immediately. Without
+     * that, the half-finished command's operations would still be sitting in the buffer when the next command
+     * completed, and would be grouped into <em>its</em> composite — a command's entry containing another command's
+     * edits, with nothing anywhere to say so.
+     *
+     * <p>Unlike the nesting case below, no stack subclass is needed: EMF's own failure handling happens to give the
+     * one signal that makes this correct. This test exists because that is luck rather than design, and luck needs
+     * pinning.
+     */
+    @Test
+    void aFailedCommandsPartialEditIsRecordedOnItsOwnAndNotFiledUnderTheNextCommand() {
+        stack.execute(command(() -> {
+            book().eSet(title, "half");
+            throw new IllegalStateException("the command gave up here");
+        }));
+
+        List<AbstractOperation> afterFailure = ps.pendingOperations();
+        assertEquals(1, afterFailure.size(),
+                "the edit the failed command did make is still in the model, so it has to be in the log too");
+        assertEquals("half", ((AttributeOperation) afterFailure.get(0)).newValue());
+
+        stack.execute(command(() -> book().eSet(subtitle, "next")));
+
+        List<AbstractOperation> ops = ps.pendingOperations();
+        assertEquals(2, ops.size(),
+                "the failed command's edit and the next command's edit are two entries: " + ops);
+        assertInstanceOf(AttributeOperation.class, ops.get(1),
+                "the next command produced one edit, so it is one operation — if this is a composite, the failed "
+                        + "command's leftovers were swept into it");
+        assertEquals("next", ((AttributeOperation) ops.get(1)).newValue());
+    }
+
+    /**
+     * One user command is one entry, even when it runs another command through the stack.
+     *
+     * <h2>The defect this pins, which is a wrong grouping rather than a missing one</h2>
+     * Against a plain {@code BasicCommandStack} this does not hold, and the failure is not that the two commands
+     * stay separate — it is that the boundary falls in the middle of the user's action. Measured:
+     *
+     * <pre>
+     *   Composite[title := outer-before, subtitle := inner]
+     *   AttributeOperation title := outer-after
+     * </pre>
+     *
+     * The outer command's first edit is filed under the inner command, and its last edit is orphaned. An undo of
+     * what the user did as one action pops only the tail.
+     *
+     * <p>The recorder cannot fix this by listening harder. {@code BasicCommandStack.execute} notifies at the end of
+     * every call including nested ones, and at that moment the stack is indistinguishable from one that has just
+     * run two ordinary commands in a row. {@link NestingAwareCommandStack} supplies the missing fact — that an outer
+     * execute is still in progress — which is the same answer EMFStore's {@code EMFStoreBasicCommandStack} reaches
+     * with its {@code currentCommand} field.
+     */
+    @Test
+    void oneUserCommandThatRunsANestedCommandBecomesOneEntry() {
+        CommandStack nesting = new NestingAwareCommandStack();
+        ProjectSpace space = new ProjectSpace("nested", new InMemoryProject());
+        new CommandStackChangeRecorder(resource, nesting).install(space);
+
+        nesting.execute(command(() -> {
+            book().eSet(title, "outer-before");
+            nesting.execute(command(() -> book().eSet(subtitle, "inner")));
+            book().eSet(title, "outer-after");
+        }));
+
+        List<AbstractOperation> ops = space.pendingOperations();
+        assertEquals(1, ops.size(),
+                "one command the user ran must be one entry; " + ops.size() + " means the nested execute announced "
+                        + "a boundary of its own, and the grouping straddles the user's action: " + ops);
+        CompositeOperation grouped = assertInstanceOf(CompositeOperation.class, ops.get(0));
+        assertEquals(3, grouped.subOperations().size(),
+                "all three edits belong to the one command that made them, nested or not: " + grouped);
+    }
+
     @Test
     void separateCommandsAreRecordedAsSeparateOperations() {
         stack.execute(command(() -> book().eSet(title, "v1")));
