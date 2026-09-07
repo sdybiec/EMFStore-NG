@@ -47,22 +47,41 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
     private static final String MODEL_NAME = "Extended Library";
 
     /**
-     * DISABLED — fails in the full suite, passes alone. A real defect, newly visible, not yet diagnosed.
+     * DISABLED — an editor can end up writing into a {@code ProjectSpace} nothing else reads. Diagnosed, not fixed.
      *
-     * <p>"the edit added no operation to the pending change package": the {@code SetCommand} executed through the
-     * opened editor's stack records nothing when the whole bundle runs, and records correctly when this class runs
-     * by itself. So it is order-dependent state in the one product JVM these tests share, which their harness
-     * already warns about.
+     * <h2>What actually happens</h2>
+     * The edit is recorded. It is recorded into the wrong object. Measured, with identity printed on both sides:
      *
-     * <p>It has been failing all along. The assertion sits inside a {@code syncExec}, and until {@code onUiThread}
-     * arrived that meant the {@code AssertionError} went to the workbench log and JUnit was never told. Disabled
-     * rather than deleted, and rather than left red, because the test is right and the behaviour it describes —
-     * an edit through an opened editor reaches the change package — is one of the load-bearing claims of the whole
-     * workbench. Checked against the change that exposed it: it fails identically with the generated-editor
-     * command binding reverted, so that is not the cause.
+     * <pre>
+     *   node=22800011  nodeOpen=false  nodeSpace=1812378044  resourceSpace=495828752
+     *   testSpacePending=0             resourceSpacePending=2
+     * </pre>
+     *
+     * The two operations the {@code SetCommand} produced are sitting in the {@code ProjectSpace} the editor's
+     * {@code VellumLiveResource} captured when it materialized. The workspace hands out a different one, so the
+     * assertion — and a Commit — see nothing. {@code ProjectSpaceView.open()} caches lazily and
+     * {@code ProjectSpaceView.close()} drops the cache so a later open re-materializes; an editor that captured the
+     * earlier instance is left holding an orphan, and nothing tells it.
+     *
+     * <h2>What triggers it, and why the order matters</h2>
+     * Bisected to exactly one predecessor: {@code HistoryTreePrototypeTest}. It sets a repository session, shares a
+     * project, and clears the session in teardown. Run it before this test and this fails; run this class alone,
+     * or after either of the other two predecessors, and it passes. A session change rebuilds the workspace and its
+     * nodes — which is the hazard {@code WorkbenchBotTest}'s own class comment describes for the live views, in the
+     * same shared product JVM.
+     *
+     * <h2>Why this is a product defect and not a test artifact</h2>
+     * Connect or disconnect from a server with a model editor open and that editor's later edits go into a
+     * discarded {@code ProjectSpace}: absent from the pending change package, absent from a Commit, and reported
+     * nowhere. The test is right; the editor should resolve its space through the node rather than hold one, or be
+     * rebound when the workspace is rebuilt. Both are design changes, which is why this is a diagnosis and a
+     * disabled test rather than a patch.
+     *
+     * <p>It has been failing since it was written. The assertion is inside a {@code syncExec}, so until
+     * {@code onUiThread} arrived the {@code AssertionError} went to the workbench log and JUnit was never told.
      */
-    @Ignore("pre-existing, order-dependent: records nothing in the full suite, correct in isolation; "
-            + "concealed until assertions inside syncExec could fail")
+    @Ignore("diagnosed: the editor records into a ProjectSpace the workspace has replaced after a session "
+            + "change rebuilt its nodes; needs the editor rebound, which is a design change")
     @Test
     public void openModelFromExplorerOpensTheGeneratedEditor() throws Exception {
         WorkspaceView workspace = WorkbenchSession.workspaceView();
