@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.transport.WireCodec;
 
 import org.eclipse.emf.common.command.AbstractCommand;
 import org.eclipse.emf.common.command.BasicCommandStack;
+import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
@@ -31,6 +32,7 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -457,6 +459,139 @@ class CommandStackChangeRecorderTest {
         CompositeOperation grouped = assertInstanceOf(CompositeOperation.class, ops.get(0));
         assertEquals(3, grouped.subOperations().size(),
                 "all three edits belong to the one command that made them, nested or not: " + grouped);
+    }
+
+    /**
+     * An edit made outside any command is its own entry, not part of the next command's group.
+     *
+     * <p>The hole the start signal closes, and the one that only got worse when composites learned their command's
+     * name. Listening tells you a command ended; it never tells you one began, so everything in the buffer at the
+     * end is attributed to whatever just finished. Measured before the fix, a stray {@code eSet} followed by a
+     * command produced {@code Composite(Set Subtitle)[title := typed-outside, subtitle := from the command]} — a
+     * group naming a command that never touched half of it.
+     */
+    @Test
+    void anEditMadeOutsideAnyCommandIsNotAbsorbedByTheNextCommand() {
+        CommandStack signalling = new NestingAwareCommandStack();
+        ProjectSpace space = new ProjectSpace("stray", new InMemoryProject());
+        new CommandStackChangeRecorder(resource, signalling).install(space);
+
+        book().eSet(title, "typed-outside-any-command"); // no command at all
+        signalling.execute(labelled("Set Subtitle", () -> book().eSet(subtitle, "from the command")));
+
+        List<AbstractOperation> ops = space.pendingOperations();
+        assertEquals(2, ops.size(), "the stray edit and the command are two things that happened: " + ops);
+        assertEquals("typed-outside-any-command", attr(ops.get(0)).newValue());
+        CompositeOperation fromCommand = assertInstanceOf(CompositeOperation.class, ops.get(1));
+        assertEquals("Set Subtitle", fromCommand.label());
+        assertEquals(1, fromCommand.subOperations().size(),
+                "the command's group holds what the command did and nothing else: " + fromCommand);
+    }
+
+    /** Execute, undo and redo each announce a start and a completion, and say which they were. */
+    @Test
+    void theStackAnnouncesEachActionAndWhichKindItWas() {
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        List<String> seen = new ArrayList<>();
+        signalling.addCommandObserver(new CommandObserver() {
+            @Override
+            public void commandStarted(Command command, CommandObserver.Kind kind) {
+                seen.add("started:" + kind);
+            }
+
+            @Override
+            public void commandCompleted(Command command, CommandObserver.Kind kind) {
+                seen.add("completed:" + kind);
+            }
+        });
+
+        signalling.execute(reversible(() -> book().eSet(title, "EMF"), () -> book().eSet(title, null)));
+        signalling.undo();
+        signalling.redo();
+
+        assertEquals(List.of("started:EXECUTE", "completed:EXECUTE",
+                "started:UNDO", "completed:UNDO",
+                "started:REDO", "completed:REDO"), seen,
+                "EMFStore fires the same two signals for all three, so an observer there cannot tell an undo from "
+                        + "an execute; the stack knows, so it says");
+    }
+
+    /** A nested execute belongs to the action that contains it and announces nothing of its own. */
+    @Test
+    void aNestedExecuteAnnouncesNoBoundaryOfItsOwn() {
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        List<String> seen = new ArrayList<>();
+        signalling.addCommandObserver(new CommandObserver() {
+            @Override
+            public void commandStarted(Command command, CommandObserver.Kind kind) {
+                seen.add("started " + command.getLabel());
+            }
+        });
+
+        signalling.execute(labelled("Outer", () ->
+                signalling.execute(labelled("Inner", () -> book().eSet(title, "EMF")))));
+
+        assertEquals(List.of("started Outer"), seen,
+                "one user action is one bracket; the nested command is how the outer one did its work: " + seen);
+    }
+
+    /**
+     * A command that throws closes its bracket with a failure, carrying the exception EMF swallowed.
+     *
+     * <p>Without this an observer cannot tell a failed command from one that did nothing, because
+     * {@code BasicCommandStack} routes the exception to {@code handleError}, which logs and returns — so
+     * {@code execute} comes back normally. The edits made before the throw are still in the model either way.
+     */
+    @Test
+    void aCommandThatThrowsClosesItsBracketAsAFailure() {
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        List<String> seen = new ArrayList<>();
+        List<Exception> failures = new ArrayList<>();
+        signalling.addCommandObserver(new CommandObserver() {
+            @Override
+            public void commandCompleted(Command command, CommandObserver.Kind kind) {
+                seen.add("completed");
+            }
+
+            @Override
+            public void commandFailed(Command command, CommandObserver.Kind kind, Exception failure) {
+                seen.add("failed");
+                failures.add(failure);
+            }
+        });
+
+        signalling.execute(labelled("Doomed", () -> {
+            book().eSet(title, "half");
+            throw new IllegalStateException("the command gave up here");
+        }));
+
+        assertEquals(List.of("failed"), seen, "a bracket closes exactly once, and not as a success");
+        assertEquals("the command gave up here", failures.get(0).getMessage());
+        assertEquals("half", book().eGet(title), "EMF does not roll back, so the partial edit is still there");
+    }
+
+    /** An observer that throws is skipped, so one tool cannot break another's — or the user's edit. */
+    @Test
+    void aMisbehavingObserverDoesNotBreakTheCommand() {
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        List<String> seen = new ArrayList<>();
+        signalling.addCommandObserver(new CommandObserver() {
+            @Override
+            public void commandStarted(Command command, CommandObserver.Kind kind) {
+                throw new IllegalStateException("this tool is broken");
+            }
+        });
+        signalling.addCommandObserver(new CommandObserver() {
+            @Override
+            public void commandStarted(Command command, CommandObserver.Kind kind) {
+                seen.add("the second observer still ran");
+            }
+        });
+
+        signalling.execute(command(() -> book().eSet(title, "EMF")));
+
+        assertEquals(List.of("the second observer still ran"), seen);
+        assertEquals("EMF", book().eGet(title), "the edit itself must survive a broken observer");
     }
 
     @Test

@@ -1,5 +1,11 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
+import com.humanfactor.emf.repository.clientkit.emf.CommandObserver.Kind;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.Command;
 
@@ -45,13 +51,110 @@ public class NestingAwareCommandStack extends BasicCommandStack {
     /** How many {@code execute} calls are on the JVM stack right now; 1 is the outermost. */
     private int depth;
 
+    /** Observers of the boundaries this stack announces. Copy-on-write: read on every command, written rarely. */
+    private final List<CommandObserver> observers = new CopyOnWriteArrayList<>();
+
+    /**
+     * The exception EMF swallowed during the action currently running, or null.
+     *
+     * <p>{@code BasicCommandStack} catches the exception and hands it to {@code handleError(Exception)}, which
+     * logs and returns — so {@code execute} completes normally and the caller cannot tell. Capturing it there is
+     * the only way to close a bracket with {@code commandFailed} instead of {@code commandCompleted}.
+     */
+    private Exception failure;
+
+    /** Registers an observer of command boundaries. */
+    public void addCommandObserver(CommandObserver observer) {
+        observers.add(Objects.requireNonNull(observer, "observer"));
+    }
+
+    /** Removes a previously registered observer; unknown observers are ignored. */
+    public void removeCommandObserver(CommandObserver observer) {
+        observers.remove(observer);
+    }
+
     @Override
     public void execute(Command command) {
+        boolean outermost = depth == 0;
+        if (outermost) {
+            failure = null;
+            started(command, Kind.EXECUTE);
+        }
         depth++;
         try {
             super.execute(command);
         } finally {
             depth--;
+        }
+        if (outermost) {
+            finished(command, Kind.EXECUTE);
+        }
+    }
+
+    @Override
+    public void undo() {
+        if (!canUndo()) {
+            return;
+        }
+        // Captured before the call: undo moves the stack pointer, so afterwards this command is the REDO command.
+        Command command = getUndoCommand();
+        failure = null;
+        started(command, Kind.UNDO);
+        super.undo();
+        finished(command, Kind.UNDO);
+    }
+
+    @Override
+    public void redo() {
+        if (!canRedo()) {
+            return;
+        }
+        Command command = getRedoCommand();
+        failure = null;
+        started(command, Kind.REDO);
+        super.redo();
+        finished(command, Kind.REDO);
+    }
+
+    /**
+     * Records the exception EMF is about to swallow, when it belongs to the action being bracketed.
+     *
+     * <p>The depth test keeps a nested command's failure from being reported as the outer one's: a nested
+     * {@code execute} runs at depth 2, and the outer command may well carry on and finish successfully. Undo and
+     * redo run at depth 0. Logging still happens, because {@code super} still runs.
+     */
+    @Override
+    protected void handleError(Exception exception) {
+        if (depth <= 1) {
+            failure = exception;
+        }
+        super.handleError(exception);
+    }
+
+    private void started(Command command, Kind kind) {
+        for (CommandObserver observer : observers) {
+            try {
+                observer.commandStarted(command, kind);
+            } catch (RuntimeException misbehaving) {
+                // Best effort by contract: one tool's observer must not break another's, or the user's edit.
+            }
+        }
+    }
+
+    /** Closes the bracket with exactly one of completed or failed. */
+    private void finished(Command command, Kind kind) {
+        Exception failed = failure;
+        failure = null;
+        for (CommandObserver observer : observers) {
+            try {
+                if (failed == null) {
+                    observer.commandCompleted(command, kind);
+                } else {
+                    observer.commandFailed(command, kind, failed);
+                }
+            } catch (RuntimeException misbehaving) {
+                // as above
+            }
         }
     }
 

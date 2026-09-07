@@ -5,6 +5,8 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 
+import com.humanfactor.emf.repository.clientkit.emf.CommandObserver.Kind;
+
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.command.CommandStackListener;
@@ -63,7 +65,36 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         inner.install(projectSpace);
         inner.setSink(commandBuffer::add); // buffer per command instead of appending directly
         commandStack.addCommandStackListener(this);
+        if (commandStack instanceof NestingAwareCommandStack observable) {
+            observable.addCommandObserver(boundary);
+        }
     }
+
+    /**
+     * Closes the buffer before a command opens it, so edits that no command made are not filed under one.
+     *
+     * <h2>What the start signal buys, which is the one thing listening cannot</h2>
+     * A {@code CommandStackListener} fires only after the fact, so everything sitting in the buffer when a command
+     * ends is attributed to it — including edits made before it began. An {@code eSet} typed straight at the model,
+     * followed by any command, was recorded as part of that command:
+     *
+     * <pre>
+     *   Composite(Set Subtitle)[title := typed-outside-any-command, subtitle := from the command]
+     * </pre>
+     *
+     * <p>That was a silent mis-grouping until composites carried a label; now it is a composite that states a
+     * command did something the command never touched. Flushing here makes the stray edit its own unlabelled entry,
+     * which is what it is.
+     *
+     * <p>Registered only when the stack can announce a start. On a plain {@code CommandStack} the recorder behaves
+     * as it always did — the flaw above included — because there is no signal to register for.
+     */
+    private final CommandObserver boundary = new CommandObserver() {
+        @Override
+        public void commandStarted(Command command, Kind kind) {
+            flush(null); // whatever is buffered predates this command and belongs to no command
+        }
+    };
 
     /**
      * Delegates to the wrapped notification recorder, which is what makes this recorder bracketable at all.
@@ -128,6 +159,9 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     @Override
     public void uninstall() {
         commandStack.removeCommandStackListener(this);
+        if (commandStack instanceof NestingAwareCommandStack observable) {
+            observable.removeCommandObserver(boundary);
+        }
         flush(null); // emit any trailing non-command edits
         inner.setSink(null);
         inner.uninstall();
