@@ -19,7 +19,7 @@
 # modified (` M`, with a "CRLF will be replaced by LF" warning), so Git already knows they are wrong
 # and will rewrite them. Commit or stash first, then either of these is enough:
 #
-#     git reset --hard                        # or, in Eclipse: Team > Replace With > HEAD Revision
+#     git reset --hard        # in Eclipse: Team > Reset... > Hard, against HEAD, then F5 to refresh
 #
 # DO NOT reach for `git add --renormalize .` first. It is the natural thing to try and it makes the
 # problem harder: it stages the fixed content in the INDEX while leaving every file on disk exactly
