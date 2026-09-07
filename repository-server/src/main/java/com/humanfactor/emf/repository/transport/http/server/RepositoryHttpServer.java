@@ -1198,12 +1198,34 @@ public final class RepositoryHttpServer {
                     // never let a stream thread die silently with the permit still held
                 } finally {
                     streamPermits.release();
-                    completion.run();
+                    completeQuietly(completion);
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException stopping) {
             streamPermits.release();
-            completion.run(); // the server is shutting down; complete the exchange rather than leak it
+            completeQuietly(completion); // the server is shutting down; complete the exchange rather than leak it
+        }
+    }
+
+    /**
+     * Completes a detached exchange, tolerating a connection the client has already abandoned.
+     *
+     * <p>The two catch clauses above guarded the stream and left the completion in the {@code finally}, where it
+     * was the one call that could still throw — and it did, on the most ordinary ending an SSE stream has. Closing
+     * a watch aborts the exchange, so the container rejects the subsequent complete
+     * ({@code IllegalStateException: ... os=ABORTED} from Jetty), the exception escapes the {@code Runnable}, and
+     * the pool's uncaught handler prints a stack trace. Once per closed stream, on every platform, in a build that
+     * was otherwise green — the sort of output people learn to scroll past, which is what makes it worth removing.
+     *
+     * <p>Nothing is being suppressed that a caller could act on: at this point the response is over, the permit is
+     * already released in the {@code finally} before this runs, and the only question left is whether the
+     * container wants the formality of a completion. If it does not, it has already cleaned up.
+     */
+    private static void completeQuietly(Runnable completion) {
+        try {
+            completion.run();
+        } catch (RuntimeException alreadyGone) {
+            // the client disconnected first and the container has torn the exchange down itself
         }
     }
 

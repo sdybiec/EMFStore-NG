@@ -323,12 +323,20 @@ public final class ChildProcessLauncher implements LocalServerLauncher {
             return OptionalLong.of(process.pid());
         }
 
+        /**
+         * Stops the child and does not return until it is actually gone.
+         *
+         * <p>The forcible kill used to be issued and not waited on, so a graceful stop that timed out left this
+         * returning while the child was still dying. A caller that stops a server and then touches its workspace
+         * was racing it — and on Windows that race is an error rather than a no-op, because a file another process
+         * holds open cannot be deleted there at all. Waiting is what makes "stopped" mean stopped.
+         */
         @Override
         public void stop() {
             process.destroy();
             try {
                 if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
+                    process.destroyForcibly().waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

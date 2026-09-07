@@ -19,13 +19,14 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Local Vellum, launched by the production launcher, becoming ready and serving a login.
@@ -50,7 +51,15 @@ import org.junit.jupiter.api.io.TempDir;
 class LocalServerChildProcessTest {
 
     @Test
-    void theProductionLauncherStartsAServerTheControllerFindsReadyAndACallerCanLogInto(@TempDir Path workspace) {
+    void theProductionLauncherStartsAServerTheControllerFindsReadyAndACallerCanLogInto() throws IOException {
+        // Not @TempDir. JUnit deletes a @TempDir the moment the test method returns and fails the test if it
+        // cannot — which asks the operating system for something Windows does not promise: that a just-terminated
+        // process's file handles are released by the time waitFor() returns. The child's log sits in this
+        // directory, and on Windows deleting a file another process still holds open is an error, where on POSIX
+        // it is an ordinary unlink. So the test failed in teardown having fully passed, reporting a launcher
+        // defect that was really an OS difference. The workspace is managed here instead, with the delete allowed
+        // to retry and never allowed to fail the run — it is scratch space, not an assertion.
+        Path workspace = Files.createTempDirectory("vellum-local-server");
         String previous = System.getProperty("vellum.server.dist");
         System.setProperty("vellum.server.dist", System.getProperty("java.class.path"));
         LocalServerController controller = new LocalServerController(
@@ -91,11 +100,38 @@ class LocalServerChildProcessTest {
             } else {
                 System.setProperty("vellum.server.dist", previous);
             }
+            deleteQuietly(workspace);
         }
 
         assertEquals(ServerState.STOPPED, controller.state());
         assertFalse(new LocalServerRegistry(ChildProcessSettings.under(workspace).recordPath()).read().isPresent(),
                 "stopping clears the run-record, or the next session tries to reap a process that is gone");
+    }
+
+    /**
+     * Removes the workspace, retrying briefly and giving up quietly rather than failing the run.
+     *
+     * <p>The retry is for Windows, where a file held by a process that has only just been terminated cannot be
+     * deleted at all; a few short waits are enough for the handle to go. Giving up quietly is the deliberate part:
+     * leaving a directory in the system temp folder is not a defect worth failing a green test over, and this
+     * method asserts nothing — every claim this class makes has already been made by the time it runs.
+     */
+    private static void deleteQuietly(Path root) {
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            try (var tree = Files.walk(root)) {
+                for (Path p : tree.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(p);
+                }
+                return;
+            } catch (IOException stillHeld) {
+                try {
+                    Thread.sleep(100L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
     }
 
     /** The last few lines the child wrote, so a failure here says why rather than only that. */
