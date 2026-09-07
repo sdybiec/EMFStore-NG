@@ -280,6 +280,28 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
           <version>${surefire.version}</version>
+          <configuration>
+            <!--
+              How long Surefire waits for a forked JVM's System.exit(0) to complete before halting it. The
+              default is 30 seconds, and on Windows the integration-tests fork spends every one of them:
+              "Surefire is going to kill self fork JVM. The exit has elapsed 30 seconds after System.exit(0)."
+
+              THIS IS A BOUND, NOT A CURE, and it is worth being plain about which. The tests have already run,
+              their results are already reported, and the halt Surefire performs is its own designed escape
+              hatch — so the 30 seconds buy nothing and cost half a minute of every Windows build. Ten still
+              leaves generous headroom over what a healthy exit takes.
+
+              What is actually blocking the exit is not known, and the usual suspects have been ruled out
+              rather than assumed: H2's close-on-exit hook (measured at ~0.3 s for 300 in-memory databases,
+              not 30), Jetty's ShutdownThread (never registered — nothing calls setStopAtShutdown), and
+              File.deleteOnExit (four call sites, none in this module). Every application thread is a daemon
+              and no application shutdown hook is registered in a test JVM. Measured directly, the full
+              1040-test integration fork on Linux completes System.exit in under ONE second — this value set to
+              1 does not fire there — so whatever costs 30 seconds is Windows-specific and invisible from a
+              Linux build. Finding it needs a jstack of the fork during the stall, on Windows.
+            -->
+            <forkedProcessExitTimeoutInSeconds>10</forkedProcessExitTimeoutInSeconds>
+          </configuration>
         </plugin>
 				<!-- Pin the jar plugin so the test-jar published by repository-clientkit-emf (consumed by
              repository-integration-tests) attaches and resolves identically across Maven versions. An unversioned
