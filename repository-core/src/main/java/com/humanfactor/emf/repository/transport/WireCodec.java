@@ -405,6 +405,7 @@ public final class WireCodec {
         if (op instanceof CompositeOperation c) {
             return Json.obj("op", "composite",
                     "representative", c.modelElementId() == null ? null : c.modelElementId().value(),
+                    "label", c.label(),
                     "subOperations", encodeOps(c.subOperations()));
         }
         if (op instanceof MapOperation mp) {
@@ -462,7 +463,8 @@ public final class WireCodec {
                     id(m, "element"), str(m, "feature"), bool(m, "bidirectional"), (String) m.get("opposite"),
                     optId(m.get("oldValue")), optId(m.get("newValue")));
             case "createDelete" -> new CreateDeleteOperation(decodeElements(m.get("elements")), bool(m, "isDelete"));
-            case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")), optId(m.get("representative")));
+            case "composite" -> new CompositeOperation(decodeOps(m.get("subOperations")),
+                    optId(m.get("representative")), str(m, "label"));
             case "map" -> new MapOperation(id(m, "element"), str(m, "feature"), decodeValue(m.get("key")),
                     decodeMapValue(m.get("oldValue")), decodeMapValue(m.get("newValue")));
             case "moveFeatureMap" -> new FeatureMapMoveOperation(id(m, "element"), str(m, "feature"),

@@ -7,10 +7,16 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.WireCodec;
 
 import org.eclipse.emf.common.command.AbstractCommand;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
@@ -107,6 +113,41 @@ class CommandStackChangeRecorderTest {
         };
     }
 
+    /**
+     * The single attribute operation an entry carries, looking through a one-operation composite.
+     *
+     * <p>The {@link #command} helper builds a plain {@code AbstractCommand}, which EMF labels {@code "Do Command"}
+     * and which is not an {@code AbstractOverrideableCommand} — so a one-edit command from it is now wrapped to keep
+     * that label, where a real {@code SetCommand} would not be. These tests are about which edits were recorded and
+     * in what order, so they look through the packaging rather than assert it; the packaging has tests of its own.
+     */
+    private static AttributeOperation attr(AbstractOperation op) {
+        AbstractOperation inner = op instanceof CompositeOperation c && c.subOperations().size() == 1
+                ? c.subOperations().get(0)
+                : op;
+        return assertInstanceOf(AttributeOperation.class, inner, "expected one attribute edit, found " + op);
+    }
+
+    /** A custom command carrying a user-facing label — not an {@code AbstractOverrideableCommand}. */
+    private static AbstractCommand labelled(String label, Runnable body) {
+        return new AbstractCommand(label) {
+            @Override
+            protected boolean prepare() {
+                return true;
+            }
+
+            @Override
+            public void execute() {
+                body.run();
+            }
+
+            @Override
+            public void redo() {
+                body.run();
+            }
+        };
+    }
+
     /** A command that can actually be undone — the stock helper above only knows how to go forwards. */
     private static AbstractCommand reversible(Runnable forwards, Runnable backwards) {
         return new AbstractCommand() {
@@ -169,7 +210,7 @@ class CommandStackChangeRecorderTest {
 
         assertEquals(1, ps.pendingOperations().size(),
                 "after redo the log must describe the model again; it holds " + ps.pendingOperations().size());
-        assertEquals("EMF", ((AttributeOperation) ps.pendingOperations().get(0)).newValue());
+        assertEquals("EMF", attr(ps.pendingOperations().get(0)).newValue());
         assertEquals("EMF", book().eGet(title), "the redo did not re-apply the command");
     }
 
@@ -271,13 +312,66 @@ class CommandStackChangeRecorderTest {
         assertEquals(2, c.subOperations().size());
     }
 
+    /**
+     * A one-edit <b>standard</b> EMF command stays a bare operation — no singleton composite.
+     *
+     * <p>Driven by a real {@link org.eclipse.emf.edit.command.SetCommand} rather than a stand-in, because the rule
+     * this pins is about EMF's own class hierarchy: the recorder collapses when the command extends
+     * {@code AbstractOverrideableCommand}, and it asks by name (that package is test-scoped here, so production code
+     * cannot say {@code instanceof}). A test using a fake would check the recorder against my belief about EMF's
+     * hierarchy; this one checks it against EMF.
+     *
+     * <p>The reason to collapse is that the composite would carry nothing: {@code SetCommand}'s label says no more
+     * than the {@code AttributeOperation} it produced already does.
+     */
     @Test
-    void singleEditCommandIsNotWrappedInASingletonComposite() {
-        stack.execute(command(() -> book().eSet(title, "EMF")));
+    void aSingleEditStandardCommandIsNotWrappedInASingletonComposite() {
+        EditingDomain domain = new AdapterFactoryEditingDomain(
+                new ReflectiveItemProviderAdapterFactory(), (BasicCommandStack) stack);
+        stack.execute(SetCommand.create(domain, book(), title, "EMF"));
 
         List<AbstractOperation> ops = ps.pendingOperations();
         assertEquals(1, ops.size());
-        assertInstanceOf(AttributeOperation.class, ops.get(0)); // recorded as-is, no composite
+        assertInstanceOf(AttributeOperation.class, ops.get(0),
+                "a standard EMF command that made one edit adds nothing by being wrapped: " + ops.get(0));
+    }
+
+    /**
+     * A one-edit <b>custom</b> command keeps its identity, because its label is the only place the intent is written.
+     *
+     * <p>This is the half of EMFStore's rule that is easy to miss, and the reason its condition names
+     * {@code AbstractOverrideableCommand} instead of just counting operations. "Retire Book" that flips one flag
+     * would otherwise reach the change package as an anonymous attribute change, and nothing downstream could ever
+     * recover what the user thought they were doing.
+     */
+    @Test
+    void aSingleEditCustomCommandKeepsItsLabelInAComposite() {
+        stack.execute(labelled("Retire Book", () -> book().eSet(title, "retired")));
+
+        List<AbstractOperation> ops = ps.pendingOperations();
+        assertEquals(1, ops.size());
+        CompositeOperation wrapped = assertInstanceOf(CompositeOperation.class, ops.get(0),
+                "a custom command's label is its only record of intent, so one edit still earns a composite");
+        assertEquals("Retire Book", wrapped.label());
+        assertEquals(1, wrapped.subOperations().size());
+    }
+
+    /** The command's label reaches the change package, and survives a round trip over the wire. */
+    @Test
+    void theCommandLabelIsCarriedByTheCompositeAndOverTheWire() {
+        stack.execute(labelled("Rename Book", () -> {
+            book().eSet(title, "EMF");
+            book().eSet(subtitle, "Eclipse Modeling Framework");
+        }));
+
+        CompositeOperation recorded = assertInstanceOf(CompositeOperation.class, ps.pendingOperations().get(0));
+        assertEquals("Rename Book", recorded.label(),
+                "without this the change package can say three operations happened but never which command did them");
+
+        AbstractOperation decoded = WireCodec.decodeOps(
+                Json.parse(Json.write(WireCodec.encodeOps(List.of(recorded))))).get(0);
+        assertEquals(recorded, decoded, "the label has to survive the wire, or it only exists before a commit");
+        assertEquals("Rename Book", ((CompositeOperation) decoded).label());
     }
 
     /**
@@ -310,17 +404,17 @@ class CommandStackChangeRecorderTest {
         List<AbstractOperation> afterFailure = ps.pendingOperations();
         assertEquals(1, afterFailure.size(),
                 "the edit the failed command did make is still in the model, so it has to be in the log too");
-        assertEquals("half", ((AttributeOperation) afterFailure.get(0)).newValue());
+        assertEquals("half", attr(afterFailure.get(0)).newValue());
 
         stack.execute(command(() -> book().eSet(subtitle, "next")));
 
         List<AbstractOperation> ops = ps.pendingOperations();
         assertEquals(2, ops.size(),
                 "the failed command's edit and the next command's edit are two entries: " + ops);
-        assertInstanceOf(AttributeOperation.class, ops.get(1),
-                "the next command produced one edit, so it is one operation — if this is a composite, the failed "
-                        + "command's leftovers were swept into it");
-        assertEquals("next", ((AttributeOperation) ops.get(1)).newValue());
+        assertEquals("half", attr(ops.get(0)).newValue(), "the failed command's edit stayed where it was");
+        assertEquals("next", attr(ops.get(1)).newValue(),
+                "the next command's entry carries its own edit and only its own — if the failed command's "
+                        + "leftovers were swept in, this entry holds two operations: " + ops.get(1));
     }
 
     /**
@@ -372,8 +466,8 @@ class CommandStackChangeRecorderTest {
 
         List<AbstractOperation> ops = ps.pendingOperations();
         assertEquals(2, ops.size());
-        assertEquals("v1", ((AttributeOperation) ops.get(0)).newValue());
-        assertEquals("v2", ((AttributeOperation) ops.get(1)).newValue());
+        assertEquals("v1", attr(ops.get(0)).newValue());
+        assertEquals("v2", attr(ops.get(1)).newValue());
     }
 
     @Test

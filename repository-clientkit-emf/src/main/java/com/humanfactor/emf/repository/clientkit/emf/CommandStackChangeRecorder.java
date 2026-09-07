@@ -128,7 +128,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     @Override
     public void uninstall() {
         commandStack.removeCommandStackListener(this);
-        flush(); // emit any trailing non-command edits
+        flush(null); // emit any trailing non-command edits
         inner.setSink(null);
         inner.uninstall();
     }
@@ -166,7 +166,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
             // anything buffered is an ordinary edit that still belongs in the log.
             undoable.clear();
             redoable.clear();
-            flush();
+            flush(null); // no command produced these — a failed command's partial edit, or a direct edit
             return;
         }
         if (mostRecent == commandStack.getRedoCommand()) {
@@ -175,12 +175,12 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         }
         if (!redoable.isEmpty() && redoable.peek().command() == mostRecent) {
             redoable.pop();
-            undoable.push(new Entry(mostRecent, flush()));
+            undoable.push(new Entry(mostRecent, flush(mostRecent)));
             return;
         }
         // An execute: a new command, so anything that could have been redone is now unreachable.
         redoable.clear();
-        undoable.push(new Entry(mostRecent, flush()));
+        undoable.push(new Entry(mostRecent, flush(mostRecent)));
     }
 
     /**
@@ -213,7 +213,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         }
         boolean buried = entry != null && entry.recorded() != null
                 && projectSpace.pendingOperations().contains(entry.recorded());
-        flush(); // the inverses become a compensating edit — always sound, merely noisier than a pop
+        flush(command); // the inverses become a compensating edit — always sound, merely noisier than a pop
         if (buried || entry == null || entry.command() != command) {
             discardUndoHistory(); // the stack no longer describes the log; stop offering a pop that cannot land
         } else {
@@ -221,17 +221,78 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         }
     }
 
-    /** Groups the buffer into one pending entry and records it; returns what was recorded, or null. */
-    private AbstractOperation flush() {
+    /**
+     * Groups the buffer into one pending entry and records it; returns what was recorded, or null.
+     *
+     * <h2>When a single operation stays bare, which is not the obvious rule</h2>
+     * A one-edit command could always be wrapped, and then every command would map to exactly one composite. EMFStore
+     * does not do that, and the reason is worth copying rather than the shape: its {@code AutoOperationWrapper}
+     * returns the operation unchanged when there is one of them <em>and the command is an
+     * {@code AbstractOverrideableCommand}</em> — which is every standard EMF editing command, {@code SetCommand},
+     * {@code AddCommand}, {@code RemoveCommand}, {@code DeleteCommand} and the rest.
+     *
+     * <p>The distinction is about whether the wrapper would carry information. A {@code SetCommand} that sets one
+     * attribute has a label ("Set Title") that says no more than the {@code AttributeOperation} already does, so the
+     * composite is packaging and nothing else. A <em>custom</em> command that makes one edit is different: its label
+     * is the only place its intent is written down, and collapsing it throws that away — "Retire Book" becomes an
+     * anonymous attribute change that happens to set a flag.
+     *
+     * <p>{@code command} is null for edits that arrived outside any command at all. Those stay bare when there is one
+     * of them: there is no intent to preserve, and wrapping would claim a grouping nobody asked for. (EMFStore wraps
+     * that case, because its condition tests the command's type and null is not that type; keeping it bare is the
+     * deliberate difference.)
+     */
+    private AbstractOperation flush(Command command) {
         if (commandBuffer.isEmpty()) {
             return null;
         }
-        AbstractOperation grouped = commandBuffer.size() == 1
+        AbstractOperation grouped = commandBuffer.size() == 1 && collapses(command)
                 ? commandBuffer.get(0)
-                : new CompositeOperation(List.copyOf(commandBuffer));
+                : new CompositeOperation(List.copyOf(commandBuffer), null, command == null ? null : command.getLabel());
         commandBuffer.clear();
         projectSpace.record(grouped);
         return grouped;
+    }
+
+    /** The EMF.Edit base class every standard editing command extends — see {@link #collapses}. */
+    private static final String OVERRIDEABLE = "org.eclipse.emf.edit.command.AbstractOverrideableCommand";
+
+    /**
+     * Whether a lone operation from {@code command} says everything the command would have — see {@link #flush}.
+     *
+     * <h2>Why this asks by name instead of with instanceof</h2>
+     * {@code AbstractOverrideableCommand} lives in {@code org.eclipse.emf.edit}, which this module depends on at
+     * <b>test</b> scope only, deliberately: the recorder itself needs nothing beyond {@code org.eclipse.emf.common},
+     * and promoting the dependency to compile scope to satisfy one {@code instanceof} would put EMF.Edit on the
+     * classpath of every consumer of this kit — a real cost, paid by everyone, for a refinement to how one-operation
+     * commands are grouped.
+     *
+     * <p>The trade is a check that a rename would silently defeat, and the honest mitigation is that it fails in the
+     * harmless direction: an unrecognised name means "do not collapse", so a standard command would be wrapped in a
+     * composite it does not need rather than a custom command losing its label. {@code CommandStackChangeRecorderTest}
+     * drives a real {@code SetCommand} through this, so the name is checked against EMF rather than against memory.
+     *
+     * <p>The blank-label test in front of it is a guard, not the mechanism, and the difference is worth recording
+     * because the obvious refinement does not work. "Wrap only when the command contributes a name" sounds like the
+     * property the type test approximates — but {@code AbstractCommand.getLabel()} defaults to EMF's own
+     * {@code "Do Command"}, so every command has a non-blank label and the test never fires. Recognising that
+     * default would mean matching a localized string from EMF's plugin properties, which is worse than the type
+     * test in every way. The type is the only durable signal, which is presumably how EMFStore arrived at it.
+     */
+    private static boolean collapses(Command command) {
+        if (command == null) {
+            return true;
+        }
+        String label = command.getLabel();
+        if (label == null || label.isBlank()) {
+            return true; // nothing to preserve; only reachable for a Command that is not an AbstractCommand
+        }
+        for (Class<?> type = command.getClass(); type != null; type = type.getSuperclass()) {
+            if (OVERRIDEABLE.equals(type.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

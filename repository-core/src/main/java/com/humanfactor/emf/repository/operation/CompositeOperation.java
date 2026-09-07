@@ -30,16 +30,40 @@ public final class CompositeOperation extends AbstractOperation {
 
     private final List<AbstractOperation> subOperations;
     private final ModelElementId modelElementId;
+    private final String label;
 
     public CompositeOperation(List<AbstractOperation> subOperations) {
-        this(subOperations, null);
+        this(subOperations, null, null);
     }
 
     public CompositeOperation(List<AbstractOperation> subOperations, ModelElementId representative) {
+        this(subOperations, representative, null);
+    }
+
+    public CompositeOperation(List<AbstractOperation> subOperations, ModelElementId representative, String label) {
         this.subOperations = List.copyOf(subOperations);
         this.modelElementId = representative != null
                 ? representative
                 : (this.subOperations.isEmpty() ? null : this.subOperations.get(0).modelElementId());
+        this.label = label;
+    }
+
+    /**
+     * What the user did, in their words — the EMF command's label, or {@code null} for a grouping no command named.
+     *
+     * <h2>Why the group needs a name at all</h2>
+     * A composite says these operations belong together; it could not say what they were. In a history view that
+     * is the difference between "3 operations" and "Delete Book", and after a round trip through the server it is
+     * the only surviving trace that a command happened — the sub-operations describe the model's change, never the
+     * intent behind it. EMFStore carries the same thing as {@code compositeName}, taken from
+     * {@code Command.getLabel()}.
+     *
+     * <p>Nullable on purpose, and null is not an absence to paper over: operations grouped by
+     * {@code beginComposite}/{@code endComposite}, or replayed from a version committed before this field existed,
+     * genuinely have no command behind them. A synthesized stand-in would be a worse answer than no answer.
+     */
+    public String label() {
+        return label;
     }
 
     @Override
@@ -78,7 +102,7 @@ public final class CompositeOperation extends AbstractOperation {
         for (int i = subOperations.size() - 1; i >= 0; i--) {
             reversed.add(subOperations.get(i).reverse());
         }
-        return new CompositeOperation(reversed, modelElementId);
+        return new CompositeOperation(reversed, modelElementId, label);
     }
 
     /**
@@ -97,23 +121,24 @@ public final class CompositeOperation extends AbstractOperation {
                 out.add(c);
             }
         }
-        return new CompositeOperation(Canonization.reduce(out), modelElementId);
+        return new CompositeOperation(Canonization.reduce(out), modelElementId, label);
     }
 
     @Override
     public boolean equals(Object o) {
         return o instanceof CompositeOperation c
                 && c.subOperations.equals(subOperations)
-                && Objects.equals(c.modelElementId, modelElementId);
+                && Objects.equals(c.modelElementId, modelElementId)
+                && Objects.equals(c.label, label);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(subOperations, modelElementId);
+        return Objects.hash(subOperations, modelElementId, label);
     }
 
     @Override
     public String toString() {
-        return "Composite" + subOperations;
+        return (label == null ? "Composite" : "Composite(" + label + ")") + subOperations;
     }
 }
