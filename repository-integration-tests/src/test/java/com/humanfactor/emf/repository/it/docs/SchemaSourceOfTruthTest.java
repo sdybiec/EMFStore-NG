@@ -51,7 +51,10 @@ class SchemaSourceOfTruthTest {
         Path root = repoRoot();
         List<String> offenders = new ArrayList<>();
         for (Path java : productionSources(root)) {
-            String rel = root.relativize(java).toString();
+            // Spelled with '/', because the two exemptions below are literals: on a '\'-separated path the
+            // equals() misses, both files report themselves as offenders, and the guard names as violations the
+            // exact two files it exists to permit.
+            String rel = RepoPaths.slashed(root.relativize(java));
             if (rel.equals(SCHEMA) || rel.equals(LEDGER)) {
                 continue;
             }

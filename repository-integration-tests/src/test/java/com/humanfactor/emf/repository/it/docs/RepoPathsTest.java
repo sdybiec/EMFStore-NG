@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -79,6 +80,23 @@ class RepoPathsTest {
                 "a module whose name merely contains \"target\" was excluded as build output");
         assertFalse(RepoPaths.hasSegment(Path.of("mysrc", "main", "A.java"), "src"),
                 "segment matching must be exact, not a prefix or substring test");
+    }
+
+    /**
+     * A path compared against a literal goes through {@code slashed} first.
+     *
+     * <p>This is the shape that survived the first portability sweep, because it is neither a substring test nor
+     * an absolute-path mix-up. {@code DocLinksTest} asked whether its walk had found
+     * {@code "docs/design/README.md"} and {@code SchemaSourceOfTruthTest} exempted two files by their literal
+     * paths; on Windows both comparisons missed, so a present document was reported missing and the two files a
+     * guard exists to permit were reported as violations of it.
+     */
+    @Test
+    void aPathComparedAgainstALiteralIsSpelledWithForwardSlashes() {
+        assertEquals("repository-core/src/main/java/com/humanfactor/Repo.java", RepoPaths.slashed(MAIN),
+                "a relative path did not come back in the one spelling a literal can be written in");
+        assertEquals("README.md", RepoPaths.slashed(Path.of("README.md")), "a single segment has no separator");
+        assertEquals("", RepoPaths.slashed(Path.of("")), "an empty path is empty, not a stray slash");
     }
 
     /**

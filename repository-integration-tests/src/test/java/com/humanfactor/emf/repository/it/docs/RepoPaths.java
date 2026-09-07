@@ -113,4 +113,33 @@ final class RepoPaths {
     static boolean isMainSource(Path path) {
         return hasSegments(path, "src", "main");
     }
+
+    /**
+     * A relative path spelled with {@code /}, whatever the platform's separator is — for comparing against a
+     * literal, and for any message a person will read next to one.
+     *
+     * <h2>The third way this goes wrong</h2>
+     * The other predicates here answer questions <em>about</em> a path. This one is for the case where a check
+     * needs the path itself as a string, to test against a literal written the only way a literal can be written:
+     * {@code rel.equals("repository-server/src/main/.../VellumSchema.java")}, or
+     * {@code found.contains("docs/design/README.md")}. On Windows {@code relativize(p).toString()} hands back
+     * {@code docs\design\README.md} and the comparison fails — so an exemption stops exempting and a required
+     * document goes missing, both while the file sits exactly where it should.
+     *
+     * <p>That is a different failure from the two this class was written for, and it survived the sweep that
+     * fixed those: it is not a {@code contains("/src/")} and not an absolute-versus-relative mix-up, so neither
+     * pattern caught it. Worth stating plainly — the rule is not "avoid substring matching on paths", it is
+     * <b>never let a path's spelling reach a comparison</b>. Where a literal is genuinely the clearest way to
+     * name a file, put it through here and the spelling stops mattering.
+     */
+    static String slashed(Path relative) {
+        StringBuilder out = new StringBuilder();
+        for (Path segment : relative) {
+            if (out.length() > 0) {
+                out.append('/');
+            }
+            out.append(segment);
+        }
+        return out.toString();
+    }
 }

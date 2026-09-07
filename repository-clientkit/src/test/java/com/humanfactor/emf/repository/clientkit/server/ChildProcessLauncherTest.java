@@ -151,6 +151,40 @@ class ChildProcessLauncherTest {
         assertEquals(literal, ChildProcessLauncher.classpathForConfiguredDist(literal));
     }
 
+    /**
+     * The running JVM's own classpath survives, because that is the value a real caller passes.
+     *
+     * <p>{@code LocalServerChildProcessTest} sets {@code -Dvellum.server.dist} to {@code java.class.path}, which is
+     * the documented "literal classpath, trusted verbatim" route and the same one a developer takes. The test above
+     * looked like it covered this and did not: its entries are Unix-shaped, so on Windows the string is
+     * {@code /opt/a.jar;/opt/b.jar}, which is a legal path and parses. A real Windows classpath is
+     * {@code C:\a.jar;C:\b.jar}, where the colons make {@code Path.of} throw {@code InvalidPathException} — a
+     * launch that failed with "failed to launch local server", saying nothing about a path.
+     *
+     * <p>This one has whatever shape the platform actually produces, so it is the assertion the other could not
+     * make. Being honest about its reach: on Linux it passes with or without the fix, because {@code /a:/b} parses
+     * there. It fails on Windows without it.
+     */
+    @Test
+    void theRunningJvmsOwnClasspathIsTrustedVerbatim() {
+        String actual = System.getProperty("java.class.path");
+        assertEquals(actual, ChildProcessLauncher.classpathForConfiguredDist(actual),
+                "the JVM's own classpath is what a caller passes as a literal dist; it must come back unchanged");
+    }
+
+    /**
+     * A Windows-shaped classpath is returned verbatim rather than parsed.
+     *
+     * <p>Written out literally so the failing shape is visible in the source rather than only reachable by running
+     * on Windows. It passes on both platforms for different reasons — {@code ;} is the separator there, {@code :}
+     * here — and either way the point stands: a multi-entry classpath is never handed to {@code Path.of}.
+     */
+    @Test
+    void aWindowsShapedClasspathIsNeverParsedAsAPath() {
+        String windows = "C:\\vellum\\a.jar;C:\\vellum\\b.jar";
+        assertEquals(windows, ChildProcessLauncher.classpathForConfiguredDist(windows));
+    }
+
     /** The reported misconfiguration: pointed at {@code target/classes}; recovers to the sibling {@code server-dist}. */
     @Test
     void pointingAtTargetClassesRecoversToTheSiblingServerDist(@TempDir Path root) throws IOException {

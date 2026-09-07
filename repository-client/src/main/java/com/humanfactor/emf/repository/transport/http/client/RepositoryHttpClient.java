@@ -743,6 +743,18 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         private void readEvents(BufferedReader in) throws IOException {
             String line;
             while ((line = in.readLine()) != null) {
+                // Checked here, not only in run()'s loop, because close() is deliberately asynchronous: it flips
+                // this flag and hands the actual socket close to a throwaway thread so a UI thread toggling
+                // Real-time Updates off is never blocked draining a connection. That leaves a window in which the
+                // socket is still open and this reader is still parked in readLine(), and without this check an
+                // event arriving in that window is delivered to a listener that has already been closed — the
+                // workbench applies an update after the user switched updates off.
+                //
+                // Cheap to close and cheap to check: the flag is volatile, and by the time any caller observes
+                // close() returning, a subsequent commit costs a network round trip, so the write is long visible.
+                if (closed) {
+                    return;
+                }
                 if (line.startsWith("data:")) {
                     Map<String, Object> m = Json.parseObject(line.substring(5).trim());
                     listener.accept(new com.humanfactor.emf.repository.event.VersionEvent(

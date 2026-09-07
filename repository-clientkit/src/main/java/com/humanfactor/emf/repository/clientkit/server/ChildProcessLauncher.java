@@ -214,7 +214,23 @@ public final class ChildProcessLauncher implements LocalServerLauncher {
      * a nearby {@code server-dist} when one exists, and otherwise fails with an actionable message.
      */
     public static String classpathForConfiguredDist(String configured) {
-        Path candidate = Path.of(configured);
+        // A value carrying the platform's path separator is a multi-entry classpath and cannot be a directory, so
+        // it is returned before anything tries to read it as a path. Not a shortcut — Path.of THROWS on such a
+        // value on Windows, where entries look like `C:\a;C:\b` and a colon outside position 1 is not a legal
+        // path character. On Linux the same string is `/a:/b`, which parses as a perfectly good (if nonexistent)
+        // path, so the isDirectory test below said false and the literal was returned by accident. That is why
+        // this was invisible here and fatal there: LocalServerChildProcessTest passes java.class.path verbatim,
+        // exactly as a developer does with -Dvellum.server.dist, and the InvalidPathException surfaced as
+        // "failed to launch local server" with nothing about a path in it.
+        if (configured.indexOf(File.pathSeparatorChar) >= 0) {
+            return configured;
+        }
+        Path candidate;
+        try {
+            candidate = Path.of(configured);
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return configured; // some other spelling this platform rejects; trust it as a literal classpath
+        }
         if (!Files.isDirectory(candidate)) {
             return configured;
         }

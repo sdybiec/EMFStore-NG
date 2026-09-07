@@ -381,7 +381,8 @@ class DocLinksTest {
                         + "when this floor was written). Documents are added, not deleted, so a shrinking walk "
                         + "means discovery has broken — and a link checker with no links passes.");
         Set<String> found = new TreeSet<>();
-        docs.forEach(p -> found.add(repoRoot().relativize(p).toString()));
+        // Spelled with '/' before it meets the literals below, which can only be written one way.
+        docs.forEach(p -> found.add(RepoPaths.slashed(repoRoot().relativize(p))));
         for (String required : List.of("docs/design/README.md", "docs/EMFStore-NG-Specification.md")) {
             assertTrue(found.contains(required),
                     "the docs/ walk did not find " + required + ". Either it moved — in which case say so here — "
