@@ -65,9 +65,18 @@ class LocalServerChildProcessTest {
         LocalServerController controller = new LocalServerController(
                 new ChildProcessLauncher(ChildProcessSettings.under(workspace)), ReadinessProbe.httpReadyz());
         try {
-            // 40 attempts × 500 ms: a child JVM plus an H2 file database is slower to come up than an in-process
-            // server, and a flaky timeout here would read as a launch defect.
-            boolean ready = controller.start(new LocalServerConfig("local", 40, Duration.ofMillis(500)));
+            // 120 attempts × 500 ms — a 60-second ceiling, up from 20. A child JVM plus an H2 file database is
+            // slower to come up than an in-process server, and this now also runs on hosted Windows runners,
+            // where a cold JVM start and Defender scanning every file the child writes are both first-run costs
+            // that do not exist on a warm developer machine.
+            //
+            // Raising a ceiling is close to free, which is the argument for being generous with it: the
+            // controller returns as soon as /readyz answers, so a healthy launch pays what it pays — 2.8 s here —
+            // no matter what the ceiling is. The only thing this number changes is how long a genuinely broken
+            // launch takes to report, and a timeout that fires early does not report a slow launch, it reports a
+            // launch defect that is not there. That is the expensive failure: the last one of those cost several
+            // rounds of chasing a "launcher" bug on Windows that was really an OS difference in file deletion.
+            boolean ready = controller.start(new LocalServerConfig("local", 120, Duration.ofMillis(500)));
 
             assertTrue(ready, "the launched child never became ready; its output is at " + logTail(workspace));
             assertEquals(ServerState.RUNNING, controller.state());

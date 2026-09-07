@@ -25,8 +25,23 @@ public record LocalServerConfig(String serverId, int maxReadinessAttempts, Durat
         }
     }
 
-    /** Sensible defaults for the trial: up to 30 polls, 500 ms apart (~15 s to become ready). */
+    /**
+     * Defaults for the trial: up to 90 polls, 500 ms apart — a 45-second ceiling, raised from 15.
+     *
+     * <h2>Why the ceiling is generous</h2>
+     * This is what {@code StartLocalServerHandler} uses, so it governs a real person's first launch of Local
+     * Vellum — a cold JVM start, an H2 database being created for the first time, and on Windows an antivirus
+     * scanner reading every file the child writes. All of those are first-run costs that a warm developer
+     * machine does not pay, and 15 seconds left very little room for them.
+     *
+     * <p>The asymmetry is what settles the number. The controller returns the moment {@code /readyz} answers, so
+     * a healthy launch is unaffected by this value — it costs a couple of seconds whatever the ceiling is. The
+     * only thing a bigger ceiling buys is a longer wait before a genuinely broken launch is reported, against a
+     * smaller one's risk of calling a slow launch a failed one. Getting that wrong in the tight direction means
+     * the trial appears broken on the machine most likely to be slow, on the first run, which is the worst
+     * moment this product has to be wrong in.
+     */
     public static LocalServerConfig defaults(String serverId) {
-        return new LocalServerConfig(serverId, 30, Duration.ofMillis(500));
+        return new LocalServerConfig(serverId, 90, Duration.ofMillis(500));
     }
 }
