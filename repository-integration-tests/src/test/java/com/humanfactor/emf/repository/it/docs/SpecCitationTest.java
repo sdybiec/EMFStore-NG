@@ -97,8 +97,7 @@ class SpecCitationTest {
         List<Path> sources = new ArrayList<>();
         try (Stream<Path> tree = Files.walk(repoRoot())) {
             tree.filter(p -> p.getFileName().toString().endsWith(".java"))
-                    .filter(p -> !p.toString().contains("/target/"))
-                    .filter(p -> !p.toString().contains("/node_modules/"))
+                    .filter(p -> !RepoPaths.isBuildOutput(p))
                     .sorted()
                     .forEach(sources::add);
         } catch (IOException e) {

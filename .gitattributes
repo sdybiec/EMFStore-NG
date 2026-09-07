@@ -13,6 +13,19 @@
 # `text=auto eol=lf` normalises to LF on commit and checks out LF everywhere, so the bytes a test
 # reads are the bytes that were committed. An existing clone needs one renormalisation after this
 # lands: `git add --renormalize . && git status` (nothing should be listed on a clean tree).
+#
+# WorkingTreeLineEndingsTest (repository-core, the first module in the reactor) enforces this by
+# reading the working tree, and it is deliberately the first thing to fail: none of the four suites
+# above says "line endings" when they break, they report drift in files nobody touched, and someone
+# chasing that report edits documents to match. This file states the policy; that test is what
+# notices when a checkout does not follow it. It caught two .ecore resources whose committed blobs
+# predated this rule and had never been renormalised.
+#
+# Not everything that reads a committed file wants byte-exactness. A falsification anchor is a
+# LOCATOR — it names a place to inject a mutation — so FalsificationManifestTest and
+# replay-falsifications.py both normalise newlines before matching one. Line endings say nothing
+# about whether the code an anchor points at still exists, and matching them raw made that guard
+# stricter than the tool it guards.
 * text=auto eol=lf
 
 # Binary: never touched, never diffed as text.

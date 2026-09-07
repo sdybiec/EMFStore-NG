@@ -95,7 +95,7 @@ class DeadApiScanLedgerExclusionTest {
         try (Stream<Path> tree = Files.walk(REPO)) {
             for (Path md : tree.filter(p -> p.toString().endsWith(".md"))
                     .filter(p -> !p.equals(LEDGER))
-                    .filter(p -> !p.toString().contains("/target/") && !p.toString().contains("/node_modules/"))
+                    .filter(p -> !RepoPaths.isBuildOutput(p))
                     .toList()) {
                 if (mention.matcher(Files.readString(md, StandardCharsets.UTF_8)).find()) {
                     return true;

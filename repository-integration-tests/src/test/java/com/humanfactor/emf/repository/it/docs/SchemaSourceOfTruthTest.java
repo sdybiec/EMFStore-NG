@@ -114,8 +114,8 @@ class SchemaSourceOfTruthTest {
         List<Path> sources = new ArrayList<>();
         try (Stream<Path> tree = Files.walk(root)) {
             tree.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> p.toString().contains("/src/main/java/"))
-                    .filter(p -> !p.toString().contains("/target/"))
+                    .filter(p -> RepoPaths.hasSegments(p, "src", "main", "java"))
+                    .filter(p -> !RepoPaths.isBuildOutput(p))
                     .forEach(sources::add);
         }
         return sources;

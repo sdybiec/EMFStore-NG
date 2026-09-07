@@ -119,8 +119,7 @@ class ProductionControlReachabilityTest {
     // ---- corpus -----------------------------------------------------------------------------------------
 
     private static boolean isTest(Path p) {
-        String s = p.toString();
-        return s.contains("/src/test") || s.contains("/src/swt-test") || s.contains("-test/") || s.contains(".tests/");
+        return RepoPaths.isTestSource(p);
     }
 
     private static final Set<String> SKIP_DIRS = Set.of("target", "node_modules", ".git", "dist", "installers");
@@ -137,7 +136,7 @@ class ProductionControlReachabilityTest {
                         }
                         return true;
                     })
-                    .filter(p -> p.toString().contains("/src/main/"))
+                    .filter(RepoPaths::isMainSource)
                     .filter(p -> !isTest(p))
                     .toList();
         }

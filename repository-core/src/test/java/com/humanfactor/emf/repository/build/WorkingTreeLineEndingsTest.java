@@ -1,0 +1,150 @@
+package com.humanfactor.emf.repository.build;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * The working tree's text files end their lines with {@code \n}, and this is the test that says so out loud.
+ *
+ * <h2>Why a whole test for line endings</h2>
+ * A large part of this suite treats committed files as data and compares them byte for byte: {@code ConfigTest}
+ * asserts {@code docs/config-reference.md} contains the exact table {@code ConfigSchema.toMarkdown()} builds with
+ * {@code '\n'}; {@code RenderedTwinsTest} locks each design note to a SHA-256 of its bytes; {@code CookbookTest}
+ * extracts regions with regexes that spell {@code '\n'} literally. Under Git for Windows' default
+ * {@code core.autocrlf=true} a checkout rewrites all of those to CRLF and every one of them fails at once.
+ *
+ * <p>None of their failures says "line endings". They say the configuration reference has drifted from the schema,
+ * that a design note's rendering changed, that a cookbook region cannot be found — three different and entirely
+ * false stories, on a tree where nothing has drifted at all. Worse, they fail in different modules, so the first
+ * one halts the reactor and the rest are invisible until it is dealt with. Someone chasing that report edits
+ * documents to match, and the edits are wrong.
+ *
+ * <p>So this check exists to fail <em>first</em> and to name the cause. It lives in {@code repository-core}, the
+ * first module in the reactor, for exactly that reason: it is the report a Windows contributor should get, instead
+ * of a drift report about a file nobody touched.
+ *
+ * <h2>What it does not do</h2>
+ * It does not check what Git has stored — {@code .gitattributes} settles that with {@code text=auto eol=lf}, and
+ * the object store is LF regardless. It checks what is <em>on disk right now</em>, because that is what the tests
+ * read and what a stale clone gets wrong. A clone made before {@code .gitattributes} landed keeps its CRLF files
+ * until they are renormalised, and no amount of correct configuration fixes a checkout retroactively.
+ *
+ * @see com.humanfactor.emf.repository.config.ConfigTest
+ */
+class WorkingTreeLineEndingsTest {
+
+    /** Extensions whose bytes some test in this suite compares, plus the ordinary sources around them. */
+    private static final Set<String> TEXT = Set.of(
+            ".java", ".ts", ".tsx", ".js", ".md", ".xml", ".yml", ".yaml", ".json", ".properties", ".ecore",
+            ".tsv", ".py", ".sh", ".css", ".html", ".txt");
+
+    /** Directories holding build output, dependencies or vendored code rather than sources. */
+    private static final Set<String> PRUNED =
+            Set.of("target", "node_modules", "dist", "installers", ".git", "build", ".idea");
+
+    @Test
+    void noTextFileInTheWorkingTreeHasCrlfLineEndings() throws IOException {
+        List<Path> files = textFiles();
+
+        /*
+         * Anti-vacuity floor. "No file has CRLF" is trivially true of no files, and a pruning mistake or a
+         * misplaced repository root would produce exactly that — a green build asserting nothing, in a class whose
+         * whole purpose is to be the one report that arrives before the misleading ones.
+         */
+        assertTrue(files.size() > 500,
+                "only " + files.size() + " text files found; the walk is not seeing the repository, so this check "
+                        + "is vacuous");
+
+        List<String> crlf = new ArrayList<>();
+        for (Path file : files) {
+            if (hasCrlf(file)) {
+                crlf.add(REPO.relativize(file).toString());
+            }
+        }
+
+        assertTrue(crlf.isEmpty(), () -> crlf.size() + " file(s) in the working tree have CRLF line endings. "
+                + "Nothing is wrong with their content and nothing has drifted — this is a checkout made before "
+                + ".gitattributes pinned the tree to LF, or one made with core.autocrlf=true. Renormalise once:\n\n"
+                + "    git add --renormalize .\n    git status\n\n"
+                + "(a clean tree lists nothing afterwards). Until then the byte-exact checks — ConfigTest, "
+                + "RenderedTwinsTest, CookbookTest — will report drift that did not happen. First "
+                + Math.min(10, crlf.size()) + " of " + crlf.size() + ":\n  "
+                + String.join("\n  ", crlf.subList(0, Math.min(10, crlf.size()))));
+    }
+
+    // ---- the filesystem -----------------------------------------------------------------------------------------
+
+    private static final Path REPO = repoRoot();
+
+    /**
+     * Whether the file contains a CRLF, read as bytes.
+     *
+     * <p>Bytes rather than characters, and streamed rather than slurped: this walks the entire repository, and a
+     * decoder would both cost more and raise on the handful of files that are not valid UTF-8. A lone {@code \r}
+     * (classic Mac) is not what Git for Windows produces and is not what the byte-exact tests trip over, so the
+     * check is for the pair.
+     */
+    private static boolean hasCrlf(Path file) {
+        try (var in = new java.io.BufferedInputStream(Files.newInputStream(file), 1 << 16)) {
+            int previous = -1;
+            int current;
+            while ((current = in.read()) != -1) {
+                if (previous == '\r' && current == '\n') {
+                    return true;
+                }
+                previous = current;
+            }
+            return false;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read " + file, e);
+        }
+    }
+
+    private static List<Path> textFiles() throws IOException {
+        List<Path> files = new ArrayList<>();
+        Files.walkFileTree(REPO, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                // By directory name, never by a substring of the whole path: the latter is a bug wherever the
+                // separator is not '/', which is the same platform this class exists to serve.
+                return PRUNED.contains(dir.getFileName().toString())
+                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                String name = file.getFileName().toString();
+                int dot = name.lastIndexOf('.');
+                if (dot > 0 && TEXT.contains(name.substring(dot))) {
+                    files.add(file);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        files.sort(null);
+        return files;
+    }
+
+    private static Path repoRoot() {
+        try {
+            // …/repository-core/target/test-classes → the repository root is three parents up.
+            Path testClasses = Path.of(
+                    WorkingTreeLineEndingsTest.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return testClasses.getParent().getParent().getParent();
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalStateException("cannot locate the test-classes directory", e);
+        }
+    }
+}

@@ -223,9 +223,10 @@ class DurableStoreCoverageTest {
                         // away. The scan then found no seams, and a check over an empty set passes. The floor
                         // below is what turned that into a verdict instead of a green.
                         .filter(p -> {
-                            String s = dir.relativize(p).toString();
-                            return !s.contains("target/") && !s.contains("src/test/") && !s.startsWith(".")
-                                    && !s.contains("/.");
+                            Path rel = dir.relativize(p);
+                            return !RepoPaths.hasSegment(rel, "target")
+                                    && !RepoPaths.hasSegments(rel, "src", "test")
+                                    && !RepoPaths.hasHiddenSegment(rel);
                         })
                         .forEach(files::add);
             } catch (IOException e) {

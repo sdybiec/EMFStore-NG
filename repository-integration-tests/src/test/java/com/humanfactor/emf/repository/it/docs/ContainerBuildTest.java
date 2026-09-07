@@ -356,7 +356,7 @@ class ContainerBuildTest {
         try (var paths = Files.walk(root)) {
             return paths.filter(p -> p.getFileName().toString().equals("pom.xml"))
                     .filter(p -> !p.equals(root.resolve("pom.xml")))
-                    .filter(p -> !p.toString().contains("/target/"))
+                    .filter(p -> !RepoPaths.isBuildOutput(p))
                     .filter(p -> parent.matcher(read(p)).find())
                     .sorted()
                     .toList();

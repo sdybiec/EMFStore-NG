@@ -287,9 +287,10 @@ class SeamContractCoverageTest {
             return paths.filter(Files::isRegularFile)
                     .filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> {
-                        String s = dir.relativize(p).toString();
-                        return !s.contains("target/") && !s.contains("src/test/") && !s.startsWith(".")
-                                && !s.contains("/.");
+                        Path rel = dir.relativize(p);
+                        return !RepoPaths.hasSegment(rel, "target")
+                                && !RepoPaths.hasSegments(rel, "src", "test")
+                                && !RepoPaths.hasHiddenSegment(rel);
                     })
                     .toList();
         } catch (IOException e) {

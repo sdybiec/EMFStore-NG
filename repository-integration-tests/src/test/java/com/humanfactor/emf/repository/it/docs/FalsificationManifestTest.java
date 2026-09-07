@@ -55,7 +55,9 @@ class FalsificationManifestTest {
 
     private static List<Row> rows() throws IOException {
         List<Row> rows = new ArrayList<>();
-        String[] lines = Files.readString(MANIFEST, StandardCharsets.UTF_8).split("\n", -1);
+        // Normalised for the same reason the subjects are: a CRLF checkout would otherwise leave a trailing \r on
+        // every row's last field, so the "verified" verdict would read "ok\r" and match nothing.
+        String[] lines = normalized(MANIFEST).split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
             if (line.isBlank() || line.startsWith("#")) {
@@ -89,7 +91,7 @@ class FalsificationManifestTest {
                 problems.add(r.id() + ": no such file — " + r.file());
                 continue;
             }
-            String body = Files.readString(subject, StandardCharsets.UTF_8);
+            String body = normalized(subject);
             long hits = body.split(Pattern_quote(r.anchor()), -1).length - 1;
             if (hits != 1) {
                 problems.add(r.id() + ": the anchor occurs " + hits + " time(s) in " + r.file()
@@ -206,8 +208,8 @@ class FalsificationManifestTest {
         Map<String, List<Path>> byName = new LinkedHashMap<>();
         try (Stream<Path> all = Files.walk(REPO)) {
             all.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> !hasSegment(p, "target"))
-                    .filter(p -> hasSegment(p, "src"))
+                    .filter(p -> !RepoPaths.hasSegment(p, "target"))
+                    .filter(p -> RepoPaths.hasSegment(p, "src"))
                     .forEach(p -> byName.computeIfAbsent(
                             p.getFileName().toString().replace(".java", ""), k -> new ArrayList<>()).add(p));
         }
@@ -270,44 +272,29 @@ class FalsificationManifestTest {
     }
 
     /**
-     * Path predicates by <b>segment</b>, not by substring — because {@code contains("/src/")} is a bug on Windows.
+     * A subject file's text with newlines normalised to {@code \n}, which is how an anchor must be matched.
      *
-     * <p>Both checks in this file used string matching on {@code "/src/"} and {@code "/target/"}, which never match
-     * a {@code \}-separated path. The failure is not a near miss: the walk matches nothing, the scan reports zero
-     * sources, and the subject check then declares <em>every</em> row stale because no class is found under any
-     * module. A guard that reads the filesystem has to read it the way the filesystem spells things.
+     * <h2>Why normalise here, when the tree is pinned to LF anyway</h2>
+     * An anchor is a <b>locator</b>, not a checksum. Its whole job is to name a place in a file so the replay tool
+     * can inject a mutation there; whether the checkout spells its line ends {@code \n} or {@code \r\n} says
+     * nothing about whether the code it points at still exists. Matching raw bytes made this guard depend on a
+     * property it does not care about, and the dependency was not benign: on a CRLF working tree <em>every</em>
+     * multi-line anchor fails at once and the message — "the code moved" — sends the reader off to re-anchor rows
+     * that are correct, which would then break them for everyone else.
      *
-     * <p>This was mine and it shipped green, because the only machine it ran on was Linux. The population floor in
-     * {@link #theSubjectScanFindsTheSourcesItSearches()} is what turns it from a silent all-clear into a loud
-     * failure, which is exactly what it did on the first Windows build.
+     * <p>The decisive argument is not portability but agreement. {@code replay-falsifications.py} reads subjects
+     * with Python's default text mode, whose universal-newline translation already collapses {@code \r\n} to
+     * {@code \n} before it looks for the anchor. So the tool could replay a row that this test called stale. A
+     * guard that is stricter than the thing it guards does not protect the tool; it just reports failures the tool
+     * would not have had.
+     *
+     * <p>This is not a licence to relax the suites that genuinely compare bytes. {@code RenderedTwinsTest} locks a
+     * note to a SHA-256 of its contents and {@code ConfigTest} asserts a generated table appears verbatim — for
+     * those the bytes <em>are</em> the claim, and {@code .gitattributes} plus
+     * {@code com.humanfactor.emf.repository.build.WorkingTreeLineEndingsTest} is what keeps them honest.
      */
-    private static boolean hasSegment(Path p, String name) {
-        for (Path segment : p) {
-            if (segment.toString().equals(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Whether {@code first} and {@code second} appear as consecutive path segments (e.g. {@code src/test}). */
-    private static boolean hasSegments(Path p, String first, String second) {
-        for (int i = 0; i + 1 < p.getNameCount(); i++) {
-            if (p.getName(i).toString().equals(first) && p.getName(i + 1).toString().equals(second)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Whether any segment ends with {@code suffix} — the RCP bundles live in directories named {@code *.tests}. */
-    private static boolean hasSegmentEndingWith(Path p, String suffix) {
-        for (Path segment : p) {
-            if (segment.toString().endsWith(suffix)) {
-                return true;
-            }
-        }
-        return false;
+    private static String normalized(Path file) throws IOException {
+        return Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static String simpleName(String type) {
@@ -461,7 +448,7 @@ class FalsificationManifestTest {
         List<Path> tests;
         try (var tree = Files.walk(REPO)) {
             tests = tree.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> hasSegments(p, "src", "test") || hasSegmentEndingWith(p, ".tests"))
+                    .filter(p -> RepoPaths.hasSegments(p, "src", "test") || RepoPaths.hasSegmentEndingWith(p, ".tests"))
                     .toList();
         }
         assertTrue(tests.size() >= 100, "expected to find the test sources, found " + tests.size());

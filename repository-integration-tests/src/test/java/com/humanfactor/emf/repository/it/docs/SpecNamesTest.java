@@ -191,8 +191,7 @@ class SpecNamesTest {
     private static List<Path> javaSources() {
         try (Stream<Path> tree = Files.walk(repoRoot())) {
             return tree.filter(p -> p.getFileName().toString().endsWith(".java"))
-                    .filter(p -> !p.toString().contains("/target/"))
-                    .filter(p -> !p.toString().contains("/node_modules/"))
+                    .filter(p -> !RepoPaths.isBuildOutput(p))
                     .sorted()
                     .toList();
         } catch (IOException e) {

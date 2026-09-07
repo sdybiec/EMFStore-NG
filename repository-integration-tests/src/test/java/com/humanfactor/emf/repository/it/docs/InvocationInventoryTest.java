@@ -164,7 +164,7 @@ class InvocationInventoryTest {
     private static String workflowText() throws IOException {
         StringBuilder sb = new StringBuilder();
         for (Path wf : walk(".yml")) {
-            if (wf.toString().contains("/.github/workflows/")) {
+            if (RepoPaths.hasSegments(wf, ".github", "workflows")) {
                 sb.append(read(wf)).append('\n');
             }
         }
@@ -204,7 +204,7 @@ class InvocationInventoryTest {
 
         List<Path> runners = walk(".mjs").stream()
                 .filter(p -> p.getFileName().toString().startsWith("run-"))
-                .filter(p -> p.toString().contains("/e2e/"))
+                .filter(p -> RepoPaths.hasSegment(p, "e2e"))
                 .toList();
         assertTrue(runners.size() >= 10, "expected the browser runners to be discovered, found " + runners.size());
         for (Path r : runners) {
@@ -246,7 +246,7 @@ class InvocationInventoryTest {
 
         String directBodies = direct.stream().map(id -> scripts.get(id).body()).reduce("", (a, b) -> a + "\n" + b);
         long viaScript = walk(".mjs").stream()
-                .filter(p -> p.getFileName().toString().startsWith("run-") && p.toString().contains("/e2e/"))
+                .filter(p -> p.getFileName().toString().startsWith("run-") && RepoPaths.hasSegment(p, "e2e"))
                 .filter(p -> directBodies.contains(p.getFileName().toString()))
                 .count();
         assertTrue(viaScript >= 10,

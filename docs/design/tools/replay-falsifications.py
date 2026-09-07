@@ -488,6 +488,10 @@ def install(module):
 def replay(row):
     """Inject, run the one test, restore the source. The install is NOT restored here — see `dirty` in main."""
     path = os.path.join(ROOT, row["file"])
+    # Read in text mode (universal newlines, so a CRLF checkout collapses to \n before the anchor is matched) and
+    # write back with newline="\n" so the restore cannot rewrite the file to the platform's endings. Without the
+    # explicit newline, a replay on Windows would restore every subject it touched as CRLF -- leaving the tree
+    # dirty against .gitattributes' `text=auto eol=lf`, and reporting no failure while doing it.
     original = open(path, encoding="utf-8").read()
     occurrences = original.count(row["anchor"])
     if occurrences != 1:
@@ -495,7 +499,8 @@ def replay(row):
 
     pmod = row["file"].split("/")[0]
     try:
-        open(path, "w", encoding="utf-8").write(original.replace(row["anchor"], row["replacement"], 1))
+        open(path, "w", encoding="utf-8", newline="\n").write(
+            original.replace(row["anchor"], row["replacement"], 1))
         for d in (os.path.join(ROOT, pmod, "target/classes"),
                   os.path.join(ROOT, row["module"], "target/test-classes")):
             subprocess.run(["rm", "-rf", d])
@@ -503,7 +508,7 @@ def replay(row):
         run = mvn(["-pl", row["module"], "-Dtest=" + row["subject"],
                    "-Dsurefire.failIfNoSpecifiedTests=false", "test"])
     finally:
-        open(path, "w", encoding="utf-8").write(original)
+        open(path, "w", encoding="utf-8", newline="\n").write(original)
         # Drop the injected classes so the next build recompiles from the restored source. The matching install
         # is deferred to the group flush; until it happens the local repository still holds the injected jar,
         # which is why the flush is unconditional and runs even on an interrupt.

@@ -33,9 +33,17 @@ class SourceIsTextTest {
     private static final Set<String> TEXT = Set.of(
             ".java", ".ts", ".tsx", ".js", ".md", ".xml", ".yml", ".yaml", ".json", ".properties", ".ecore");
 
-    /** Directories that hold build output, dependencies or packaged binaries rather than sources. */
-    private static final List<String> NOT_SOURCE = List.of(
-            "/target/", "/node_modules/", "/dist/", "/installers/", "/.git/", "/build/");
+    /**
+     * Directory <em>names</em> that hold build output, dependencies or packaged binaries rather than sources.
+     *
+     * <p>Names, not path fragments. This was {@code "/target/"} and its neighbours tested with
+     * {@code path.toString().contains(...)}, which matches nothing wherever the separator is not {@code /} — so a
+     * Windows run walked all of {@code target/} and {@code node_modules/} looking for control bytes in files no
+     * human wrote. Over-inclusion is the mild direction of this bug; the same spelling elsewhere in the suite
+     * excluded everything instead and left the guard passing over an empty walk.
+     */
+    private static final Set<String> NOT_SOURCE =
+            Set.of("target", "node_modules", "dist", "installers", ".git", "build");
 
     @Test void noTextFileContainsARawControlByte() {
         List<String> offenders = new ArrayList<>();
@@ -61,11 +69,15 @@ class SourceIsTextTest {
 
     private static List<Path> textFiles() {
         List<Path> files = new ArrayList<>();
-        try (Stream<Path> tree = Files.walk(repoRoot())) {
+        Path root = repoRoot();
+        try (Stream<Path> tree = Files.walk(root)) {
             tree.filter(Files::isRegularFile)
+                    // Relativized first: asking the absolute path would exclude the whole repository whenever it
+                    // sits under a directory that happens to be named "build" or ".git" — the checkout's location
+                    // is not the walk's business.
                     .filter(p -> {
-                        String s = p.toString();
-                        return NOT_SOURCE.stream().noneMatch(s::contains);
+                        Path rel = root.relativize(p);
+                        return NOT_SOURCE.stream().noneMatch(name -> RepoPaths.hasSegment(rel, name));
                     })
                     .filter(p -> {
                         String n = p.getFileName().toString();

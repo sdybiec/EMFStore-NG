@@ -53,8 +53,8 @@ class SurefirePropertyNamesTest {
             return tree.filter(Files::isRegularFile)
                     .filter(p -> {
                         String s = p.toString();
-                        return !s.contains("/target/") && !s.contains("/node_modules/") && !s.contains("/.git/")
-                                && (s.contains("/.github/workflows/") || s.endsWith(".sh"));
+                        return !RepoPaths.isBuildOutput(p) && !RepoPaths.hasSegment(p, ".git")
+                                && (RepoPaths.hasSegments(p, ".github", "workflows") || s.endsWith(".sh"));
                     })
                     .toList();
         }
