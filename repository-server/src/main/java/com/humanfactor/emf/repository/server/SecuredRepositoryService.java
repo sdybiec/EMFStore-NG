@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.server.resolver.TenantResolver;
 import com.humanfactor.emf.repository.server.quota.CommitQuota;
 import com.humanfactor.emf.repository.server.quota.IdentityQuota;
 import com.humanfactor.emf.repository.server.quota.OperationClassifier;
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.quota.UnlimitedCommitQuota;
 import com.humanfactor.emf.repository.server.quota.UnlimitedIdentityQuota;
@@ -556,6 +557,18 @@ public final class SecuredRepositoryService {
     public List<Branch> getBranches(SessionId sid, String projectId) {
         guard(sid, projectId, Action.READ);
         return delegate.getBranches(projectId);
+    }
+
+    /**
+     * The single-call update (spec §7.2), behind one {@code READ} check.
+     *
+     * <p>One guard rather than two, which is the point of it being one call: the two-call form checked {@code READ}
+     * for {@code headOf} and again for {@code getChanges}, and a caller whose grant was revoked between them saw
+     * half an update. This cannot.
+     */
+    public UpdateSpan update(SessionId sid, String projectId, String branch, VersionId base) {
+        guard(sid, projectId, Action.READ);
+        return delegate.update(projectId, branch, base);
     }
 
     public VersionId headOf(SessionId sid, String projectId, String branch) {

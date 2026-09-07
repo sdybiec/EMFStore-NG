@@ -307,6 +307,23 @@ export class RepositoryEndpoint {
   }
 
   /**
+   * The head and the span from `base` to it, in one request (`GET /projects/{id}/update`).
+   *
+   * The composition an update actually wants. `headOf` + `getChanges` cost two round trips and were never two
+   * questions: `getChanges` takes an explicit `to` because its other callers are history queries with arbitrary
+   * intervals, so an update spent a request fetching the argument for the next one. Both remain, and are still the
+   * right primitives for a liveness poll and for history.
+   */
+  async update(projectId: string, branch: string, base: string): Promise<{ version: string; operations: WireOperations }> {
+    const resp = await this.transport.request<{ version: string; operations: WireOperations }>(
+      "GET",
+      `/projects/${seg(projectId)}/update`,
+      { query: { branch, base } },
+    );
+    return { version: resp.version, operations: resp.operations ?? [] };
+  }
+
+  /**
    * Acquires the project's `sync` lock (`POST /projects/{id}/lock`), held under the authenticated session identity.
    * A lock held by someone else is rejected with a {@link import("./errors.js").LockUnavailableError}. Returns the
    * opaque token to pass to {@link releaseLock}.

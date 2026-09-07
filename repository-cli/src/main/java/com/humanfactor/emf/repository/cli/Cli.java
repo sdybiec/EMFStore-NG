@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.cli;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
@@ -149,11 +150,12 @@ public final class Cli {
     private String update(HeadlessMergePolicy policy) {
         Workspace ws = requireCurrent();
         ProjectSpace ps = ws.projectSpace();
-        VersionId head = server.headOf(session, currentProject, BRANCH);
+        UpdateSpan span = server.update(session, currentProject, BRANCH, ps.baseVersion());
+        VersionId head = span.head();
         if (head.equals(ps.baseVersion())) {
             return "already up to date";
         }
-        List<AbstractOperation> incoming = server.getChanges(session, currentProject, ps.baseVersion(), head);
+        List<AbstractOperation> incoming = span.operations();
         if (!ps.hasPendingOperations()) {
             incoming.forEach(op -> op.apply(ps.project()));
             ps.setBaseVersion(head);

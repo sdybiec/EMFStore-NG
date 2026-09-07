@@ -38,7 +38,7 @@ ancestor **snapshot** (each hop a `PersistenceProvider.version` call — a `Snap
 decode), records `vellum_resolve_replay_depth`, then **replays** the intervening change packages forward onto
 a deep copy of the snapshot state.
 
-**Sync** (§7.3) — locked update+commit: `acquireLock` → `update` (`headOf` + `getChanges`) → `commit` →
+**Sync** (§7.3) — locked update+commit: `acquireLock` → `update` (one call: head + span) → `commit` →
 `releaseLock`. Five client round-trips (the WAN cost — [`HighLatencyTransportBenchmarkTest`](EMFStore-NG-Specification.md#149-performance--concurrency-benchmarks)); server-side the lease shows as `vellum_lock_hold_seconds`.
 
 ## The cost model

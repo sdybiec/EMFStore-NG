@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.http.client;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.transport.HttpCompression;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
@@ -462,6 +463,21 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         Map<String, Object> resp = get(
                 "/projects/" + seg(projectId) + "/changes?from=" + q(from.value()) + "&to=" + q(to.value()));
         return WireCodec.decodeOps(resp.get("operations"));
+    }
+
+    /**
+     * One GET for the head and the span to it — the reason {@link UpdateSpan} exists.
+     *
+     * <p>The interface default would issue {@code headOf} then {@code getChanges}, which is what this client did
+     * before and what any transport that has not implemented the route still does. Overriding it here is the whole
+     * saving: on a link with a 200 ms RTT an update stops costing 400 ms of waiting before any work begins.
+     */
+    @Override
+    public UpdateSpan update(String projectId, String branch, VersionId base) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId)
+                + "/update?branch=" + q(branch) + "&base=" + q(base.value()));
+        return new UpdateSpan(VersionId.of((String) resp.get("version")),
+                WireCodec.decodeOps(resp.get("operations")));
     }
 
     public List<VersionSummary> history(String projectId, String branch) {

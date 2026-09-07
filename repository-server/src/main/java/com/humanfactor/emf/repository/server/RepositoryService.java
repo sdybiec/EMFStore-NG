@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
@@ -492,6 +493,30 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         try (Span span = tracer.start("getChanges")) {
             span.attribute("project", projectId).attribute("from", from.value()).attribute("to", to.value());
             return engine.getChanges(projectId, from, to);
+        }
+    }
+
+    /**
+     * The head and the span to it, resolved server-side (spec §7.2) — the single-call form of an update.
+     *
+     * <p>Head is read <b>once</b> here, so the interval this returns is the one the client applies: the two-call
+     * form could read head, have it advance, and then fetch a span ending at the older version. That was safe
+     * (the interval was explicit and the client simply stayed a version behind) but it meant an update could
+     * arrive already stale. Reading it once removes that without pretending to freeze the server — head may
+     * advance the moment after, which is what the {@code sync} lock is for.
+     *
+     * <p>Traced as one operation rather than two, because that is now what it is: a diagnostic that showed
+     * {@code headOf} and {@code getChanges} as separate spans would describe the old protocol.
+     */
+    public UpdateSpan update(String projectId, String branchName, VersionId base) {
+        try (Span span = tracer.start("update")) {
+            span.attribute("project", projectId).attribute("branch", branchName)
+                    .attribute("base", base.value());
+            VersionId head = engine.requireBranch(projectId, branchName).head();
+            span.attribute("head", head.value());
+            return head.equals(base)
+                    ? new UpdateSpan(head, List.of())
+                    : new UpdateSpan(head, engine.getChanges(projectId, base, head));
         }
     }
 

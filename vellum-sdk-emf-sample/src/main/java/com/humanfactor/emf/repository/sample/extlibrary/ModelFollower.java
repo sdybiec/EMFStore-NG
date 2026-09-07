@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.sample.extlibrary;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.projection.GuardedReplica;
@@ -34,7 +35,7 @@ import java.util.function.Function;
  *
  * <p>The checkout is the cold start and happens once per follower. After that, every commit costs this replica exactly
  * the operations of that commit — not a model — because {@code SynchronizationController.update()} pulls
- * {@code getChanges(base, head)} and replays it. That is a replica guarantee, not an approximation: the span is the
+ * {@code update(base)} and replays it. That is a replica guarantee, not an approximation: the span is the
  * exact operation sequence the server applied to move {@code base → head}, so replayed on a copy that is at
  * {@code base} it reproduces {@code head} by construction (see {@code SynchronizationController.applyRaw}). Steady-state
  * cost therefore tracks the project's <em>edit rate</em>, never its size and never the application's read rate.
@@ -267,12 +268,13 @@ public final class ModelFollower implements AutoCloseable {
     private boolean pull() {
         try {
             return replica.advance(base -> {
-                VersionId head = client.headOf(projectId, branch);   // round-trip 1 — readers unaffected
-                if (head.equals(base)) {
-                    return GuardedReplica.Span.upToDate();            // the common case for a quiet burst
-                }
-                // round-trip 2 — readers unaffected, and the expensive half for a large change package
-                return new GuardedReplica.Span(head, client.getChanges(projectId, base, head));
+                // One round-trip — readers unaffected throughout. This was two, headOf then getChanges, which on a
+                // poller mattered twice over: the quiet case (nothing to fetch) still paid a full call before it
+                // could learn there was nothing to fetch.
+                UpdateSpan span = client.update(projectId, branch, base);
+                return span.isUpToDate()
+                        ? GuardedReplica.Span.upToDate()              // the common case for a quiet burst
+                        : new GuardedReplica.Span(span.head(), span.operations());
             });
         } catch (RuntimeException transportFailure) {
             throw transportFailure;

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.client;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
@@ -102,6 +103,23 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
         req.put("from", from.value());
         req.put("to", to.value());
         return WireCodec.decodeOps(call(req).get("operations"));
+    }
+
+    /**
+     * Implemented rather than inherited, for the reason {@code HessianRpcClientSurfaceTest} exists to state: an
+     * inherited default composes the call <em>on the client</em>, so this stub would issue two requests and return
+     * an answer indistinguishable from the right one. A remote stub that silently declines the cheaper protocol is
+     * the same defect as one that silently drops a field.
+     */
+    @Override
+    public UpdateSpan update(String projectId, String branch, VersionId base) {
+        Map<String, Object> req = request("update");
+        req.put("projectId", projectId);
+        req.put("branch", branch);
+        req.put("base", base.value());
+        Map<String, Object> reply = call(req);
+        return new UpdateSpan(VersionId.of((String) reply.get("version")),
+                WireCodec.decodeOps(reply.get("operations")));
     }
 
     @Override

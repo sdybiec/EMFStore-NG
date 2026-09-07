@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.it.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -17,6 +18,7 @@ import javax.sql.DataSource;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
@@ -155,6 +157,54 @@ class HessianRpcDialectTest {
                     "the untokened commit did not become the head");
             assertEquals(0, rows(ds, "commit_tokens"),
                     "an untokened commit wrote a dedup row, so the two overloads have collapsed into one");
+        }
+    }
+
+    /**
+     * The single-call update crosses the RPC dialect, carrying both halves of its answer.
+     *
+     * <p>Worth its own case because "it comes free with the proxy" is a claim about two things that are easy to get
+     * wrong and quiet when they are. {@code HessianSkeleton} dispatches whatever the interface declares, so the
+     * method needs no wiring — but its <em>return type</em> does: {@link UpdateSpan} is a new domain type crossing
+     * the Hessian type-allowlist, and an unlisted type does not fail loudly, it degrades to a plain
+     * {@code HashMap} and surfaces as a {@code ClassCastException} somewhere downstream.
+     *
+     * <p>Both halves are asserted for the same reason: a span that arrived with its operations and a null head
+     * would leave a client unable to advance its base, which is the one thing the pair exists to prevent.
+     *
+     * <p><b>What this test cannot tell you, and did not.</b> It asserts the answer, and the answer is identical
+     * whether the client called the route or composed {@code headOf} + {@code getChanges} locally through the
+     * interface default. It passed while {@code HessianRpcClient} had exactly that defect — the round trip was
+     * still being paid and nothing here noticed. {@code HessianRpcClientSurfaceTest} is what caught it, by
+     * asserting structurally that the stub overrides every method of the interface it stands in for, precisely
+     * because an inherited default runs client-side and never reaches the server. Cost is not observable from
+     * this end of the wire; that is the reason the structural guard exists and the reason this note does.
+     */
+    @Test
+    void anUpdateOverRpcCarriesTheHeadAndTheSpanTogether() throws Exception {
+        String url = "jdbc:h2:mem:rpc-dialect-update;DB_CLOSE_DELAY=-1";
+
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url), datasource(url))) {
+            String session = login(node);
+            VersionId base = seed(node, session, "spanned");
+            HessianRpcClient rpc = rpc(node, session);
+            Version advanced = rpc.commit("spanned", Branch.DEFAULT, base, retitle("v1"), LOG, null);
+
+            UpdateSpan span = rpc.update("spanned", Branch.DEFAULT, base);
+
+            assertEquals(advanced.id(), span.head(),
+                    "the update did not report the head over the RPC dialect — a client that cannot learn the "
+                            + "version it reached cannot advance its base, which is the whole reason the head and "
+                            + "the span travel together");
+            assertEquals(1, span.operations().size(),
+                    "the update carried no operations, so UpdateSpan crossed this wire hollow");
+            assertEquals("v1", ((AttributeOperation) span.operations().get(0)).newValue(),
+                    "the operation lost its value crossing the allowlist — an unlisted type degrades to a HashMap "
+                            + "rather than failing, so a wrong value here is what that looks like");
+
+            UpdateSpan atHead = rpc.update("spanned", Branch.DEFAULT, advanced.id());
+            assertTrue(atHead.isUpToDate(), "a caller already at head was handed operations");
+            assertEquals(advanced.id(), atHead.head(), "an up-to-date update must still report the head");
         }
     }
 

@@ -44,6 +44,41 @@ public interface RepositoryEndpoint {
     /** The operations between two versions, oldest first (spec §7.2). */
     List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to);
 
+    /**
+     * Everything an update needs, in one call: the branch head and the span from {@code base} to it (spec §7.2).
+     *
+     * <h2>Why this exists, which is a story about a signature rather than a protocol</h2>
+     * An update was two round trips — {@code headOf} then {@code getChanges} — and not because it wanted two
+     * answers. {@link #getChanges} takes an explicit {@code to} because its other callers are <em>history</em>
+     * queries: the history browser's per-version change sets, "every commit that touched E", the change-package
+     * inspector. For them an arbitrary closed interval is the whole point. An update has no such freedom — its
+     * interval is always {@code base → head} — so it was spending a call to fetch the argument for the next one.
+     *
+     * <p>On a high-latency link that was the dominant cost and the one thing compression could not touch:
+     * {@code HighLatencyTransportBenchmarkTest} measures wall-clock as round-trips × RTT, and an update was paying
+     * double for a value it only needed as a parameter.
+     *
+     * <h2>The default is the old composition, deliberately</h2>
+     * Every existing implementation keeps working unchanged and with identical semantics, because the default
+     * <em>is</em> what the client used to do. A transport that can answer in one exchange overrides it and the
+     * caller sees only a faster update; one that cannot — a stub, a test double, a binding nobody has revisited —
+     * costs exactly what it did before. That is what makes this additive rather than a protocol break.
+     *
+     * <h2>The race it closes, and the one it does not</h2>
+     * The two-call form is <b>safe but stale</b>: head can advance between the calls, and the client then applies
+     * the older closed interval and catches up next time. That is benign precisely because {@code to} is explicit —
+     * an implicit "everything up to now" would have the client applying a span whose endpoint it could not name.
+     * A single call removes the staleness for any implementation that reads head once, which is what the ones here
+     * do. It does not make the answer a snapshot of a frozen server: head may advance the instant after it is read,
+     * and a caller who needs that ruled out wants the {@code sync} lock, not this.
+     */
+    default UpdateSpan update(String projectId, String branch, VersionId base) {
+        VersionId head = headOf(projectId, branch);
+        return head.equals(base)
+                ? new UpdateSpan(head, List.of())
+                : new UpdateSpan(head, getChanges(projectId, base, head));
+    }
+
     /** Acquires the project's {@code sync} lock for {@code owner} (spec §7.3). */
     LockToken acquireLock(String projectId, String owner);
 

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -111,6 +112,11 @@ public final class HessianRepositoryServer {
                 List<AbstractOperation> ops = endpoint.getChanges((String) req.get("projectId"),
                         VersionId.of((String) req.get("from")), VersionId.of((String) req.get("to")));
                 return map("operations", WireCodec.encodeOps(ops));
+            }
+            case "update": {
+                UpdateSpan span = endpoint.update((String) req.get("projectId"),
+                        (String) req.get("branch"), VersionId.of((String) req.get("base")));
+                return map("version", span.head().value(), "operations", WireCodec.encodeOps(span.operations()));
             }
             case "acquireLock": {
                 LockToken token = endpoint.acquireLock((String) req.get("projectId"), (String) req.get("owner"));

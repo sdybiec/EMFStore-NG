@@ -97,7 +97,8 @@ class HessianSurfaceParityTest {
             Map.entry("projects", "listProjects"),
             Map.entry("share", "share"),
             Map.entry("tags", "tags"),
-            Map.entry("unlock", "releaseLock"));
+            Map.entry("unlock", "releaseLock"),
+            Map.entry("update", "update"));
 
     /** Absent by decision: this capability should not be on the Hessian port, and the reason it should not. */
     private static final Map<String, String> NOT_APPLICABLE = Map.ofEntries(

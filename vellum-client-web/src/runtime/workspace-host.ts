@@ -49,6 +49,14 @@ export interface ChangePackageBody {
 export interface SyncEndpoint {
   headOf(projectId: string, branch: string): Promise<string>;
   getChanges(projectId: string, from: string, to: string): Promise<unknown>;
+  /**
+   * The head and the span from `base` to it, in one request — what an update wants; the two above are primitives.
+   *
+   * Optional, mirroring `RepositoryEndpoint.update`'s default body in the Java client: this interface is a public
+   * extension point, so an endpoint written before the route existed must keep working. {@link fetchUpdate} falls
+   * back to `headOf` + `getChanges`, which is what every caller did before and costs the same two round trips.
+   */
+  update?(projectId: string, branch: string, base: string): Promise<{ version: string; operations: unknown }>;
   /** Materializes the full project state at head — `{ project, version }` — for a fresh checkout. */
   checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }>;
   /** Materializes the full project state at a specific past `version` — `{ project, version }`. */
@@ -310,22 +318,41 @@ export class WorkspaceHost {
 
   /**
    * Pulls the server's changes and reconciles them against local pending edits (spec §7.2). Fetches the head and the
-   * incoming span, reconciles in the session under `policy`, and — on a successful merge — flushes the new base-state
+   * incoming span in one request, reconciles in the session under `policy`, and — on a successful merge — flushes the new base-state
    * snapshot and rewrites the pending log to the rebased edits. An abort leaves the persisted state untouched.
    */
   async update(policy: string): Promise<UpdateOutcome> {
     const session = this.require();
     const base = session.baseVersion();
-    const head = await this.deps.endpoint.headOf(this.deps.projectId, this.branch);
+    const span = await this.fetchUpdate(base);
+    const head = span.version;
     if (head === base) {
       return { status: "UP_TO_DATE", version: base };
     }
-    const incoming = await this.deps.endpoint.getChanges(this.deps.projectId, base, head);
-    const out = JSON.parse(session.applyIncoming(JSON.stringify(incoming), policy, head)) as MergeOutput;
+    const out = JSON.parse(session.applyIncoming(JSON.stringify(span.operations), policy, head)) as MergeOutput;
     if (out.status === "MERGED") {
       await this.flush(head);
     }
     return { version: head, ...out };
+  }
+
+  /**
+   * The head and the span to it — one request when the endpoint implements the route, two when it does not.
+   *
+   * The fallback is not dead code kept for tidiness: `SyncEndpoint` is a published extension point, and an
+   * endpoint that predates the route would otherwise stop compiling. It returns exactly what the single call
+   * returns, so a caller cannot tell them apart except by counting requests — which is precisely why the Java
+   * side asserts the count rather than the answer.
+   */
+  private async fetchUpdate(base: string): Promise<{ version: string; operations: unknown }> {
+    if (this.deps.endpoint.update) {
+      return this.deps.endpoint.update(this.deps.projectId, this.branch, base);
+    }
+    const head = await this.deps.endpoint.headOf(this.deps.projectId, this.branch);
+    return {
+      version: head,
+      operations: head === base ? [] : await this.deps.endpoint.getChanges(this.deps.projectId, base, head),
+    };
   }
 
   /**

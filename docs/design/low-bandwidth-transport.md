@@ -9,8 +9,8 @@ A bad link charges three separable things, and it is worth keeping them apart be
 
 **Round trips.** Already pinned, as protocol invariants rather than as advice.
 [`HighLatencyTransportBenchmarkTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/client/HighLatencyTransportBenchmarkTest.java)
-asserts them: an offline edit costs **0**, a commit **1**, an update **2** (`headOf` + `getChanges`), a locked
-sync **5** (`acquireLock` + `headOf` + `getChanges` + `commit` + `releaseLock`). Editing is free regardless of
+asserts them: an offline edit costs **0**, a commit **1**, an update **1**, a locked
+sync **4** (`acquireLock` + `update` + `commit` + `releaseLock`). Editing is free regardless of
 the link — the offline-first payoff — and sync-back wall-clock is round-trips × RTT + compute.
 
 **Connection setup.** Already handled. `RepositoryHttpClient.https(...)` builds a client preferring **HTTP/2 via
@@ -71,9 +71,27 @@ Chatty calls stay cheap, bulk stays bounded, and nothing is buffered as one obje
 `withStreamThreshold(int)` moves the boundary; it counts operations rather than bytes, so a deployment whose
 operations are unusually large should lower it.
 
-**There is still no `update` call**, on this port or any other. An update is a client-side composition of
-`headOf` + `getChanges`, which is why `HighLatencyTransportBenchmarkTest` pins it at two round trips. No
-transport choice changes that, and it is the one cost on a high-latency link that compression cannot touch.
+**There is now an `update` call**, and this section used to say the opposite. An update was a client-side
+composition of `headOf` + `getChanges` costing two round trips — the one cost on a high-latency link that
+compression could not touch, since no transport choice changes how many times a client has to ask.
+
+The two calls were never two questions. `getChanges` takes an explicit `to` because its *other* callers are
+history queries — the history browser's per-version change sets, "every commit that touched E", the
+change-package inspector — and for them an arbitrary closed interval is the whole point. An update has no such
+freedom: its interval is always `base → head`. It was spending a round trip to fetch the argument for the next
+one. `RepositoryEndpoint.update(projectId, branch, base)` returns both halves as an `UpdateSpan`, and
+`HighLatencyTransportBenchmarkTest` now pins it at one; measured at a 50 ms RTT, an update went from ~100 ms of
+waiting to 50 ms and a locked sync from ~250 ms to 204 ms.
+
+`headOf` and `getChanges` both stay, and are still the primitives: `headOf` for a cheap liveness poll, `getChanges`
+for the history queries whose intervals are arbitrary. What changed is that the composition an update actually
+wants is now a call the server can answer in one exchange.
+
+The method carries a **default body that is the old composition**, so this is additive rather than a protocol
+break: an implementation that has not been revisited keeps working and keeps costing two. That is also the trap
+worth knowing about — a client wired to the new call over a transport that never implemented the route is silently
+back to two round trips, with every functional assertion still passing, because the answers are identical and only
+the cost differs. `SingleCallUpdateTest` counts HTTP requests server-side for exactly that reason.
 
 ### What this section used to say
 

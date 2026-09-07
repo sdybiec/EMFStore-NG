@@ -202,6 +202,19 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
                 ((Number) result.get("sequence")).intValue(), null, null, cp, null);
     }
 
+    /**
+     * Routed to RPC, not to the change stream — and that is a judgement about payload rather than an oversight.
+     *
+     * <p>{@code getChanges} always streams here because its result is bulk by assumption. An update's span usually
+     * is not: the common case in a polling client is empty or a handful of operations, and the reply carries a
+     * version id besides. Sending it as one buffered RPC reply costs one round trip and gzip above 512 bytes; a
+     * client pulling a genuinely large backlog still has {@code getChanges} and pays two.
+     */
+    @Override
+    public com.humanfactor.emf.repository.api.UpdateSpan update(String projectId, String branch, VersionId base) {
+        return rpc.update(projectId, branch, base);
+    }
+
     // ---- getChanges: always streamed -------------------------------------------
 
     @Override

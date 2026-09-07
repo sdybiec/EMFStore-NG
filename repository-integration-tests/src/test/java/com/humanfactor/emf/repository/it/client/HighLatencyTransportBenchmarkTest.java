@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
@@ -41,9 +42,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li><b>offline edit</b> — a burst of local edits: <b>zero</b> round-trips, so its cost is flat no matter
  *       the link — the offline-first payoff.</li>
  *   <li><b>commit</b> — one optimistic-commit RPC: ~1 × RTT.</li>
- *   <li><b>update</b> — {@code headOf} + {@code getChanges}: ~2 × RTT.</li>
- *   <li><b>sync</b> — {@code acquireLock} + {@code headOf} + {@code getChanges} + {@code commit} +
- *       {@code releaseLock}: ~5 × RTT.</li>
+ *   <li><b>update</b> — a single {@code update} call: ~1 × RTT. It was two, {@code headOf} + {@code getChanges},
+ *       because {@code getChanges} needs an explicit {@code to} and an update had to spend a call fetching the
+ *       argument for the next one. The pair now travels as one {@link UpdateSpan}.</li>
+ *   <li><b>sync</b> — {@code acquireLock} + {@code update} + {@code commit} +
+ *       {@code releaseLock}: ~4 × RTT.</li>
  * </ul>
  *
  * The takeaway: sync-back wall-clock is (round-trips × RTT) + compute, so on a high-latency link the number
@@ -87,8 +90,11 @@ class HighLatencyTransportBenchmarkTest {
             // Exact protocol round-trip counts — the invariant that makes RTT cost predictable.
             assertEquals(0, offline.roundTrips(), "offline editing must make no round-trips");
             assertEquals(1, commit.roundTrips(), "commit is one round-trip");
-            assertEquals(2, update.roundTrips(), "update is headOf + getChanges");
-            assertEquals(5, sync.roundTrips(), "sync is lock + headOf + getChanges + commit + unlock");
+            assertEquals(1, update.roundTrips(),
+                    "update is one call: the head and the span to it come back together, and a client that still "
+                            + "pays two is falling back to the RepositoryEndpoint default rather than using a "
+                            + "transport that implements the route");
+            assertEquals(4, sync.roundTrips(), "sync is lock + update + commit + unlock");
         }
 
         // The offline-first guarantee: at a high RTT, a local edit burst still costs far less than one sync.
@@ -154,7 +160,7 @@ class HighLatencyTransportBenchmarkTest {
         return new Op(ms, endpoint.roundTrips.get());
     }
 
-    /** Locked update + commit with disjoint local pending: lock + headOf + getChanges + commit + unlock. */
+    /** Locked update + commit with disjoint local pending: lock + update + commit + unlock. */
     private Op measureSync(int rtt) {
         RepositoryService server = seededServer();
         VersionId base = server.headOf("p", Branch.DEFAULT);
@@ -265,6 +271,20 @@ class HighLatencyTransportBenchmarkTest {
         public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
             hop();
             return delegate.getChanges(projectId, from, to);
+        }
+
+        /**
+         * One hop, because this models a transport that <em>implements</em> the update route.
+         *
+         * <p>Without this override the decorator would inherit {@code RepositoryEndpoint}'s default, which composes
+         * {@code headOf} + {@code getChanges} and would therefore hop twice — and the benchmark would faithfully
+         * report the old cost while the JSON and Hessian ports were paying the new one. That is the shape of the
+         * §2.6 mistake: an instrument that measures the fallback and is read as measuring the deployment.
+         */
+        @Override
+        public UpdateSpan update(String projectId, String branch, VersionId base) {
+            hop();
+            return delegate.update(projectId, branch, base);
         }
 
         @Override

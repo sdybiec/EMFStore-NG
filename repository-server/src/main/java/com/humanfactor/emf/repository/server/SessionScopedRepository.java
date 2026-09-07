@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.MetamodelEndpoint;
@@ -81,6 +82,12 @@ public final class SessionScopedRepository
     @Override
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
         return secured.getChanges(session, projectId, from, to);
+    }
+
+    /** Overridden rather than inherited: the interface default would make two guarded calls out of one. */
+    @Override
+    public UpdateSpan update(String projectId, String branch, VersionId base) {
+        return secured.update(session, projectId, branch, base);
     }
 
     @Override

@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.version.Branch;
@@ -181,11 +182,12 @@ public final class SynchronizationController {
         requireBase();
         String projectId = projectSpace.projectId();
         VersionId base = projectSpace.baseVersion();
-        VersionId head = server.headOf(projectId, branch);
+        UpdateSpan span = server.update(projectId, branch, base);
+        VersionId head = span.head();
         if (head.equals(base)) {
             return upToDate(base);
         }
-        List<AbstractOperation> raw = server.getChanges(projectId, base, head);
+        List<AbstractOperation> raw = span.operations();
         List<AbstractOperation> pending = canonizedPending();
         if (!pending.isEmpty() && conflictDetection.hasConflict(Canonization.canonize(raw), pending)) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
@@ -233,29 +235,20 @@ public final class SynchronizationController {
         requireBase();
         String projectId = projectSpace.projectId();
         VersionId base = projectSpace.baseVersion();
-        VersionId head = server.headOf(projectId, branch);
-        if (head.equals(base)) {
+        UpdateSpan span = server.update(projectId, branch, base);
+        if (span.head().equals(base)) {
             return new UpdatePreview(base, base, List.of());
         }
-        return new UpdatePreview(base, head, incomingChanges(projectId, base, head));
+        // Canonized for the same reason detection and merge canonize (spec §5.3): it collapses redundancy that
+        // straddles the pulled versions and can only shed spurious differences, never mask a real one. It is a
+        // view, not the apply — update() replays the raw span, because canonizing across a rebased index-bearing
+        // operation is not semantics-preserving. Canonized from the span in hand rather than re-fetched: a preview
+        // that fetched again would put the round trip back and could preview a different span than it named.
+        return new UpdatePreview(base, span.head(), Canonization.canonize(span.operations()));
     }
 
     /**
-     * A canonized <b>view</b> of the incoming span {@code base→head} (spec §5.3), for conflict detection, preview,
-     * and the operation-based merge — <b>not</b> for the update apply, which replays the raw span (see
-     * {@link #applyRaw}). Canonization collapses redundancy that straddles the pulled versions, which <b>reduces
-     * spurious conflicts</b>: a value set and later reverted across the span no longer appears to touch that
-     * feature, and it can only remove false conflicts, never mask a real one (the conservative-detection contract,
-     * spec §8.2, is preserved). It is deliberately kept off the apply path: a rebased commit can carry an
-     * index-bearing op whose recorded index no longer matches the state it lands on, and canonizing across that
-     * makes the rewrite non-semantics-preserving — safe to shed a conflict over, unsafe to actually apply.
-     */
-    private List<AbstractOperation> incomingChanges(String projectId, VersionId base, VersionId head) {
-        return Canonization.canonize(server.getChanges(projectId, base, head));
-    }
-
-    /**
-     * The local pending operations, canonized (spec §5.3) — the symmetric partner of {@link #incomingChanges}.
+     * The local pending operations, canonized (spec §5.3) — the local counterpart of the incoming span.
      * Comparing canonized local changes against canonized incoming removes spurious conflicts from <b>both</b>
      * sides: a purely local edit-then-undo (net-nothing pending) no longer appears to touch a feature the
      * incoming span also touched. This is a non-mutating view — the stored pending stays exactly as recorded
@@ -276,11 +269,12 @@ public final class SynchronizationController {
         requireBase();
         String projectId = projectSpace.projectId();
         VersionId base = projectSpace.baseVersion();
-        VersionId head = server.headOf(projectId, branch);
+        UpdateSpan span = server.update(projectId, branch, base);
+        VersionId head = span.head();
         if (head.equals(base)) {
             return upToDate(base);
         }
-        List<AbstractOperation> raw = server.getChanges(projectId, base, head);
+        List<AbstractOperation> raw = span.operations();
         List<AbstractOperation> pending = canonizedPending();
         if (pending.isEmpty()) { // no real local change (possibly an edit-then-undo that nets to nothing)
             applyRaw(raw);
@@ -322,12 +316,13 @@ public final class SynchronizationController {
         requireBase();
         String projectId = projectSpace.projectId();
         VersionId base = projectSpace.baseVersion();
-        VersionId head = server.headOf(projectId, branch);
+        UpdateSpan span = server.update(projectId, branch, base);
+        VersionId head = span.head();
         boolean upToDate = head.equals(base);
         List<AbstractOperation> pending = canonizedPending();
         // Merge against the incoming span (empty when already at head, so the merge is trivially clean). Detection
         // sees the canonized view; Phase 2 applies the raw span verbatim so the rerecord reproduces head.
-        List<AbstractOperation> raw = upToDate ? List.of() : server.getChanges(projectId, base, head);
+        List<AbstractOperation> raw = span.operations();
         List<AbstractOperation> incoming = Canonization.canonize(raw);
         applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
         MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);

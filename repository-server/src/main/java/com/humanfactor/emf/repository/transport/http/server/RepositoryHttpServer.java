@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.http.server;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
@@ -1027,6 +1028,19 @@ public final class RepositoryHttpServer {
                 case "commit-stream":
                     if (method.equals("POST")) {
                         return commitStream(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT), mergedFrom(q), ex);
+                    }
+                    break;
+                case "update":
+                    if (method.equals("GET")) {
+                        // The head and the span to it in one exchange. Deliberately beside `head` and `changes`
+                        // rather than replacing them: both remain the primitives — `head` for a cheap liveness
+                        // poll, `changes` for the history queries whose intervals are arbitrary — and this is the
+                        // composition an update actually wants.
+                        UpdateSpan span = server.update(sid, projectId,
+                                q.getOrDefault("branch", Branch.DEFAULT), VersionId.of(q.get("base")));
+                        return Json.obj(
+                                "version", span.head().value(),
+                                "operations", WireCodec.encodeOps(span.operations()));
                     }
                     break;
                 case "changes":

@@ -195,9 +195,8 @@ public final class WorkspaceSdk {
     private List<AbstractOperation> fetchIncoming(String localName, ProjectSpace ps) {
         ProjectSpaceHandle handle = workspace.handle(localName).orElseThrow();
         RepositoryEndpoint endpoint = connect(handle.origin().serverId()).endpoint();
-        VersionId head = endpoint.headOf(handle.projectId(), BRANCH);
-        if (ps.baseVersion() == null || ps.baseVersion().equals(head)) return List.of();
-        return endpoint.getChanges(handle.projectId(), ps.baseVersion(), head);
+        if (ps.baseVersion() == null) return List.of();
+        return endpoint.update(handle.projectId(), BRANCH, ps.baseVersion()).operations();
     }
 
     // --- internals ---

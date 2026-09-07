@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.security.SessionId;
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.api.CheckoutResult;
@@ -385,8 +386,9 @@ public final class StructuredEmfRepository {
     public IncrementalCheckout incrementalUpdate(RepositoryEndpoint endpoint, String projectId,
                                                  ResourceSet workspace, EPackage structurePkg, URI baseUri,
                                                  VersionId from, ProjectLayout current) {
-        VersionId to = endpoint.headOf(projectId, Branch.DEFAULT);
-        List<AbstractOperation> delta = endpoint.getChanges(projectId, from, to);
+        UpdateSpan span = endpoint.update(projectId, Branch.DEFAULT, from);
+        VersionId to = span.head();
+        List<AbstractOperation> delta = span.operations();
 
         Project project = perModel.read(workspace, current);
         for (AbstractOperation op : delta) {

@@ -128,12 +128,15 @@ public final class FollowerDelayProbe {
             System.out.println("WORST READER STALL ......... " + maxStallMicros.get() / 1000.0 + " ms");
             System.out.println("staleness (commit visible) . " + stalenessMillis + " ms after the event");
 
-            // Decompose the update: how much of that stall is fetching the span vs applying it?
-            var head = writerClient.headOf(PROJECT, Branch.DEFAULT);
+            // Decompose the update: how much of that stall is fetching the span vs applying it? The fetch is one
+            // call and is timed as one — timing only getChanges, with headOf already paid outside the clock, would
+            // under-report the fetch by a whole round trip and quietly flatter the protocol this probe measures.
             var from = co.version();
             long t = System.nanoTime();
-            var span = writerClient.getChanges(PROJECT, from, head);
+            var fetched = writerClient.update(PROJECT, Branch.DEFAULT, from);
             long fetchMillis = (System.nanoTime() - t) / 1_000_000;
+            var head = fetched.head();
+            var span = fetched.operations();
 
             Project scratch = writerClient.checkoutVersion(PROJECT, from).project();
             t = System.nanoTime();

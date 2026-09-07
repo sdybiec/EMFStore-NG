@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.editsession.server;
 
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.editsession.EditSessionSdkFactory;
@@ -164,11 +165,14 @@ public final class EditSession {
      */
     public synchronized UpdateOutcome update() {
         touch();
-        VersionId head = server.headOf(auth, projectId, branch);
+        // One call, so one READ check: the two-call form authorized headOf and getChanges separately, and a
+        // session whose grant was revoked between them saw half an update.
+        UpdateSpan span = server.update(auth, projectId, branch, projectSpace.baseVersion());
+        VersionId head = span.head();
         if (head.equals(projectSpace.baseVersion())) {
             return UpdateOutcome.UP_TO_DATE;
         }
-        List<AbstractOperation> incoming = server.getChanges(auth, projectId, projectSpace.baseVersion(), head);
+        List<AbstractOperation> incoming = span.operations();
         applyingRemote = true; // re-recording merged operations must not masquerade as fresh local EDITs
         try {
             if (!projectSpace.hasPendingOperations()) {

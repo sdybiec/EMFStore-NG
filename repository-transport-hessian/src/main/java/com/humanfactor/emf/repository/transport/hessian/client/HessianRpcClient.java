@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.protocol.CommitToken;
@@ -123,6 +124,21 @@ public final class HessianRpcClient implements RepositoryEndpoint {
     @Override
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
         return proxy.getChanges(projectId, from, to);
+    }
+
+    /**
+     * Overridden rather than inherited, or the single call would be composed <em>on the client</em>.
+     *
+     * <p>{@code RepositoryEndpoint.update} carries a default body — the old {@code headOf} + {@code getChanges}
+     * composition — so that no existing implementation breaks. Inheriting it here would run that composition
+     * locally and issue two RPCs, which is the exact cost the call exists to remove, while returning an answer
+     * indistinguishable from the right one. {@code HessianRpcClientSurfaceTest} caught precisely that: this method
+     * was left inherited, an integration test asserting the <em>answer</em> passed, and the round trip was still
+     * being paid. The same shape once silently dropped the commit idempotency token.
+     */
+    @Override
+    public UpdateSpan update(String projectId, String branch, VersionId base) {
+        return proxy.update(projectId, branch, base);
     }
 
     @Override

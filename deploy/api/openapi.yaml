@@ -312,6 +312,21 @@ paths:
       responses:
         "200": { description: The list of operations. }
 
+  /projects/{projectId}/update:
+    get:
+      summary: The branch head and the operations from a base version to it
+      description: >
+        The single-call form of an update. `head` and `changes` remain the primitives — `head` for a cheap
+        liveness poll, `changes` for history queries whose interval is arbitrary — but an update's interval is
+        always base-to-head, so composing the two cost a round trip purely to fetch the argument for the next
+        call. An `operations` array that is empty means the caller is already at `version`.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Branch' }
+        - { name: base, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The head version and the operations reaching it, oldest first. }
+
   /projects/{projectId}/history:
     get:
       summary: The version history of a branch
