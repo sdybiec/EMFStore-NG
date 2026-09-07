@@ -35,7 +35,6 @@ import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.eclipse.ui.PlatformUI;
 import org.junit.After;
 import org.junit.Assume;
-import org.junit.Ignore;
 import org.junit.Test;
 
 /**
@@ -79,20 +78,6 @@ public class HistoryScopeEnablementLiveTest extends WorkbenchBotTest {
         }
     }
 
-    /**
-     * DISABLED — a product NullPointerException, newly visible, not yet fixed.
-     *
-     * <p>{@code scopeToElement} raises {@code NullPointerException: Cannot invoke VersionId.value() because "from"
-     * is null}. {@code HistoryBrowserView.showFor} reads a base version that can legitimately be absent — a project
-     * with no server history — and its {@code catch (RuntimeException)} covers the binding but not everything the
-     * scoping path does afterwards.
-     *
-     * <p>Pre-existing and unrelated to the command-boundary work: it reproduces with those changes reverted. It
-     * never failed before only because the call is inside a {@code syncExec}, where the workbench's display
-     * exception handler logged it. Disabled rather than left red; the fix belongs in the view, not here.
-     */
-    @Ignore("pre-existing product NPE in HistoryBrowserView.scopeToElement when the base version is absent; "
-            + "concealed until assertions inside syncExec could fail")
     @Test
     public void showAllVersionsIsEnabledOnlyWhileTheHistoryIsScopedToAnElement() throws Exception {
         WorkspaceView workspace = WorkbenchSession.workspaceView();

@@ -491,7 +491,10 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
 
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
         try (Span span = tracer.start("getChanges")) {
-            span.attribute("project", projectId).attribute("from", from.value()).attribute("to", to.value());
+            // from may be null — "from the beginning of history"; see VersioningEngine.getChanges.
+            span.attribute("project", projectId)
+                    .attribute("from", from == null ? "(beginning)" : from.value())
+                    .attribute("to", to.value());
             return engine.getChanges(projectId, from, to);
         }
     }

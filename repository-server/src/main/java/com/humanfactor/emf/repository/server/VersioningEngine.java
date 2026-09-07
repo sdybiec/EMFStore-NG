@@ -258,7 +258,21 @@ public final class VersioningEngine {
 
     /**
      * The operations transforming {@code from} into {@code to} — the diff (spec §6.3).
-     * {@code from} must be an ancestor of {@code to}.
+     *
+     * <p>{@code from} must be an ancestor of {@code to}, and is <b>exclusive</b>: the result is what happened after
+     * it, up to and including {@code to}.
+     *
+     * <h2>A null {@code from} means "from the beginning"</h2>
+     * The root version has no ancestor, so the operations it introduced cannot be asked for as a range with a
+     * lower bound — and they are exactly what "every commit that touched this element" needs for the first commit.
+     * Passing {@code null} asks for everything from the start of history through {@code to}, root included.
+     *
+     * <p>This was not expressible, and the gap was invisible because it was implicit. {@code HistoryModel.touches}
+     * asks {@code changesBetween(parentOf(v), v)} for each row, {@code parentOf} is documented to return null for
+     * the root, and {@code InMemoryHistoryGateway} happened to walk to the beginning when handed null — so the
+     * behaviour worked against the in-memory double and threw against a real server. Element-scoped history had
+     * never worked over HTTP; the exception was raised on the UI thread, where the workbench logged it and no test
+     * could see it. {@code HistoryGatewayContract} now holds every binding to this.
      */
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
         return read(projectId, () -> {
@@ -268,7 +282,7 @@ public final class VersioningEngine {
                 chain.add(cursor);
                 cursor = cursor.previous() == null ? null : provider.version(projectId, cursor.previous());
             }
-            if (cursor == null) {
+            if (cursor == null && from != null) {
                 throw new IllegalArgumentException(from + " is not an ancestor of " + to);
             }
             Collections.reverse(chain);

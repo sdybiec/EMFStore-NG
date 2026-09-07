@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -103,5 +104,35 @@ public abstract class HistoryGatewayContract {
         assertFalse(root.id().equals(head), "the seeded history has more than one version");
         assertFalse(gateway().changesBetween(projectId(), root.id(), head).isEmpty(),
                 "the committed operations span root → head");
+    }
+
+    /**
+     * A null {@code from} means "from the beginning of history", and every binding has to agree.
+     *
+     * <h2>Why this is in the contract rather than in one implementation's tests</h2>
+     * The root version has no ancestor, so the operations it introduced cannot be asked for as a range with a lower
+     * bound. {@code HistoryModel.touches} needs exactly that for the first row of any element-scoped history, and
+     * asks with the null {@code parentOf} returns for a root.
+     *
+     * <p>Until this test existed the two bindings disagreed and nothing noticed: the in-memory gateway walked to the
+     * beginning when handed null, while the real engine rejected it — so element-scoped history worked against the
+     * double and threw a {@code NullPointerException} against a server. It surfaced on the UI thread, where the
+     * workbench logs and swallows, so the one test that drove it reported green for as long as it existed. Two
+     * implementations of an unstated contract is the whole hazard this class exists to remove.
+     */
+    @Test
+    void changesFromNullSpanTheWholeHistoryIncludingTheRoot() {
+        List<HistoryEntry> history = history();
+        HistoryEntry root = history.stream().filter(HistoryEntry::isRoot).findFirst().orElseThrow();
+        VersionId head = gateway().headOf(projectId(), branch());
+
+        // Asking at all is the property. Against a real engine this threw, and the assertion is deliberately not
+        // "the root has operations": a share can legitimately commit an empty change package, and pinning the
+        // fixture's shape here would make the contract fail for a binding that is behaving perfectly.
+        assertNotNull(gateway().changesBetween(projectId(), null, root.id()),
+                "a null lower bound must be answerable — it is the only way to ask what the root introduced");
+        assertTrue(gateway().changesBetween(projectId(), null, head).size()
+                        >= gateway().changesBetween(projectId(), root.id(), head).size(),
+                "from the beginning covers at least what root → head covers, because it also includes the root");
     }
 }

@@ -219,7 +219,10 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
 
     @Override
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
-        Map<String, Object> query = map("projectId", projectId, "from", from.value(), "to", to.value());
+        Map<String, Object> query = map("projectId", projectId, "to", to.value());
+        if (from != null) { // absent means "from the beginning of history"
+            query.put("from", from.value());
+        }
         HttpRequest request = authenticated(base.resolve(HessianPaths.CHANGES_STREAM_PATH))
                 .header("Accept-Encoding", HttpCompression.GZIP)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(HessianFrames.frame(query, frameSerializers)))

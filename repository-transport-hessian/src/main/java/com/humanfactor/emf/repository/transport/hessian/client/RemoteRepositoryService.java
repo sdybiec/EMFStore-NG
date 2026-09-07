@@ -100,7 +100,9 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
         Map<String, Object> req = request("getChanges");
         req.put("projectId", projectId);
-        req.put("from", from.value());
+        if (from != null) { // absent means "from the beginning of history" — see VersioningEngine.getChanges
+            req.put("from", from.value());
+        }
         req.put("to", to.value());
         return WireCodec.decodeOps(call(req).get("operations"));
     }

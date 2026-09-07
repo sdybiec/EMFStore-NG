@@ -110,7 +110,8 @@ public final class HessianRepositoryServer {
             }
             case "getChanges": {
                 List<AbstractOperation> ops = endpoint.getChanges((String) req.get("projectId"),
-                        VersionId.of((String) req.get("from")), VersionId.of((String) req.get("to")));
+                        req.get("from") == null ? null : VersionId.of((String) req.get("from")),
+                        VersionId.of((String) req.get("to")));
                 return map("operations", WireCodec.encodeOps(ops));
             }
             case "update": {

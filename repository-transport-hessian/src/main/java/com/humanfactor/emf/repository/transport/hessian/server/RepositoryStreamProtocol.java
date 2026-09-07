@@ -157,7 +157,8 @@ public final class RepositoryStreamProtocol {
         try {
             Map<String, Object> query = asMap(HessianFrames.readFrame(in, frames, maxFrameBytes));
             operations = endpoint.getChanges((String) query.get("projectId"),
-                    VersionId.of((String) query.get("from")), VersionId.of((String) query.get("to")));
+                    query.get("from") == null ? null : VersionId.of((String) query.get("from")),
+                    VersionId.of((String) query.get("to")));
         } catch (RuntimeException e) {
             HessianFrames.writeFrame(out, map("error", error(e)), frames);
             return false;

@@ -1045,8 +1045,11 @@ public final class RepositoryHttpServer {
                     break;
                 case "changes":
                     if (method.equals("GET")) {
-                        List<AbstractOperation> ops = server.getChanges(
-                                sid, projectId, VersionId.of(q.get("from")), VersionId.of(q.get("to")));
+                        // An absent from= is null — "from the beginning of history" — not a VersionId wrapping
+                        // null, which would compare equal to nothing and walk off the end of the ancestry.
+                        List<AbstractOperation> ops = server.getChanges(sid, projectId,
+                                q.get("from") == null ? null : VersionId.of(q.get("from")),
+                                VersionId.of(q.get("to")));
                         return Json.obj("operations", WireCodec.encodeOps(ops));
                     }
                     break;

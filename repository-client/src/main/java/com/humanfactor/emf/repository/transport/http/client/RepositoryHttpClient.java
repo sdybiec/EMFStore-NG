@@ -460,8 +460,10 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     @Override
     public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
-        Map<String, Object> resp = get(
-                "/projects/" + seg(projectId) + "/changes?from=" + q(from.value()) + "&to=" + q(to.value()));
+        // from may be null — everything from the start of history. Omitted rather than sent empty, so the server
+        // sees an absent parameter rather than a blank one it would have to special-case.
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/changes?"
+                + (from == null ? "" : "from=" + q(from.value()) + "&") + "to=" + q(to.value()));
         return WireCodec.decodeOps(resp.get("operations"));
     }
 
