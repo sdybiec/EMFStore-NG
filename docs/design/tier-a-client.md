@@ -69,6 +69,25 @@ The biggest fork, because it's where the EMF runtime binds in. There's no single
 - **Command-stack** (`CommandStackChangeRecorder`) — groups edits per editing-domain command, so composite
   boundaries and undo/redo grouping come for free. Only catches command-routed edits, and pulls in the editing
   domain, so it must stay separable to keep the SDK Eclipse-free.
+
+  **Undo is a pop, not a compensating transaction.** An undo removes the pending entry its command recorded
+  (`ProjectSpace.dropLastRecorded`, which refuses if that entry is not on top) rather than appending the inverse
+  operations the undo fires. Two consequences follow, and both are contract:
+
+  - **Undo and redo are top-of-stack only, and the stack is discarded when it stops describing the log.** An applied
+    span — `update`, `resolve`, `revert` — calls `CommandStack.flush()` when the recorder resumes, so the workbench's
+    Undo action greys out rather than offering to unwind an edit whose base has moved. That would be a merge dressed
+    as an undo.
+  - **A refused pop is two situations, not one.** If the entry is *gone* from the log it was almost certainly
+    committed — the ordinary edit-commit-undo cycle — so the undo compensates with the inverse and redo stays
+    available. If the entry is *still there but buried*, a non-command edit landed on top, the stack has stopped
+    describing the log, and the history is discarded. Collapsing these breaks the common case to defend against the
+    rare one.
+
+  This replaced compensating transactions plus canonization. The old path leaned on `reverse()` equality holding for
+  every operation shape — the assumption that fails for a rebased index-bearing operation — and, in the SWT editor,
+  called `canonizePending()` on every undo, which rewrites the *durable* log in place. `doCommit` refuses to do that
+  precisely because it opens a window where a crash loses uncommitted offline work.
 - **Transactional** (`TransactionalChangeRecorder`) — records the **net** change of a committed EMF Transaction
   as one composite: however many fine-grained edits a transaction fires, they become one pending append → one
   durable write. The batch is translated at the boundary against the transaction's committed state, so an

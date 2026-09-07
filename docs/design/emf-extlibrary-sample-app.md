@@ -109,9 +109,15 @@ translate ordinary EMF mutation into the operation algebra; pick per scene:
   default, closest to "just edit the model." Use it for the offline-edit, commit, and merge scenes.
 - **`CommandStackChangeRecorder`** — listens on an EMF `CommandStack` (EMF.Edit / `AdapterFactoryEditingDomain`), one
   `Command` → one composite operation. **This is the do/undo demonstration**: `execute` a `SetCommand`/`AddCommand`,
-  then `undo()`/`redo()` — the reverse notifications translate to inverse operations on the pending log, so undo is
-  literally operation reversal, and the ExtLibrary `.edit` item providers give it a real editing domain to run on
-  (exactly the `EditingDomainSyncOverJettyTest` pattern).
+  then `undo()`/`redo()`, and the ExtLibrary `.edit` item providers give it a real editing domain to run on (exactly
+  the `EditingDomainSyncOverJettyTest` pattern).
+
+  **Undo removes what the command recorded; it does not record the inverse.** The pending count over do/undo/redo is
+  `1 → 0 → 1`. This section used to say undo was "literally operation reversal" — the inverse notifications were
+  translated and appended, the log grew `[op, inverse]`, and the commit path canonized the pair away. That is correct
+  only as far as `reverse()` equality holds for every operation shape, and it does not for a rebased index-bearing
+  operation: the ordered-list divergence the torture harness found. Popping asks a smaller question — is the top of
+  the log the entry this command produced? — and never compares two operations for cancellation.
 - **`TransactionalChangeRecorder`** — records the *net* change of an EMF-Transaction as one canonized composite. Worth a
   brief scene for coalescing, but secondary.
 
