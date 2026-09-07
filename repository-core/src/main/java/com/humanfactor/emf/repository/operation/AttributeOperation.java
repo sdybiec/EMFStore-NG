@@ -12,6 +12,18 @@ import java.util.Objects;
  */
 public final class AttributeOperation extends FeatureOperation {
 
+    /**
+     * Pinned to the value the JVM had been computing for this class, so every operation already persisted keeps
+     * decoding and the next method added here does not silently invalidate it.
+     *
+     * <p>Found by sweeping the durable taxonomy after {@code FeatureOperation}, {@code ReferenceOperation} and
+     * {@code CreateDeleteOperation} broke the legacy golden blob for exactly this reason: with no declared
+     * identity, a class's wire identity is a hash over its own member signatures, and adding a method changes it.
+     * The value is the one that was already in force, recovered rather than chosen, so pinning it changes nothing
+     * on the wire today and removes the trapdoor for good.
+     */
+    private static final long serialVersionUID = -4563266870966391947L;
+
     private final Object oldValue;
     private final Object newValue;
 
