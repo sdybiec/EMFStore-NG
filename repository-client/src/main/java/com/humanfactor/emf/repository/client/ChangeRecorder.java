@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.client;
 
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+
 /**
  * Change-recording backend SPI (spec §5.4). A recorder observes edits to a
  * {@link ProjectSpace}'s local model and appends the corresponding operations to its
@@ -65,4 +67,15 @@ public interface ChangeRecorder {
      * this is the cheap measurement that says whether such a thing is worth building.
      */
     long droppedWhileSuspended();
+
+    /**
+     * Receives every operation discarded while suspended; null clears it.
+     *
+     * <p>On the SPI beside the count because the count answers "did anything extra happen" and this answers
+     * "what". Reconciling a window against the span it applied needs the operations, not the total.
+     *
+     * <p>The sink runs inside the apply. It must not mutate the model: that is the hazard being measured, and
+     * committing it from the instrument would be a peculiar way to find out.
+     */
+    void onDropped(java.util.function.Consumer<AbstractOperation> sink);
 }

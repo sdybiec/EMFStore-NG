@@ -13,22 +13,29 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
@@ -71,7 +78,10 @@ class RecorderManagedControllerTest {
     private static final VersionId BASE = VersionId.of("v1");
     private static final VersionId HEAD = VersionId.of("v2");
 
+    private EPackage pkg;
     private EClass nodeClass;
+    private EAttribute titleFeature;
+    private ResourceSet resources;
     private XMIResource resource;
     private ProjectSpace space;
     private ProbeEndpoint endpoint;
@@ -79,8 +89,8 @@ class RecorderManagedControllerTest {
 
     @BeforeEach
     void setUp() {
-        EPackage pkg = metamodel();
-        ResourceSet resources = new EmfModelMapper().newResourceSet(pkg);
+        pkg = metamodel();
+        resources = new EmfModelMapper().newResourceSet(pkg);
         resource = (XMIResource) resources.createResource(URI.createURI("live.xmi"));
         space = new ProjectSpace("P", new InMemoryProject(), BASE);
         endpoint = new ProbeEndpoint();
@@ -101,6 +111,7 @@ class RecorderManagedControllerTest {
         title.setName("title");
         title.setEType(EcorePackage.Literals.ESTRING);
         nodeClass.getEStructuralFeatures().add(title);
+        titleFeature = title;
         pkg.getEClassifiers().add(nodeClass);
         return pkg;
     }
@@ -346,6 +357,260 @@ class RecorderManagedControllerTest {
 
         assertEquals(1, space.pendingOperations().size(),
                 "a throwing apply must not leave the recorder deaf for the rest of the session");
+    }
+
+    // ---- attribution: telling the applied span apart from a reaction to it ------------------------------------
+
+    /**
+     * The healthy case, and the one that must stay quiet: an apply whose every drop is the span itself.
+     *
+     * <p>This is the control for the two tests after it (§2.2), and it carries more weight than a control usually
+     * does, because a detector's failure mode is not silence but noise. Element-level reconciliation on an ordinary
+     * update sees the whole applied span come back through the recorder's drop sink — that is what suspension is
+     * <em>for</em> — and any change that made those drops fail to match would turn every update into a report of a
+     * bug that is not there. A detector that fires on the healthy path is worse than none: it gets switched off,
+     * and takes the real reports with it.
+     *
+     * <p>Write-through on purpose. The applied operation lands on the same {@link XMIResource} the recorder
+     * observes, so the notification is real and the drop is real; a fixture whose project is a detached
+     * {@code InMemoryProject} would drop nothing and pass for want of anything to reconcile.
+     */
+    @Test
+    void anApplyWhoseDropsAreAllItsOwnSpanReportsNothing() {
+        LiveFixture fixture = liveFixture("healthy", 1);
+        fixture.endpoint.span = List.of(new AttributeOperation(fixture.id(0), "title", null, "from-server"));
+
+        fixture.managed.update();
+
+        assertTrue(fixture.drops() > 0,
+                "the applied span fired no notification, so this fixture is not write-through and the case below "
+                        + "would pass without reconciling anything");
+        assertEquals(List.of(), fixture.unattributed,
+                "an ordinary update reported a reaction that did not happen: every operation dropped in that "
+                        + "window was the applied span itself, and a detector that flags the healthy path is one "
+                        + "that gets turned off");
+        assertEquals(0, fixture.managed.unattributedDrops());
+    }
+
+    /**
+     * A mutation made <em>in reaction to</em> the apply is reported — the EMFStore failure, caught.
+     *
+     * <p>The shape is the known one: an adapter on the model responds to a notification by mutating the model.
+     * EMFStore's is an {@code ItemProvider} maintaining a derived feature from {@code notifyChanged}. Here it is one
+     * adapter writing a second element's title when the first element's changes, which is the same thing with the
+     * ceremony removed.
+     *
+     * <p>What makes it dangerous is that it is <b>silent</b>: the recorder is suspended for the apply, so the
+     * reaction's edit is discarded on its way to the pending log. The model now holds a change no commit will ever
+     * carry, and the next checkout of that project does not have it. Nothing throws, nothing logs, and the working
+     * copy looks correct locally — the divergence appears on a different machine.
+     *
+     * <p>The report is what closes that: the operation is still lost (a bracket cannot both suspend and not), but
+     * the developer is told which element was written and can move the edit above the model layer, where it
+     * belongs.
+     */
+    @Test
+    void anEditMadeInReactionToTheApplyIsReportedAsUnattributed() {
+        LiveFixture fixture = liveFixture("reacting", 2);
+        fixture.reactTo(0, 1); // the ItemProvider that writes back from notifyChanged
+        fixture.endpoint.span = List.of(new AttributeOperation(fixture.id(0), "title", null, "from-server"));
+
+        fixture.managed.update();
+
+        assertEquals(1, fixture.unattributed.size(),
+                "the reaction was not reported: an adapter mutated an element the incoming span never mentioned, "
+                        + "the recorder discarded that edit because it was suspended for the apply, and the "
+                        + "developer was told nothing");
+        List<AbstractOperation> reported = fixture.unattributed.get(0);
+        assertEquals(1, reported.size(), "the span's own operations were reported alongside the reaction");
+        assertEquals(Set.of(fixture.id(1)), reported.get(0).involvedModelElements(),
+                "the report named the wrong element: it must name what the reaction touched, which is the only "
+                        + "thing that points a developer at the listener responsible");
+    }
+
+    /**
+     * A window nobody announced a span for is counted, not reported.
+     *
+     * <p>{@link RecorderManagedController#suspended(Supplier)} is public and does not promise to apply anything, so
+     * a hand-suspended window has no expectation to reconcile against. Flagging every drop in it would be loud and
+     * wrong — the caller suspended deliberately and knows what it was doing — and reporting nothing while looking
+     * identical to a clean window would be worse, because "the detector found nothing" and "the detector never
+     * looked" are the two answers a reader most needs to tell apart.
+     */
+    @Test
+    void aHandSuspendedWindowWithNoAnnouncedSpanIsCountedRatherThanReported() {
+        List<List<AbstractOperation>> reports = new java.util.ArrayList<>();
+        managed.onUnattributed(reports::add);
+
+        managed.suspended(() -> {
+            editLiveModel();
+            return null;
+        });
+
+        assertEquals(List.of(), reports,
+                "a window that announced no span was reconciled against an empty expectation, so everything it "
+                        + "dropped was reported as a reaction — including the work the caller suspended for");
+        assertEquals(1, managed.unannouncedWindows(),
+                "and it was not counted either, so a wrapper whose verbs are all bypassed is indistinguishable "
+                        + "from one that reconciled every window cleanly");
+        assertEquals(0, managed.unattributedDrops());
+    }
+
+    // ---- revert ------------------------------------------------------------------------------------------------
+
+    /**
+     * {@code revert} unwinds the working copy without the undo being recorded as fresh local edits.
+     *
+     * <p>The verb of this shape that was not on the wrapper. {@link ProjectSpace#revert()} applies the
+     * <em>reverses</em> of the pending log onto the project, and on a write-through model that is a real EMF
+     * mutation per operation — so with the recorder live, every undo is recorded as a fresh local edit on its way
+     * through.
+     *
+     * <p><b>What that costs is not what it first looks like</b>, and the difference is worth stating because the
+     * obvious assertion is a false one. It is tempting to say the recordings survive the revert and leave a pending
+     * log describing the undo — they do not: {@code revert()} clears the log <em>after</em> unwinding, so the
+     * recorded reverses are wiped along with the originals and the log ends empty either way. Asserting on the log
+     * would pass with the bracket removed.
+     *
+     * <p>What is actually observable is the recording itself. Each recorded reverse fires
+     * {@link ProjectSpace#addChangeListener}, so every observer of the space — a dirty-state indicator, a view
+     * refresh, a server-hosted session pushing "model advanced" to its client — is told the user has just made N
+     * local edits, during a verb whose entire purpose is that the user now has none. The same operations are
+     * appended to the durable pending log before it is cleared, so a crash mid-revert recovers a log holding an
+     * operation together with its own reverse. This asserts the listener, which is the deterministic half.
+     *
+     * <p>Write-through matters here as it does above: against a detached project the reverses fire no EMF
+     * notifications at all, nothing is recorded, and an unbracketed revert would pass.
+     */
+    @Test
+    void revertUnwindsTheWorkingCopyWithoutRecordingTheUndo() {
+        LiveFixture fixture = liveFixture("revert", 1);
+        fixture.node(0).eSet(titleFeature, "local"); // an uncommitted local edit, recorded live
+        assertEquals(1, fixture.space.pendingOperations().size(), "the fixture recorded nothing to revert");
+        List<Integer> announcedToObservers = new java.util.ArrayList<>();
+        fixture.space.addChangeListener(() -> announcedToObservers.add(fixture.space.pendingOperations().size()));
+
+        fixture.managed.revert();
+
+        assertEquals(List.of(), announcedToObservers,
+                "the undo was recorded as a fresh local edit: every observer of this space was told the user made "
+                        + "a local change while a revert was discarding all of them, and the same operation went "
+                        + "into the durable log before revert cleared it");
+        assertEquals(null, fixture.node(0).eGet(titleFeature),
+                "the revert did not actually unwind the write-through model, so the bracket had nothing to be "
+                        + "bracketing and this test proves nothing about it");
+        assertFalse(fixture.space.hasPendingOperations(), "the revert left the pending log behind");
+        assertEquals(List.of(), fixture.unattributed,
+                "the reverses of the pending log are exactly what a revert window expects, so none of them is a "
+                        + "reaction; announcing the wrong expectation makes every revert report itself");
+        assertTrue(fixture.drops() > 0, "no drop was observed, so the bracket had nothing to prove");
+    }
+
+    // ---- the write-through fixture ------------------------------------------------------------------------------
+
+    /**
+     * A project that <em>is</em> the observed resource, so an apply fires real notifications.
+     *
+     * <p>The seeding order is the load-bearing part and it is the production order:
+     * {@code EmfWorkspaceProject.build} populates the resource from the checkout, then constructs the
+     * {@link EmfProject} over it, then installs the recorder. {@code EmfProject} indexes the elements it can see at
+     * construction, so a node added afterwards through raw EMF is not one the project resolves — an operation naming
+     * it applies as a no-op by the robustness contract, fires nothing, and the whole fixture goes quiet without
+     * failing. Both attribution tests are unfalsifiable in that state, which is how this was found.
+     */
+    private LiveFixture liveFixture(String name, int nodes) {
+        return new LiveFixture(name, nodes);
+    }
+
+    private final class LiveFixture {
+        final XMIResource live;
+        final ProjectSpace space;
+        final ReactingEndpoint endpoint = new ReactingEndpoint();
+        final RecorderManagedController managed;
+        final List<List<AbstractOperation>> unattributed = new java.util.ArrayList<>();
+        private final List<ModelElementId> ids = new java.util.ArrayList<>();
+
+        LiveFixture(String name, int nodes) {
+            live = (XMIResource) resources.createResource(URI.createURI(name + ".xmi"));
+            for (int i = 0; i < nodes; i++) {
+                live.getContents().add(EcoreUtil.create(nodeClass)); // the "checkout", before anything observes it
+            }
+            EmfProject project = new EmfProject(live, pkg);
+            project.elementIds().forEach(ids::add); // insertion-ordered, so ids.get(i) is getContents().get(i)
+            space = new ProjectSpace(name, project, BASE);
+            managed = new RecorderManagedController(
+                    new NotificationChangeRecorder(live), new SynchronizationController(endpoint, space))
+                    .onUnattributed(unattributed::add);
+            // The drop sink is not re-registered here: onDropped replaces rather than chains, so a second
+            // registration would quietly displace the wrapper's own reconciliation and leave these tests asserting
+            // over a detector that was never wired. The lifetime count is enough to prove a window had drops.
+        }
+
+        ModelElementId id(int index) {
+            return ids.get(index);
+        }
+
+        EObject node(int index) {
+            return live.getContents().get(index);
+        }
+
+        /** Installs the anti-pattern: an adapter that writes {@code target} whenever {@code source} changes. */
+        void reactTo(int source, int target) {
+            EObject targetNode = node(target);
+            node(source).eAdapters().add(new AdapterImpl() {
+                private boolean reacting;
+
+                @Override
+                public void notifyChanged(Notification msg) {
+                    if (reacting || msg.isTouch()) {
+                        return;
+                    }
+                    reacting = true;
+                    try {
+                        targetNode.eSet(titleFeature, "derived"); // the mutation-from-notify that gets lost
+                    } finally {
+                        reacting = false;
+                    }
+                }
+            });
+        }
+
+        /** Operations the recorder discarded over this fixture's life — evidence a window had drops at all. */
+        long drops() {
+            return managed.droppedDuringApplies();
+        }
+    }
+
+    /** An endpoint that serves one configurable incoming span and no locks worth the name. */
+    private static final class ReactingEndpoint implements RepositoryEndpoint {
+
+        List<AbstractOperation> span = List.of();
+
+        @Override
+        public Version commit(String projectId, String branch, VersionId expectedBase,
+                              ChangePackage changePackage, LogMessage log, String owner) {
+            return new Version(VersionId.of("v3"), branch, 3, expectedBase, null, changePackage, null);
+        }
+
+        @Override
+        public VersionId headOf(String projectId, String branch) {
+            return HEAD;
+        }
+
+        @Override
+        public List<AbstractOperation> getChanges(String projectId, VersionId from, VersionId to) {
+            return span;
+        }
+
+        @Override
+        public LockToken acquireLock(String projectId, String owner) {
+            return new LockToken(projectId, owner, Long.MAX_VALUE, 1L);
+        }
+
+        @Override
+        public void releaseLock(String projectId, LockToken token) {
+            // no lock server behind this stub
+        }
     }
 
     /**

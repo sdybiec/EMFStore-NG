@@ -111,6 +111,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
      * <p>The sink runs inside the apply, so it must not mutate the model — that would be the very hazard this
      * exists to measure, committed by the instrument measuring it.
      */
+    @Override
     public void onDropped(Consumer<AbstractOperation> sink) {
         this.droppedSink = sink;
     }

@@ -37,6 +37,7 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     /** Nesting depth, not a flag — see {@link ChangeRecorder#suspend()}. */
     private int suspendDepth;
     private long droppedWhileSuspended;
+    private java.util.function.Consumer<AbstractOperation> droppedSink;
 
     private ProjectSpace projectSpace;
 
@@ -299,6 +300,9 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         if (isSuspended()) {
             // The edit has already been applied by the caller above; suspended means it is not to be recorded.
             droppedWhileSuspended++;
+            if (droppedSink != null) {
+                droppedSink.accept(op);
+            }
             return;
         }
         requireInstalled().record(op);
@@ -333,6 +337,11 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     @Override
     public long droppedWhileSuspended() {
         return droppedWhileSuspended;
+    }
+
+    @Override
+    public void onDropped(java.util.function.Consumer<AbstractOperation> sink) {
+        this.droppedSink = sink;
     }
 
     private Project project() {

@@ -233,6 +233,20 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         return managed.sync(log(message), policy);
     }
 
+    /**
+     * Discard every pending local edit and return the live resource to its base version, recorder suspended.
+     *
+     * <p>Here because this facade names every other verb that touches the model, and the only route to this one was
+     * {@link #space()}{@code .revert()} — which on this handle is the unbracketed form. Reverting applies the
+     * reverses of the pending log onto the write-through resource with a {@code NotificationChangeRecorder}
+     * listening, so each undo is recorded as a fresh local edit on its way through: every observer of the space is
+     * told the user just made changes during the verb that discards them, and each lands in the durable pending log
+     * before the clear. Discards uncommitted work; there is no undo.
+     */
+    public void revert() {
+        managed.revert();
+    }
+
     private LogMessage log(String message) {
         return new LogMessage(clientId, clock.instant(), message);
     }

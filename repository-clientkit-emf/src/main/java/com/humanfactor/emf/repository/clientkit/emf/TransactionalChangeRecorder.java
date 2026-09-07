@@ -65,6 +65,7 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
     /** Nesting depth, not a flag — see {@link com.humanfactor.emf.repository.client.ChangeRecorder#suspend()}. */
     private int suspendDepth;
     private long droppedWhileSuspended;
+    private java.util.function.Consumer<AbstractOperation> droppedSink;
     private boolean coalesce;
 
     public TransactionalChangeRecorder(XMIResource resource) {
@@ -103,7 +104,12 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
             // says nothing a reader could compare against the size of the span being applied.
             for (Notification n : notifications) {
                 if (!n.isTouch()) {
-                    translator.translate(n, op -> droppedWhileSuspended++);
+                    translator.translate(n, op -> {
+                        droppedWhileSuspended++;
+                        if (droppedSink != null) {
+                            droppedSink.accept(op);
+                        }
+                    });
                 }
             }
             return;
@@ -178,6 +184,11 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
     @Override
     public long droppedWhileSuspended() {
         return droppedWhileSuspended;
+    }
+
+    @Override
+    public void onDropped(java.util.function.Consumer<AbstractOperation> sink) {
+        this.droppedSink = sink;
     }
 
     @Override

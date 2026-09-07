@@ -9,7 +9,15 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 
@@ -49,12 +57,50 @@ import java.util.function.Supplier;
  * derived feature from {@code notifyChanged}, the failure EMFStore is known for — is lost with it, silently.
  * {@link #droppedDuringApplies()} and {@link #onApplyWindow(LongConsumer)} do not fix that; they make it
  * visible, which is the prerequisite for deciding whether it is worth fixing and how.
+ *
+ * <h2>Attribution: telling the applied span apart from a reaction to it</h2>
+ * A window's drop count on its own cannot say whether anything <em>extra</em> happened, because the span itself is
+ * most of what is dropped. So each window is reconciled: the controller
+ * {@linkplain SynchronizationController#onApplying announces} the span it is about to apply, the recorder
+ * {@linkplain ChangeRecorder#onDropped hands over} every operation it discards, and at the window's end any dropped
+ * operation touching <b>no element the span announced</b> is reported through {@link #onUnattributed(Consumer)}.
+ * That is a reaction — something mutated the model in response to the apply's notifications — and it is exactly the
+ * edit that suspension loses.
+ *
+ * <p><b>The matching is by element, and that choice is one-sided on purpose.</b> {@link AbstractOperation} carries
+ * no feature accessor on its base class, so a dropped operation can be tied to the span only through
+ * {@link AbstractOperation#involvedModelElements()}. Element-level disjointness gives <b>no false positives</b> — an
+ * operation touching an element the span never mentioned cannot have come from the span — and accepts false
+ * negatives: a reaction that writes a <em>different feature of an element the span did touch</em> is invisible here.
+ * That asymmetry is the right way round for a detector that reports to developers; a finer match would need the
+ * feature on the operation SPI, which is a larger change than this measurement justifies.
+ *
+ * <p><b>Nothing throws.</b> The reaction is discovered mid-apply, and {@code applyRaw} has no rollback: raising from
+ * the sink would tear the workspace halfway through an incoming span to report a problem in someone else's listener.
+ * The window completes and the report follows it.
+ *
+ * <p><b>An unannounced window opts out.</b> {@link #suspended(Supplier)} is public and does not require that its
+ * operation apply a span — a caller may suspend by hand for something the controller never announces. Such a window
+ * has no expectation to reconcile against, so it is not reported (flagging everything would be loud and wrong) and
+ * is instead counted by {@link #unannouncedWindows()}, so a silent detector can be told apart from an idle one.
  */
 public final class RecorderManagedController {
 
     private final ChangeRecorder recorder;
     private final SynchronizationController controller;
     private volatile LongConsumer applyWindowObserver; // null ⇒ drops are counted and not reported
+    private volatile Consumer<List<AbstractOperation>> unattributedObserver;
+
+    // ---- per-window reconciliation state ----------------------------------------------------------------------
+    // Not synchronized, and deliberately so: a window is opened, filled and closed on the thread that called the
+    // verb, and the recorder's sink fires inside the apply on that same thread. A ProjectSpace is a single-threaded
+    // working copy; concurrent verbs on one space are already unsupported below this class.
+    private final Set<ModelElementId> announced = new LinkedHashSet<>();
+    private final List<AbstractOperation> droppedInWindow = new ArrayList<>();
+    private int windowDepth; // only the outermost window resets and reconciles — suspend() nests, so must this
+    private boolean announcedInWindow;
+    private long unattributed;
+    private long unannouncedWindows;
 
     /**
      * Installs {@code recorder} on the controller's {@link ProjectSpace} and takes ownership of bracketing its
@@ -65,6 +111,29 @@ public final class RecorderManagedController {
         this.recorder = recorder;
         this.controller = controller;
         recorder.install(controller.projectSpace());
+        // The announcement is a hook, not a bracket. Bracketing the applying phase would put this class back inside
+        // sync's commit — the shape rejected above — whereas an announcement only tells an already-open window what
+        // it is expecting, and changes no suspension timing at all.
+        controller.onApplying(this::announce);
+        recorder.onDropped(this::dropped);
+    }
+
+    /** Records what an about-to-be-applied span touches, as the window's expectation. */
+    private void announce(List<AbstractOperation> span) {
+        if (windowDepth == 0) {
+            return; // applied outside any bracket: not this class's window, and nothing is being dropped
+        }
+        announcedInWindow = true;
+        for (AbstractOperation op : span) {
+            announced.addAll(op.involvedModelElements());
+        }
+    }
+
+    /** Collects one discarded operation for the open window; outside a window there is nothing to reconcile to. */
+    private void dropped(AbstractOperation op) {
+        if (windowDepth > 0) {
+            droppedInWindow.add(op);
+        }
     }
 
     /** The wrapped controller — the SPI seam for callers that need the raw sync engine. */
@@ -100,6 +169,43 @@ public final class RecorderManagedController {
         return this;
     }
 
+    /**
+     * Called at the end of each apply window that dropped operations the applied span cannot account for; null
+     * clears it. The list is never empty, and a window that reconciles cleanly does not call it at all.
+     *
+     * <p>These are edits made <em>in reaction to</em> the apply — the classic case being an {@code ItemProvider}
+     * that mutates the model from {@code notifyChanged} — and they are lost: the recorder was suspended when they
+     * arrived, so they are in the model and not in the pending log, and the next commit will not carry them. The
+     * report is a developer-facing diagnostic; a caller that wants a hard failure can throw from the observer,
+     * which runs after the window has closed and the model is whole.
+     *
+     * <p>Reported per window rather than accumulated because the span is what gives them meaning: which operations
+     * were unattributed is only answerable against the announcement they were reconciled to.
+     */
+    public RecorderManagedController onUnattributed(Consumer<List<AbstractOperation>> observer) {
+        this.unattributedObserver = observer;
+        return this;
+    }
+
+    /**
+     * Operations dropped over this wrapper's lifetime that no applied span accounted for — the count behind
+     * {@link #onUnattributed(Consumer)}, for a caller that wants the number without the listener.
+     */
+    public long unattributedDrops() {
+        return unattributed;
+    }
+
+    /**
+     * Windows that closed without any span being announced, and so were not reconciled.
+     *
+     * <p>Zero on a wrapper used only through its named verbs. A non-zero count means somebody suspended by hand
+     * around work the controller did not announce, and that whatever was dropped in those windows was neither
+     * attributed nor reported — the difference between a detector that found nothing and one that never looked.
+     */
+    public long unannouncedWindows() {
+        return unannouncedWindows;
+    }
+
     /** Optimistic commit — <em>not</em> suspended: it applies nothing locally, so the recorder stays live. */
     public CommitResult commit(LogMessage log) {
         return controller.commit(log);
@@ -131,20 +237,87 @@ public final class RecorderManagedController {
     }
 
     /**
+     * Discards every pending operation and returns the working copy to its base version, recorder suspended.
+     *
+     * <p>Bracketed for the same reason the incoming-applying verbs are, and it was the one verb of that shape not
+     * on this wrapper: {@link ProjectSpace#revert()} applies the <em>reverses</em> of the pending log straight onto
+     * the write-through model, so an unbracketed revert has the recorder record every undo as a fresh local edit.
+     *
+     * <p>The damage is not where it first appears to be. The recordings do <em>not</em> survive as a pending log
+     * describing the undo — revert clears the log after unwinding, so they are wiped with the originals and the log
+     * ends empty either way. What an unbracketed revert produces is everything that happens on the way there: each
+     * recorded reverse fires the space's change listeners, telling every observer the user just made a local edit
+     * during the one verb that exists to leave them with none, and each is appended to the durable pending log
+     * before the clear — so a crash mid-revert recovers a log holding an operation together with its own reverse.
+     *
+     * <p>What the window expects is therefore the pending log itself, announced before the unwind begins. The
+     * reverses touch exactly the elements their originals did, so the same element-level reconciliation applies,
+     * and a listener reacting to the undo notifications is reported like any other reaction.
+     */
+    public void revert() {
+        ProjectSpace space = controller.projectSpace();
+        List<AbstractOperation> pending = List.copyOf(space.pendingOperations());
+        suspended(() -> {
+            announce(pending); // announced inside the window, before the reverses start firing notifications
+            space.revert();
+            return null;
+        });
+    }
+
+    /**
      * Run {@code op} with the recorder suspended, resuming it even if {@code op} throws. Exposed for callers that
      * apply an incoming span through a path this wrapper does not name.
+     *
+     * <p>Nesting is honoured: an inner call joins the outer window rather than closing it, so reconciliation
+     * happens once, against everything the whole bracket announced. The alternative — an inner {@code finally}
+     * reporting on a fraction of the window — is the same defect that made {@code suspend()} a counter.
      */
     public <T> T suspended(Supplier<T> op) {
         long before = recorder.droppedWhileSuspended();
+        if (windowDepth == 0) {
+            announced.clear();
+            droppedInWindow.clear();
+            announcedInWindow = false;
+        }
+        windowDepth++;
         recorder.suspend();
         try {
             return op.get();
         } finally {
             recorder.resume();
+            windowDepth--;
+            if (windowDepth == 0) {
+                reconcile();
+            }
             LongConsumer observer = applyWindowObserver;
             if (observer != null) {
                 observer.accept(recorder.droppedWhileSuspended() - before);
             }
+        }
+    }
+
+    /** Closes the outermost window: reports whatever the announced span cannot account for. */
+    private void reconcile() {
+        if (!announcedInWindow) {
+            unannouncedWindows++;
+            return;
+        }
+        List<AbstractOperation> orphans = new ArrayList<>();
+        for (AbstractOperation op : droppedInWindow) {
+            Set<ModelElementId> touched = op.involvedModelElements();
+            // An operation naming no element is unattributable in either direction, so it is not claimed as a
+            // reaction: this detector reports only what it can show the span did not touch.
+            if (!touched.isEmpty() && Collections.disjoint(touched, announced)) {
+                orphans.add(op);
+            }
+        }
+        if (orphans.isEmpty()) {
+            return;
+        }
+        unattributed += orphans.size();
+        Consumer<List<AbstractOperation>> observer = unattributedObserver;
+        if (observer != null) {
+            observer.accept(List.copyOf(orphans));
         }
     }
 }

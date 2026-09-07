@@ -94,6 +94,35 @@ so the applied span cannot echo back as a local edit. The test's load-bearing as
 puller is **not** dirty. It takes a `ServerConnection` (HTTP or in-process) rather than the neutral SDK, so the EMF
 binding builds its own write-through project space — layering the neutral/EMF split, not collapsing it.
 
+### What the bracket costs, and what now watches it
+
+Suspension is blanket. Everything the recorder would have recorded in the window is discarded — not only the span
+being applied — so a mutation made by *anything else* during an apply is lost with it. That is the failure EMFStore
+is known for: an `ItemProvider` maintaining a derived feature from `notifyChanged()` writes the model while the
+recorder is deaf, and the edit is in the working copy and in no change package. Nothing throws; the divergence
+appears on a different machine.
+
+Three things now stand between that and silence, in increasing order of what they can say:
+
+1. **A count.** `ChangeRecorder.droppedWhileSuspended()` — on the SPI, so every backend has it — and
+   `RecorderManagedController.droppedDuringApplies()` / `onApplyWindow(…)` per window. This makes "nothing was
+   recorded here" and "seventeen operations were thrown away here" stop being the same observation.
+2. **Attribution.** The controller announces the span it is about to apply (`SynchronizationController.onApplying`),
+   the recorder hands over each discarded operation (`ChangeRecorder.onDropped`), and at the window's end any drop
+   touching no element the span announced is reported through `RecorderManagedController.onUnattributed(…)`. That
+   drop is a reaction, and it is exactly the edit the bracket loses.
+3. **The verbs themselves**, which is what makes 1 and 2 reachable: `update` ×2, `resolve`, `sync` ×2 and now
+   `revert` all run inside the bracket, and `EmfWorkspaceProject` names every one of them.
+
+**The matching is by element, and one-sided on purpose.** `AbstractOperation` carries no feature accessor, so a drop
+can be tied to the span only through `involvedModelElements()`. Element-level disjointness yields **no false
+positives** — an operation touching an element the span never mentioned cannot have come from the span — and accepts
+false negatives: a reaction writing a *different feature of an element the span did touch* is invisible. That is the
+right way round for a detector developers are meant to leave switched on; a finer match would need the feature on the
+operation SPI. Nothing throws, either: the reaction is discovered mid-apply and `applyRaw` has no rollback, so the
+window completes and the report follows it. A hand-rolled `suspended(…)` window that announces no span is not
+reconciled at all — it is counted by `unannouncedWindows()`, so "found nothing" and "never looked" stay distinct.
+
 The façade is metamodel-agnostic by design; EMF must layer on, not merge in. Add an EMF-flavored entry that returns an
 **EMF-backed `WorkspaceProject`** whose `edit(...)` hands the developer a live `Resource`/`EObject` graph and whose
 `update()`/`resolve()` **auto-suspend the recorder** internally. Source (2) — the footgun — disappears entirely:

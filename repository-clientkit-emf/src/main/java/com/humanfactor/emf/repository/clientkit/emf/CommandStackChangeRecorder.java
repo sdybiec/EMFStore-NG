@@ -79,6 +79,11 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     }
 
     @Override
+    public void onDropped(java.util.function.Consumer<AbstractOperation> sink) {
+        inner.onDropped(sink);
+    }
+
+    @Override
     public void uninstall() {
         commandStack.removeCommandStackListener(this);
         flush(); // emit any trailing non-command edits

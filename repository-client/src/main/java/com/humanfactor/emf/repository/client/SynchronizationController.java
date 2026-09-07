@@ -24,6 +24,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Drives the synchronization protocols for one {@link ProjectSpace} against a server
@@ -45,6 +46,19 @@ public final class SynchronizationController {
     private final String clientId;
     private final Merger merger;
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
+    /**
+     * Told the operations about to be applied to the local model, immediately before each apply.
+     *
+     * <p>An <em>announcement</em>, deliberately not a bracket. A bracket around the applying phase would move when
+     * a recorder is suspended, and that boundary turned out to be entangled with {@code sync}'s commit; this only
+     * reports what is about to happen, so it adds an observable without shifting an existing boundary.
+     *
+     * <p>What it is for: a change recorder suspended across an apply discards everything it would have recorded,
+     * the applied span included. Knowing the span is what lets a listener tell "this drop is the apply" from "this
+     * drop is something else mutating the model while the recorder was deaf" — the {@code ItemProvider} writing
+     * from {@code notifyChanged} that EMFStore is known for.
+     */
+    private volatile Consumer<List<AbstractOperation>> applyListener = ops -> { };
 
     public SynchronizationController(RepositoryEndpoint server, ProjectSpace projectSpace) {
         this(server, projectSpace, Branch.DEFAULT, new AlwaysConflictDetection(),
@@ -193,9 +207,19 @@ public final class SynchronizationController {
      * fine for the conservative conflict <em>detection</em> above, which may only shed false conflicts.
      */
     private void applyRaw(List<AbstractOperation> raw) {
+        applyListener.accept(raw);
         for (AbstractOperation op : raw) {
             op.apply(projectSpace.project());
         }
+    }
+
+    /**
+     * Registers the listener told each span before it is applied ({@link #applyListener}); null restores the no-op.
+     * One listener, replaced on each call — the caller that owns the recorder's bracket is the one that wants it.
+     */
+    public SynchronizationController onApplying(Consumer<List<AbstractOperation>> listener) {
+        this.applyListener = listener == null ? ops -> { } : listener;
+        return this;
     }
 
     /**
@@ -263,6 +287,7 @@ public final class SynchronizationController {
             projectSpace.setBaseVersion(head);
             return updated(head);
         }
+        applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
         MergeResult result = merger.merge(
                 projectSpace.project(), pending, Canonization.canonize(raw), raw, policy, null, null);
         if (result.isAborted()) {
@@ -304,6 +329,7 @@ public final class SynchronizationController {
         // sees the canonized view; Phase 2 applies the raw span verbatim so the rerecord reproduces head.
         List<AbstractOperation> raw = upToDate ? List.of() : server.getChanges(projectId, base, head);
         List<AbstractOperation> incoming = Canonization.canonize(raw);
+        applyListener.accept(raw); // as above: applied inside the merger, not through applyRaw
         MergeResult result = merger.merge(projectSpace.project(), pending, incoming, raw, policy, null, null);
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
