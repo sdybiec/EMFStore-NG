@@ -41,6 +41,7 @@ public final class ProjectSpace implements EditSessionSpace {
     private final Deque<List<AbstractOperation>> compositeStack = new ArrayDeque<>();
 
     private PendingLog log; // null unless durability enabled (a filesystem or, in the browser, an IndexedDB impl)
+    private boolean closed; // set by close(); a closed space refuses changes rather than making them nowhere
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
     // Change notification (a Tier B "model changed" view hint, fired after each recorded top-level operation). Two
     // seams: a single legacy "primary" slot ({@link #onChange}) the dev Change-Package inspector claims by replacement,
@@ -72,6 +73,7 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     public void setBaseVersion(VersionId baseVersion) {
+        requireOpen("set the base version");
         this.baseVersion = baseVersion;
         if (log != null) {
             writeHeader();
@@ -82,6 +84,7 @@ public final class ProjectSpace implements EditSessionSpace {
 
     /** Records one operation, respecting any open composite boundary. */
     public void record(AbstractOperation operation) {
+        requireOpen("record an operation");
         List<AbstractOperation> open = compositeStack.peek();
         if (open != null) {
             open.add(operation);
@@ -129,6 +132,7 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     public void beginComposite() {
+        requireOpen("open a composite"); // refuse here, not at the record inside it, which would leave it unbalanced
         compositeStack.push(new ArrayList<>());
     }
 
@@ -156,6 +160,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * sets merge. May leave the pending list empty. Rewrites the durable log to match when durability is on.
      */
     public void canonizePending() {
+        requireOpen("canonize the pending operations");
         List<AbstractOperation> canonized = Canonization.canonize(pending);
         pending.clear();
         pending.addAll(canonized);
@@ -190,6 +195,7 @@ public final class ProjectSpace implements EditSessionSpace {
      *     pending list is empty or ends in something else, in which case nothing is changed
      */
     public boolean dropLastRecorded(AbstractOperation expected) {
+        requireOpen("drop the last recorded operation");
         if (pending.isEmpty() || !pending.get(pending.size() - 1).equals(expected)) {
             return false;
         }
@@ -206,6 +212,7 @@ public final class ProjectSpace implements EditSessionSpace {
 
     /** Clears the pending list — called after a confirmed commit (spec §7.1). */
     public void clearPending() {
+        requireOpen("clear the pending operations");
         pending.clear();
         if (log != null) {
             log.clear();
@@ -242,6 +249,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * the whole list and this is exactly {@link #clearPending()} plus the token clear the caller did anyway.
      */
     public void clearCommitted(int committed) {
+        requireOpen("clear the committed operations");
         clearCommitToken();
         int drop = Math.min(Math.max(committed, 0), pending.size());
         pending.subList(0, drop).clear();
@@ -260,6 +268,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * durable log, and the commit token. A no-op when nothing is pending. Discards uncommitted work — there is no undo.
      */
     public void revert() {
+        requireOpen("revert");
         for (int i = pending.size() - 1; i >= 0; i--) {
             pending.get(i).reverse().apply(project);
         }
@@ -277,6 +286,7 @@ public final class ProjectSpace implements EditSessionSpace {
      * then gets a new token.
      */
     public CommitToken currentCommitToken() {
+        requireOpen("create a commit token");
         if (commitToken == null) {
             commitToken = CommitToken.create();
             if (log != null) {
@@ -293,6 +303,7 @@ public final class ProjectSpace implements EditSessionSpace {
 
     /** Drops the current commit token (after a confirmed commit, or when the batch nets to nothing). */
     public void clearCommitToken() {
+        requireOpen("clear the commit token");
         if (commitToken != null) {
             commitToken = null;
             if (log != null) {
@@ -322,6 +333,7 @@ public final class ProjectSpace implements EditSessionSpace {
      */
     public void enableDurability(PendingLog pendingLog) {
         this.log = pendingLog;
+        this.closed = false; // a space handed a fresh log is durable again, so it is open again
         writeHeader();
         rewriteLog(); // persist anything already pending
     }
@@ -354,9 +366,11 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     /**
-     * Releases the durability resources: closes the {@code pending.log} file so the OS drops its handle (spec §14.2).
-     * After this the space is no longer durable — further edits stay in memory only — so call it when the space is
-     * being discarded (a checkpoint-only space, or a project being removed), never on a space that keeps recording.
+     * Releases the durability resources: closes the {@code pending.log} file so the OS drops its handle (spec §14.2),
+     * and makes the space <b>read-only</b>. Call it when the space is being discarded (a checkpoint-only space, or a
+     * project being removed), never on a space that keeps recording — a change attempted afterwards is refused with
+     * an {@link IllegalStateException} rather than made somewhere nothing reads (see {@link #requireOpen}).
+     * {@link #enableDurability(PendingLog)} reopens it, because a space handed a fresh log is durable again.
      *
      * <p>Why this matters: an open pending-log handle keeps the file locked on Windows, which both defeats a
      * best-effort delete of the project's state directory (the file cannot be removed) and blocks re-materializing a
@@ -366,9 +380,44 @@ public final class ProjectSpace implements EditSessionSpace {
      */
     public void close() {
         PendingLog toClose = this.log;
-        this.log = null; // idempotent: a second close, or an edit after close, sees no log
+        this.log = null;
+        this.closed = true; // idempotent; from here the space is read-only (see requireOpen)
         if (toClose != null) {
             toClose.close(); // best-effort; the impl swallows a close failure (descriptor reclaimed at process exit)
+        }
+    }
+
+    /**
+     * Refuses a change to a closed space.
+     *
+     * <h2>Why this throws rather than doing what it can</h2>
+     * It used to do what it could, which was nothing anyone could see. Every mutator here guards its durable half
+     * with {@code if (log != null)}, and {@link #close()} sets that to null — so a {@code record} on a closed space
+     * appended to this object's pending list, fired its change listeners, returned normally, and wrote nothing. The
+     * operation existed, in one object that nothing else reads. Measured in {@code SpaceRecycleMeasurementTest}: the
+     * pending log did not grow by a byte, and re-opening the project replayed the edits that had gone through the
+     * live space and none of the one that had gone here.
+     *
+     * <p>The shape is worth naming because it is not specific to {@code record}: {@code canonizePending},
+     * {@code dropLastRecorded}, {@code clearPending}, {@code clearCommitted} and the commit-token methods all keep
+     * their in-memory and durable state in step under the same guard, and all of them silently stop doing so at
+     * close. A closed space that accepts a change does not half-apply it — it applies it somewhere that is about to
+     * be garbage.
+     *
+     * <p>A caller that hits this is holding a space across a close, which is the bug. {@code ProjectSpace} is a
+     * materialization, not an identity: {@code ProjectSpaceView.open()} builds one and {@code close()} discards it,
+     * so the space to record into is the one the node hands out <em>now</em>. Failing loudly here is what makes that
+     * mistake findable; the alternative is an edit the user made, saw applied, and will not find again.
+     *
+     * <p>Reads stay open deliberately. A discarded space is still a perfectly good value to inspect — what is
+     * pending, what version it was on — and refusing that would break teardown paths that only ask questions.
+     */
+    private void requireOpen(String change) {
+        if (closed) {
+            throw new IllegalStateException("cannot " + change + " on a closed project space (" + projectId
+                    + "): its durable pending log has been released, so the change would exist in this object's "
+                    + "memory and nowhere else. Resolve the space through its ProjectSpaceView at each use rather "
+                    + "than holding one across a close.");
         }
     }
 

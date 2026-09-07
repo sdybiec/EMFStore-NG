@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
@@ -25,7 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>Written to decide between two candidate causes of the lost edits in the RCP's {@code OpenModelScenarioTest}:
  * that {@code ProjectSpace.record} never appends durably, or that it appends and the append is not flushed before
  * {@code close}. The measurement falsifies both — see {@link #recordedOperationsSurviveARecycle} — and finds a third
- * thing neither hypothesis predicted, pinned by {@link #aDroppedSpaceSwallowsEditsSilently}.
+ * thing neither hypothesis predicted, now fixed and pinned by {@link #aDroppedSpaceRefusesEdits}.
  */
 class SpaceRecycleMeasurementTest {
 
@@ -56,43 +57,46 @@ class SpaceRecycleMeasurementTest {
     }
 
     /**
-     * CHARACTERIZATION — this pins a <b>defect</b>, not a contract. When the fix lands, this test flips.
+     * A space the node has dropped refuses edits instead of taking them nowhere.
      *
-     * <p>{@code ProjectSpaceView.close()} drops the space it was handing out, but the dropped object stays alive and
-     * stays writable. {@code ProjectSpace.close()} sets its pending log to null, so a {@code record} on that object
-     * afterwards takes the in-memory branch only: it returns normally, the operation appears in
-     * {@code pendingOperations()} of the orphan, and nothing reaches disk. Nobody resolving through the node ever
-     * sees it, and no recovery replays it. An edit is accepted and lost, with no exception anywhere.
+     * <p>The recycle forks: {@code ProjectSpaceView.close()} discards the space it was handing out, but the discarded
+     * object is still reachable by anyone who kept a reference, and it no longer has a pending log. Every mutator on
+     * {@code ProjectSpace} guards its durable half with {@code if (log != null)}, so before the guard this recorded
+     * into that object's memory, fired its change listeners, returned normally, and wrote nothing — an edit accepted
+     * and lost, with no exception anywhere. Measured: the pending log did not grow by a byte, and re-opening replayed
+     * only the edit that had gone through the node.
      *
-     * <p>That is the mechanism behind the lost edits in {@code OpenModelScenarioTest}: whenever
-     * {@code VellumLiveResource.currentSpace()} cannot resolve through the workspace — which is exactly what a
-     * cleared repository session causes, hence the order dependence — it falls back to the space it captured at
-     * install time, and that space is by then an orphan of this kind.
+     * <p>Now it throws, which is what makes holding a space across a close findable rather than merely expensive.
      */
     @Test
-    void aDroppedSpaceSwallowsEditsSilently(@TempDir Path root) throws IOException {
+    void aDroppedSpaceRefusesEdits(@TempDir Path root) throws IOException {
         ProjectSpaceView node = localProject(root);
 
-        ProjectSpace orphan = node.open();
+        ProjectSpace dropped = node.open();
         node.close();
         ProjectSpace live = node.open();
-        assertNotSame(orphan, live, "the recycle forks: two live objects over one slot");
+        assertNotSame(dropped, live, "the recycle forks: two objects over one slot");
 
         live.record(new AttributeOperation(BOOK, "title", null, "through-the-node"));
         assertEquals(1, live.pendingOperations().size());
-        assertEquals(0, orphan.pendingOperations().size(), "the two do not share in-memory state");
+        assertEquals(0, dropped.pendingOperations().size(), "the two do not share in-memory state");
 
         Path log = Path.of(node.handle().stateKey()).resolve("pending.log");
         long durable = Files.size(log);
 
-        // The edit that gets lost: accepted by the orphan, held in its memory, never written.
-        orphan.record(new AttributeOperation(BOOK, "subtitle", null, "into-the-orphan"));
-        assertEquals(1, orphan.pendingOperations().size(), "the orphan reports the edit as recorded");
-        assertEquals(durable, Files.size(log), "DEFECT: and wrote nothing — its log handle was closed");
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> dropped.record(new AttributeOperation(BOOK, "subtitle", null, "into-the-dropped-one")),
+                "recording into a dropped space must fail rather than write to nowhere");
+        assertTrue(refused.getMessage().contains("closed project space"), refused.getMessage());
+
+        assertEquals(0, dropped.pendingOperations().size(), "the refused edit was not half-applied");
+        assertEquals(durable, Files.size(log), "and nothing was written");
+
+        // Reading a dropped space is still fine — teardown paths ask it questions.
+        assertEquals(0, dropped.pendingOperations().size());
 
         node.close();
-        assertEquals(1, node.open().pendingOperations().size(),
-                "DEFECT: recovery replays only the edit that went through the node; the other is gone");
+        assertEquals(1, node.open().pendingOperations().size(), "the edit that went through the node survives");
     }
 
     private static ProjectSpaceView localProject(Path root) {

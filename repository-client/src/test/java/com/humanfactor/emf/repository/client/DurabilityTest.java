@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Crash-recoverable pending log (spec §14.2). */
 class DurabilityTest {
@@ -90,18 +91,26 @@ class DurabilityTest {
         assertEquals(0, recovered.pendingOperations().size(), "the stale log must be truncated on reuse");
     }
 
+    /**
+     * This asserted the opposite until the recycle was measured, and the version it asserted was the defect: an edit
+     * after close updated the in-memory pending list and did not reach the log, and the test called that the
+     * contract — "edits after close must not reach the durable log", which is true and was never the whole question.
+     * The other half is where the edit did go, and the answer was: into an object nothing else reads. A caller that
+     * makes an edit and is told it worked has no way to discover that. Refusing is the only answer that leaves the
+     * two halves of the space in step. See {@code SpaceRecycleMeasurementTest} for the measurement.
+     */
     @Test
-    void closeIsIdempotentAndEditsAfterCloseStayInMemoryOnly(@TempDir Path dir) {
+    void closeIsIdempotentAndEditsAfterCloseAreRefused(@TempDir Path dir) {
         ProjectSpace ps = recordedSpace(dir);
         int durable = ps.pendingOperations().size();
         ps.close();
         ps.close(); // idempotent — a second close must not throw
 
-        // An edit after close still updates the in-memory pending list but is not written to the (closed) log.
         ApiChangeRecorder rec = new ApiChangeRecorder();
         rec.install(ps);
-        rec.setAttribute(book, "title", "post-close");
-        assertEquals(durable + 1, ps.pendingOperations().size());
+        assertThrows(IllegalStateException.class, () -> rec.setAttribute(book, "title", "post-close"),
+                "an edit after close must fail rather than land only in memory");
+        assertEquals(durable, ps.pendingOperations().size(), "the refused edit was not half-applied");
 
         ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
         assertEquals(durable, recovered.pendingOperations().size(),
