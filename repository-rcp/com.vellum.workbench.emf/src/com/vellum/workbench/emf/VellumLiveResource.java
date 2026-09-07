@@ -1,13 +1,17 @@
 package com.vellum.workbench.emf;
 
+import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.io.IOException;
 import java.util.Map;
+import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
@@ -30,7 +34,7 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 public final class VellumLiveResource extends XMIResourceImpl {
 
     private transient ProjectSpace space;
-    private transient NotificationChangeRecorder recorder;
+    private transient ChangeRecorder recorder;
 
     public VellumLiveResource(URI uri) {
         super(uri);
@@ -83,5 +87,43 @@ public final class VellumLiveResource extends XMIResourceImpl {
         new EmfModelMapper().toResource(EmfModelMapper.domainOnly(space.project()), metamodel, this);
         recorder = new NotificationChangeRecorder(this);
         recorder.install(space); // EMF edits in the generated editor → recorded operations on the space
+    }
+
+    /**
+     * Upgrades recording from per-notification to per-command, once an editor's command stack is known.
+     *
+     * <h2>Why this is not done at load time</h2>
+     * A resource is materialized before any editor exists, and may be opened by an editor that has no command stack
+     * at all, so the recorder installed above is the one that needs nothing: every notification becomes an
+     * operation. That is never wrong, and it is also never grouped — the generated editor's edits reached the
+     * change package as a flat run of operations with no record of which command produced them, while
+     * {@code ReflectiveModelEditor} (which builds its own domain, so it could install the command recorder up
+     * front) got grouping and labels. Same product, two editors, two different change packages.
+     *
+     * <p>{@code ModelEditorOpener} calls this when it opens an editor that provides an editing domain, which is the
+     * first moment the stack exists. Idempotent: a second editor on the same resource, or a second call for the
+     * same one, leaves the binding alone.
+     *
+     * <h2>What this cannot reach, and it is worth being exact</h2>
+     * The generated editor constructs its own {@code BasicCommandStack} in {@code initializeEditingDomain()}, and
+     * there is no setter, so the stack cannot be replaced from here — only listened to. That is enough for grouping
+     * and for command labels, and not enough for the two things only a {@link NestingAwareCommandStack} can
+     * provide: a nested {@code execute} still announces a boundary of its own, and an edit made outside any command
+     * is still absorbed by the next one. On this path that absorption is rare (the generated editor edits
+     * exclusively through commands, and an incoming update suspends the recorder), but it is a real difference from
+     * the reflective editor, not a theoretical one.
+     *
+     * <p>Closing it properly means the generated editor constructing our stack — an {@code @generated NOT} on
+     * {@code initializeEditingDomain}, which EMF's generator preserves across regeneration. That is a change to a
+     * sample bundle's generated code and a dependency it does not currently have, so it is named here rather than
+     * taken quietly.
+     */
+    public void bindCommandStack(CommandStack stack) {
+        if (space == null || recorder instanceof CommandStackChangeRecorder) {
+            return;
+        }
+        recorder.uninstall(); // stop recording every notification; the command recorder wraps one of its own
+        recorder = new CommandStackChangeRecorder(this, stack);
+        recorder.install(space);
     }
 }

@@ -13,6 +13,8 @@ import org.eclipse.core.runtime.content.IContentType;
 import org.eclipse.core.runtime.content.IContentTypeManager;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.ui.URIEditorInput;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
@@ -54,6 +56,7 @@ public final class ModelEditorOpener {
         }
         URIEditorInput input = new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri), modelName);
         IEditorPart editor = page.openEditor(input, selection.editorId());
+        recordPerCommand(editor); // before keepClean: bind recording first, cosmetics after
         keepClean(editor);
         return editor;
     }
@@ -81,6 +84,33 @@ public final class ModelEditorOpener {
                 && provider.getEditingDomain().getCommandStack() instanceof BasicCommandStack commandStack) {
             commandStack.saveIsDone();
             commandStack.addCommandStackListener(event -> commandStack.saveIsDone());
+        }
+    }
+
+    /**
+     * Tells a live resource which command stack is editing it, so its edits are recorded per command.
+     *
+     * <p>A {@link VellumLiveResource} installs a per-notification recorder when it materializes, because at that
+     * point no editor exists and no command stack does either. This is the first moment one does. Without it the
+     * generated editor's edits reach the change package as a flat run of operations while
+     * {@code ReflectiveModelEditor}'s arrive grouped and labelled — the same product describing the same edit two
+     * different ways depending on which editor made it.
+     *
+     * <p>Called for every editor that provides an editing domain, and a no-op for one that does not; the binding
+     * itself is idempotent, so opening a second editor on the same resource changes nothing.
+     */
+    private static void recordPerCommand(IEditorPart editor) {
+        if (!(editor instanceof IEditingDomainProvider provider)) {
+            return;
+        }
+        EditingDomain domain = provider.getEditingDomain();
+        if (domain == null || domain.getResourceSet() == null) {
+            return;
+        }
+        for (Resource resource : domain.getResourceSet().getResources()) {
+            if (resource instanceof VellumLiveResource live) {
+                live.bindCommandStack(domain.getCommandStack());
+            }
         }
     }
 
