@@ -1,0 +1,77 @@
+# The reactor, built and tested on Windows.
+#
+# WHY THIS EXISTS. The Java reactor was built in CI only on ubuntu-latest (the `supply-chain` workflow's
+# `mvn verify`). Every check was green for months while six real defects sat in the tree, because each one
+# is invisible on Linux by construction rather than by luck:
+#
+#   1. Guards filtered paths with `p.toString().contains("/src/main/")`. On a `\`-separated path that matches
+#      nothing, the walk yields nothing, and a check that finds nothing PASSES. Around a dozen docs guards were
+#      auditing empty sets; the manifest's subject check declared all 222 rows stale.
+#   2. A hidden-segment test asked the absolute path instead of the relative one, so a checkout under any dotted
+#      parent excluded the whole repository from its own scan.
+#   3. A relativized path compared against a `/`-spelled literal. A present document read as missing, and the two
+#      files SchemaSourceOfTruthTest exists to PERMIT read as violations of it.
+#   4. ChildProcessLauncher called Path.of on a value documented to accept a literal classpath. A real Windows
+#      classpath is `C:\a.jar;C:\b.jar`, where a colon outside position 1 is illegal and Path.of THROWS. On Linux
+#      the same string is `/a:/b`, a legal path, so the check fell through and returned the right answer for the
+#      wrong reason. Local Vellum could not start.
+#   5. The SSE subscription's read loop never consulted the flag its own close() sets, so an event arriving in
+#      the window between the flag and the socket close was still delivered — the workbench applying an update
+#      after the user switched Real-time Updates off. Timing-dependent, and the window is wider on Windows.
+#   6. ServerHandle.stop() issued a forcible kill and never waited on it, so "stopped" could return while the
+#      child was still dying. Harmless where deleting an open file is an ordinary unlink; an error on Windows.
+#
+# Four of the six were only ever going to be found by running here. Three were in production code, not tests.
+# That is the case for this workflow: not that Windows is a supported deployment target, but that it is a
+# supported DEVELOPMENT platform, and a platform nothing builds on is a platform that quietly stops working.
+#
+# WHAT IT DOES NOT DO. It does not sign, scan, publish, or build an image — `supply-chain` owns all of that and
+# duplicating it here would double the release surface for no extra signal. This runs the reactor and nothing
+# else, because the reactor is the part whose behaviour differs.
+#
+# ON LINE ENDINGS. No `core.autocrlf` step is needed and none should be added. The runner image sets
+# `core.autocrlf=true` globally, but `.gitattributes` pins `* text=auto eol=lf`, and the attribute beats the
+# config on checkout — verified, not assumed, by cloning with autocrlf=true and finding zero CRLF files.
+# WorkingTreeLineEndingsTest runs first in the reactor and fails loudly if that ever stops being true.
+
+name: windows-build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reactor:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # The same command a developer runs, and the same one `supply-chain` runs on Linux. Deliberately not
+      # narrowed to a subset: the defects above were spread across the docs guards, the client, the client-kit
+      # and the integration tests, so any subset chosen in advance would have missed some of them.
+      - name: Build + test
+        run: mvn -B -ntp -e verify
+
+      # The whole point of this job is to see failures that cannot be reproduced on the machine most of this
+      # is developed on. A red run whose only evidence is a truncated console line costs a round trip to
+      # somebody with a Windows box; the reports carry the stack traces and the standard output that go with
+      # them. `if: failure()` so a green run uploads nothing.
+      - name: Upload surefire reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-windows
+          path: "**/target/surefire-reports/**"
+          retention-days: 14
+          if-no-files-found: ignore
