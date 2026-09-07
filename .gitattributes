@@ -15,16 +15,21 @@
 # LF on Windows and needs nothing (verified, not assumed).
 #
 # An EXISTING clone is the problem case: Git does not re-convert files it already has, so everything
-# untouched since this landed keeps the endings it was first written with. Commit or stash first —
-# the second command discards uncommitted work — then:
+# untouched since this landed keeps the endings it was first written with. Such files show up as
+# modified (` M`, with a "CRLF will be replaced by LF" warning), so Git already knows they are wrong
+# and will rewrite them. Commit or stash first, then either of these is enough:
+#
+#     git reset --hard                        # or, in Eclipse: Team > Replace With > HEAD Revision
+#
+# DO NOT reach for `git add --renormalize .` first. It is the natural thing to try and it makes the
+# problem harder: it stages the fixed content in the INDEX while leaving every file on disk exactly
+# as it was, `git status` then goes clean, and Git concludes there is nothing to restore — so the
+# one-liner above turns into a no-op. If that has already happened, this recovers from either state:
 #
 #     git rm --cached -r .
 #     git reset --hard
 #
-# That empties the index and re-checks-out every file through this filter, which is what rewrites
-# the working tree. `git add --renormalize .` is NOT enough on its own, and is the natural thing to
-# reach for: it fixes the index while leaving every file on disk exactly as it was, so the byte-exact
-# tests go on failing while `git status` reports a clean tree.
+# Measured in throwaway clones rather than reasoned about, including under core.autocrlf=true.
 #
 # WorkingTreeLineEndingsTest (repository-core, the first module in the reactor) enforces this by
 # reading the working tree, and it is deliberately the first thing to fail: none of the four suites
