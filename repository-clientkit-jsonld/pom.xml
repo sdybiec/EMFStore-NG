@@ -45,24 +45,52 @@
   </dependencies>
 
   <build>
-    <testResources>
-      <testResource>
-        <directory>${project.basedir}/src/test/resources</directory>
-      </testResource>
+    <plugins>
       <!--
         Put the Rubric meta-schema on the test classpath from its canonical home rather than committing a
         second copy here. The grammar is already stated twice — declaratively in rubric.schema.json and
         imperatively in RubricParser — and RubricSchemaConformanceTest exists to pin those two to each other;
         a third copy would reintroduce exactly the drift the test is meant to catch. One file, one truth,
         loaded as /rubric.schema.json at test time.
+
+        WHY A copy-resources EXECUTION AND NOT A <testResource>. It was the latter, pointing at
+        ${project.basedir}/../docs/design, and Maven was perfectly happy with it. Eclipse was not: m2e maps every
+        declared resource directory into the project, and a directory outside the project becomes a LINKED
+        RESOURCE. The link it derived here was the two-segment path `docs/design`, and Eclipse cannot create a
+        linked folder underneath a `docs` folder that does not exist in the project — "Cannot create linked
+        resource '/docs/design'. The parent resource is not accessible", on every Update Maven Project.
+
+        Copying the one file is the same outcome by a route m2e can follow: no directory is declared, so nothing
+        is linked, and the file lands in target/test-classes exactly as before. The m2e instruction below is what
+        makes the IDE actually run it — without it m2e skips the execution and the test fails in Eclipse alone,
+        which is a worse failure than the marker this replaces.
       -->
-      <testResource>
-        <directory>${project.basedir}/../docs/design</directory>
-        <includes>
-          <include>rubric.schema.json</include>
-        </includes>
-      </testResource>
-    </testResources>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <?m2e execute onConfiguration,onIncremental?>
+            <id>rubric-schema-onto-the-test-classpath</id>
+            <phase>generate-test-resources</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.testOutputDirectory}</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../docs/design</directory>
+                  <includes>
+                    <include>rubric.schema.json</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
 
 </project>
