@@ -9,7 +9,6 @@ import java.io.InputStream;
 import org.eclipse.jface.preference.PreferenceDialog;
 import org.eclipse.jface.preference.PreferenceManager;
 import org.eclipse.jface.preference.PreferenceNode;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.ui.PlatformUI;
@@ -45,7 +44,7 @@ public class CertificatesPreferenceLiveTest extends WorkbenchBotTest {
         // Open the Certificates page in a self-controlled, non-blocking PreferenceDialog (so we hold the shell and
         // avoid modal title-matching), render it, screenshot it, then close it.
         PreferenceDialog[] holder = new PreferenceDialog[1];
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             org.eclipse.swt.widgets.Shell parent = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
             PreferenceManager manager = new PreferenceManager();
             manager.addToRoot(new PreferenceNode(PAGE_ID, new CertificatesPreferencePage()));
@@ -60,7 +59,7 @@ public class CertificatesPreferenceLiveTest extends WorkbenchBotTest {
         bot.waitUntil(new org.eclipse.swtbot.swt.finder.waits.DefaultCondition() {
             @Override
             public boolean test() {
-                return UIThreadRunnable.syncExec(() -> pageShowsAlias(holder[0]));
+                return onUiThread(() -> pageShowsAlias(holder[0]));
             }
 
             @Override
@@ -69,7 +68,7 @@ public class CertificatesPreferenceLiveTest extends WorkbenchBotTest {
             }
         });
         SWTUtils.captureScreenshot("target/screenshots/certificates-preference-page.png");
-        UIThreadRunnable.syncExec((VoidResult) () -> holder[0].close());
+        onUiThread((VoidResult) () -> holder[0].close());
     }
 
     /** Whether the dialog's Certificates page shows a table row for the imported alias. */

@@ -10,7 +10,6 @@ import com.vellum.workbench.ui.session.WorkbenchSession;
 
 import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
@@ -51,7 +50,7 @@ public class ReflectiveEditorCommandStackTest extends WorkbenchBotTest {
         // which logs it. Verified rather than assumed — assertTrue(msg, false) placed inside a syncExec in this
         // very class ran and the test still reported green. So the UI thread computes a fact and returns it, and
         // the checking happens where a failure can be seen.
-        String stackType = UIThreadRunnable.syncExec((Result<String>) () -> {
+        String stackType = onUiThread((Result<String>) () -> {
             IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
             IEditorPart editor;
             try {

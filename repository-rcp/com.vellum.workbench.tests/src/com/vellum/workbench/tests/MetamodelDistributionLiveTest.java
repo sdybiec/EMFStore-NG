@@ -37,7 +37,6 @@ import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.junit.After;
 import org.junit.Assume;
@@ -64,7 +63,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         if (server != null) {
             server.stop();
         }
@@ -84,7 +83,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         String projectId = uniqueProjectId(workspace, "dist-share-scenario");
         provisionDynamicModel(workspace, metamodel, nsUri, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(session);
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
         });
@@ -105,7 +104,7 @@ public class MetamodelDistributionLiveTest extends WorkbenchBotTest {
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
         session = connect();
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
 
         // A project shared by "another workbench": its metamodel is dynamic and this workbench does not have it, but the
         // server holds the .ecore in the server-wide catalog (B(ii)) — no per-project copy.

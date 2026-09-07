@@ -71,7 +71,7 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
         // Leave the workbench the way we found it: clear the session, close the editor we opened, and re-activate the
         // main window shell. In headless xvfb no window manager restores focus after the modal Commit dialogs close, so
         // without forcing the shell active the next test's bot.menu(...) finds a null active shell and fails.
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null);
             org.eclipse.ui.IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
             if (window != null) {
@@ -102,14 +102,14 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
         // deadlock; a small pool lets them run concurrently.
         server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
         RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
         assertNotNull("connected to the in-process server", WorkbenchSession.repositorySession());
 
         // 2. Provision a local Extended Library project, then Share it to the server (v0) — the real share logic.
         String projectId = uniqueProjectId(workspace, "server-commit-scenario");
         provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
         assertTrue("the project is now on the server after Share",
                 workspace.project(projectId).orElseThrow().state().isOnServer());
@@ -124,7 +124,7 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
         assertEquals("the generated editor opened", EXTLIBRARY_EDITOR_ID, editor.getSite().getId());
 
         String newTitle = "Committed via the generated editor";
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             EditingDomain domain = ((IEditingDomainProvider) editor).getEditingDomain();
             Resource live = domain.getResourceSet().getResources().stream()
                     .filter(r -> "vellum".equals(r.getURI().scheme())).findFirst().orElseThrow();
@@ -146,7 +146,7 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
         SWTBotShell commit = bot.shell("Commit Changes");
         commit.activate();
         SWTUtils.captureScreenshot("target/screenshots/commit-dialog.png");
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 setMultiLineText(org.eclipse.swt.widgets.Display.getCurrent().getActiveShell(), "Rename the book"));
         commit.bot().button("OK").click();
 
@@ -174,7 +174,7 @@ public class ServerCommitScenarioTest extends WorkbenchBotTest {
     // ---- helpers -------------------------------------------------------------------------------------------------
 
     private static IEditorPart activeEditor() {
-        return UIThreadRunnable.syncExec((org.eclipse.swtbot.swt.finder.results.Result<IEditorPart>) () ->
+        return onUiThread((org.eclipse.swtbot.swt.finder.results.Result<IEditorPart>) () ->
                 PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage().getActiveEditor());
     }
 

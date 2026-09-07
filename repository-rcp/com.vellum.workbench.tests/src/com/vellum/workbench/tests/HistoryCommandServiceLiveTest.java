@@ -75,7 +75,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() throws Exception {
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null);
             if (session != null) {
                 WorkbenchSession.removeRepositorySession(session);
@@ -111,7 +111,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
         String projectId = uniqueProjectId(workspace, "command-scenario");
         provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
             WorkbenchSession.setRepositorySession(session);
             WorkbenchSession.addRepositorySession(session);
@@ -177,7 +177,7 @@ public class HistoryCommandServiceLiveTest extends WorkbenchBotTest {
     // ---- helpers -------------------------------------------------------------------------------------------------
 
     private static void executeCommand(String commandId, String[][] parameters) {
-        UIThreadRunnable.syncExec((VoidResult) () -> runCommand(commandId, parameters));
+        onUiThread((VoidResult) () -> runCommand(commandId, parameters));
     }
 
     /**

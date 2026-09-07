@@ -30,7 +30,6 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
@@ -60,7 +59,7 @@ public class OpenAttachmentDoubleClickLiveTest extends WorkbenchBotTest {
     @After
     public void tearDown() {
         BlobActions.opener = defaultOpener;
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         if (server != null) {
             server.stop();
         }
@@ -80,7 +79,7 @@ public class OpenAttachmentDoubleClickLiveTest extends WorkbenchBotTest {
                 new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
         server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
         RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
 
         // A local project to hang the attachment on. Attach through the shared per-project BlobService (the same
         // instance the Open handler resolves), so the just-attached bytes sit in the cache the Open reads — exactly

@@ -3,7 +3,11 @@ package com.vellum.workbench.tests;
 import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
 import org.eclipse.swtbot.swt.finder.exceptions.WidgetNotFoundException;
+import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.junit.SWTBotJunit4ClassRunner;
+import org.eclipse.swtbot.swt.finder.results.BoolResult;
+import org.eclipse.swtbot.swt.finder.results.Result;
+import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
 import org.junit.AfterClass;
@@ -41,6 +45,69 @@ public abstract class WorkbenchBotTest {
     protected static final String MODELING_PERSPECTIVE = "Modeling";
 
     protected static SWTWorkbenchBot bot;
+
+    /**
+     * Runs {@code body} on the UI thread and lets a failure inside it fail the test.
+     *
+     * <h2>Why this exists, which is that assertions inside syncExec do nothing</h2>
+     * An assertion that fails inside {@code UIThreadRunnable.syncExec} does not fail the test. SWTBot hands the
+     * body to {@code Display.syncExec}, and the Eclipse workbench installs a {@code Display} runtime-exception
+     * handler that <em>logs</em> — deliberately, so that one bad listener cannot kill the UI. The body runs, the
+     * {@code AssertionError} is written to the log, and JUnit is never told.
+     *
+     * <p>Measured, not deduced: {@code assertTrue(msg, false)} placed inside a {@code syncExec} in this bundle ran
+     * and its test still reported green. The two guards added with the command-boundary work were written that way
+     * first, and reverting the production code they were meant to protect left both of them passing.
+     *
+     * <p>So the failure is caught on the UI thread, where nothing can lose it, and rethrown on the calling thread,
+     * where JUnit is watching. {@code Error} and {@code RuntimeException} are rethrown as themselves so an
+     * {@code AssertionError} still reads as an assertion failure rather than as something wrapped.
+     *
+     * <p>The alternative — compute a value on the UI thread and assert outside — also works, and is better when the
+     * test naturally has one fact to check. This exists for the many that do not: a scenario driving a dozen
+     * widgets and asserting as it goes should not have to turn itself inside out to be able to fail.
+     */
+    protected static void onUiThread(VoidResult body) {
+        Throwable[] thrown = new Throwable[1];
+        UIThreadRunnable.syncExec(() -> {
+            try {
+                body.run();
+            } catch (Throwable failure) {
+                thrown[0] = failure;
+            }
+        });
+        if (thrown[0] instanceof Error error) {
+            throw error;
+        }
+        if (thrown[0] instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (thrown[0] != null) {
+            throw new AssertionError("failed on the UI thread", thrown[0]);
+        }
+    }
+
+    /** {@code BoolResult} counterpart; SWTBot's boolean result is its own interface, not a {@code Result<Boolean>}. */
+    protected static boolean onUiThread(BoolResult body) {
+        boolean[] value = new boolean[1];
+        onUiThread((VoidResult) () -> value[0] = body.run());
+        return value[0];
+    }
+
+    /**
+     * The {@link Result}-returning counterpart, for a body that computes something the test then checks.
+     *
+     * <p>Same hazard, slightly different symptom: {@code syncExec(Result)} collects into a list and returns
+     * {@code get(0)}, so a body that threw surfaces as an {@code IndexOutOfBoundsException} on the caller thread —
+     * a failure, but one that says nothing about what actually went wrong.
+     */
+    protected static <T> T onUiThread(Result<T> body) {
+        Object[] value = new Object[1];
+        onUiThread((VoidResult) () -> value[0] = body.run());
+        @SuppressWarnings("unchecked")
+        T result = (T) value[0];
+        return result;
+    }
 
     @BeforeClass
     public static void openBot() {

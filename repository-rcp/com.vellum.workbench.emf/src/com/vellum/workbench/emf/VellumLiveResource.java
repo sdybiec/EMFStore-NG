@@ -35,6 +35,7 @@ public final class VellumLiveResource extends XMIResourceImpl {
 
     private transient ProjectSpace space;
     private transient ChangeRecorder recorder;
+    private transient CommandStack boundStack;
 
     public VellumLiveResource(URI uri) {
         super(uri);
@@ -101,8 +102,10 @@ public final class VellumLiveResource extends XMIResourceImpl {
      * front) got grouping and labels. Same product, two editors, two different change packages.
      *
      * <p>{@code ModelEditorOpener} calls this when it opens an editor that provides an editing domain, which is the
-     * first moment the stack exists. Idempotent: a second editor on the same resource, or a second call for the
-     * same one, leaves the binding alone.
+     * first moment the stack exists. Idempotent per <em>stack</em>, which is the distinction that matters: skipping
+     * whenever a command recorder was already installed is right for a second call about the same editor and wrong
+     * for a second editor, because each editor builds its own stack. A resource reopened in a new editor would stay
+     * bound to the closed one's and record nothing.
      *
      * <h2>What this cannot reach, and it is worth being exact</h2>
      * The generated editor constructs its own {@code BasicCommandStack} in {@code initializeEditingDomain()}, and
@@ -119,11 +122,12 @@ public final class VellumLiveResource extends XMIResourceImpl {
      * taken quietly.
      */
     public void bindCommandStack(CommandStack stack) {
-        if (space == null || recorder instanceof CommandStackChangeRecorder) {
+        if (space == null || stack == null || stack == boundStack) {
             return;
         }
-        recorder.uninstall(); // stop recording every notification; the command recorder wraps one of its own
+        recorder.uninstall(); // stop recording through the old one; the command recorder wraps one of its own
         recorder = new CommandStackChangeRecorder(this, stack);
         recorder.install(space);
+        boundStack = stack;
     }
 }

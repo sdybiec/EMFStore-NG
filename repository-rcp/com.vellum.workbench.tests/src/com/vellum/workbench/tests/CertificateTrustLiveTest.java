@@ -32,7 +32,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
@@ -58,7 +57,7 @@ public class CertificateTrustLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         VellumTrustStore.get().deleteCertificate(ALIAS); // keep the shared truststore clean for other tests
         if (server != null) {
             server.stop();
@@ -96,7 +95,7 @@ public class CertificateTrustLiveTest extends WorkbenchBotTest {
         String projectId = uniqueProjectId(workspace, "tls-scenario");
         provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
             WorkbenchSession.addRepositorySession(session);
         });

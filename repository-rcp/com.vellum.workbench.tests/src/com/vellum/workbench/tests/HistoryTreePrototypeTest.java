@@ -36,7 +36,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.emf.examples.extlibrary.Writer;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
@@ -64,7 +63,7 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null);
             org.eclipse.ui.IWorkbenchWindow window = org.eclipse.ui.PlatformUI.getWorkbench()
                     .getActiveWorkbenchWindow();
@@ -89,13 +88,13 @@ public class HistoryTreePrototypeTest extends WorkbenchBotTest {
                 new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
         server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
         RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
         assertNotNull("connected to the in-process server", WorkbenchSession.repositorySession());
 
         String projectId = uniqueProjectId(workspace, "history-tree-scenario");
         provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
         assertTrue("the project is shared (has server history)",
                 workspace.project(projectId).orElseThrow().state().isOnServer());

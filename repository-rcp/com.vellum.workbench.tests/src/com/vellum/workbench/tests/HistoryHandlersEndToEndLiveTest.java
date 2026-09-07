@@ -39,7 +39,6 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.junit.After;
 import org.junit.Assume;
@@ -68,7 +67,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() throws Exception {
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         if (server != null) {
             server.stop();
         }
@@ -91,7 +90,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
         SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
         server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
         RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
 
         RepositoryGateway gateway = session.repositories();
         SessionId sessionId = session.connection().session().orElseThrow().session();
@@ -151,7 +150,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
         Project project = mapper.toStructuredProject(resource, "Extended Library", EXTLibraryPackage.eNS_URI);
         workspace.createLocal(projectId, projectId, project);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
     }
 
@@ -167,7 +166,7 @@ public class HistoryHandlersEndToEndLiveTest extends WorkbenchBotTest {
         Project project = mapper.toStructuredProject(resource, "Notes", DYNAMIC_NS_URI);
         workspace.createLocal(projectId, projectId, project);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
     }
 

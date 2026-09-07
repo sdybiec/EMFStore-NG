@@ -48,7 +48,6 @@ import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.widgets.SWTBotTree;
@@ -76,7 +75,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() throws Exception {
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         if (server != null) {
             server.stop();
         }
@@ -102,12 +101,12 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
         SecuredRepositoryService secured = new SecuredRepositoryService(service, sessions, new AclAuthorizationStrategy());
         server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
         RepositorySession session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
 
         String projectId = uniqueProjectId(workspace, "notes-scenario");
         provisionDynamicModel(workspace, metamodel, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
 
         // Commit an edit so the exported history is more than the baseline.
@@ -148,7 +147,7 @@ public class SelfContainedHistoryLiveTest extends WorkbenchBotTest {
                 service.getHistory(importedId, "trunk").size() == service.getHistory(projectId, "trunk").size());
 
         // Show both the original and its self-contained copy under the server root in the live view, and screenshot.
-        UIThreadRunnable.syncExec((VoidResult) () -> ModelRepositoriesView.refreshAllAsync());
+        onUiThread((VoidResult) () -> ModelRepositoriesView.refreshAllAsync());
         SWTBotView repositories = bot.viewById("com.vellum.workbench.ui.modelRepositories");
         repositories.show();
         SWTBotTree tree = showViewTree("com.vellum.workbench.ui.modelRepositories");

@@ -30,7 +30,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
@@ -58,7 +57,7 @@ public class RemotePermissionsLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null);
             if (server != null) {
                 SavedServerRegistry.remove("localhost", server.port());
@@ -91,7 +90,7 @@ public class RemotePermissionsLiveTest extends WorkbenchBotTest {
         String projectId = uniqueProjectId(workspace, "permissions-scenario");
         provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             ShareActions.shareLocal(session, workspace, node, projectId, "Initial share");
             SavedServerRegistry.upsert(new SavedServer("localhost", server.port(), false, "alice"));
             WorkbenchSession.addRepositorySession(session);
@@ -112,7 +111,7 @@ public class RemotePermissionsLiveTest extends WorkbenchBotTest {
 
         // 3. Run Permissions… — the M8 Permissions view opens, scoped to this remote project, listing the admin grant.
         repositories.setFocus();
-        UIThreadRunnable.syncExec((VoidResult) () -> executeCommand("com.vellum.workbench.ui.remotePermissions"));
+        onUiThread((VoidResult) () -> executeCommand("com.vellum.workbench.ui.remotePermissions"));
 
         SWTBotView permissions = bot.viewById(PERMISSIONS_VIEW_ID);
         permissions.show();

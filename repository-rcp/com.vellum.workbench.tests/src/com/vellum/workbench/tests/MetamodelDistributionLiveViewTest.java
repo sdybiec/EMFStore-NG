@@ -39,7 +39,6 @@ import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
@@ -75,7 +74,7 @@ public class MetamodelDistributionLiveViewTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         if (server != null) {
             server.stop();
         }
@@ -94,7 +93,7 @@ public class MetamodelDistributionLiveViewTest extends WorkbenchBotTest {
                 new RepositoryService(new InMemoryPersistenceProvider()), sessions, new AclAuthorizationStrategy());
         server = new RepositoryHttpServer(secured, sessions, 0).withWorkerThreads(16).start();
         session = RepositoryConnector.connect("localhost", server.port(), false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
 
         EPackage metamodel = noteMetamodel();
         assertFalse("this workbench must not already have the metamodel",
@@ -107,7 +106,7 @@ public class MetamodelDistributionLiveViewTest extends WorkbenchBotTest {
 
         // Check it out the way Checkouts.checkout does (transport checkout → ensureMetamodel → workspace checkout),
         // driven directly so the confirmation modal doesn't disturb the shared workbench.
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             CheckoutResult result = session.client().checkout(projectId, Branch.DEFAULT);
             Checkouts.ensureMetamodel(session, projectId);
             ServerRef origin = session.connection().server().ref();

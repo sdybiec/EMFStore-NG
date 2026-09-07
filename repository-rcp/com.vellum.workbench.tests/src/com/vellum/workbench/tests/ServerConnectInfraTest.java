@@ -13,7 +13,6 @@ import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.junit.After;
 import org.junit.Test;
@@ -30,7 +29,7 @@ public class ServerConnectInfraTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(null));
         if (server != null) {
             server.stop();
         }
@@ -47,7 +46,7 @@ public class ServerConnectInfraTest extends WorkbenchBotTest {
         assertTrue("the in-process server bound a port", port > 0);
 
         RepositorySession session = RepositoryConnector.connect("localhost", port, false, "alice", "pw");
-        UIThreadRunnable.syncExec((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
+        onUiThread((VoidResult) () -> WorkbenchSession.setRepositorySession(session));
         assertNotNull("the workbench connected to the in-process server", WorkbenchSession.repositorySession());
     }
 }

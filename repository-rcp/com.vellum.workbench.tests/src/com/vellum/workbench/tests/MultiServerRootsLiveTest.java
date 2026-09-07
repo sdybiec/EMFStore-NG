@@ -31,7 +31,6 @@ import org.eclipse.emf.examples.extlibrary.EXTLibraryFactory;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.emf.examples.extlibrary.Library;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.eclipse.swtbot.swt.finder.utils.SWTUtils;
 import org.eclipse.swtbot.swt.finder.waits.DefaultCondition;
@@ -57,7 +56,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
 
     @After
     public void tearDown() {
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             WorkbenchSession.setRepositorySession(null); // clears the live-session registry
             // Clear the persisted saved-servers so this test's servers do not leak into later tests' views.
             if (serverA != null) {
@@ -100,7 +99,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         shareTo(sessionB, workspace, projectB);
 
         // 3. Register both servers the way ConnectHandler does: save the definition (P3) and publish the session (P1).
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             SavedServerRegistry.upsert(new SavedServer("localhost", serverA.port(), false, "alice"));
             SavedServerRegistry.upsert(new SavedServer("localhost", serverB.port(), false, "alice"));
             WorkbenchSession.addRepositorySession(sessionA);
@@ -138,7 +137,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
         //    stays, now labelled "(not connected)". Exercises the real DisconnectServerHandler via the command service.
         rootItem(tree, labelA).select();
         repositories.setFocus();
-        UIThreadRunnable.syncExec((VoidResult) () -> executeCommand("com.vellum.workbench.ui.disconnectServer"));
+        onUiThread((VoidResult) () -> executeCommand("com.vellum.workbench.ui.disconnectServer"));
         bot.waitUntil(condition(() -> hasRoot(tree, labelA + "  (not connected)"),
                 "server A's root did not become a disconnected saved root"));
         assertTrue("both roots still show (A disconnected, B connected)", tree.getAllItems().length == 2);
@@ -154,7 +153,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
                 Checkouts.checkedOutFrom(workspace, "localhost"));
 
         // 8. Removing a saved server drops its root; the registry no longer lists it.
-        UIThreadRunnable.syncExec((VoidResult) () -> SavedServerRegistry.remove("localhost", serverA.port()));
+        onUiThread((VoidResult) () -> SavedServerRegistry.remove("localhost", serverA.port()));
         bot.waitUntil(condition(() -> !hasRoot(tree, labelA), "the removed server's root did not disappear"));
         assertTrue("only server B's saved root remains", tree.getAllItems().length == 1);
     }
@@ -162,7 +161,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
     /** The RemoteProjectEntry currently selected in the Model Repositories view, read off its selection provider. */
     private static RemoteProjectEntry selectedEntry() {
         RemoteProjectEntry[] holder = new RemoteProjectEntry[1];
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             org.eclipse.jface.viewers.ISelection sel = org.eclipse.ui.PlatformUI.getWorkbench()
                     .getActiveWorkbenchWindow().getSelectionService().getSelection(REPOSITORIES_VIEW_ID);
             if (sel instanceof org.eclipse.jface.viewers.IStructuredSelection s
@@ -217,7 +216,7 @@ public class MultiServerRootsLiveTest extends WorkbenchBotTest {
     private static void shareTo(RepositorySession session, WorkspaceView workspace, String projectId) {
         provisionLocalModel(workspace, projectId);
         ProjectSpaceView node = workspace.project(projectId).orElseThrow();
-        UIThreadRunnable.syncExec((VoidResult) () ->
+        onUiThread((VoidResult) () ->
                 ShareActions.shareLocal(session, workspace, node, projectId, "Initial share"));
         assertTrue("the project is shared", workspace.project(projectId).orElseThrow().state().isOnServer());
     }

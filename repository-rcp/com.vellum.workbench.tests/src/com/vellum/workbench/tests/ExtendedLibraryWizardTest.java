@@ -6,7 +6,6 @@ import com.vellum.workbench.samples.extlibrary.ExtendedLibraryWizard;
 import com.vellum.workbench.samples.extlibrary.GeneratorParameters;
 import org.eclipse.jface.wizard.WizardDialog;
 import org.eclipse.swt.widgets.Shell;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.Result;
 import org.eclipse.ui.PlatformUI;
 import org.junit.Test;
@@ -25,7 +24,7 @@ public class ExtendedLibraryWizardTest extends WorkbenchBotTest {
 
     @Test
     public void parametersCapturedAtFinishSurviveTheDialogClosing() {
-        GeneratorParameters params = UIThreadRunnable.syncExec((Result<GeneratorParameters>) () -> {
+        GeneratorParameters params = onUiThread((Result<GeneratorParameters>) () -> {
             Shell parent = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
             ExtendedLibraryWizard wizard = new ExtendedLibraryWizard();
             WizardDialog dialog = new WizardDialog(parent, wizard);

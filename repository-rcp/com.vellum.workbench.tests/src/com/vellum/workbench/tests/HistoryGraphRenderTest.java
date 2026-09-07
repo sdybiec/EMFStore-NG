@@ -19,7 +19,6 @@ import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.ImageLoader;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Display;
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.swtbot.swt.finder.results.VoidResult;
 import org.junit.Test;
 
@@ -88,7 +87,7 @@ public class HistoryGraphRenderTest extends WorkbenchBotTest {
             }
         }
 
-        UIThreadRunnable.syncExec((VoidResult) () -> {
+        onUiThread((VoidResult) () -> {
             Display display = Display.getCurrent();
             render(display, layout, collapsed, "target/screenshots/branch-collapsed.png");
             render(display, layout, expanded, "target/screenshots/branch-expanded.png");

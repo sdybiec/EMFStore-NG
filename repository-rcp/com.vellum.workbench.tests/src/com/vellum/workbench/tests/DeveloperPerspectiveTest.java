@@ -1,6 +1,5 @@
 package com.vellum.workbench.tests;
 
-import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.WorkbenchException;
@@ -36,7 +35,7 @@ public class DeveloperPerspectiveTest extends WorkbenchBotTest {
     }
 
     private static void showPerspective(String perspectiveId) {
-        UIThreadRunnable.syncExec(() -> {
+        onUiThread(() -> {
             IWorkbench workbench = PlatformUI.getWorkbench();
             try {
                 workbench.showPerspective(perspectiveId, workbench.getActiveWorkbenchWindow());
