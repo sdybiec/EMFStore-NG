@@ -37,23 +37,82 @@ final class SerializableScan {
     private final Map<String, Verdict> memo = new HashMap<>();
     private final Map<String, List<String>> unresolvedRoots = new TreeMap<>();
 
-    /** Every module directory that has compiled output, including nested ones (the RCP bundles). */
+    /**
+     * Every module <b>this build builds</b> that has compiled output — the reactor, not the filesystem.
+     *
+     * <h2>Why the reactor and not simply every {@code target/classes} on disk</h2>
+     * Walking the filesystem looks more thorough and is worse, because {@code target/classes} outlives the build
+     * that made it. Three of this tree's module groups are not in the default reactor: the J2CL engines
+     * ({@code vellum-engine-*}) sit behind {@code -Pweb-engine*} profiles, and the RCP bundles are Tycho-only. A
+     * developer who has ever built those has stale class files on disk that {@code mvn clean install} does not
+     * clean, because cleaning is also something the reactor does only for modules in it.
+     *
+     * <p>That is not hypothetical: a filesystem walk reported {@code AttributeOperation} and six of its siblings as
+     * unpinned, from {@code vellum-engine-mergecore}. That module compiles <em>copies</em> of the core sources for
+     * transpilation, the copies on that machine predated the day's pinning commits, and the scan was reporting a
+     * fact about code that no longer existed. Worse, keying by class name let those copies <em>shadow</em> the real
+     * ones, so the finding was both wrong and about the wrong file.
+     *
+     * <p>So the scan reads the root POM's {@code <modules>} — the direct children of {@code <project>}, which
+     * excludes anything declared inside a {@code <profile>} — and recurses into aggregator modules the same way.
+     * Coverage becomes exactly "what this build compiled", which is the only set whose class files are known to
+     * match the sources in the tree. It is a smaller claim than "every module", and unlike that one it is true.
+     */
     static List<Path> modulesWithClasses(Path repoRoot) throws IOException {
         List<Path> out = new ArrayList<>();
-        try (Stream<Path> top = Files.list(repoRoot)) {
-            for (Path dir : top.filter(Files::isDirectory).sorted().toList()) {
-                if (Files.isDirectory(dir.resolve("target/classes"))) {
-                    out.add(dir);
-                    continue;
-                }
-                if (Files.isRegularFile(dir.resolve("pom.xml"))) {
-                    try (Stream<Path> kids = Files.list(dir)) { // an aggregator: its children carry the classes
-                        kids.filter(k -> Files.isDirectory(k.resolve("target/classes"))).sorted().forEach(out::add);
-                    }
-                }
+        for (Path module : reactorModules(repoRoot, repoRoot)) {
+            if (Files.isDirectory(module.resolve("target/classes"))) {
+                out.add(module);
             }
         }
         return out;
+    }
+
+    /** The module directories the POM at {@code dir} declares outside any profile, transitively. */
+    private static List<Path> reactorModules(Path repoRoot, Path dir) throws IOException {
+        List<Path> out = new ArrayList<>();
+        Path pom = dir.resolve("pom.xml");
+        if (!Files.isRegularFile(pom)) {
+            return out;
+        }
+        for (String name : declaredModules(pom)) {
+            Path module = dir.resolve(name).normalize();
+            if (Files.isDirectory(module)) {
+                out.add(module);
+                out.addAll(reactorModules(repoRoot, module)); // an aggregator carries the classes in its children
+            }
+        }
+        return out;
+    }
+
+    /**
+     * {@code /project/modules/module} only — a {@code <modules>} nested in a {@code <profile>} is not this build's.
+     *
+     * <p>Parsed rather than regexed for exactly that reason: the distinction between a module the default build
+     * compiles and one a profile compiles is structural, and a text search cannot see it.
+     */
+    private static List<String> declaredModules(Path pom) throws IOException {
+        List<String> names = new ArrayList<>();
+        try {
+            javax.xml.parsers.DocumentBuilderFactory factory =
+                    javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            org.w3c.dom.Element project = factory.newDocumentBuilder().parse(pom.toFile()).getDocumentElement();
+            for (org.w3c.dom.Node child = project.getFirstChild(); child != null;
+                 child = child.getNextSibling()) {
+                if (!"modules".equals(child.getNodeName())) {
+                    continue;
+                }
+                for (org.w3c.dom.Node m = child.getFirstChild(); m != null; m = m.getNextSibling()) {
+                    if ("module".equals(m.getNodeName())) {
+                        names.add(m.getTextContent().trim());
+                    }
+                }
+            }
+        } catch (Exception unreadable) {
+            throw new IOException("cannot read the module list from " + pom, unreadable);
+        }
+        return names;
     }
 
     SerializableScan(Path repoRoot, List<Path> modules) throws IOException {

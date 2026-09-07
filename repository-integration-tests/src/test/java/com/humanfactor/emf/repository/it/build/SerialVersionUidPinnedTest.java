@@ -32,22 +32,32 @@ import org.junit.jupiter.api.Test;
  * <h2>How the scope got here, which is the part worth reading</h2>
  * It started in {@code repository-core} and was too narrow — the sweep's other findings were in three other modules.
  * Widening it to this module made it a scan of <em>the dependency closure of this module's test classpath</em>,
- * because it worked by loading classes reflectively. That is a coverage rule nobody chose: it left samples, a CLI
- * and an SWT editor out, defended on the grounds that depending on the editor would drag SWT's platform natives onto
- * the classpath. The cost was real, and it was being paid to answer a question that never needed the class loaded.
+ * because it worked by loading classes reflectively: a coverage rule nobody chose. So the scan reads {@code .class}
+ * files as bytes ({@link ClassFile}), which needs no classpath at all.
  *
- * <p>So the scan reads {@code .class} files as bytes ({@link ClassFile}). Compiled output is just files on disk, so
- * coverage is now every module that compiles anything — the RCP bundles and the samples included — with no
- * dependency on any of them and no exclusion list at all. That widening promptly found two of the old exclusion
- * reasons to be simply false: {@code vellum-engine-proto} and {@code vellum-engine-web} were dismissed as "J2CL,
- * transpiled to JavaScript" and both emit ordinary JVM bytecode.
+ * <p>The first version of that then walked the whole filesystem for {@code target/classes}, which looked more
+ * thorough and was wrong. <b>{@code target/classes} outlives the build that made it.</b> The J2CL engines sit behind
+ * {@code -Pweb-engine*} profiles and the RCP bundles are Tycho-only, so none is in the default reactor — and
+ * {@code mvn clean install} does not clean a module it does not build. On a machine that had once built
+ * {@code vellum-engine-mergecore}, the walk found its <em>copies</em> of the core sources, compiled before that
+ * day's pinning commits, and reported {@code AttributeOperation} and six siblings as unpinned. Keying by class name
+ * let those copies shadow the real ones, so the finding was wrong and about the wrong file.
+ *
+ * <p>{@link SerializableScan#modulesWithClasses} now follows the <b>reactor</b> — the root POM's {@code <modules>},
+ * excluding anything declared inside a {@code <profile>}. Coverage is "what this build compiled": 17 modules, and
+ * every class file in them is known to match the sources beside it. That is a smaller claim than "every module on
+ * disk", and unlike that one it is true.
+ *
+ * <p><b>What this leaves uncovered, said plainly.</b> The RCP bundles and the J2CL engines are not guarded here.
+ * They are compiled by other builds (CI's {@code rcp-resolve} workflow, the web-engine profiles), and if their
+ * serializable classes deserve this check it belongs in those builds, where the class files are fresh.
  *
  * <h2>Deciding inheritance, and what is left undecided</h2>
  * Serializability is inherited, so the scan resolves supertypes: ones defined in this tree from the scan itself,
  * ones outside it reflectively. A class whose ancestry runs into a base neither route can see is <b>undecided</b> —
- * not clean. 126 classes in the RCP bundles are in that position, behind 50 Eclipse-platform bases that Tycho
- * supplies from p2 rather than Maven; {@link #everyUnresolvableSupertypeIsAcknowledged()} pins that set by name so
- * the residue stays bounded and a new framework under a class in this tree forces a decision.
+ * not clean. Exactly one class is in that position, behind a single Eclipse-integration base;
+ * {@link #everyUnresolvableSupertypeIsAcknowledged()} pins it by name, in both directions, so a new framework
+ * arriving under a class in this tree forces a decision instead of passing silently.
  *
  * <p>Both ways of getting this wrong are quiet, and both happened while writing it. A prototype collapsed "cannot
  * tell" into "no" — an unresolved supertype came back null, null is falsy — and declared a clean tree while
@@ -102,63 +112,10 @@ class SerialVersionUidPinnedTest {
      * Both directions are asserted.
      */
     private static final Set<String> ACKNOWLEDGED_UNRESOLVABLE = new TreeSet<>(List.of(
-            // Eclipse workbench
-            "org.eclipse.ui.AbstractSourceProvider",
-            "org.eclipse.ui.IEditorInput",
-            "org.eclipse.ui.INewWizard",
-            "org.eclipse.ui.IPartListener",
-            "org.eclipse.ui.IPartListener2",
-            "org.eclipse.ui.IPerspectiveFactory",
-            "org.eclipse.ui.IStartup",
-            "org.eclipse.ui.IWorkbenchPreferencePage",
-            "org.eclipse.ui.actions.WorkspaceModifyOperation",
-            "org.eclipse.ui.application.ActionBarAdvisor",
-            "org.eclipse.ui.application.WorkbenchAdvisor",
-            "org.eclipse.ui.application.WorkbenchWindowAdvisor",
-            "org.eclipse.ui.dialogs.WizardNewFileCreationPage",
-            "org.eclipse.ui.ide.IGotoMarker",
-            "org.eclipse.ui.part.EditorPart",
-            "org.eclipse.ui.part.MultiPageEditorPart",
-            "org.eclipse.ui.part.ViewPart",
-            "org.eclipse.ui.views.contentoutline.ContentOutlinePage",
-            // JFace
-            "org.eclipse.jface.action.Action",
-            "org.eclipse.jface.action.ContributionItem",
-            "org.eclipse.jface.action.IMenuListener",
-            "org.eclipse.jface.dialogs.Dialog",
-            "org.eclipse.jface.dialogs.TitleAreaDialog",
-            "org.eclipse.jface.preference.FieldEditorPreferencePage",
-            "org.eclipse.jface.preference.PreferencePage",
-            "org.eclipse.jface.viewers.ColumnLabelProvider",
-            "org.eclipse.jface.viewers.ILazyTreeContentProvider",
-            "org.eclipse.jface.viewers.ISelectionChangedListener",
-            "org.eclipse.jface.viewers.ISelectionProvider",
-            "org.eclipse.jface.viewers.ITreeContentProvider",
-            "org.eclipse.jface.viewers.ITreeViewerListener",
-            "org.eclipse.jface.viewers.LabelProvider",
-            "org.eclipse.jface.wizard.Wizard",
-            "org.eclipse.jface.wizard.WizardPage",
-            // EMF's UI layer (edit.ui / common.ui), which the target platform supplies rather than Maven
-            "org.eclipse.emf.common.EMFPlugin$EclipsePlugin",
-            "org.eclipse.emf.common.ui.EclipseUIPlugin",
-            "org.eclipse.emf.common.ui.ViewerPane",
-            "org.eclipse.emf.common.ui.viewer.IViewerProvider",
-            "org.eclipse.emf.edit.ui.action.EditingDomainActionBarContributor",
-            "org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider",
-            "org.eclipse.emf.edit.ui.view.ExtendedPropertySheetPage",
-            // Eclipse core runtime and resources
-            "org.eclipse.core.commands.AbstractHandler",
-            "org.eclipse.core.expressions.PropertyTester",
-            "org.eclipse.core.resources.IResourceChangeListener",
-            "org.eclipse.core.resources.IResourceDeltaVisitor",
-            "org.eclipse.core.runtime.preferences.AbstractPreferenceInitializer",
-            // SWT
-            "org.eclipse.swt.events.ControlAdapter",
-            "org.eclipse.swt.events.ModifyListener",
-            // SWTBot, the RCP UI test harness
-            "org.eclipse.swtbot.swt.finder.waits.DefaultCondition",
-            // Equinox
-            "org.eclipse.equinox.app.IApplication"));
+            // Reached only by EXTLibraryEditPlugin$Implementation in the generated sample-edit module. EMF's core
+            // is an ordinary Maven dependency and resolves; this one lives in org.eclipse.emf.common's Eclipse
+            // integration, which the target platform supplies and no Maven classpath here carries.
+            "org.eclipse.emf.common.EMFPlugin$EclipsePlugin"));
 
     @Test
     void everySerializableClassPinsItsIdentity() throws Exception {
@@ -196,9 +153,9 @@ class SerialVersionUidPinnedTest {
         List<Path> modules = SerializableScan.modulesWithClasses(repoRoot());
         SerializableScan scan = scan();
 
-        assertTrue(modules.size() >= 25,
-                "only " + modules.size() + " modules have compiled output; this reactor has far more, so the scan "
-                        + "is looking in the wrong place and its clean result means nothing");
+        assertTrue(modules.size() >= 15,
+                "only " + modules.size() + " modules have compiled output; this reactor has more, so the scan is "
+                        + "looking in the wrong place and its clean result means nothing");
         assertTrue(scan.classCount() > 1000,
                 "the scan parsed only " + scan.classCount() + " classes, which is too few to be this tree — the "
                         + "class-file parser is rejecting files it should be reading");

@@ -206,8 +206,8 @@ class FalsificationManifestTest {
         Map<String, List<Path>> byName = new LinkedHashMap<>();
         try (Stream<Path> all = Files.walk(REPO)) {
             all.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> !p.toString().contains("/target/"))
-                    .filter(p -> p.toString().contains("/src/"))
+                    .filter(p -> !hasSegment(p, "target"))
+                    .filter(p -> hasSegment(p, "src"))
                     .forEach(p -> byName.computeIfAbsent(
                             p.getFileName().toString().replace(".java", ""), k -> new ArrayList<>()).add(p));
         }
@@ -267,6 +267,47 @@ class FalsificationManifestTest {
             }
         }
         return out;
+    }
+
+    /**
+     * Path predicates by <b>segment</b>, not by substring — because {@code contains("/src/")} is a bug on Windows.
+     *
+     * <p>Both checks in this file used string matching on {@code "/src/"} and {@code "/target/"}, which never match
+     * a {@code \}-separated path. The failure is not a near miss: the walk matches nothing, the scan reports zero
+     * sources, and the subject check then declares <em>every</em> row stale because no class is found under any
+     * module. A guard that reads the filesystem has to read it the way the filesystem spells things.
+     *
+     * <p>This was mine and it shipped green, because the only machine it ran on was Linux. The population floor in
+     * {@link #theSubjectScanFindsTheSourcesItSearches()} is what turns it from a silent all-clear into a loud
+     * failure, which is exactly what it did on the first Windows build.
+     */
+    private static boolean hasSegment(Path p, String name) {
+        for (Path segment : p) {
+            if (segment.toString().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether {@code first} and {@code second} appear as consecutive path segments (e.g. {@code src/test}). */
+    private static boolean hasSegments(Path p, String first, String second) {
+        for (int i = 0; i + 1 < p.getNameCount(); i++) {
+            if (p.getName(i).toString().equals(first) && p.getName(i + 1).toString().equals(second)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether any segment ends with {@code suffix} — the RCP bundles live in directories named {@code *.tests}. */
+    private static boolean hasSegmentEndingWith(Path p, String suffix) {
+        for (Path segment : p) {
+            if (segment.toString().endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String simpleName(String type) {
@@ -420,7 +461,7 @@ class FalsificationManifestTest {
         List<Path> tests;
         try (var tree = Files.walk(REPO)) {
             tests = tree.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> p.toString().contains("/src/test/") || p.toString().contains(".tests/"))
+                    .filter(p -> hasSegments(p, "src", "test") || hasSegmentEndingWith(p, ".tests"))
                     .toList();
         }
         assertTrue(tests.size() >= 100, "expected to find the test sources, found " + tests.size());
