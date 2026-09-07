@@ -65,4 +65,33 @@ public abstract class AbstractOperation implements Serializable {
         }
         return ids;
     }
+
+    /**
+     * Every place this operation writes, at feature granularity where it can name one (spec §4.2).
+     *
+     * <p>The finer companion of {@link #involvedModelElements()}, for consumers that must decide whether one
+     * operation could have produced another — attribution of what a suspended change recorder discarded is the
+     * motivating case, where "the same element" is too coarse an answer and reports a reaction as an echo.
+     *
+     * <p><b>This default names no feature at all</b>, and that is the safe direction rather than an omission: it
+     * returns the {@linkplain FeatureTouch#wholeElement whole-element} wildcard for the primary element together
+     * with the sub-operations' touches, so an operation type that has not overridden it stays exactly as permissive
+     * as {@code involvedModelElements()} — it can never be the cause of a false accusation. Overriding narrows;
+     * {@link FeatureOperation} does, because it knows the feature it writes. Insertion-ordered.
+     *
+     * <p>An override must include <em>everything</em> the operation writes, including the far side of a link, or a
+     * consumer will conclude a write it did cause came from somewhere else. When the far side's feature is unknown
+     * — it usually is, being the other end's business — the wildcard is the correct answer, not a guess.
+     */
+    public Set<FeatureTouch> involvedFeatures() {
+        Set<FeatureTouch> touches = new LinkedHashSet<>();
+        ModelElementId primary = modelElementId();
+        if (primary != null) {
+            touches.add(FeatureTouch.wholeElement(primary));
+        }
+        for (AbstractOperation sub : subOperations()) {
+            touches.addAll(sub.involvedFeatures());
+        }
+        return touches;
+    }
 }

@@ -66,6 +66,39 @@ public final class SingleReferenceOperation extends ReferenceOperation {
         return ids;
     }
 
+    /**
+     * The owner's own feature, precisely — plus what this link writes at its far end.
+     *
+     * <p>Setting a reference writes one side or two. When it is bidirectional, the far element's <em>opposite</em>
+     * feature is written as well, and this operation knows that feature's name, so it says it. Naming it matters
+     * rather than merely being tidy: one bidirectional edit is recorded as two operations, this one and its mirror
+     * on the far element, and a consumer reconciling observed writes against expected ones sees each of them claim
+     * to write the other's owner. If that claim were a wildcard, the mirror's write to <em>this</em> owner would be
+     * an unattributable "somewhere in that element" that a precise expectation cannot account for, and the two
+     * halves of one edit would accuse each other.
+     *
+     * <p>When the reference is <em>not</em> bidirectional the far end is written through no feature of its own — a
+     * containment link re-parents it, a plain cross-reference only points at it — so the wildcard is the honest
+     * answer there. The containment case loses nothing by it: the same edit records a
+     * {@link CreateDeleteOperation} for the element, which carries the wildcard anyway.
+     */
+    @Override
+    public Set<FeatureTouch> involvedFeatures() {
+        Set<FeatureTouch> touches = super.involvedFeatures();
+        addFarEnd(touches, oldValue);
+        addFarEnd(touches, newValue);
+        return touches;
+    }
+
+    private void addFarEnd(Set<FeatureTouch> touches, ModelElementId far) {
+        if (far == null) {
+            return;
+        }
+        touches.add(bidirectional && oppositeFeature != null
+                ? FeatureTouch.of(far, oppositeFeature)
+                : FeatureTouch.wholeElement(far));
+    }
+
     @Override
     public SingleReferenceOperation reverse() {
         return new SingleReferenceOperation(

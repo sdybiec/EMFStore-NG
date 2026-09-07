@@ -50,6 +50,24 @@ public class FeatureMapOperation extends FeatureOperation {
         return entry;
     }
 
+    /**
+     * The group feature, precisely — plus a wildcard for the element the entry references, when it references one.
+     *
+     * <p>A feature-map entry over a containment member carries an element, and adding or removing the entry creates
+     * or deletes it: a write to that element that this operation causes and does not otherwise name. The member's
+     * own feature is deliberately not named, because a recorder observing this edit is told to treat the group's
+     * notification as authoritative and discard the derived member view — so the member feature never appears in
+     * anything there is to reconcile against.
+     */
+    @Override
+    public java.util.Set<FeatureTouch> involvedFeatures() {
+        java.util.Set<FeatureTouch> touches = super.involvedFeatures();
+        if (entry.isReference()) {
+            touches.add(FeatureTouch.wholeElement(entry.value().reference()));
+        }
+        return touches;
+    }
+
     @Override
     public void apply(Project project) {
         ModelElement element = project.element(elementId);

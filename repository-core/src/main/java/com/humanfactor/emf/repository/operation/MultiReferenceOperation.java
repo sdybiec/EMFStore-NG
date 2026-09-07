@@ -136,6 +136,26 @@ public class MultiReferenceOperation extends ReferenceOperation {
         return ids;
     }
 
+    /**
+     * The owner's own feature, precisely — plus what this link writes at each referenced element.
+     *
+     * <p>Exactly {@link SingleReferenceOperation#involvedFeatures()}'s rule, for the many-valued case: the
+     * <em>opposite</em> feature by name when the reference is bidirectional, because one such edit is recorded as
+     * two operations that would otherwise each hold the other's owner as an unattributable wildcard; the
+     * whole-element wildcard otherwise, because a far end that is re-parented or merely pointed at is written
+     * through no feature of its own.
+     */
+    @Override
+    public Set<FeatureTouch> involvedFeatures() {
+        Set<FeatureTouch> touches = super.involvedFeatures();
+        for (ModelElementId value : values) {
+            touches.add(bidirectional && oppositeFeature != null
+                    ? FeatureTouch.of(value, oppositeFeature)
+                    : FeatureTouch.wholeElement(value));
+        }
+        return touches;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (o == null || getClass() != o.getClass()) {

@@ -52,6 +52,30 @@ public final class MapOperation extends FeatureOperation {
         return newValue;
     }
 
+    /**
+     * The map feature, precisely — plus a wildcard for any element a cell on either side references.
+     *
+     * <p>A map over a containment value creates the incoming element and deletes the outgoing one as part of the
+     * same put, so both are written by this operation even though neither is named by a feature of it. A key can
+     * reference an element too, and that key element is created with the entry.
+     */
+    @Override
+    public java.util.Set<FeatureTouch> involvedFeatures() {
+        java.util.Set<FeatureTouch> touches = super.involvedFeatures();
+        addReferenced(touches, oldValue);
+        addReferenced(touches, newValue);
+        if (key instanceof ModelElementId keyElement) {
+            touches.add(FeatureTouch.wholeElement(keyElement));
+        }
+        return touches;
+    }
+
+    private static void addReferenced(java.util.Set<FeatureTouch> touches, MapValue cell) {
+        if (cell != null && cell.isReference()) {
+            touches.add(FeatureTouch.wholeElement(cell.reference()));
+        }
+    }
+
     @Override
     public void apply(Project project) {
         ModelElement element = project.element(elementId);

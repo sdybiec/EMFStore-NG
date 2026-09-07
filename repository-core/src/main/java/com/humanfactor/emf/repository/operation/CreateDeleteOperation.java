@@ -17,6 +17,18 @@ import java.util.Objects;
  */
 public final class CreateDeleteOperation extends AbstractOperation {
 
+    /**
+     * Pinned to the value the JVM computed for this class before it declared one, so every operation already
+     * persisted keeps decoding.
+     *
+     * <p>Not a formality. This class had no {@code serialVersionUID}, so its identity on the wire was a hash of its
+     * own member signatures — and adding a single method silently changed it, which broke the golden-blob decode
+     * that exists to catch exactly this. Every {@link AbstractOperation} is {@link java.io.Serializable} and reaches
+     * durable storage through version snapshots and the pending log, so the class was one harmless-looking edit away
+     * from making stored history unreadable, with nothing in the source to warn anyone.
+     */
+    private static final long serialVersionUID = -7404180254674208661L;
+
     private final List<ModelElement> elements;
     private final boolean isDelete;
 
@@ -46,6 +58,26 @@ public final class CreateDeleteOperation extends AbstractOperation {
     @Override
     public ModelElementId modelElementId() {
         return elements.get(0).id();
+    }
+
+    /**
+     * A whole-element wildcard for <b>every</b> element this operation carries, not only the representative one.
+     *
+     * <p>{@link #modelElementId()} names {@code elements.get(0)} because a single id is what that contract wants,
+     * and the inherited default would therefore account for a deep delete's first element and silently ignore the
+     * rest. A consumer reconciling observed writes against expected ones would then attribute the head of the tree
+     * and blame something else for its children.
+     *
+     * <p>Wildcards throughout, because a create writes an element's attributes and references all at once and a
+     * delete removes them all at once; there is no one feature either could name.
+     */
+    @Override
+    public java.util.Set<FeatureTouch> involvedFeatures() {
+        java.util.Set<FeatureTouch> touches = new java.util.LinkedHashSet<>();
+        for (ModelElement e : elements) {
+            touches.add(FeatureTouch.wholeElement(e.id()));
+        }
+        return touches;
     }
 
     @Override

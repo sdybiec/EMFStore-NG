@@ -114,14 +114,33 @@ Three things now stand between that and silence, in increasing order of what the
 3. **The verbs themselves**, which is what makes 1 and 2 reachable: `update` ×2, `resolve`, `sync` ×2 and now
    `revert` all run inside the bracket, and `EmfWorkspaceProject` names every one of them.
 
-**The matching is by element, and one-sided on purpose.** `AbstractOperation` carries no feature accessor, so a drop
-can be tied to the span only through `involvedModelElements()`. Element-level disjointness yields **no false
-positives** — an operation touching an element the span never mentioned cannot have come from the span — and accepts
-false negatives: a reaction writing a *different feature of an element the span did touch* is invisible. That is the
-right way round for a detector developers are meant to leave switched on; a finer match would need the feature on the
-operation SPI. Nothing throws, either: the reaction is discovered mid-apply and `applyRaw` has no rollback, so the
-window completes and the report follows it. A hand-rolled `suspended(…)` window that announces no span is not
-reconciled at all — it is counted by `unannouncedWindows()`, so "found nothing" and "never looked" stay distinct.
+**The matching is by feature.** `AbstractOperation.involvedFeatures()` reports every place an operation writes as a
+`FeatureTouch` — an element together with a feature name where it can name one — and a window is clean when the
+announced span accounts for every place its drops wrote. This began at element granularity, which could not separate
+a reaction from the span's own echo whenever both wrote the same object: a listener retitling in response to a
+rename was invisible. Naming the feature closes that.
+
+The narrowing is only safe because three shapes of legitimate edit write more than the feature they name, and each
+says so:
+
+- A **bidirectional reference** writes both ends, and is recorded as two operations that each hold the other's owner.
+  So a reference operation names the *opposite* feature it writes. A wildcard there would make the two halves of one
+  edit accuse each other on every reference update in the system.
+- A **create or delete** writes an element wholesale and can name no feature of it, so it reports the whole element.
+  `FeatureTouch.covers` is asymmetric for this reason: an expectation of "all of X" accounts for an observation of
+  "X's title", and never the reverse.
+- A **containment link** re-parents its far end through no feature of that element, so the far end is a wildcard —
+  and the create the same edit records carries the wildcard anyway.
+
+What stays coarse is coarse because the model is: a span that writes an element wholesale accounts for any later
+write to it in the same window, because it genuinely did write all of it. That residue is honest; the alternative is
+to invent a feature name, and a precise-looking answer that is wrong costs more than a wildcard that admits what it
+does not know. The base-class default is the wildcard, so an operation type that has not overridden
+`involvedFeatures()` stays exactly as permissive as before and can never be the cause of a false accusation.
+
+Nothing throws, either: the reaction is discovered mid-apply and `applyRaw` has no rollback, so the window completes
+and the report follows it. A hand-rolled `suspended(…)` window that announces no span is not reconciled at all — it
+is counted by `unannouncedWindows()`, so "found nothing" and "never looked" stay distinct.
 
 The façade is metamodel-agnostic by design; EMF must layer on, not merge in. Add an EMF-flavored entry that returns an
 **EMF-backed `WorkspaceProject`** whose `edit(...)` hands the developer a live `Resource`/`EObject` graph and whose

@@ -9,11 +9,10 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
-import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.FeatureTouch;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -67,13 +66,18 @@ import java.util.function.Supplier;
  * That is a reaction — something mutated the model in response to the apply's notifications — and it is exactly the
  * edit that suspension loses.
  *
- * <p><b>The matching is by element, and that choice is one-sided on purpose.</b> {@link AbstractOperation} carries
- * no feature accessor on its base class, so a dropped operation can be tied to the span only through
- * {@link AbstractOperation#involvedModelElements()}. Element-level disjointness gives <b>no false positives</b> — an
- * operation touching an element the span never mentioned cannot have come from the span — and accepts false
- * negatives: a reaction that writes a <em>different feature of an element the span did touch</em> is invisible here.
- * That asymmetry is the right way round for a detector that reports to developers; a finer match would need the
- * feature on the operation SPI, which is a larger change than this measurement justifies.
+ * <p><b>The matching is by feature.</b> Each operation reports every place it writes through
+ * {@link AbstractOperation#involvedFeatures()}, as an element together with a feature name where it can name one,
+ * and a window is clean when the span accounts for every place its drops wrote. This used to be element-level, and
+ * the gap that closed is the obvious one: a reaction writing a <em>different feature of an element the span did
+ * touch</em> — retitling in response to a rename — was indistinguishable from the span's own echo and went
+ * unreported.
+ *
+ * <p>What remains coarse is coarse because the model is. An operation that writes an element wholesale — a create, a
+ * delete, the far end of a containment link — cannot name a feature, and reports the whole element. A span holding
+ * such a write accounts for any later write to that element in the same window, because it genuinely did write all
+ * of it. That is a real remaining blind spot and an honest one: the alternative is to invent a feature name, and a
+ * precise-looking answer that is wrong costs more than a wildcard that admits what it does not know.
  *
  * <p><b>Nothing throws.</b> The reaction is discovered mid-apply, and {@code applyRaw} has no rollback: raising from
  * the sink would tear the workspace halfway through an incoming span to report a problem in someone else's listener.
@@ -95,7 +99,7 @@ public final class RecorderManagedController {
     // Not synchronized, and deliberately so: a window is opened, filled and closed on the thread that called the
     // verb, and the recorder's sink fires inside the apply on that same thread. A ProjectSpace is a single-threaded
     // working copy; concurrent verbs on one space are already unsupported below this class.
-    private final Set<ModelElementId> announced = new LinkedHashSet<>();
+    private final Set<FeatureTouch> announced = new LinkedHashSet<>();
     private final List<AbstractOperation> droppedInWindow = new ArrayList<>();
     private int windowDepth; // only the outermost window resets and reconciles — suspend() nests, so must this
     private boolean announcedInWindow;
@@ -125,7 +129,7 @@ public final class RecorderManagedController {
         }
         announcedInWindow = true;
         for (AbstractOperation op : span) {
-            announced.addAll(op.involvedModelElements());
+            announced.addAll(op.involvedFeatures());
         }
     }
 
@@ -304,10 +308,10 @@ public final class RecorderManagedController {
         }
         List<AbstractOperation> orphans = new ArrayList<>();
         for (AbstractOperation op : droppedInWindow) {
-            Set<ModelElementId> touched = op.involvedModelElements();
-            // An operation naming no element is unattributable in either direction, so it is not claimed as a
-            // reaction: this detector reports only what it can show the span did not touch.
-            if (!touched.isEmpty() && Collections.disjoint(touched, announced)) {
+            Set<FeatureTouch> observed = op.involvedFeatures();
+            // An operation writing nowhere it can name is unattributable in either direction, so it is not claimed
+            // as a reaction: this detector reports only what it can show the span did not write.
+            if (!observed.isEmpty() && !accountedFor(observed)) {
                 orphans.add(op);
             }
         }
@@ -319,5 +323,29 @@ public final class RecorderManagedController {
         if (observer != null) {
             observer.accept(List.copyOf(orphans));
         }
+    }
+
+    /**
+     * Whether the announced span accounts for every place {@code observed} wrote.
+     *
+     * <p>Every place, not merely one: an operation is a reaction unless the span explains all of it. The direction
+     * of {@link FeatureTouch#covers} is the load-bearing detail — the <em>expectation</em> covers the
+     * <em>observation</em>, so a span that writes an element wholesale (a create) accounts for a later write to any
+     * feature of it, while a span that writes one named feature does not account for a write to the whole element.
+     */
+    private boolean accountedFor(Set<FeatureTouch> observed) {
+        for (FeatureTouch wrote : observed) {
+            boolean explained = false;
+            for (FeatureTouch expected : announced) {
+                if (expected.covers(wrote)) {
+                    explained = true;
+                    break;
+                }
+            }
+            if (!explained) {
+                return false;
+            }
+        }
+        return true;
     }
 }

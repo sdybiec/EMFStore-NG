@@ -18,9 +18,14 @@ import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureTouch;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -37,6 +42,7 @@ import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -81,6 +87,7 @@ class RecorderManagedControllerTest {
     private EPackage pkg;
     private EClass nodeClass;
     private EAttribute titleFeature;
+    private EAttribute nameFeature;
     private ResourceSet resources;
     private XMIResource resource;
     private ProjectSpace space;
@@ -112,6 +119,31 @@ class RecorderManagedControllerTest {
         title.setEType(EcorePackage.Literals.ESTRING);
         nodeClass.getEStructuralFeatures().add(title);
         titleFeature = title;
+        // A second attribute, so "the same element" and "the same feature" stop being the same question — the
+        // whole point of feature-level attribution, and untestable on a one-attribute metamodel.
+        EAttribute name = f.createEAttribute();
+        name.setName("name");
+        name.setEType(EcorePackage.Literals.ESTRING);
+        nodeClass.getEStructuralFeatures().add(name);
+        nameFeature = name;
+        // A bidirectional pair and a containment reference: the two shapes where one edit legitimately writes more
+        // than the feature it names, and so the two ways feature-level matching could start crying wolf.
+        EReference partner = f.createEReference();
+        partner.setName("partner");
+        partner.setEType(nodeClass);
+        EReference partnerOf = f.createEReference();
+        partnerOf.setName("partnerOf");
+        partnerOf.setEType(nodeClass);
+        partner.setEOpposite(partnerOf);
+        partnerOf.setEOpposite(partner);
+        nodeClass.getEStructuralFeatures().add(partner);
+        nodeClass.getEStructuralFeatures().add(partnerOf);
+        EReference children = f.createEReference();
+        children.setName("children");
+        children.setEType(nodeClass);
+        children.setContainment(true);
+        children.setUpperBound(-1);
+        nodeClass.getEStructuralFeatures().add(children);
         pkg.getEClassifiers().add(nodeClass);
         return pkg;
     }
@@ -456,6 +488,127 @@ class RecorderManagedControllerTest {
         assertEquals(0, managed.unattributedDrops());
     }
 
+    /**
+     * A reaction writing <b>another feature of the very element the span wrote</b> is reported — the blind spot.
+     *
+     * <p>This is the case element-level attribution could not see, and it is not an exotic one: it is the most
+     * natural shape the anti-pattern takes. An {@code ItemProvider} that maintains a derived {@code name} from
+     * {@code title} reacts to the span's write by writing the same object. Under element matching the reaction and
+     * the span's own echo were the same observation — both "an operation on X" — so the reaction was silently
+     * attributed to the apply and lost with it. Feature matching separates them: the span announced
+     * {@code X/title} and the recorder dropped {@code X/name}, and nothing accounts for the second.
+     *
+     * <p>The assertion names the feature rather than only counting, because a detector that fires here for some
+     * other reason — an extra echo, a mis-keyed touch — would satisfy a count and prove nothing.
+     */
+    @Test
+    void aReactionWritingAnotherFeatureOfTheSameElementIsReported() {
+        LiveFixture fixture = liveFixture("blind-spot", 1);
+        fixture.reactTo(0, 0, nameFeature); // notifyChanged on X writes X.name — same element, different feature
+        fixture.endpoint.span = List.of(new AttributeOperation(fixture.id(0), "title", null, "from-server"));
+
+        fixture.managed.update();
+
+        assertEquals(1, fixture.unattributed.size(),
+                "a reaction that wrote a different feature of the element the span wrote was not reported: "
+                        + "element-level matching cannot separate it from the span's own echo, which is exactly "
+                        + "the gap feature-level matching exists to close");
+        AttributeOperation reported = (AttributeOperation) fixture.unattributed.get(0).get(0);
+        assertEquals("name", reported.featureName(),
+                "the report named the wrong feature — it must name what the reaction wrote, not what the span did");
+        assertEquals(fixture.id(0), reported.modelElementId(),
+                "the report named the wrong element");
+    }
+
+    /**
+     * A bidirectional reference edit reports nothing, though it writes two elements and is recorded twice.
+     *
+     * <p>The first control on the narrowing, and the one that nearly broke it. Setting {@code A.partner = B} makes
+     * EMF notify <em>both</em> ends, so one edit arrives as two operations — {@code A/partner} and its mirror
+     * {@code B/partnerOf} — and each of them holds the other's owner among the elements it writes. Had the far end
+     * been reported as an unnamed "somewhere in that element", the mirror's write to {@code A} would have been
+     * unaccountable against a span that named {@code A/partner} precisely, and the two halves of a single legitimate
+     * edit would have accused each other on every reference update in the system.
+     *
+     * <p>They do not, because a bidirectional operation names the opposite feature it writes. That is what this
+     * pins: not that references work, but that the finer matching did not turn them into a false alarm.
+     */
+    @Test
+    void aBidirectionalReferenceEditIsFullyAccountedForOnBothEnds() {
+        LiveFixture fixture = liveFixture("bidirectional", 2);
+        fixture.endpoint.span = List.of(new SingleReferenceOperation(
+                fixture.id(0), "partner", true, "partnerOf", null, fixture.id(1)));
+
+        fixture.managed.update();
+
+        assertTrue(fixture.drops() >= 2,
+                "a bidirectional set recorded fewer than two operations, so EMF did not notify both ends here and "
+                        + "this control is not exercising the case it exists for");
+        assertEquals(List.of(), fixture.unattributed,
+                "a plain bidirectional reference update reported itself as a reaction: the far end of a link is "
+                        + "written by the opposite feature, and if an operation will not name it the two halves of "
+                        + "one edit each look like an unexplained write to the other's element");
+        assertEquals(fixture.node(1), fixture.node(0).eGet(fixture.node(0).eClass().getEStructuralFeature("partner")),
+                "the span did not actually apply, so nothing was reconciled");
+    }
+
+    /**
+     * A containment add reports nothing, though it creates an element the span's reference op never named.
+     *
+     * <p>The second control. Adding a child to a containment reference both creates the child and links it, and is
+     * recorded as two operations: a create carrying the whole element, and the reference edit. The create writes an
+     * element wholesale and can name no feature of it — the honest wildcard — and the span carries that same create,
+     * so the wildcard is on both sides and matches. A narrowing that made whole-element writes unmatchable would
+     * break every containment update, which is most of what an EMF model does.
+     */
+    @Test
+    void aContainmentAddIsAccountedForByTheCreateThatAccompaniesIt() {
+        LiveFixture fixture = liveFixture("containment", 1);
+        ModelElementId child = ModelElementId.create();
+        fixture.endpoint.span = List.of(
+                new CreateDeleteOperation(ModelElement.create(child, "Node"), false),
+                new MultiReferenceOperation(fixture.id(0), "children", false, null, true, 0, List.of(child)));
+
+        fixture.managed.update();
+
+        assertTrue(fixture.drops() > 0, "the containment span applied nothing, so nothing was reconciled");
+        assertEquals(List.of(), fixture.unattributed,
+                "an ordinary containment add reported itself: the created element is written as a whole and named "
+                        + "by no feature, so the create's wildcard is what has to account for it");
+    }
+
+    /**
+     * A create carrying attributes reports nothing, though it is observed as a create <em>and</em> an attribute set.
+     *
+     * <p>The third control, and the one that gives {@link FeatureTouch#covers} its asymmetry a reason to exist.
+     * Applying a create attaches the element and then writes each attribute it carries, so one announced operation
+     * is observed as two: the create itself, which names no feature, and an attribute set, which names one. The
+     * expectation is a whole-element wildcard and the observation is precise, so the match only works in that
+     * direction — an expectation of "all of X" accounts for an observation of "X's title", while the reverse must
+     * not hold or a span that wrote one feature would excuse a reaction that deleted the element.
+     *
+     * <p>The containment control above cannot show this: there both sides are wildcards, so it passes under strict
+     * equality too. This one does not, which is why it is a separate test rather than an extra assertion there.
+     */
+    @Test
+    void aCreateCarryingAttributesAccountsForTheAttributeWritesItCauses() {
+        LiveFixture fixture = liveFixture("seeded-create", 1);
+        ModelElementId seeded = ModelElementId.create();
+        ModelElement element = ModelElement.create(seeded, "Node");
+        element.setAttribute("title", "seeded");
+        fixture.endpoint.span = List.of(new CreateDeleteOperation(element, false));
+
+        fixture.managed.update();
+
+        assertTrue(fixture.drops() >= 2,
+                "the create was observed as fewer than two operations, so it did not write the attribute here and "
+                        + "this control is not exercising the wildcard's reach");
+        assertEquals(List.of(), fixture.unattributed,
+                "a create that carries attributes reported the attributes it wrote as reactions: an operation that "
+                        + "writes an element wholesale accounts for the feature writes that creating it causes, or "
+                        + "every seeded element in an incoming span is a false alarm");
+    }
+
     // ---- revert ------------------------------------------------------------------------------------------------
 
     /**
@@ -556,6 +709,14 @@ class RecorderManagedControllerTest {
 
         /** Installs the anti-pattern: an adapter that writes {@code target} whenever {@code source} changes. */
         void reactTo(int source, int target) {
+            reactTo(source, target, titleFeature);
+        }
+
+        /**
+         * The same, writing a nominated feature — so a reaction can be aimed at the element the span itself wrote,
+         * which is the case element-level matching could not see.
+         */
+        void reactTo(int source, int target, EAttribute written) {
             EObject targetNode = node(target);
             node(source).eAdapters().add(new AdapterImpl() {
                 private boolean reacting;
@@ -567,7 +728,7 @@ class RecorderManagedControllerTest {
                     }
                     reacting = true;
                     try {
-                        targetNode.eSet(titleFeature, "derived"); // the mutation-from-notify that gets lost
+                        targetNode.eSet(written, "derived"); // the mutation-from-notify that gets lost
                     } finally {
                         reacting = false;
                     }
