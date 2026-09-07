@@ -47,41 +47,37 @@ public class OpenModelScenarioTest extends WorkbenchBotTest {
     private static final String MODEL_NAME = "Extended Library";
 
     /**
-     * DISABLED — an editor can end up writing into a {@code ProjectSpace} nothing else reads. Diagnosed, not fixed.
+     * DISABLED — recorded operations do not survive their project space being re-materialized.
      *
-     * <h2>What actually happens</h2>
-     * The edit is recorded. It is recorded into the wrong object. Measured, with identity printed on both sides:
-     *
+     * <h2>What is measured, after the editor stopped holding a stale space</h2>
      * <pre>
-     *   node=22800011  nodeOpen=false  nodeSpace=1812378044  resourceSpace=495828752
-     *   testSpacePending=0             resourceSpacePending=2
+     *   capturedSpace=845519198  capturedPending=2
+     *   testSpace = liveSpace = 1981414375, pending 0
+     *   modelTitleNow=Edited via the generated editor
      * </pre>
      *
-     * The two operations the {@code SetCommand} produced are sitting in the {@code ProjectSpace} the editor's
-     * {@code VellumLiveResource} captured when it materialized. The workspace hands out a different one, so the
-     * assertion — and a Commit — see nothing. {@code ProjectSpaceView.open()} caches lazily and
-     * {@code ProjectSpaceView.close()} drops the cache so a later open re-materializes; an editor that captured the
-     * earlier instance is left holding an orphan, and nothing tells it.
+     * The edit applied, and both operations were recorded — into the space the node was handing out at the time.
+     * Between the edit and the assertion that node is closed and {@code open()} re-materializes a different space,
+     * which carries none of them. So the operations were correct, went to the right place, and were dropped when
+     * that place was rebuilt.
      *
-     * <h2>What triggers it, and why the order matters</h2>
-     * Bisected to exactly one predecessor: {@code HistoryTreePrototypeTest}. It sets a repository session, shares a
-     * project, and clears the session in teardown. Run it before this test and this fails; run this class alone,
-     * or after either of the other two predecessors, and it passes. A session change rebuilds the workspace and its
-     * nodes — which is the hazard {@code WorkbenchBotTest}'s own class comment describes for the live views, in the
-     * same shared product JVM.
+     * <p>That is not the same defect this test was quarantined for last time, and the earlier note was wrong about
+     * the cause. It said the editor held an orphan; {@code VellumLiveResource} now resolves its space by project id
+     * through the current workspace on every recorded edit, everyone agrees on one instance, and this still fails.
+     * Resolving through the node was necessary and is not sufficient.
      *
-     * <h2>Why this is a product defect and not a test artifact</h2>
-     * Connect or disconnect from a server with a model editor open and that editor's later edits go into a
-     * discarded {@code ProjectSpace}: absent from the pending change package, absent from a Commit, and reported
-     * nowhere. The test is right; the editor should resolve its space through the node rather than hold one, or be
-     * rebound when the workspace is rebuilt. Both are design changes, which is why this is a diagnosis and a
-     * disabled test rather than a patch.
+     * <p>What remains is durability: a re-materialized space replays its durable pending log, and these operations
+     * were not in it — either the durable append does not happen on {@code record}, or it is not flushed before
+     * {@code ProjectSpace.close()}. Either way an in-flight edit is lost whenever a project space is recycled, which
+     * a repository-session change does. Naming the two candidates rather than picking one, because I have not
+     * measured which.
      *
-     * <p>It has been failing since it was written. The assertion is inside a {@code syncExec}, so until
-     * {@code onUiThread} arrived the {@code AssertionError} went to the workbench log and JUnit was never told.
+     * <p>Order-dependent, and that is a symptom rather than the disease: it needs
+     * {@code HistoryTreePrototypeTest} to have set and cleared a repository session first, because that is what
+     * causes the recycle. And it could not report any of this until assertions inside {@code syncExec} could fail.
      */
-    @Ignore("diagnosed: the editor records into a ProjectSpace the workspace has replaced after a session "
-            + "change rebuilt its nodes; needs the editor rebound, which is a design change")
+    @Ignore("recorded operations are lost when a project space is closed and re-materialized; the editor now "
+            + "resolves through the workspace, which was necessary and not sufficient — durability is the rest")
     @Test
     public void openModelFromExplorerOpensTheGeneratedEditor() throws Exception {
         WorkspaceView workspace = WorkbenchSession.workspaceView();

@@ -9,6 +9,7 @@ import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * EMF-notification-driven {@link ChangeRecorder} (spec §5.2, §5.4). Instead of an
@@ -24,7 +25,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
 
     private final XMIResource resource;
     private final NotificationTranslator translator;
-    private ProjectSpace projectSpace;
+    private Supplier<ProjectSpace> projectSpace;
     private EContentAdapter adapter;
     private Consumer<AbstractOperation> sink; // null ⇒ append straight to the pending list
     /** Nesting depth, not a flag: an inner resume must not un-suspend an outer apply. */
@@ -38,7 +39,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
     }
 
     @Override
-    public void install(ProjectSpace projectSpace) {
+    public void install(Supplier<ProjectSpace> projectSpace) {
         this.projectSpace = projectSpace;
         this.adapter = new EContentAdapter() {
             @Override
@@ -118,12 +119,12 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
 
     @Override
     public void beginComposite() {
-        projectSpace.beginComposite();
+        projectSpace.get().beginComposite();
     }
 
     @Override
     public void endComposite() {
-        projectSpace.endComposite();
+        projectSpace.get().endComposite();
     }
 
     // ---- recording -------------------------------------------------------------
@@ -142,7 +143,7 @@ public final class NotificationChangeRecorder implements ChangeRecorder {
         if (sink != null) {
             sink.accept(operation);
         } else {
-            projectSpace.record(operation);
+            projectSpace.get().record(operation);
         }
     }
 }

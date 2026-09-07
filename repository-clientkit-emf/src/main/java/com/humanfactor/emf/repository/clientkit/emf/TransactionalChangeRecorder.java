@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Transaction-boundary {@link ChangeRecorder} (spec §5.4): records the <b>net</b> change of a committed EMF
@@ -61,7 +62,7 @@ import java.util.Set;
 public final class TransactionalChangeRecorder implements ChangeRecorder {
 
     private final NotificationTranslator translator;
-    private ProjectSpace projectSpace;
+    private Supplier<ProjectSpace> projectSpace;
     /** Nesting depth, not a flag — see {@link com.humanfactor.emf.repository.client.ChangeRecorder#suspend()}. */
     private int suspendDepth;
     private long droppedWhileSuspended;
@@ -82,7 +83,7 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
     }
 
     @Override
-    public void install(ProjectSpace projectSpace) {
+    public void install(Supplier<ProjectSpace> projectSpace) {
         this.projectSpace = projectSpace;
     }
 
@@ -128,7 +129,7 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
             return;
         }
         AbstractOperation grouped = net.size() == 1 ? net.get(0) : new CompositeOperation(List.copyOf(net));
-        projectSpace.record(grouped);
+        projectSpace.get().record(grouped);
     }
 
     /**
@@ -193,11 +194,11 @@ public final class TransactionalChangeRecorder implements ChangeRecorder {
 
     @Override
     public void beginComposite() {
-        projectSpace.beginComposite();
+        projectSpace.get().beginComposite();
     }
 
     @Override
     public void endComposite() {
-        projectSpace.endComposite();
+        projectSpace.get().endComposite();
     }
 }

@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Default, metamodel-agnostic {@link ChangeRecorder}: edits go through this API, which
@@ -39,10 +40,10 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     private long droppedWhileSuspended;
     private java.util.function.Consumer<AbstractOperation> droppedSink;
 
-    private ProjectSpace projectSpace;
+    private Supplier<ProjectSpace> projectSpace;
 
     @Override
-    public void install(ProjectSpace projectSpace) {
+    public void install(Supplier<ProjectSpace> projectSpace) {
         this.projectSpace = projectSpace;
     }
 
@@ -360,6 +361,6 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         if (projectSpace == null) {
             throw new IllegalStateException("recorder is not installed on a ProjectSpace");
         }
-        return projectSpace;
+        return projectSpace.get();
     }
 }

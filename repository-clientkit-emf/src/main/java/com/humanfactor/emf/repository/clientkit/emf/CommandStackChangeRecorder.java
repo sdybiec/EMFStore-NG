@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EventObject;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Automatic composite grouping driven by the EMF command stack (spec §5.2, §5.4).
@@ -49,7 +50,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      */
     private final Deque<Entry> undoable = new ArrayDeque<>();
     private final Deque<Entry> redoable = new ArrayDeque<>();
-    private ProjectSpace projectSpace;
+    private Supplier<ProjectSpace> projectSpace;
 
     /** One command and the single pending entry it produced (null when it recorded nothing). */
     private record Entry(Command command, AbstractOperation recorded) { }
@@ -60,7 +61,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     }
 
     @Override
-    public void install(ProjectSpace projectSpace) {
+    public void install(Supplier<ProjectSpace> projectSpace) {
         this.projectSpace = projectSpace;
         inner.install(projectSpace);
         inner.setSink(commandBuffer::add); // buffer per command instead of appending directly
@@ -240,13 +241,13 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private void undone(Command command) {
         Entry entry = undoable.isEmpty() ? null : undoable.pop();
         if (entry != null && entry.command() == command
-                && (entry.recorded() == null || projectSpace.dropLastRecorded(entry.recorded()))) {
+                && (entry.recorded() == null || projectSpace.get().dropLastRecorded(entry.recorded()))) {
             commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
             redoable.push(entry);
             return;
         }
         boolean buried = entry != null && entry.recorded() != null
-                && projectSpace.pendingOperations().contains(entry.recorded());
+                && projectSpace.get().pendingOperations().contains(entry.recorded());
         flush(command); // the inverses become a compensating edit — always sound, merely noisier than a pop
         if (buried || entry == null || entry.command() != command) {
             discardUndoHistory(); // the stack no longer describes the log; stop offering a pop that cannot land
@@ -284,7 +285,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 ? commandBuffer.get(0)
                 : new CompositeOperation(List.copyOf(commandBuffer), null, command == null ? null : command.getLabel());
         commandBuffer.clear();
-        projectSpace.record(grouped);
+        projectSpace.get().record(grouped);
         return grouped;
     }
 
@@ -331,11 +332,11 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
 
     @Override
     public void beginComposite() {
-        projectSpace.beginComposite();
+        projectSpace.get().beginComposite();
     }
 
     @Override
     public void endComposite() {
-        projectSpace.endComposite();
+        projectSpace.get().endComposite();
     }
 }

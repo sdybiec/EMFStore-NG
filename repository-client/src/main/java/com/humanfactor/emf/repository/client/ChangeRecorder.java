@@ -2,6 +2,8 @@ package com.humanfactor.emf.repository.client;
 
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 
+import java.util.function.Supplier;
+
 /**
  * Change-recording backend SPI (spec §5.4). A recorder observes edits to a
  * {@link ProjectSpace}'s local model and appends the corresponding operations to its
@@ -21,8 +23,36 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
  */
 public interface ChangeRecorder {
 
-    /** Begins recording edits into the given project space. */
-    void install(ProjectSpace projectSpace);
+    /**
+     * Begins recording, resolving the project space through {@code projectSpace} each time one is needed.
+     *
+     * <h2>Why a supplier and not the space itself</h2>
+     * A {@code ProjectSpace} is not a stable identity for a project. {@code ProjectSpaceView.open()} materializes
+     * one lazily and {@code close()} drops it so the next open re-materializes, so anything holding an instance
+     * across a workspace rebuild — a reconnect, a share, a project reload — is holding an orphan: it keeps
+     * recording, into an object nothing else reads.
+     *
+     * <p>Not hypothetical, and the symptom is the worst kind. Measured in the RCP suite: a model editor's edits
+     * went to a {@code ProjectSpace} carrying two pending operations while the workspace handed out a different
+     * one carrying none, so the edits were absent from the pending change package, absent from a Commit, and
+     * reported nowhere. Asking each time is what makes an editor survive its workspace being rebuilt underneath it.
+     *
+     * <p>The supplier is called often — on every recorded operation — so it must be cheap. Resolving through an
+     * already-open node is a map lookup; it is only expensive if the space has to be re-materialized, which is
+     * exactly the case where returning a stale one would be wrong.
+     */
+    void install(Supplier<ProjectSpace> projectSpace);
+
+    /**
+     * Begins recording into one fixed project space.
+     *
+     * <p>Correct wherever the space cannot be replaced for as long as the recorder is installed — a test, an
+     * embedding that owns the space outright, an SDK session. Anything reading a space out of a workspace should
+     * install the supplier form instead and let it re-resolve.
+     */
+    default void install(ProjectSpace projectSpace) {
+        install(() -> projectSpace);
+    }
 
     /** Stops recording; the project space keeps its accumulated pending operations. */
     void uninstall();

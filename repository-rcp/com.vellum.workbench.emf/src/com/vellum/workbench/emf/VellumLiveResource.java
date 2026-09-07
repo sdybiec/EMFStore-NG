@@ -34,6 +34,7 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 public final class VellumLiveResource extends XMIResourceImpl {
 
     private transient ProjectSpace space;
+    private transient String projectId;
     private transient ChangeRecorder recorder;
     private transient CommandStack boundStack;
 
@@ -81,13 +82,44 @@ public final class VellumLiveResource extends XMIResourceImpl {
             throw new IllegalStateException("metamodel is not registered: " + id.nsUri());
         }
 
+        projectId = id.projectId();
         space = node.open();
         if (getResourceSet() != null) {
             getResourceSet().getPackageRegistry().put(metamodel.getNsURI(), metamodel);
         }
         new EmfModelMapper().toResource(EmfModelMapper.domainOnly(space.project()), metamodel, this);
         recorder = new NotificationChangeRecorder(this);
-        recorder.install(space); // EMF edits in the generated editor → recorded operations on the space
+        recorder.install(this::currentSpace); // resolved on every edit — see currentSpace
+    }
+
+    /**
+     * The project space to record into, resolved from the workspace by id rather than remembered.
+     *
+     * <h2>Why this is not simply the field</h2>
+     * It was, and edits went missing. A {@code ProjectSpace} is a materialization, not an identity:
+     * {@code ProjectSpaceView.open()} builds one lazily and {@code close()} drops it so the next open rebuilds,
+     * and a session change rebuilds the workspace's nodes outright. An editor opened before any of that kept
+     * recording into the instance it captured — which nothing else reads any more.
+     *
+     * <p>Measured in the RCP suite before this changed: the editor's space held the two operations a
+     * {@code SetCommand} had just produced, while the workspace's held none. The edits were real, correctly
+     * recorded, and invisible to the pending change package and to Commit. Silent, because the model in front of
+     * the user was right and only the log was wrong.
+     *
+     * <p>Resolved by {@code projectId} through the current workspace, so it survives both the space being
+     * re-materialized and the node being replaced. Falls back to the captured instance only if the project has
+     * genuinely gone from the workspace — a removed project — where recording into the old space is no worse than
+     * failing, and the editor is about to be closed anyway.
+     */
+    private ProjectSpace currentSpace() {
+        WorkspaceView workspace = WorkbenchSession.workspaceView();
+        if (workspace != null && workspace.isLoaded() && projectId != null) {
+            ProjectSpaceView node = workspace.project(projectId).orElse(null);
+            if (node != null) {
+                return node.open();
+            }
+        }
+        return space;
     }
 
     /**
@@ -127,7 +159,7 @@ public final class VellumLiveResource extends XMIResourceImpl {
         }
         recorder.uninstall(); // stop recording through the old one; the command recorder wraps one of its own
         recorder = new CommandStackChangeRecorder(this, stack);
-        recorder.install(space);
+        recorder.install(this::currentSpace);
         boundStack = stack;
     }
 }
