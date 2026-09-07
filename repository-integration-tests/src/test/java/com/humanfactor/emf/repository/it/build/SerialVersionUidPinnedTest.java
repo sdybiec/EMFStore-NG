@@ -45,6 +45,20 @@ import org.junit.jupiter.api.Test;
  * <p>Records and enums are exempt because the language already fixes their identity — an enum serializes by name and
  * a record by its components, with a {@code serialVersionUID} that defaults to {@code 0L} and does not move when a
  * method is added. Interfaces hold no instance state and get no class descriptor.
+ *
+ * <h2>Watched failing, 2026-09-07</h2>
+ * Deleting {@code AttributeOperation}'s pinned value and running this reported, from
+ * {@link #everySerializableClassPinsItsIdentity()}:
+ * {@code expected: <[]> but was: <[com.humanfactor.emf.repository.operation.AttributeOperation]>}, with the two
+ * sibling tests still green — so the red came from the assertion this exists for and not from a scan that had
+ * fallen over. A guard nobody has watched fail is a claim rather than evidence, and this one now has been.
+ *
+ * <p><b>Deliberately not a row in {@code falsification-manifest.tsv}.</b> That file's own rule is that a row earns
+ * its seconds when a test could stop catching its defect <em>silently</em>, and that risk here — a scan quietly
+ * reaching nothing — is what the two sibling tests already assert on every build, from inside. What a row would add
+ * is periodic reassurance about an assertion that names its defect literally, over a subject with no other callers,
+ * for about fifteen seconds of every full replay forever. The evidence is recorded here instead, which is the trade
+ * that file asks callers to make rather than adding a row by reflex.
  */
 class SerialVersionUidPinnedTest {
 
