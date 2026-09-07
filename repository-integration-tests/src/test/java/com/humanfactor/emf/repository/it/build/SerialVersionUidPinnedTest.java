@@ -5,19 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.Serializable;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
 /**
- * Every serializable class in the JVM tree declares its own {@code serialVersionUID}.
+ * Every serializable class in every module declares its own {@code serialVersionUID}.
  *
  * <h2>What goes wrong without this, which is not the failure anyone expects</h2>
  * A {@link Serializable} class that declares no {@code serialVersionUID} does not thereby have none — the JVM
@@ -30,82 +27,144 @@ import org.junit.jupiter.api.Test;
  * {@code CreateDeleteOperation} were each one method short of it, and adding a single accessor to the operation
  * taxonomy broke {@code BinaryVersionCodecTest}'s legacy golden blob. The operation graph is serialized into version
  * snapshots and the durable pending log, so what was at stake was every project's stored history — and the warning
- * arrived from a module three away from the edit. The sweep that followed found three more in the same taxonomy
- * standing in the same place, and four exceptions elsewhere.
+ * arrived from a module three away from the edit.
  *
- * <h2>Why it is here rather than in each module</h2>
- * It began in {@code repository-core}, where the durable graph lives, and that was too narrow: the sweep's other
- * findings were in {@code repository-client}, {@code repository-clientkit-emf} and {@code repository-clientkit-jsonld},
- * which a module-scoped test cannot see. A copy per module would cover the tree and would be the same scan written
- * five times, drifting in whichever copy has the least attention. This module already depends on every JVM module
- * that carries serializable classes, so it is the one place a single scan reaches all of them; it is also where the
- * other tree-wide guards live. The cost is honest and worth naming: feedback now arrives at this module's turn in
- * the reactor rather than at {@code repository-core}'s.
+ * <h2>How the scope got here, which is the part worth reading</h2>
+ * It started in {@code repository-core} and was too narrow — the sweep's other findings were in three other modules.
+ * Widening it to this module made it a scan of <em>the dependency closure of this module's test classpath</em>,
+ * because it worked by loading classes reflectively. That is a coverage rule nobody chose: it left samples, a CLI
+ * and an SWT editor out, defended on the grounds that depending on the editor would drag SWT's platform natives onto
+ * the classpath. The cost was real, and it was being paid to answer a question that never needed the class loaded.
  *
- * <p>Records and enums are exempt because the language already fixes their identity — an enum serializes by name and
- * a record by its components, with a {@code serialVersionUID} that defaults to {@code 0L} and does not move when a
- * method is added. Interfaces hold no instance state and get no class descriptor.
+ * <p>So the scan reads {@code .class} files as bytes ({@link ClassFile}). Compiled output is just files on disk, so
+ * coverage is now every module that compiles anything — the RCP bundles and the samples included — with no
+ * dependency on any of them and no exclusion list at all. That widening promptly found two of the old exclusion
+ * reasons to be simply false: {@code vellum-engine-proto} and {@code vellum-engine-web} were dismissed as "J2CL,
+ * transpiled to JavaScript" and both emit ordinary JVM bytecode.
+ *
+ * <h2>Deciding inheritance, and what is left undecided</h2>
+ * Serializability is inherited, so the scan resolves supertypes: ones defined in this tree from the scan itself,
+ * ones outside it reflectively. A class whose ancestry runs into a base neither route can see is <b>undecided</b> —
+ * not clean. 126 classes in the RCP bundles are in that position, behind 50 Eclipse-platform bases that Tycho
+ * supplies from p2 rather than Maven; {@link #everyUnresolvableSupertypeIsAcknowledged()} pins that set by name so
+ * the residue stays bounded and a new framework under a class in this tree forces a decision.
+ *
+ * <p>Both ways of getting this wrong are quiet, and both happened while writing it. A prototype collapsed "cannot
+ * tell" into "no" — an unresolved supertype came back null, null is falsy — and declared a clean tree while
+ * treating everything below {@code RuntimeException} and {@code AbstractList} as non-serializable. Then the scan
+ * resolved lazily, so reading the unresolved-root set before asking for a verdict returned an empty map that reads
+ * exactly like success. A clean tree, a broken scan, and a scan that has not run yet must not produce the same
+ * output; hence {@link SerializableScan.Verdict} has three values, the third is asserted on, and the scan
+ * classifies eagerly.
  *
  * <h2>Watched failing, 2026-09-07</h2>
- * Deleting {@code AttributeOperation}'s pinned value and running this reported, from
- * {@link #everySerializableClassPinsItsIdentity()}:
- * {@code expected: <[]> but was: <[com.humanfactor.emf.repository.operation.AttributeOperation]>}, with the two
- * sibling tests still green — so the red came from the assertion this exists for and not from a scan that had
- * fallen over. A guard nobody has watched fail is a claim rather than evidence, and this one now has been.
+ * Three injections, because this test now makes three separable claims and a guard nobody has watched fail is a
+ * claim rather than evidence.
+ * <ul>
+ *   <li><b>Coverage.</b> Deleting the pin from {@code VellumCli} in {@code repository-clientkit-cli} — a module the
+ *       previous, classpath-bound version of this guard <em>excluded</em> — failed
+ *       {@link #everySerializableClassPinsItsIdentity()}. That is the widening paying for itself rather than merely
+ *       scanning more.</li>
+ *   <li><b>Blindness.</b> Making {@link ClassFile#read} reject every file failed both
+ *       {@link #theScanReachesEveryModuleThatCompiledAnything()} and
+ *       {@link #everyUnresolvableSupertypeIsAcknowledged()} — a scan that sees nothing cannot report clean.</li>
+ *   <li><b>The third verdict.</b> Collapsing {@code UNKNOWN} into {@code NO}, which is the prototype's original
+ *       bug, failed {@link #everyUnresolvableSupertypeIsAcknowledged()} as fifty acknowledged bases suddenly
+ *       "resolved".</li>
+ * </ul>
  *
- * <p><b>Deliberately not a row in {@code falsification-manifest.tsv}.</b> That file's own rule is that a row earns
- * its seconds when a test could stop catching its defect <em>silently</em>, and that risk here — a scan quietly
- * reaching nothing — is what the two sibling tests already assert on every build, from inside. What a row would add
- * is periodic reassurance about an assertion that names its defect literally, over a subject with no other callers,
- * for about fifteen seconds of every full replay forever. The evidence is recorded here instead, which is the trade
- * that file asks callers to make rather than adding a row by reflex.
+ * <p><b>Deliberately not a row in {@code falsification-manifest.tsv}.</b> That file's rule is that a row earns its
+ * seconds when a test could stop catching its defect <em>silently</em>, and the silent-failure mode here — a scan
+ * that reaches nothing — is what the sibling assertions already check from inside, on every build. A row would buy
+ * periodic reassurance about assertions that name their defects literally, for about fifteen seconds of every full
+ * replay forever. The evidence is recorded here instead, which is the trade that file asks callers to make.
+ *
+ * <p>Records and enums are exempt because the language already fixes their identity. Anonymous classes are exempt
+ * too, and that one is a genuine limitation rather than a tidy-up — {@link #anonymousClassesAreSkippedKnowingly()}
+ * holds the count visible instead of implied.
  */
 class SerialVersionUidPinnedTest {
 
     /**
-     * Modules whose classes are <b>not</b> scanned, and why — so adding a module is a decision rather than a gap.
+     * Supertypes that cannot be resolved here, leaving their descendants undecided rather than clean.
      *
-     * <p>{@link #everyBuiltModuleIsEitherScannedOrExcused()} holds this honest: a new module that this test cannot
-     * load fails there rather than being quietly skipped here.
+     * <p>Every one comes from the Eclipse target platform — workbench, JFace, SWT, Equinox, SWTBot, and EMF's UI
+     * layer. The RCP bundles are built by Tycho against p2, so those bases are not Maven artifacts and are not on
+     * any classpath this module could reasonably assemble; putting an Eclipse target platform here to decide the
+     * serializability of a wizard page would be a large cost for classes that never meet an
+     * {@code ObjectOutputStream}. EMF's own core resolves — it is an ordinary Maven dependency — which is why
+     * {@code EObject} and {@code ItemProviderAdapter} are absent from this list and their descendants are decided.
+     *
+     * <p>What the list buys is that the residue is <b>named and bounded</b> rather than waved through. It replaced
+     * a list of excluded <em>modules</em>, which was far worse: excluding a module skipped its resolvable classes
+     * too. A new base arriving here is a new framework under a class in this tree, and somebody gets to decide
+     * whether it matters; an entry that disappears means the base became resolvable and the entry is dead weight.
+     * Both directions are asserted.
      */
-    private static final Map<String, String> EXCLUDED = Map.ofEntries(
-            Map.entry("vellum-engine-mergecore",
-                    "J2CL: transpiled to JavaScript, which implements no Java serialization. Its web.emu package "
-                            + "is JRE emulation for the browser and is never compiled to JVM bytecode at all."),
-            Map.entry("vellum-engine-web", "J2CL, as above."),
-            Map.entry("vellum-engine-proto", "J2CL, as above."),
-            Map.entry("repository-rcp", "Eclipse RCP bundles, built outside this module's dependency closure."),
-            Map.entry("repository-dist", "distribution assembly; carries no classes of its own."),
-            // The six below could be scanned by depending on them, and are not, because the cost is real and the
-            // exposure is not: they are samples, a CLI and an SWT editor, none of which defines a type that reaches
-            // storage, and one of them would drag SWT's platform natives onto this module's test classpath. A sweep
-            // across every module's compiled output found their only serializable classes to be a CLI error type and
-            // a benchmark helper, both already pinned. This is a decision about where the guard stops, recorded so
-            // it can be revisited rather than rediscovered.
-            Map.entry("repository-clientkit-cli", "CLI front end; not in this module's dependency closure."),
-            Map.entry("vellum-sdk-emf-sample", "sample application; not in this module's dependency closure."),
-            Map.entry("vellum-sdk-emf-sample-model", "generated sample model; as above."),
-            Map.entry("vellum-sdk-emf-sample-edit", "generated sample edit support; as above."),
-            Map.entry("vellum-sdk-emf-goldenpaths-sample", "sample tour; as above."),
-            Map.entry("vellum-sdk-emf-swt-editor",
-                    "SWT editor; depending on it would put SWT's platform-specific natives on this module's test "
-                            + "classpath, which is a portability cost for a module that persists nothing."));
+    private static final Set<String> ACKNOWLEDGED_UNRESOLVABLE = new TreeSet<>(List.of(
+            // Eclipse workbench
+            "org.eclipse.ui.AbstractSourceProvider",
+            "org.eclipse.ui.IEditorInput",
+            "org.eclipse.ui.INewWizard",
+            "org.eclipse.ui.IPartListener",
+            "org.eclipse.ui.IPartListener2",
+            "org.eclipse.ui.IPerspectiveFactory",
+            "org.eclipse.ui.IStartup",
+            "org.eclipse.ui.IWorkbenchPreferencePage",
+            "org.eclipse.ui.actions.WorkspaceModifyOperation",
+            "org.eclipse.ui.application.ActionBarAdvisor",
+            "org.eclipse.ui.application.WorkbenchAdvisor",
+            "org.eclipse.ui.application.WorkbenchWindowAdvisor",
+            "org.eclipse.ui.dialogs.WizardNewFileCreationPage",
+            "org.eclipse.ui.ide.IGotoMarker",
+            "org.eclipse.ui.part.EditorPart",
+            "org.eclipse.ui.part.MultiPageEditorPart",
+            "org.eclipse.ui.part.ViewPart",
+            "org.eclipse.ui.views.contentoutline.ContentOutlinePage",
+            // JFace
+            "org.eclipse.jface.action.Action",
+            "org.eclipse.jface.action.ContributionItem",
+            "org.eclipse.jface.action.IMenuListener",
+            "org.eclipse.jface.dialogs.Dialog",
+            "org.eclipse.jface.dialogs.TitleAreaDialog",
+            "org.eclipse.jface.preference.FieldEditorPreferencePage",
+            "org.eclipse.jface.preference.PreferencePage",
+            "org.eclipse.jface.viewers.ColumnLabelProvider",
+            "org.eclipse.jface.viewers.ILazyTreeContentProvider",
+            "org.eclipse.jface.viewers.ISelectionChangedListener",
+            "org.eclipse.jface.viewers.ISelectionProvider",
+            "org.eclipse.jface.viewers.ITreeContentProvider",
+            "org.eclipse.jface.viewers.ITreeViewerListener",
+            "org.eclipse.jface.viewers.LabelProvider",
+            "org.eclipse.jface.wizard.Wizard",
+            "org.eclipse.jface.wizard.WizardPage",
+            // EMF's UI layer (edit.ui / common.ui), which the target platform supplies rather than Maven
+            "org.eclipse.emf.common.EMFPlugin$EclipsePlugin",
+            "org.eclipse.emf.common.ui.EclipseUIPlugin",
+            "org.eclipse.emf.common.ui.ViewerPane",
+            "org.eclipse.emf.common.ui.viewer.IViewerProvider",
+            "org.eclipse.emf.edit.ui.action.EditingDomainActionBarContributor",
+            "org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider",
+            "org.eclipse.emf.edit.ui.view.ExtendedPropertySheetPage",
+            // Eclipse core runtime and resources
+            "org.eclipse.core.commands.AbstractHandler",
+            "org.eclipse.core.expressions.PropertyTester",
+            "org.eclipse.core.resources.IResourceChangeListener",
+            "org.eclipse.core.resources.IResourceDeltaVisitor",
+            "org.eclipse.core.runtime.preferences.AbstractPreferenceInitializer",
+            // SWT
+            "org.eclipse.swt.events.ControlAdapter",
+            "org.eclipse.swt.events.ModifyListener",
+            // SWTBot, the RCP UI test harness
+            "org.eclipse.swtbot.swt.finder.waits.DefaultCondition",
+            // Equinox
+            "org.eclipse.equinox.app.IApplication"));
 
     @Test
     void everySerializableClassPinsItsIdentity() throws Exception {
-        List<String> unpinned = new ArrayList<>();
-        for (Class<?> c : scannedClasses()) {
-            if (!Serializable.class.isAssignableFrom(c) || exempt(c)) {
-                continue;
-            }
-            try {
-                c.getDeclaredField("serialVersionUID");
-            } catch (NoSuchFieldException absent) {
-                unpinned.add(c.getName());
-            }
-        }
+        Map<String, List<String>> unpinned = scan().unpinned();
 
-        assertEquals(List.of(), unpinned.stream().sorted().toList(), """
+        assertEquals(Map.of(), unpinned, """
 
                 These serializable classes declare no serialVersionUID, so the identity each presents on the wire \
                 is a hash of its own member signatures — and the next method added to any of them silently \
@@ -126,127 +185,83 @@ class SerialVersionUidPinnedTest {
     }
 
     /**
-     * The scan reaches every module it claims to, with a population floor per module.
+     * Every module that compiled anything is scanned — there is no exclusion list to fall out of.
      *
-     * <p>A scan that silently matches nothing — a moved output directory, a classloader that declines, a filter that
-     * excludes everything — passes the assertion above forever and reports the same clean bill of health as a tree
-     * that is genuinely clean. A floor is what separates those two, and it has to be per module: a healthy total
-     * would hide one module contributing nothing.
-     *
-     * <p>The floor counts <b>classes the scan could load</b>, not serializable ones. That distinction is the whole
-     * correctness of this test and it was got wrong first time round: seven of these modules — the CLI, the testkit,
-     * the sample models, the SWT editor — hold no serializable class at all, honestly and permanently, so a floor on
-     * serializable classes would have failed on modules that have nothing to declare. What must never be zero is
-     * whether the scan saw the module's compiled output.
+     * <p>The floor is what separates a clean tree from a scan that reached nothing: a moved output directory or a
+     * parser that quietly returns null would otherwise pass {@link #everySerializableClassPinsItsIdentity()}
+     * forever and report the same clean bill of health.
      */
     @Test
-    void theScanReachesEveryModuleItClaimsTo() throws Exception {
-        Map<String, Integer> loadedPerModule = new LinkedHashMap<>();
-        for (Path module : scannedModules()) {
-            loadedPerModule.put(module.getFileName().toString(), classesIn(module).size());
-        }
+    void theScanReachesEveryModuleThatCompiledAnything() throws Exception {
+        List<Path> modules = SerializableScan.modulesWithClasses(repoRoot());
+        SerializableScan scan = scan();
 
-        assertTrue(!loadedPerModule.isEmpty(), "no module was scanned at all");
-        List<String> silent = loadedPerModule.entrySet().stream()
-                .filter(e -> e.getValue() == 0).map(Map.Entry::getKey).sorted().toList();
-        assertEquals(List.of(), silent,
-                "these modules were scanned and yielded no loadable class, so the scan is not reaching their "
-                        + "compiled output and their clean result means nothing: " + silent
-                        + " (counts were " + loadedPerModule + ")");
-        assertTrue(loadedPerModule.values().stream().mapToInt(Integer::intValue).sum() > 500,
-                "the scan loaded " + loadedPerModule.values().stream().mapToInt(Integer::intValue).sum()
-                        + " classes across " + loadedPerModule.size() + " modules, too few to be this tree");
+        assertTrue(modules.size() >= 25,
+                "only " + modules.size() + " modules have compiled output; this reactor has far more, so the scan "
+                        + "is looking in the wrong place and its clean result means nothing");
+        assertTrue(scan.classCount() > 1000,
+                "the scan parsed only " + scan.classCount() + " classes, which is too few to be this tree — the "
+                        + "class-file parser is rejecting files it should be reading");
+        assertTrue(scan.serializableIn("repository-core") > 20,
+                "the scan found " + scan.serializableIn("repository-core") + " serializable classes in "
+                        + "repository-core, which holds the whole durable graph — it is not resolving inheritance");
     }
 
     /**
-     * Every built module is either scanned or excused by name.
+     * The bases this scan cannot resolve are exactly the ones already reviewed.
      *
-     * <p>Without this, a module added tomorrow is covered by nothing and says so nowhere — the scan would simply
-     * not mention it, which is the failure mode this whole test exists to refuse.
+     * <p>Serializability is inherited, so a class whose ancestry runs into a base neither the scan nor reflection
+     * can see is <b>undecided</b> — not clean. 126 classes in the RCP bundles are in that position, behind the 50
+     * Eclipse-platform bases listed above, and this holds that set fixed in both directions.
+     *
+     * <p>I very nearly deleted this test on a misreading. An earlier version of the scan resolved lazily, so a
+     * caller that asked for the unresolved roots before asking for any verdict got an empty map — which reads
+     * exactly like "everything resolved" and did. The list was removed as stale before the undecided-class count
+     * contradicted it, and {@code SerializableScan} now classifies eagerly in its constructor for that reason. A
+     * scan that has not looked yet and a scan that found nothing must not be able to give the same answer.
      */
     @Test
-    void everyBuiltModuleIsEitherScannedOrExcused() throws Exception {
-        TreeSet<String> built = new TreeSet<>();
-        for (Path p : builtModules()) {
-            built.add(repoRoot().relativize(p).getName(0).toString());
-        }
-        TreeSet<String> accounted = new TreeSet<>(EXCLUDED.keySet());
-        scannedModules().forEach(m -> accounted.add(repoRoot().relativize(m).getName(0).toString()));
+    void everyUnresolvableSupertypeIsAcknowledged() throws Exception {
+        TreeSet<String> found = new TreeSet<>(scan().unresolvedRoots().keySet());
 
-        TreeSet<String> unaccounted = new TreeSet<>(built);
-        unaccounted.removeAll(accounted);
-        assertEquals(new TreeSet<String>(), unaccounted,
-                "these modules produce classes that nothing here scans and nothing here excuses: " + unaccounted
-                        + ". Add them to this module's dependencies so they can be scanned, or to EXCLUDED with "
-                        + "the reason they cannot be — an unlisted module is covered by neither.");
+        TreeSet<String> unexpected = new TreeSet<>(found);
+        unexpected.removeAll(ACKNOWLEDGED_UNRESOLVABLE);
+        assertEquals(new TreeSet<String>(), unexpected, """
+
+                These supertypes could not be resolved, so every class below them is undecided rather than clean. \
+                Either put the artifact defining them on this module's test classpath so their descendants can be \
+                decided, or add them to ACKNOWLEDGED_UNRESOLVABLE with the reason they cannot be.""");
+
+        TreeSet<String> stale = new TreeSet<>(ACKNOWLEDGED_UNRESOLVABLE);
+        stale.removeAll(found);
+        assertEquals(new TreeSet<String>(), stale,
+                "these supertypes are acknowledged as unresolvable but the scan resolved them (or nothing extends "
+                        + "them any more), so the acknowledgement is dead weight and should be deleted");
     }
 
-    // ---- the scan ------------------------------------------------------------------------------------------
+    /**
+     * Anonymous classes are skipped, and how many is stated rather than implied.
+     *
+     * <p>The exemption is not free: an anonymous {@code Serializable} subclass can be persisted and cannot
+     * practically declare a pinned value, so this is a hole in the coverage. Naming its size is the honest way to
+     * carry a limitation that cannot be closed — and if the count moves sharply, somebody should look at why.
+     */
+    @Test
+    void anonymousClassesAreSkippedKnowingly() throws Exception {
+        long skipped = scan().anonymousSkipped();
 
-    /** Enums serialize by name and records by their components; interfaces get no class descriptor. */
-    private static boolean exempt(Class<?> c) {
-        return c.isInterface() || c.isEnum() || c.isRecord() || c.isSynthetic() || c.isAnonymousClass();
+        assertTrue(skipped < 400,
+                "the scan is skipping " + skipped + " anonymous classes, far more than this tree had when the "
+                        + "exemption was measured — a hole that size deserves a look rather than a default");
+    }
+
+    private static SerializableScan scan() throws IOException {
+        Path root = repoRoot();
+        return new SerializableScan(root, SerializableScan.modulesWithClasses(root));
     }
 
     private static Path repoRoot() {
         Path here = Path.of("").toAbsolutePath();
         return here.getFileName().toString().equals("repository-integration-tests") ? here.getParent() : here;
-    }
-
-    /** Every module directory with compiled output, however it got built. */
-    private static List<Path> builtModules() throws IOException {
-        List<Path> modules = new ArrayList<>();
-        try (Stream<Path> top = Files.list(repoRoot())) {
-            for (Path dir : top.filter(Files::isDirectory).sorted().toList()) {
-                if (Files.isDirectory(dir.resolve("target/classes"))) {
-                    modules.add(dir);
-                } else if (Files.isRegularFile(dir.resolve("pom.xml"))) {
-                    // an aggregator (repository-rcp): its children carry the classes
-                    try (Stream<Path> kids = Files.list(dir)) {
-                        kids.filter(k -> Files.isDirectory(k.resolve("target/classes"))).forEach(modules::add);
-                    }
-                }
-            }
-        }
-        return modules;
-    }
-
-    /** The built modules this test can actually load from — its own dependency closure. */
-    private static List<Path> scannedModules() throws IOException {
-        List<Path> scanned = new ArrayList<>();
-        for (Path m : builtModules()) {
-            String name = repoRoot().relativize(m).getName(0).toString();
-            if (!EXCLUDED.containsKey(name) && !classesIn(m).isEmpty()) {
-                scanned.add(m);
-            }
-        }
-        return scanned;
-    }
-
-    private static List<Class<?>> scannedClasses() throws IOException {
-        List<Class<?>> all = new ArrayList<>();
-        for (Path m : scannedModules()) {
-            all.addAll(classesIn(m));
-        }
-        return all;
-    }
-
-    private static List<Class<?>> classesIn(Path module) throws IOException {
-        Path root = module.resolve("target/classes");
-        List<Class<?>> classes = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(root)) {
-            for (Path p : files.filter(f -> f.toString().endsWith(".class")).toList()) {
-                String name = root.relativize(p).toString()
-                        .replace(java.io.File.separatorChar, '.')
-                        .replaceAll("\\.class$", "");
-                try {
-                    classes.add(Class.forName(name, false, SerialVersionUidPinnedTest.class.getClassLoader()));
-                } catch (Throwable notLoadable) {
-                    // A class whose optional dependency is absent from this classpath cannot be inspected. The
-                    // per-module floor above is what keeps such skips from hollowing the scan out silently.
-                }
-            }
-        }
-        return classes;
     }
 }
