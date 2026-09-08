@@ -1,0 +1,197 @@
+package com.humanfactor.emf.repository.it.transport;
+
+import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A connection that ends before the response begins is retried once, because nothing was answered.
+ *
+ * <h2>Where this came from</h2>
+ * Not from reading the client. One run in twenty of the full reactor, in the flake soak, failed
+ * {@code FleetSeamsTest.aSyncLockTakenOnOneNodeIsHonouredOnAnother} with
+ *
+ * <pre>
+ *   TransportException: transport failure calling http://localhost:42323
+ *     Caused by: IOException: HTTP/1.1 header parser received no bytes
+ *       Caused by: EOFException: EOF reached while reading
+ * </pre>
+ *
+ * <p>on a lock request issued right after an error response on the same client. That is the textbook keep-alive
+ * race: HTTP/1.1 clients pool connections, servers close them whenever they like, and when the close lands between
+ * the client taking one out of the pool and the server reading from it, the request goes into a socket that is
+ * already finished. The nineteen clean runs around it are the interesting half — it is rare enough to look like a
+ * fluke and real enough to reach a user as a lock or a commit that failed for no reason they can act on.
+ *
+ * <h2>What is deterministic here and what is not</h2>
+ * The <em>race</em> is not reproducible on demand; whether the client has noticed the peer's FIN before it reuses
+ * the connection is a matter of scheduling. Its <em>observable</em> is exactly reproducible, and is the thing the
+ * client has to survive: a request whose response head never begins. The server below produces that outright, by
+ * closing one connection without answering, so the test states the behaviour rather than gambling on the timing
+ * that provokes it.
+ */
+class ClosedConnectionRetryTest {
+
+    /**
+     * A minimal HTTP/1.1 server that answers every request with {@code {}} except the ones it is told to drop,
+     * which it closes without writing a byte.
+     *
+     * <p>Hand-rolled rather than a Jetty handler because the fault is <em>below</em> what a servlet API can
+     * express: "close the socket without producing a response" is not a response, and every server framework
+     * exists to stop you doing it.
+     */
+    private static final class RudeServer implements AutoCloseable {
+
+        private final ServerSocket socket;
+        private final AtomicInteger served = new AtomicInteger();
+        private final List<Integer> dropped = new CopyOnWriteArrayList<>();
+        private final Thread accepting;
+
+        RudeServer(int... dropRequestNumbers) throws IOException {
+            for (int n : dropRequestNumbers) {
+                dropped.add(n);
+            }
+            this.socket = new ServerSocket(0);
+            this.accepting = new Thread(this::acceptLoop, "rude-server");
+            this.accepting.setDaemon(true);
+            this.accepting.start();
+        }
+
+        URI uri() {
+            return URI.create("http://localhost:" + socket.getLocalPort());
+        }
+
+        /** How many requests reached the server, dropped ones included — a retry is visible here as one more. */
+        int received() {
+            return served.get();
+        }
+
+        private void acceptLoop() {
+            while (!socket.isClosed()) {
+                try (Socket connection = socket.accept()) {
+                    // One request per connection: the client is free to pool, and closing after each answer is
+                    // exactly the server behaviour that makes a pooled connection go stale in the first place.
+                    if (!readRequest(connection.getInputStream())) {
+                        continue;
+                    }
+                    int n = served.incrementAndGet();
+                    if (dropped.contains(n)) {
+                        continue; // the fault: close with no status line, no headers, nothing
+                    }
+                    OutputStream out = connection.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
+                            .getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } catch (IOException closed) {
+                    return; // the socket was closed by close(), or the client went away; either way we are done
+                }
+            }
+        }
+
+        /** Reads the request head and any {@code Content-Length} body; false when the peer hung up first. */
+        private boolean readRequest(InputStream in) throws IOException {
+            StringBuilder head = new StringBuilder();
+            int b;
+            while (!head.toString().endsWith("\r\n\r\n") && (b = in.read()) >= 0) {
+                head.append((char) b);
+            }
+            if (head.length() == 0) {
+                return false;
+            }
+            long length = contentLength(head.toString());
+            for (long i = 0; i < length; i++) {
+                if (in.read() < 0) {
+                    break;
+                }
+            }
+            return true;
+        }
+
+        private static long contentLength(String head) {
+            for (String line : head.split("\r\n")) {
+                if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) {
+                    return Long.parseLong(line.substring(line.indexOf(':') + 1).trim());
+                }
+            }
+            return 0;
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+            accepting.interrupt();
+        }
+    }
+
+    private static final LockToken TOKEN = new LockToken("p", "alice", 0L, 1L);
+
+    /**
+     * A {@code POST} whose connection dies before the response head succeeds on the retry.
+     *
+     * <p>A write, deliberately, and the only kind of write this retries: the response never began, so the server
+     * did not answer, so nothing was done twice. The assertion on {@code received()} is what distinguishes an
+     * actual retry from a client that quietly swallowed the failure — the request must have reached the server a
+     * second time.
+     */
+    @Test
+    void aRequestWhoseConnectionDiesBeforeAnyResponseIsSentAgain() throws Exception {
+        try (RudeServer server = new RudeServer(2)) {
+            RepositoryHttpClient client = new RepositoryHttpClient(server.uri(), HttpClient.newHttpClient());
+
+            client.releaseLock("p", TOKEN); // request 1: answered
+            try {
+                client.releaseLock("p", TOKEN); // request 2: dropped, so this must become request 3
+            } catch (RuntimeException surfaced) {
+                // Caught and restated rather than left to propagate: the symptom is a transport error, and a
+                // transport error is what this would look like whether the retry was absent or merely broken.
+                throw new AssertionError(
+                        "the client gave up on a request the server never answered. Nothing came back — no status "
+                                + "line, no headers — so the request was not served and retrying it cannot repeat "
+                                + "any effect. This is the shape of the pooled-connection race that failed one "
+                                + "full-reactor run in twenty, and it reaches a caller as a lock or a commit that "
+                                + "failed for no reason they can act on.", surfaced);
+            }
+
+            assertEquals(3, server.received(),
+                    "the second call succeeded without reaching the server a second time, so it was not retried — "
+                            + "something answered it that should not have");
+        }
+    }
+
+    /**
+     * The retry is once, not a loop: a server that never answers still fails, and fails reporting what happened.
+     *
+     * <p>Without this, "retry when nothing came back" is one edit away from an unbounded retry against a dead
+     * endpoint — the failure mode where a client hangs instead of reporting, which is worse than the flake.
+     */
+    @Test
+    void aServerThatNeverAnswersStillFailsRatherThanRetryingForever() throws Exception {
+        try (RudeServer server = new RudeServer(1, 2, 3, 4, 5)) {
+            RepositoryHttpClient client = new RepositoryHttpClient(server.uri(), HttpClient.newHttpClient());
+
+            RuntimeException failure = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> client.releaseLock("p", TOKEN));
+
+            assertEquals(2, server.received(), "exactly one retry — one original attempt and one more");
+            assertTrue(failure.getMessage().contains("retried once"),
+                    "the failure must say a retry happened, or the same symptom now hides one extra round trip "
+                            + "against a dead server: " + failure.getMessage());
+        }
+    }
+}

@@ -352,7 +352,19 @@ class FalsificationManifestTest {
                     "the first ceiling, set at 191 rows and 48 measured minutes. An hour is what a periodic "
                             + "audit can cost without anyone scheduling around it, and the headroom is about a "
                             + "day of yesterday's pace — which is the point. A budget that never binds is "
-                            + "theatre, and this one is meant to be reached and then argued with."));
+                            + "theatre, and this one is meant to be reached and then argued with."),
+            new Budget(70, "2026-09-08",
+                    "reached at 239 rows, one over, and argued rather than paid for by retirement. What the ten "
+                            + "minutes buy is the durability and resiliency rows: the atomic pending-log rewrite, "
+                            + "the confirmed-commit ordering, the rebase's batch swap, the uncommitted-blob grace, "
+                            + "the power-cut axis's own anti-vacuity, and the retry for a request whose response "
+                            + "never began. Every one of them guards a window whose failure is SILENT — work lost "
+                            + "with a self-consistent model left behind, or an edit duplicated into permanent "
+                            + "history — which is exactly the criterion above for a row earning its seconds, so "
+                            + "retiring one of these to stay under an hour would have been the illegitimate move "
+                            + "the message names. Ten minutes and not thirty because the audit is unattended but "
+                            + "not unbounded, and the next time this binds the argument should have to be made "
+                            + "again rather than being pre-paid."));
 
     /**
      * A full replay stays inside the budget.

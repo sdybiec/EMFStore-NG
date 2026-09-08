@@ -28,4 +28,6 @@ pending-log-rewrite-seam	b3155f29d84a9b65ba114a659c1afeb08cd09267	160d45e9915f4f
 power-cut-axis-actually-cuts	ea1186f07591971c6110e8029e06d1187c54376c	9a02783de5569ce6
 rebase-swaps-the-log-atomically	ea1186f07591971c6110e8029e06d1187c54376c	806450cbc5afcbd6
 recorder-stack-delegates-suspend	1a23ccadf1004dfc46778bacccc0778c63f99351	004c15e3930a5f53
+retry-is-once-not-a-loop	67a97663b307acb96bff96659e5d6f33147b1e5a	d667217312a86562
+retry-when-no-response-arrived	67a97663b307acb96bff96659e5d6f33147b1e5a	ac57c8277a5d2b5d
 undo-kept-entry-not-popped	c817f51a061936a41296c74e9a7683d556dc8393	9fa29936d480ede3

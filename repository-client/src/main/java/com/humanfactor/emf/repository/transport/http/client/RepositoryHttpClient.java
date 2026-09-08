@@ -42,6 +42,7 @@ import javax.net.ssl.SSLContext;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -1242,17 +1243,72 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      */
     private HttpResponse<String> exchange(HttpRequest.Builder builder) {
         try {
-            HttpResponse<String> resp = http.send(builder.build(), INFLATING);
-            lastResponseVersion = resp.version();
-            return resp;
+            return attempt(builder);
         } catch (HttpTimeoutException e) {
             throw new TransportException("request to " + base + " timed out", e);
         } catch (IOException e) {
-            throw new TransportException("transport failure calling " + base, e);
+            if (!noResponseAtAll(e)) {
+                throw new TransportException("transport failure calling " + base, e);
+            }
+            // Nothing came back, so nothing was answered — retry once, which gets a fresh connection.
+            try {
+                return attempt(builder);
+            } catch (HttpTimeoutException retryTimeout) {
+                throw new TransportException("request to " + base + " timed out", retryTimeout);
+            } catch (IOException retryFailure) {
+                throw new TransportException("transport failure calling " + base
+                        + " (retried once after the connection closed with no response)", retryFailure);
+            } catch (InterruptedException retryInterrupt) {
+                Thread.currentThread().interrupt();
+                throw new TransportException("interrupted calling " + base, retryInterrupt);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TransportException("interrupted calling " + base, e);
         }
+    }
+
+    private HttpResponse<String> attempt(HttpRequest.Builder builder) throws IOException, InterruptedException {
+        HttpResponse<String> resp = http.send(builder.build(), INFLATING);
+        lastResponseVersion = resp.version();
+        return resp;
+    }
+
+    /**
+     * Whether {@code failure} is the connection ending <b>before a single byte of response arrived</b>.
+     *
+     * <h2>Why this one case is retried and no other</h2>
+     * An HTTP/1.1 client pools keep-alive connections, and a server may close one at any moment — an idle timeout,
+     * a request count limit, a node going down in a fleet. When the close lands between the client taking a
+     * connection out of the pool and the server reading from it, the request is written into a socket that is
+     * already finished and the client reads EOF where the status line should be. Nothing was served, so nothing
+     * happened, and the fix everywhere is the same: try once more, which cannot reuse the dead connection because
+     * it is gone.
+     *
+     * <p>Observed rather than anticipated: one run in twenty of the full reactor failed
+     * {@code FleetSeamsTest.aSyncLockTakenOnOneNodeIsHonouredOnAnother} with exactly this — {@code EOFException:
+     * EOF reached while reading} under {@code HTTP/1.1 header parser received no bytes}, on the request after an
+     * error response on the same pooled connection. The nineteen clean runs are the point: it is rare, it is real,
+     * and it surfaces to a caller as a failed lock or a failed commit for no reason the caller can act on.
+     *
+     * <p>The restriction to a headless failure is what keeps this safe for a {@code POST}. A retry is sound only
+     * when the first attempt provably had no effect, and "the response head never began" is that proof for the
+     * overwhelmingly common cause, a connection the server had already closed. A failure <em>after</em> bytes
+     * arrived means the server was answering, so the request was processed, and retrying it would be a second
+     * commit — hence the {@code EOFException} check rather than a blanket {@link IOException} one. The residual
+     * case, a server that read the request and died before writing anything, is covered by the commit idempotency
+     * token (spec §14.3), which deduplicates a repeated commit server-side.
+     */
+    private static boolean noResponseAtAll(IOException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof EOFException) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break; // a self-referential cause chain; nothing more to learn and not worth looping over
+            }
+        }
+        return false;
     }
 
     /**
