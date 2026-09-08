@@ -34,6 +34,36 @@ public interface PendingLog {
     /** Empties the log — after a confirmed commit, or when rewriting a canonized pending batch. */
     void clear();
 
+    /**
+     * Replaces the whole log with {@code operations}, durably, <b>without an intermediate state that loses them</b>.
+     *
+     * <h2>Why this is a seam operation and not two calls</h2>
+     * {@link ProjectSpace} reshapes its pending batch in three ordinary places — canonizing before a commit,
+     * popping an undone entry, trimming a confirmed prefix — and each has to make the log match the new batch. Done
+     * as {@link #clear} followed by {@link #append}, there is a window in which the log is durably <em>empty</em>
+     * while the operations exist only in memory. Measured rather than argued: a simulated power loss immediately
+     * after the truncate recovered <b>zero</b> operations from a three-edit batch, on all three paths
+     * ({@code PowerLossDuringRewriteTest}). For an offline-first client that batch is the user's only copy, and on
+     * the trim path it is specifically the part the server has not accepted.
+     *
+     * <p>So the reshape is one operation on this seam, and an implementation whose store can swap atomically is
+     * expected to do so. The contract is <em>all or nothing</em>: after a crash at any instant, {@link #readAll}
+     * returns either the previous contents or {@code operations}, never a prefix of either and never nothing.
+     *
+     * <h2>The default is honest, not safe</h2>
+     * It does the old thing — clear, append each, flush — because a store that cannot swap has nothing better
+     * available, and pretending otherwise would be worse than saying so. It carries the window described above.
+     * {@link FilePendingLog} overrides it; the browser's OPFS-backed log ({@code BridgedPendingLog}) does not yet,
+     * so a browser client still has this exposure and closing it needs a swap primitive on the JS store.
+     */
+    default void rewrite(List<AbstractOperation> operations) {
+        clear();
+        for (AbstractOperation operation : operations) {
+            append(operation);
+        }
+        flush();
+    }
+
     /** Persists the header: the space's {@code projectId}, its base version, and the in-flight commit token (may be null). */
     void writeHeader(String projectId, VersionId baseVersion, String commitToken);
 

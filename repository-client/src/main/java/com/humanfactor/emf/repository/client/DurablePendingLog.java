@@ -84,6 +84,23 @@ final class DurablePendingLog implements Closeable {
         }
     }
 
+    /**
+     * Forces this log to stable storage whether or not anything is pending an fsync.
+     *
+     * <p>{@link #flush()} is conditional on {@code unsynced}, which is right for a group-commit sync point and
+     * wrong for staging a replacement log: a rewrite to an <em>empty</em> batch appends nothing, so nothing is
+     * marked unsynced, and a conditional flush would rename a file that was never forced. The whole value of the
+     * staged file is that it is durable before it replaces anything.
+     */
+    void flushAlways() {
+        try {
+            channel.force(true);
+            unsynced = false;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot flush pending log", e);
+        }
+    }
+
     /** Reads all intact records; a torn trailing record is discarded (§14.2). */
     List<AbstractOperation> readAll() {
         List<AbstractOperation> out = new ArrayList<>();

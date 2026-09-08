@@ -470,11 +470,16 @@ public final class ProjectSpace implements EditSessionSpace {
         log.writeHeader(projectId, baseVersion, commitToken == null ? null : commitToken.value());
     }
 
+    /**
+     * Makes the durable log match the pending batch, as one all-or-nothing step.
+     *
+     * <p>This was {@code clear()} then an {@code append()} per operation, and the gap between them was a window in
+     * which the log was durably empty while the batch existed only in memory. A power loss there recovered zero
+     * operations from a three-edit batch — measured on all three callers, not reasoned about, in
+     * {@code PowerLossDuringRewriteTest}. {@link PendingLog#rewrite} is the seam that can close it, because only
+     * the store knows how to swap its own contents atomically.
+     */
     private void rewriteLog() {
-        log.clear();
-        for (AbstractOperation op : pending) {
-            log.append(op);
-        }
-        log.flush(); // make the rewritten batch durable (a no-op under sync-each)
+        log.rewrite(pending);
     }
 }
