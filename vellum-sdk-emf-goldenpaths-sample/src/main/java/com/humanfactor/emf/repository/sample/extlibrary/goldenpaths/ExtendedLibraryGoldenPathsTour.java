@@ -1212,8 +1212,14 @@ public final class ExtendedLibraryGoldenPathsTour {
             ada.edit(res -> book(res, "b0").setTitle("Foundation (pushed while Bob edits)"));
             ada.push("ada commits while Bob is mid-edit");
 
-            require(awaitCondition(updater::hasDeferredUpdate, 15_000), "the live update was deferred while dirty");
-            require(lastEvent.get() != null && lastEvent.get().isDeferred() && !lastEvent.get().wasApplied(),
+            // Wait for BOTH facts the next line reads, not just the first. AutoUpdater records the deferral and
+            // then fires the event, so hasDeferredUpdate() goes true a moment before any listener runs — and a wait
+            // on it alone can return with lastEvent still unset. Rare, but real: this tour failed once in a full
+            // reactor run on "the deferred event applied nothing", and eight re-runs were clean. Awaiting one fact
+            // and asserting a different one is the shape, and the fix is to await what is actually asserted.
+            require(awaitCondition(() -> updater.hasDeferredUpdate() && lastEvent.get() != null, 15_000),
+                    "the live update was deferred while dirty");
+            require(lastEvent.get().isDeferred() && !lastEvent.get().wasApplied(),
                     "the deferred event applied nothing");
             require("Foundation".equals(((Book) bobResource.getEObject("b0")).getTitle()),
                     "Bob's replica still shows the old title — nothing was clobbered mid-edit");

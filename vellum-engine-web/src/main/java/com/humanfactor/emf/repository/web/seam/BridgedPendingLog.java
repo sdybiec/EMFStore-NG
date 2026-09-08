@@ -21,6 +21,27 @@ import java.util.List;
  *
  * <p>This is the concrete template for a seam bridge. The asynchronous seams (workspace store, sync endpoint) are not
  * adapted this way — see the package note.
+ *
+ * <h2>Two inherited defaults are a real exposure, not a formality</h2>
+ * {@link PendingLog} gives {@code rewrite} and {@code rebase} default bodies that are <b>honest rather than safe</b>,
+ * and this class takes both. Each has been measured to lose or corrupt data on the desktop before its store was given
+ * a real implementation:
+ *
+ * <ul>
+ *   <li><b>{@code rewrite}</b> defaults to clear-then-append, so the log passes through <em>empty</em> while the batch
+ *       exists only in memory. A power loss there recovered zero operations from a three-edit batch — and on a client
+ *       the pending batch is uncommitted by definition, so no server holds a copy.</li>
+ *   <li><b>{@code rebase}</b> defaults to a rewrite followed by a header write, so a power loss between them pairs the
+ *       batch the merger re-recorded against head with the base the client was on before the merge. The client then
+ *       merges a second time and commits an operation the incoming span already applied twice, into permanent
+ *       history, after which the accepted chain stops inverting to base.</li>
+ * </ul>
+ *
+ * <p>The desktop store closed both with one primitive: a file it can replace indivisibly, carrying the base version
+ * inside the thing it swaps. Closing them here needs the same primitive from the OPFS store — a way to install a
+ * complete replacement log, and its base version, in one step that a browser tab dying cannot interrupt halfway.
+ * {@link JsPendingLogStore} has no such method today, which is why these two are inherited and why saying so here is
+ * worth more than an override that only looks atomic.
  */
 public final class BridgedPendingLog implements PendingLog {
 

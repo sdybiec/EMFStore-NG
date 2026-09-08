@@ -489,7 +489,9 @@ Widening past attribute edits immediately turned up two things — the harness w
    the sidecar is authoritative again the moment it is the newer of the two.
 
    **Result.** The adversarial soak went from 7 failures in 30 to **0**, and the non-adversarial one from 3 to
-   **0**. `PowerCutTortureTest.powerCutSoak` now runs the size that used to be red rather than a smaller one that
+   **0** — then 60 further Tier-A seeds (30–89) and 25 fleet seeds with client power cuts and server node deaths
+   at once, none of which the fix was developed against, all passed. That distinction matters: the fix was written
+   against seeds 0–29, so those seeds passing proves only that it addresses what it was aimed at. `PowerCutTortureTest.powerCutSoak` now runs the size that used to be red rather than a smaller one that
    passed. The store's own contract is pinned by `RebasePairsBatchWithBaseTest`, which stages the crash by putting
    the pre-rebase sidecar bytes back rather than injecting a fault — deliberately, because `PowerLossLog` counts a
    forwarded `rebase` as one durable write, which is true *because* the store makes it one, so a fault model that
