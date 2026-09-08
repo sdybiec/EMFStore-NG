@@ -513,13 +513,24 @@ Widening past attribute edits immediately turned up two things — the harness w
 
    The obvious guard — skip a synthesized scrub the package already carries — was tried and is **not** the fix. It
    does help, taking the adversarial soak from 7 failures in 30 to 5 (and leaving the non-adversarial soak at 3),
-   but it repairs the wrong end: `scrubDanglingReferences` *applies* each scrub to the workspace as it emits it, so
-   by the time the guard drops the duplicate from the package the workspace has already had it applied twice. That
-   breaks the load-bearing invariant this merge maintains — *committing `mergedPending` onto head reproduces the
-   local workspace* — in exchange for a smaller symptom. The stale copy is the one that should not be there, and
-   dropping a kept positional remove whose target is no longer present is the shape that would do it (the same
-   shape `stripRedundantDeletes` already uses for a redundant delete), but it needs its own justification rather
-   than being bolted on here.
+   but it repairs the wrong end. Instrumenting the merge that emits the duplicate says which copy is wrong:
+
+   ```
+   r2.tags at reconciliation time = [victim-3],  victim-3 present in workspace = false
+   duplicate at mergedPending[12] (kept, rerecorded) and [14] (freshly synthesized)
+   ```
+
+   The edge is **genuinely dangling** when `scrubDanglingReferences` runs, so the fresh scrub at index 14 is
+   correct and removing it would leave a dangling id to replicate. It is the copy at index 12 — the previous
+   merge's reconciliation, carried in the batch and re-recorded as an ordinary local op — that is spurious. So the
+   guard above deletes the right operation for the wrong reason and keeps the wrong one.
+
+   **Why the stale copy is not simply droppable either.** `MergeRerecord.normalizeAndApply` already drops "a remove
+   of an already-absent value", and it did not drop this one, because at the moment it was applied the value was
+   absent and a *later* kept operation re-added the edge before the delete removed the element again. The stale
+   scrub is a no-op sitting in the middle of a sequence that is not, so the drop has to be decided against the
+   state at that point in the sequence and against what follows it — which is the merge-idempotence property in
+   full, not a filter. That is the fix direction, and it is a design change rather than a guard.
 
    **Two fix directions**, neither of which is a reordering:
 
