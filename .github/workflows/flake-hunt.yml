@@ -26,19 +26,35 @@
 # the reports are the ones that matter. Manual by default with a chosen repeat count; the nightly schedule keeps
 # a small standing sample without anyone remembering to ask. It is deliberately NOT on push or pull_request:
 # nothing here gates a change, and a slow job that gates nothing trains people to ignore it.
+#
+# WHY IT SOAKS A MODULE AND NOT THE WHOLE REACTOR, which is not the preference it looks like. The first dispatch
+# of this workflow was asked for the whole reactor and died in 36 seconds:
+#
+#   Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT
+#
+# The sample tiers (vellum-sdk-emf-sample-model / -editor) declare that plugin, and the parent's only extra
+# repository is `file://S:/repos/emf-maven-repo/repository` — a developer machine's path. The plugin exists in a
+# local repository and on no remote, so a clean runner cannot build the full reactor at all, for a reason that
+# has nothing to do with the defect being hunted. `-pl repository-transport-hessian -am` resolves to parent,
+# core, client, server and the transport, none of which declare it.
+#
+# The cost is real and worth naming: the one observed occurrence was in a FULL reactor run, so if the trigger is
+# contention with the rest of the build rather than the transport alone, this sample cannot reproduce it. Three
+# local runs of the transport package did not. Pass `module` to widen it once the plugin is fetchable, or leave
+# it blank to attempt the whole reactor anyway.
 
 name: flake-hunt
 on:
   workflow_dispatch:
     inputs:
       runs:
-        description: "How many times to repeat the reactor"
+        description: "How many times to repeat the build"
         required: false
         default: "12"
       module:
-        description: "Maven -pl selector, or blank for the whole reactor"
+        description: "Maven -pl selector; blank attempts the whole reactor (see the header: it cannot resolve on CI)"
         required: false
-        default: ""
+        default: "repository-transport-hessian"
   schedule:
     # 03:15 UTC nightly. Off the hour because GitHub's scheduler is busiest there and delays the queue.
     - cron: "15 3 * * *"
@@ -49,7 +65,8 @@ permissions:
 jobs:
   soak:
     runs-on: ubuntu-latest
-    # Generous, because the point is repetition: a full reactor run is ~5 minutes and the default is 12 of them.
+    # Generous, because the point is repetition. The default module closure is ~1 minute a run; a full reactor
+    # run, if the plugin above ever becomes fetchable, is ~5 minutes. Sized for the latter at a few dozen runs.
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
@@ -64,13 +81,19 @@ jobs:
       # Warm the local repository once so the repetitions measure the tests rather than the downloads, and so a
       # network blip mid-soak cannot be mistaken for the defect being hunted.
       - name: Prime dependencies
-        run: mvn -B -ntp -DskipTests install
+        env:
+          MODULE: ${{ github.event.inputs.module || 'repository-transport-hessian' }}
+        run: |
+          set -u
+          pl=""
+          if [ -n "$MODULE" ]; then pl="-pl $MODULE -am"; fi
+          mvn -B -ntp -DskipTests $pl install
 
       - name: Soak
         id: soak
         env:
           RUNS: ${{ github.event.inputs.runs || '12' }}
-          MODULE: ${{ github.event.inputs.module || '' }}
+          MODULE: ${{ github.event.inputs.module || 'repository-transport-hessian' }}
         run: |
           set -u
           pl=""
