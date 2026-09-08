@@ -80,6 +80,18 @@ jobs:
 
       # Warm the local repository once so the repetitions measure the tests rather than the downloads, and so a
       # network blip mid-soak cannot be mistaken for the defect being hunted.
+      #
+      # It primes with `clean install` AND WITH TESTS, which is not belt-and-braces. The soak runs `mvn -o`, and
+      # offline means every plugin and every provider jar the run touches must already be in ~/.m2. A first
+      # attempt primed with `-DskipTests install` and every one of the 24 repetitions died in 0.3 seconds:
+      #
+      #   Cannot access central in offline mode and the artifact
+      #   org.apache.maven.plugins:maven-clean-plugin:jar:3.2.0 has not been downloaded from it before
+      #
+      # -- because `install` alone never invokes `clean`. Skipping tests would leave the surefire provider
+      # unfetched in the same way, and that one would not surface until the first test actually ran. Priming with
+      # the identical lifecycle the soak repeats is the only version of this step that cannot be wrong, and it
+      # buys a free extra sample.
       - name: Prime dependencies
         env:
           MODULE: ${{ github.event.inputs.module || 'repository-transport-hessian' }}
@@ -87,7 +99,7 @@ jobs:
           set -u
           pl=""
           if [ -n "$MODULE" ]; then pl="-pl $MODULE -am"; fi
-          mvn -B -ntp -DskipTests $pl install
+          mvn -B -ntp $pl clean install
 
       - name: Soak
         id: soak
