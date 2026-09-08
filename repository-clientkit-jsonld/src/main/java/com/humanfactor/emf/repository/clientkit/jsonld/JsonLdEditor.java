@@ -71,9 +71,19 @@ public final class JsonLdEditor {
     private final Project project;
     private final List<AbstractOperation> recorded = new ArrayList<>();
 
+    /**
+     * The project as it was when this editor opened, kept so the recording can be checked against reality.
+     *
+     * <p>One deep copy per editing session, taken once and never touched again — {@code O(n)} at open, against a
+     * recording whose correctness is otherwise unverifiable. See {@link #unrecordedChanges()} for why that trade is
+     * worth making here and is not needed on the EMF side.
+     */
+    private final Project opened;
+
     public JsonLdEditor(JsonLdModelMapping mapper, Project project) {
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.project = Objects.requireNonNull(project, "project");
+        this.opened = project.copy();
     }
 
     /** Opens an editor over a fresh project projected from {@code document}. */
@@ -114,9 +124,69 @@ public final class JsonLdEditor {
         return recorded.size();
     }
 
-    /** Packages the captured operations into a {@link ChangePackage} ready to commit (a snapshot; the editor is unchanged). */
+    /**
+     * What changed in the project that this editor did not do — empty when nothing bypassed it.
+     *
+     * <h2>Why an API recorder needs this and a notification recorder does not</h2>
+     * Recording at the API is the higher-fidelity half of the trade: a move is recorded as a move because the method
+     * that made it knew it was a move, where a notification recorder has to infer one from a remove and an add. The
+     * other half is that a {@code Project} notifies nobody. An EMF model tells {@code NotificationChangeRecorder}
+     * about an edit made by code it has never heard of; nothing tells this editor. So an edit that goes around it is
+     * not merely unguarded — it is invisible, and the change package would still come back well-formed and wrong.
+     *
+     * <p>The check is a replay, not a heuristic: apply what was recorded to the project as it was at open, and diff
+     * that against the project as it is. An empty result means the recording accounts for every difference. It costs
+     * one copy plus one diff, both {@code O(n)}, once per call.
+     *
+     * <p><b>What bounds it.</b> {@link JsonLdSnapshotDiffer} compares the feature kinds the JSON-LD mapper produces —
+     * attributes, many-valued attributes, references. That is total coverage for a project this mapper built, and it
+     * would not be for a project carrying EMF-only map or feature-map features. This editor only ever edits the
+     * former, so within its own domain the check is exact.
+     */
+    public List<AbstractOperation> unrecordedChanges() {
+        Project replayed = opened.copy();
+        for (AbstractOperation operation : recorded) {
+            operation.apply(replayed);
+        }
+        return JsonLdSnapshotDiffer.diff(replayed, project);
+    }
+
+    /**
+     * Packages the captured operations into a {@link ChangePackage} ready to commit (a snapshot; the editor is
+     * unchanged), <b>refusing</b> when the project was changed outside this editor.
+     *
+     * <p>Refusing is the point. A package that does not account for every change is not a coarser record of the
+     * session, it is a wrong one: committing it publishes a version that does not match the model the author is
+     * looking at, and replaying it elsewhere reproduces what the editor believed rather than what is there. That is
+     * the failure this codebase declines to make quietly, here as on the command-stack side.
+     *
+     * @throws UnrecordedChangeException when something bypassed the editor; the exception carries what it found
+     */
     public ChangePackage changePackage(LogMessage logMessage) {
+        List<AbstractOperation> unrecorded = unrecordedChanges();
+        if (!unrecorded.isEmpty()) {
+            throw new UnrecordedChangeException(unrecorded);
+        }
         return new ChangePackage(recorded, logMessage);
+    }
+
+    /**
+     * As {@link #changePackage}, but folds in a reconstruction of whatever bypassed the editor instead of refusing.
+     *
+     * <p>The escape hatch for a caller that cannot route every edit through the editor — an importer, a bulk repair,
+     * a legacy path — and would rather commit a complete package than none. It is deliberately a second method
+     * rather than a flag on the first, because the two produce packages of different quality and the choice should
+     * be visible at the call site.
+     *
+     * <p>The recorded operations keep their fidelity; only the bypassing edits are reconstructed, by
+     * {@link JsonLdSnapshotDiffer}, with that differ's documented coarseness — a changed many-valued feature arrives
+     * as remove-all-then-add-all, a retyped node as delete-then-create. Applying the result to the project as it was
+     * at open reproduces the project as it is now, exactly; it is simply a longer way of saying it.
+     */
+    public ChangePackage reconciledChangePackage(LogMessage logMessage) {
+        List<AbstractOperation> complete = new ArrayList<>(recorded);
+        complete.addAll(unrecordedChanges());
+        return new ChangePackage(complete, logMessage);
     }
 
     // --- edits ---------------------------------------------------------------------------------------------------

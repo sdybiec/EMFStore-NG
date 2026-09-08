@@ -36,12 +36,21 @@ import java.util.regex.Pattern;
  *       upper bound; a non-unique attribute is a bag and admits duplicates.</li>
  * </ul>
  *
- * <p><b>Scope.</b> Guards apply to edits made <em>through this facade</em> on features of a locally-declared class; an
- * unknown type or undeclared feature passes through unguarded (lenient, like the lift and validator). This is why the
- * ADR rates edit-time guards weaker for a snapshot-diff binding like Rubric than for a live-recorder binding: an edit
- * that bypasses this facade (a direct model mutation) is not seen here — the pre-commit gate and the server trust
- * boundary remain the backstops. {@code required}/lower-bound checks on removal, and built-in datatype typing, are
- * follow-ons; the wrapped {@link #editor()} is the escape hatch for unguarded edits.
+ * <p><b>Scope, and the two halves of it that differ.</b> Guards apply to edits made <em>through this facade</em> on
+ * features of a locally-declared class; an unknown type or undeclared feature passes through unguarded (lenient, like
+ * the lift and validator). A direct model mutation is not guarded here and cannot be — a guard has to run before the
+ * edit, and this facade never saw it. The pre-commit gate and the server trust boundary remain the backstops for
+ * <em>validity</em>.
+ *
+ * <p>What is no longer true is that such an edit goes <em>unnoticed</em>. It used to: the underlying
+ * {@link JsonLdEditor} records at the API, a {@code Project} notifies nobody, and so a bypassing edit was invisible
+ * rather than merely unguarded — the change package came back well-formed and describing a model that no longer
+ * existed. The editor now checks that replaying what it recorded reproduces what is actually there, and refuses to
+ * package a session it cannot account for ({@code UnrecordedChangeException}). So a bypass is still unguarded and is
+ * no longer silent, which are different problems with different remedies.
+ *
+ * <p>{@code required}/lower-bound checks on removal, and built-in datatype typing, are follow-ons; the wrapped
+ * {@link #editor()} is the escape hatch for unguarded edits, and edits made through it are still recorded.
  */
 public final class RubricEditor {
 

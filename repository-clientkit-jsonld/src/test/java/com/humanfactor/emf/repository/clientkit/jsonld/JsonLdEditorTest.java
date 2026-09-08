@@ -16,6 +16,7 @@ import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Property;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Ref;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Value;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
@@ -70,6 +71,72 @@ class JsonLdEditorTest {
     }
 
     // --- per-edit capture ----------------------------------------------------------------------------------------
+
+    /**
+     * An edit that goes around the editor is caught, rather than committed as a package that omits it.
+     *
+     * <h2>The weakness this closes, which is the price of recording at the API</h2>
+     * Recording at the API is the higher-fidelity half of the trade — a move is recorded as a move, because the
+     * method that made it knew — and the other half is that a {@code Project} notifies nobody. An EMF model tells
+     * {@code NotificationChangeRecorder} about an edit made by code it never heard of; nothing tells this editor.
+     * So a direct mutation was not merely unguarded, it was invisible: the change package still came back
+     * well-formed, describing a model that no longer existed, and committing it published a version that did not
+     * match the document on disk.
+     *
+     * <p>Detection is a replay rather than a heuristic — apply what was recorded to the project as it opened, diff
+     * that against the project as it is — so what it reports is exact and the exception carries it.
+     */
+    @Test
+    void anEditThatBypassesTheEditorIsCaughtRatherThanSilentlyOmitted() {
+        JsonLdEditor editor = JsonLdEditor.open(mapper, baseline());
+        editor.setLiteral("urn:book:1", "title", "recorded properly");
+        assertEquals(List.of(), editor.unrecordedChanges(), "a session that went through the editor is complete");
+        assertEquals(1, editor.changePackage(log()).operations().size());
+
+        // Straight at the model, around the editor — an importer, a bulk repair, a legacy path.
+        editor.project().element(JsonLdModelMapping.storedId("urn:book:1"))
+                .setAttribute(SCHEMA + "#" + "title", "changed behind the editor's back");
+
+        List<AbstractOperation> unrecorded = editor.unrecordedChanges();
+        assertEquals(1, unrecorded.size(), "the bypassing edit is seen, and seen exactly: " + unrecorded);
+
+        UnrecordedChangeException refused = assertThrows(UnrecordedChangeException.class,
+                () -> editor.changePackage(log()),
+                "a package that does not account for every change must not be handed out");
+        assertEquals(unrecorded, refused.unrecorded(), "the exception carries what it found, not just that it did");
+        assertTrue(refused.getMessage().contains("reconciledChangePackage"),
+                "and names the escape hatch: " + refused.getMessage());
+    }
+
+    /**
+     * The escape hatch folds the bypassing edit in, and the result still reproduces the edited model.
+     *
+     * <p>A second method rather than a flag, because the two produce packages of different quality and the choice
+     * belongs at the call site: the recorded operations keep their fidelity, the bypassing one is reconstructed by
+     * {@link JsonLdSnapshotDiffer} with that differ's coarseness. What it must not lose is correctness, which is
+     * what the replay below checks — applying the whole package to the project as it opened has to land on the
+     * project as it is.
+     */
+    @Test
+    void theReconciledPackageIsCompleteAndStillReproducesTheModel() {
+        Project opened = mapper.toProject(baseline());
+        Project replayTarget = opened.copy();
+        JsonLdEditor editor = JsonLdEditor.over(mapper, opened);
+
+        editor.setLiteral("urn:book:1", "title", "recorded properly");
+        editor.project().element(JsonLdModelMapping.storedId("urn:book:1"))
+                .setAttribute(SCHEMA + "#" + "subtitle", "went around the editor");
+
+        ChangePackage reconciled = editor.reconciledChangePackage(log());
+        assertEquals(2, reconciled.operations().size(),
+                "the recorded edit and the reconstructed one: " + reconciled.operations());
+
+        for (AbstractOperation operation : reconciled.operations()) {
+            operation.apply(replayTarget);
+        }
+        assertEquals(List.of(), JsonLdSnapshotDiffer.diff(replayTarget, editor.project()),
+                "replaying the reconciled package on the project as it opened must land on the project as it is");
+    }
 
     @Test
     void setLiteralEmitsOneAttributeOperationAndUpdatesTheDocument() {
