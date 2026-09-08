@@ -3,7 +3,7 @@ package com.humanfactor.emf.repository.clientkit.emf;
 import org.eclipse.emf.common.command.Command;
 
 /**
- * What a {@link NestingAwareCommandStack} announces as commands run, for anything that needs to bracket them.
+ * What a {@link VellumCommandStack} announces as commands run, for anything that needs to bracket them.
  *
  * <h2>Why this exists next to CommandStackListener</h2>
  * EMF's own {@code CommandStackListener} has one event, fired after the stack has already changed. That is enough to

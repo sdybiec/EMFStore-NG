@@ -19,7 +19,7 @@ import org.eclipse.emf.common.command.CommandStack;
  * undetectable, and an undetectable one cannot be offered as a lesser tier.
  *
  * <p>The remedy is small and belongs to the editor's author: build the editing domain on a
- * {@link com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack}. Where the domain is constructed
+ * {@link com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack}. Where the domain is constructed
  * that is one argument ({@code ReflectiveModelEditor}); in a generated EMF editor it is an {@code @generated NOT} on
  * {@code initializeEditingDomain}, preserved by JMerge across regeneration, as the Extended Library sample shows.
  * The message carries that instruction, because whoever hits this is the person who can act on it.
@@ -35,7 +35,7 @@ public class UnsupportedCommandStackException extends IllegalStateException {
                 + "reports a failed command exactly as it reports a flushed stack. Recording through it would "
                 + "produce a change package that is wrong rather than coarse, and nothing can detect when. "
                 + "Build the editing domain on com.humanfactor.emf.repository.clientkit.emf."
-                + "NestingAwareCommandStack instead — in a generated EMF editor that is an @generated NOT on "
+                + "VellumCommandStack instead — in a generated EMF editor that is an @generated NOT on "
                 + "initializeEditingDomain, which JMerge preserves across regeneration. [editor: " + editorId + "]");
     }
 }

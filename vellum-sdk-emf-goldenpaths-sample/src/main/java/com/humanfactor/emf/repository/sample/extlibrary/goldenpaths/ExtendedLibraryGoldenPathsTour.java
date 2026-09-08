@@ -19,7 +19,7 @@ import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
@@ -354,7 +354,7 @@ public final class ExtendedLibraryGoldenPathsTour {
         CheckoutResult co = conn.checkout(proj);
         ResourceSet rs = mapper.newResourceSet(EXTLibraryPackage.eINSTANCE);
         XMIResource resource = mapper.toResource(co.project(), EXTLibraryPackage.eINSTANCE, rs, URI.createURI("undo.xmi"));
-        NestingAwareCommandStack stack = new NestingAwareCommandStack();
+        VellumCommandStack stack = new VellumCommandStack();
         EditingDomain domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack, rs);
         ProjectSpace space = new ProjectSpace(proj, new EmfProject(resource, EXTLibraryPackage.eINSTANCE), co.version());
         CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, stack);

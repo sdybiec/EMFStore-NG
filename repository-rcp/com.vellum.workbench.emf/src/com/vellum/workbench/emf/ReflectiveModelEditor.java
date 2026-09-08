@@ -9,7 +9,7 @@ import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.ModelExtent;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.ShowMore;
 import com.humanfactor.emf.repository.model.Project;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -188,12 +188,12 @@ public final class ReflectiveModelEditor extends EditorPart
     private void wireLiveResource(XMIResource built) {
         resource = built;
         adapterFactory = newAdapterFactory();
-        // NestingAwareCommandStack rather than BasicCommandStack: a plain stack notifies listeners at the end of
+        // VellumCommandStack rather than BasicCommandStack: a plain stack notifies listeners at the end of
         // EVERY execute, nested ones included, so a command that runs another command through the stack announces a
         // boundary in the middle of the user's action. The recorder then files the outer command's first edits under
         // the inner command and orphans the rest. A listener cannot tell that case from two ordinary commands — only
         // the stack knows an outer execute is still running — so the fix has to be here, where the domain is built.
-        NestingAwareCommandStack commands = new NestingAwareCommandStack();
+        VellumCommandStack commands = new VellumCommandStack();
         editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commands, resource.getResourceSet());
         recorder = new CommandStackChangeRecorder(resource, commands);
         recorder.install(space); // EMF edits → recorded operations on the space, one composite per command

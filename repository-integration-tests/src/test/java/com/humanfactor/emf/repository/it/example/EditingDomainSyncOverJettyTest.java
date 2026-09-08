@@ -6,7 +6,7 @@ import com.humanfactor.emf.repository.client.RealtimeSynchronizer;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
@@ -293,7 +293,7 @@ class EditingDomainSyncOverJettyTest {
         XMIResource resource = GutenbergLibrary.load(mapper, rs);
         EmfProject project = new EmfProject(resource, pkg);
 
-        NestingAwareCommandStack stack = new NestingAwareCommandStack();
+        VellumCommandStack stack = new VellumCommandStack();
         EditingDomain domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack, rs);
 
         VersionId base = new HessianRpcClient(rpc).headOf("gutenberg", Branch.DEFAULT);

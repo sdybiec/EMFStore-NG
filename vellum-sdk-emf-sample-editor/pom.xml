@@ -45,7 +45,7 @@
            one genmodel — not to compile UI code a JDK classpath cannot see. This module generates into an empty target/ directory, so
            JMerge has nothing to merge into and the emitted Editor tier is always the pristine generated form. The
            RCP bundle is the one that regenerates IN PLACE, and it does carry an @generated NOT
-           (EXTLibraryEditor.initializeEditingDomain, which builds a NestingAwareCommandStack) that JMerge preserves
+           (EXTLibraryEditor.initializeEditingDomain, which builds a VellumCommandStack) that JMerge preserves
            there — see repository-rcp/emf-codegen. -->
       <plugin>
         <groupId>com.humanfactor.emf</groupId>

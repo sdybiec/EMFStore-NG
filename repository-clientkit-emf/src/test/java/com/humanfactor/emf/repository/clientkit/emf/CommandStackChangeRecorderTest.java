@@ -54,7 +54,7 @@ class CommandStackChangeRecorderTest {
     private EStructuralFeature subtitle;
 
     private XMIResource resource;
-    private NestingAwareCommandStack stack;
+    private VellumCommandStack stack;
     private ProjectSpace ps;
 
     @BeforeEach
@@ -66,7 +66,7 @@ class CommandStackChangeRecorderTest {
         resource.setID(book, "book");
         resource.getContents().add(book);
 
-        stack = new NestingAwareCommandStack();
+        stack = new VellumCommandStack();
         ps = new ProjectSpace("p", new InMemoryProject());
         new CommandStackChangeRecorder(resource, stack).install(ps);
     }
@@ -438,13 +438,13 @@ class CommandStackChangeRecorderTest {
      *
      * <p>The recorder cannot fix this by listening harder. {@code BasicCommandStack.execute} notifies at the end of
      * every call including nested ones, and at that moment the stack is indistinguishable from one that has just
-     * run two ordinary commands in a row. {@link NestingAwareCommandStack} supplies the missing fact — that an outer
+     * run two ordinary commands in a row. {@link VellumCommandStack} supplies the missing fact — that an outer
      * execute is still in progress — which is the same answer EMFStore's {@code EMFStoreBasicCommandStack} reaches
      * with its {@code currentCommand} field.
      */
     @Test
     void oneUserCommandThatRunsANestedCommandBecomesOneEntry() {
-        NestingAwareCommandStack nesting = new NestingAwareCommandStack();
+        VellumCommandStack nesting = new VellumCommandStack();
         ProjectSpace space = new ProjectSpace("nested", new InMemoryProject());
         new CommandStackChangeRecorder(resource, nesting).install(space);
 
@@ -474,7 +474,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void anEditMadeOutsideAnyCommandIsNotAbsorbedByTheNextCommand() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         ProjectSpace space = new ProjectSpace("stray", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 
@@ -511,7 +511,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aFailedCommandThatChangedNothingLeavesThePreviousCommandUndoable() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         ProjectSpace space = new ProjectSpace("failed-noop", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 
@@ -544,7 +544,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aCommandEmfWillNotRunAnnouncesNothing() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
@@ -570,7 +570,7 @@ class CommandStackChangeRecorderTest {
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
     @Test
     void theStackAnnouncesEachActionAndWhichKindItWas() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
@@ -598,7 +598,7 @@ class CommandStackChangeRecorderTest {
     /** A nested execute belongs to the action that contains it and announces nothing of its own. */
     @Test
     void aNestedExecuteAnnouncesNoBoundaryOfItsOwn() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override
@@ -623,7 +623,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aCommandThatThrowsClosesItsBracketAsAFailure() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         List<String> seen = new ArrayList<>();
         List<Exception> failures = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
@@ -652,7 +652,7 @@ class CommandStackChangeRecorderTest {
     /** An observer that throws is skipped, so one tool cannot break another's — or the user's edit. */
     @Test
     void aMisbehavingObserverDoesNotBreakTheCommand() {
-        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        VellumCommandStack signalling = new VellumCommandStack();
         List<String> seen = new ArrayList<>();
         signalling.addCommandObserver(new CommandObserver() {
             @Override

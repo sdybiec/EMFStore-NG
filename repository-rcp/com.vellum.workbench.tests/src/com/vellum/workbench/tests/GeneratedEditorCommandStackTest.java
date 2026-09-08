@@ -4,7 +4,7 @@ import static org.junit.Assert.assertEquals;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.vellum.workbench.emf.ModelEditorOpener;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -40,7 +40,7 @@ import org.junit.Test;
  * command is absorbed by whichever command runs next.
  *
  * <p>So the same product had two editors recording the same edits two different ways: {@code ReflectiveModelEditor}
- * builds its own domain and got a {@link NestingAwareCommandStack}, and the generated editor did not. Closing it
+ * builds its own domain and got a {@link VellumCommandStack}, and the generated editor did not. Closing it
  * needed the generated editor to construct our stack, which means a hand edit inside generated code — an
  * {@code @generated NOT} on {@code initializeEditingDomain}, preserved by JMerge across regeneration (the same
  * mechanism the model bundle's {@code getBooks} already relies on) — and a bundle dependency the sample did not have.
@@ -87,7 +87,7 @@ public class GeneratedEditorCommandStackTest extends WorkbenchBotTest {
                 assertEquals("the generated editor's command stack must be one that announces command boundaries; "
                                 + "a plain BasicCommandStack compiles, opens and records, and gives up nesting "
                                 + "suppression and the start signal without a word",
-                        NestingAwareCommandStack.class.getName(), stack.getClass().getName());
+                        VellumCommandStack.class.getName(), stack.getClass().getName());
 
                 Resource live = domain.getResourceSet().getResources().stream()
                         .filter(r -> "vellum".equals(r.getURI().scheme()))

@@ -102,7 +102,7 @@ import org.eclipse.ui.views.properties.IPropertySheetPage;
 import org.eclipse.ui.views.properties.PropertySheet;
 import org.eclipse.ui.views.properties.PropertySheetPage;
 
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.Command;
@@ -703,7 +703,7 @@ public class EXTLibraryEditor
 	/**
 	 * This sets up the editing domain for the model editor.
 	 * <!-- begin-user-doc -->
-	 * <p>Hand edit, preserved by JMerge: the command stack is a {@link NestingAwareCommandStack} rather than a
+	 * <p>Hand edit, preserved by JMerge: the command stack is a {@link VellumCommandStack} rather than a
 	 * plain {@code BasicCommandStack}. Everything else is as generated.
 	 *
 	 * <h2>Why this cannot be done from outside</h2>
@@ -716,7 +716,7 @@ public class EXTLibraryEditor
 	 * first edits under the inner command and leaves the rest orphaned. The stack also has no "starting now"
 	 * signal, so an edit made outside any command is absorbed by whichever command runs next.
 	 *
-	 * <p>{@code NestingAwareCommandStack} announces one boundary per user action and offers
+	 * <p>{@code VellumCommandStack} announces one boundary per user action and offers
 	 * {@code commandStarted}/{@code commandCompleted}/{@code commandFailed}; the recorder detects it and registers
 	 * for those signals on its own, so nothing else here changes. This is the opt-in an editor's <em>author</em>
 	 * takes to use Vellum at all: an editor without it is refused the model rather than served a change package
@@ -735,7 +735,7 @@ public class EXTLibraryEditor
 
 		// Create the command stack that will notify this editor as commands are executed.
 		//
-		BasicCommandStack commandStack = new NestingAwareCommandStack();
+		BasicCommandStack commandStack = new VellumCommandStack();
 
 		// Add a listener to set the most recent command's affected objects to be the selection of the viewer with focus.
 		//

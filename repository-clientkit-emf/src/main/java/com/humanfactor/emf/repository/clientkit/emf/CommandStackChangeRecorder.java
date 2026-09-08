@@ -37,7 +37,7 @@ import java.util.function.Supplier;
  * made outside a command (direct {@code eSet}) are still recorded, and flush at the next
  * command boundary or on {@link #uninstall()}.
  *
- * <h2>Why the constructor demands a NestingAwareCommandStack</h2>
+ * <h2>Why the constructor demands a VellumCommandStack</h2>
  * It used to take any {@link CommandStack} and quietly do less with a plain one, and "less" was not a smaller
  * guarantee — it was a wrong change package, in three ways that no listener can detect from the after-state:
  *
@@ -66,7 +66,7 @@ import java.util.function.Supplier;
 public final class CommandStackChangeRecorder implements ChangeRecorder, CommandStackListener {
 
     private final NotificationChangeRecorder inner;
-    private final NestingAwareCommandStack commandStack;
+    private final VellumCommandStack commandStack;
     private final List<AbstractOperation> commandBuffer = new ArrayList<>();
     /**
      * What each undoable command put in the pending log, newest last — the ledger an undo pops from.
@@ -82,7 +82,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     /** One command and the single pending entry it produced (null when it recorded nothing). */
     private record Entry(Command command, AbstractOperation recorded) { }
 
-    public CommandStackChangeRecorder(XMIResource resource, NestingAwareCommandStack commandStack) {
+    public CommandStackChangeRecorder(XMIResource resource, VellumCommandStack commandStack) {
         this.inner = new NotificationChangeRecorder(resource);
         this.commandStack = Objects.requireNonNull(commandStack, "commandStack");
     }

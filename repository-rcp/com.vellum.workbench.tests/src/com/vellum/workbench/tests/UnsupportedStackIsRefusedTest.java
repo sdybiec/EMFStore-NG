@@ -71,7 +71,7 @@ public class UnsupportedStackIsRefusedTest extends WorkbenchBotTest {
                     refused.getMessage().contains(BasicCommandStack.class.getName()));
             assertTrue("and names the remedy, because the editor's author is who can act on it: "
                             + refused.getMessage(),
-                    refused.getMessage().contains("NestingAwareCommandStack"));
+                    refused.getMessage().contains("VellumCommandStack"));
 
             // The refusal happened before anything was torn down, so the resource still records. A check placed
             // after the uninstall would leave this at zero — an editor recording nothing, silently.

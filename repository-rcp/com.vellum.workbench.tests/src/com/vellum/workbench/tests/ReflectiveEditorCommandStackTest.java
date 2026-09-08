@@ -3,7 +3,7 @@ package com.vellum.workbench.tests;
 import static org.junit.Assert.assertEquals;
 
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.vellum.workbench.emf.ModelEditorOpener;
 import com.vellum.workbench.emf.ReflectiveModelEditorInput;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -21,7 +21,7 @@ import org.junit.Test;
  * The reflective editor edits on a stack that can announce command boundaries.
  *
  * <h2>Why one constructor argument deserves a UI test</h2>
- * {@code ReflectiveModelEditor.wireLiveResource} builds its editing domain on a {@link NestingAwareCommandStack}
+ * {@code ReflectiveModelEditor.wireLiveResource} builds its editing domain on a {@link VellumCommandStack}
  * rather than a plain {@code BasicCommandStack}. Revert that one argument and the editor still compiles, still
  * opens, still records every edit, and still passes every other test in this bundle — while silently losing the two
  * guarantees only the stack can provide: a nested {@code execute} stops announcing a boundary in the middle of the
@@ -72,6 +72,6 @@ public class ReflectiveEditorCommandStackTest extends WorkbenchBotTest {
         assertEquals("the reflective editor's command stack must be one that announces command boundaries; a plain "
                         + "BasicCommandStack compiles, opens and records, and gives up nesting suppression and the "
                         + "start signal without a word",
-                NestingAwareCommandStack.class.getName(), stackType);
+                VellumCommandStack.class.getName(), stackType);
     }
 }

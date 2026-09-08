@@ -5,7 +5,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
-import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -23,7 +23,7 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
  * saves, or presents anything.
  *
  * <p>One thing the editor's author does have to change, and it is deliberate: the editing domain must be built on a
- * {@link NestingAwareCommandStack}. Loading transparently was never the hard part; recording the edits <em>as the
+ * {@link VellumCommandStack}. Loading transparently was never the hard part; recording the edits <em>as the
  * commands the user actually ran</em> is, and a stack that cannot say when a command begins or ends cannot support
  * it. An editor that has not opted in is refused rather than served a change package that is quietly wrong — see
  * {@link #bindCommandStack} and {@link UnsupportedCommandStackException}.
@@ -166,7 +166,7 @@ public final class VellumLiveResource extends XMIResourceImpl {
         }
         // Checked BEFORE anything is torn down. Uninstalling first and failing afterwards would leave the resource
         // with no recorder at all — an editor that records nothing, silently, which is the failure this refuses.
-        if (!(stack instanceof NestingAwareCommandStack nesting)) {
+        if (!(stack instanceof VellumCommandStack nesting)) {
             throw new UnsupportedCommandStackException(editorId, stack);
         }
         recorder.uninstall(); // stop recording through the old one; the command recorder wraps one of its own

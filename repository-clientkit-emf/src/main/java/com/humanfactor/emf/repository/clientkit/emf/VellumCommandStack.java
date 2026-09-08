@@ -54,7 +54,7 @@ import org.eclipse.emf.common.command.Command;
  * editor staying inside the flat case from one mis-grouping right now. An undetectable, unbounded corruption of
  * the synced history is not a lesser tier of an offline-first platform; it is the one thing it must not do.
  */
-public class NestingAwareCommandStack extends BasicCommandStack {
+public class VellumCommandStack extends BasicCommandStack {
 
     /** How many {@code execute} calls are on the JVM stack right now; 1 is the outermost. */
     private int depth;
