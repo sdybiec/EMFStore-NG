@@ -567,6 +567,93 @@ class CommandStackChangeRecorderTest {
         assertEquals(List.of("started", "completed"), seen, "and a real command still brackets normally");
     }
 
+    /**
+     * A failure to record does not escape into EMF's own catch, and does not take the undo ledger with it.
+     *
+     * <h2>What escaping does, which is worse than the failure</h2>
+     * {@code BasicCommandStack.execute} notifies its listeners from inside the region its own
+     * {@code RuntimeException} handler covers. So a recorder that throws is caught by EMF, logged, its command
+     * <b>disposed although it succeeded</b>, and the listeners notified a second time — and that second
+     * notification looks exactly like a flushed stack, so the recorder would clear the ledger on the way out. A
+     * failed durable write would arrive as a corrupted history with the cause buried in a platform log.
+     *
+     * <p>Here the space refuses one record. The edit before it must still be undoable afterwards, and the failure
+     * must reach the sink rather than the platform.
+     */
+    @Test
+    void aFailureToRecordIsReportedRatherThanThrownAtEmf() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("record-fails", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.install(space);
+        List<RuntimeException> reported = new ArrayList<>();
+        recorder.onRecordingFailure(reported::add);
+
+        signalling.execute(reversible(() -> book().eSet(title, "kept"), () -> book().eSet(title, null)));
+        assertEquals(1, space.pendingOperations().size(), "the first command recorded normally");
+
+        // Make the next durable write fail the way a closed space or an unwritable log would.
+        space.close();
+        signalling.execute(command(() -> book().eSet(subtitle, "cannot be recorded")));
+
+        assertEquals(1, recorder.recordingFailures(), "the failure was counted");
+        assertEquals(1, reported.size(), "and handed to the sink rather than thrown at EMF: " + reported);
+        assertTrue(signalling.canUndo(),
+                "EMF must not have disposed the command that succeeded, which is what happens when the "
+                        + "exception escapes into its own catch");
+        assertEquals(1, undoableEntries(recorder),
+                "and the ledger must survive: a second notification with a null most-recent command reads as a "
+                        + "flushed stack, so an escaping failure clears the undo history as a side effect");
+    }
+
+    /** The ledger's depth, read reflectively — its shape is an implementation detail this one test needs. */
+    private static int undoableEntries(CommandStackChangeRecorder recorder) {
+        try {
+            java.lang.reflect.Field f = CommandStackChangeRecorder.class.getDeclaredField("undoable");
+            f.setAccessible(true);
+            return ((java.util.Deque<?>) f.get(recorder)).size();
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * An undo is recognised by the kind the stack announced, not by EMF's stack pointers.
+     *
+     * <p>The recorder used to decide "this was an undo" with {@code mostRecent == getRedoCommand()} — true only
+     * because of how {@code BasicCommandStack} moves {@code top} through {@code commandList}, which is an internal
+     * detail this class has no claim on. {@code commandStarted} carries the kind and arrives before the
+     * notification, so the answer can be had rather than deduced. ({@code commandCompleted} carries the same pair
+     * and arrives after the notification, which is too late to decide anything with.)
+     *
+     * <p>The behaviour it protects is the pop: an undo removes what the command recorded instead of appending the
+     * inverses, so the log returns to empty rather than growing to two.
+     *
+     * <p><b>This test passes against the old decode too</b>, and that is worth writing down rather than leaving
+     * for someone to discover: the pointer comparison was correct, and the change removes a dependency on EMF's
+     * internals rather than fixing a defect. Nothing here distinguishes the two implementations, and nothing could
+     * without faking {@code BasicCommandStack}'s pointer arithmetic, which would be testing a strawman. It earns
+     * its place as a regression test of the pop, which both implementations must keep.
+     */
+    @Test
+    void anUndoIsRecognisedByTheAnnouncedKind() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("kind", new InMemoryProject());
+        new CommandStackChangeRecorder(resource, signalling).install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "one"), () -> book().eSet(title, null)));
+        signalling.execute(reversible(() -> book().eSet(subtitle, "two"), () -> book().eSet(subtitle, null)));
+        assertEquals(2, space.pendingOperations().size());
+
+        signalling.undo();
+        assertEquals(1, space.pendingOperations().size(), "the undo popped rather than compensated");
+        signalling.undo();
+        assertEquals(List.of(), space.pendingOperations(), "and so did the one before it");
+
+        signalling.redo();
+        assertEquals(1, space.pendingOperations().size(), "a redo records the command again");
+    }
+
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
     @Test
     void theStackAnnouncesEachActionAndWhichKindItWas() {

@@ -18,6 +18,7 @@ import java.util.Deque;
 import java.util.EventObject;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -119,6 +120,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         @Override
         public void commandStarted(Command command, Kind kind) {
             flush(null); // whatever is buffered predates this command and belongs to no command
+            running = kind; // and this is what the notification that follows is about — see commandStackChanged
         }
 
         @Override
@@ -126,6 +128,18 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
             failed = kind; // consumed by the notification that immediately follows — see commandStackChanged
         }
     };
+
+    /**
+     * Which stack operation the notification about to arrive belongs to, or null when none is in flight.
+     *
+     * <h2>Why this comes from the start signal and not from commandCompleted</h2>
+     * Both carry the same {@code (command, kind)} pair, and only one of them arrives in time.
+     * {@code commandCompleted} is announced after {@code super.execute} returns, which is after
+     * {@code notifyListeners}, so by the time it fires this recorder has already decided what the notification
+     * meant. {@code commandStarted} is announced before {@code super.execute} is called, so it is the signal that
+     * can inform the decision — the same reason it exists at all.
+     */
+    private Kind running;
 
     /**
      * The kind of the action that just failed, set between {@code commandFailed} and the notification it precedes.
@@ -249,9 +263,71 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      */
     @Override
     public void commandStackChanged(EventObject event) {
+        try {
+            record();
+        } catch (RuntimeException failure) {
+            recordingFailed(failure);
+        }
+    }
+
+    /**
+     * Reports a failure to record, and keeps it from becoming something worse on its way out.
+     *
+     * <h2>What escaping from the listener actually does, measured</h2>
+     * {@code BasicCommandStack.execute} calls {@code notifyListeners()} from <em>inside</em> the region its own
+     * {@code RuntimeException} handler covers — the notify is at bytecode offset 113 and the handler's range is
+     * [13, 116). So an exception thrown here does not reach the caller. EMF catches it, logs it through
+     * {@code handleError}, sets {@code mostRecentCommand} to null, <b>disposes a command that succeeded</b>, and
+     * notifies a second time — and that second notification is indistinguishable from a flushed stack, so this
+     * recorder would clear its own undo ledger on the way out. A failure to make an edit durable would be turned
+     * into a corrupted history and a disposed command, with the original cause buried in a platform log.
+     *
+     * <p>So it never escapes. What can realistically fail here is the durable write — a closed project space, a
+     * pending log that cannot be appended to — which is precisely the failure an offline-first client must not
+     * lose. It is counted and handed to {@link #onRecordingFailure a sink}, mirroring how the notification
+     * recorder already reports operations dropped while suspended.
+     *
+     * <p><b>An unobserved sink is still a silent loss</b>, and that is a real limit rather than a solved problem:
+     * counting is the floor, not the answer. A host that can tell the user — the workbench, which owns a
+     * diagnostics channel — should install one, and {@link #recordingFailures()} is there so that a host which has
+     * not can at least be asked.
+     */
+    private void recordingFailed(RuntimeException failure) {
+        recordingFailures++;
+        Consumer<RuntimeException> sink = recordingFailureSink;
+        if (sink != null) {
+            try {
+                sink.accept(failure);
+            } catch (RuntimeException reportingFailed) {
+                // A sink that throws must not become the thing that escapes, for the reason above.
+            }
+        }
+    }
+
+    /** How many times recording an edit has failed since install; see {@link #onRecordingFailure}. */
+    public long recordingFailures() {
+        return recordingFailures;
+    }
+
+    /**
+     * Receives every failure to record an edit, for a host that can surface one; null clears it.
+     *
+     * <p>The recorder cannot show a dialog and must not throw, so this is the only way a failed durable write
+     * becomes visible to anyone. A host that leaves it unset is choosing to lose that news.
+     */
+    public void onRecordingFailure(Consumer<RuntimeException> sink) {
+        this.recordingFailureSink = sink;
+    }
+
+    private long recordingFailures;
+    private Consumer<RuntimeException> recordingFailureSink; // null ⇒ failures are counted and not reported
+
+    private void record() {
         Command mostRecent = commandStack.getMostRecentCommand();
         Kind justFailed = failed;
+        Kind kind = running;
         failed = null;
+        running = null;
         if (mostRecent == null) {
             if (justFailed == Kind.EXECUTE) {
                 // A command threw. EMF logged it and dropped it WITHOUT pushing it, so the stack's history is
@@ -268,12 +344,14 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
             flush(null); // no command produced these — a failed command's partial edit, or a direct edit
             return;
         }
-        if (mostRecent == commandStack.getRedoCommand()) {
+        if (kind == Kind.UNDO) {
             undone(mostRecent);
             return;
         }
-        if (!redoable.isEmpty() && redoable.peek().command() == mostRecent) {
-            redoable.pop();
+        if (kind == Kind.REDO) {
+            if (!redoable.isEmpty() && redoable.peek().command() == mostRecent) {
+                redoable.pop();
+            }
             undoable.push(new Entry(mostRecent, flush(mostRecent)));
             return;
         }
