@@ -220,6 +220,18 @@ public class VellumCommandStack extends BasicCommandStack {
      * <p>{@code super.execute} notifies at the end of its own call, so the depth seen here is the depth of the call
      * doing the notifying: 1 for the outermost execute, more for a nested one. {@code undo}, {@code redo} and
      * {@code flush} notify at depth 0 and are deliberately let through, which is why undo behaviour is unchanged.
+     *
+     * <h2>Who this protects, which is no longer the recorder</h2>
+     * It was the whole nesting fix while {@link CommandStackChangeRecorder} recorded from
+     * {@code commandStackChanged}. It does not do that any more — it records from the bracket, and the bracket is
+     * opened only at depth 0 — so the recorder would group a nested command correctly even if every notification
+     * came through. The manifest caught exactly that: the row pinning "one user command is one entry" went green
+     * against an injection here, because the guarantee had moved to the {@code depth == 0} test in
+     * {@link #execute}, where the row now points.
+     *
+     * <p>This is still worth keeping, for everyone else. An editor's own listeners — the generated editor's
+     * dirty-state tracking, its selection follower, {@code ModelEditorOpener}'s {@code saveIsDone} hook — fire on
+     * every notification, and a nested command has no business making them fire twice for one user action.
      */
     @Override
     protected void notifyListeners() {

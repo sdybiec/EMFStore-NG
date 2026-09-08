@@ -654,6 +654,42 @@ class CommandStackChangeRecorderTest {
         assertEquals(1, space.pendingOperations().size(), "a redo records the command again");
     }
 
+    /**
+     * A flush arriving with no bracket clears the ledger, and records what was buffered exactly once.
+     *
+     * <h2>The one event the listener still owns</h2>
+     * Recording moved onto the command bracket, which announces execute, undo and redo directly instead of leaving
+     * the recorder to decode them from {@code getMostRecentCommand()} and the stack's pointers. {@code flush()} is
+     * the event that move left behind: it empties the stack without being a command, so no bracket opens or closes
+     * and nothing announces it. The {@code CommandStackListener} is kept for it alone.
+     *
+     * <p>Two ways to get this wrong in opposite directions, so both are asserted. Drop the listener entirely and a
+     * flush stops clearing the ledger, which then describes a stack that no longer exists and an undo pops an entry
+     * belonging to nothing. Keep the listener doing what it used to and every command is handled twice — once by
+     * the bracket and once here — so a stray edit buffered before the flush is recorded two times.
+     */
+    @Test
+    void aFlushWithNoBracketClearsTheLedgerExactlyOnce() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("flushed", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "kept"), () -> book().eSet(title, null)));
+        assertEquals(1, undoableEntries(recorder), "the command is on the ledger");
+        assertEquals(1, space.pendingOperations().size());
+
+        // A direct edit outside any command, then a flush that no bracket announces.
+        book().eSet(subtitle, "typed outside any command");
+        signalling.flush();
+
+        assertEquals(0, undoableEntries(recorder),
+                "a flushed stack has nothing undoable, so the ledger mirroring it must be empty too");
+        assertEquals(2, space.pendingOperations().size(),
+                "the stray edit belongs in the log, and exactly once — twice means the listener is still doing "
+                        + "the bracket's job as well as its own: " + space.pendingOperations());
+    }
+
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
     @Test
     void theStackAnnouncesEachActionAndWhichKindItWas() {

@@ -119,27 +119,28 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private final CommandObserver boundary = new CommandObserver() {
         @Override
         public void commandStarted(Command command, Kind kind) {
-            flush(null); // whatever is buffered predates this command and belongs to no command
-            running = kind; // and this is what the notification that follows is about — see commandStackChanged
+            guarded(() -> flush(null)); // whatever is buffered predates this command and belongs to no command
+        }
+
+        @Override
+        public void commandCompleted(Command command, Kind kind) {
+            guarded(() -> completed(command, kind));
         }
 
         @Override
         public void commandFailed(Command command, Kind kind, Exception failure) {
-            failed = kind; // consumed by the notification that immediately follows — see commandStackChanged
+            guarded(() -> failed(command, kind));
         }
     };
 
     /**
-     * Which stack operation the notification about to arrive belongs to, or null when none is in flight.
+     * Set by a failure, consumed by the notification that follows it — see {@link #commandStackChanged}.
      *
-     * <h2>Why this comes from the start signal and not from commandCompleted</h2>
-     * Both carry the same {@code (command, kind)} pair, and only one of them arrives in time.
-     * {@code commandCompleted} is announced after {@code super.execute} returns, which is after
-     * {@code notifyListeners}, so by the time it fires this recorder has already decided what the notification
-     * meant. {@code commandStarted} is announced before {@code super.execute} is called, so it is the signal that
-     * can inform the decision — the same reason it exists at all.
+     * <p>A failed command and a flushed stack reach the listener identically, as
+     * {@code getMostRecentCommand() == null}. The bracket has already handled the failure by the time the
+     * notification arrives, so this is what stops the listener handling it a second time as a flush.
      */
-    private Kind running;
+    private boolean failureEcho;
 
     /**
      * The kind of the action that just failed, set between {@code commandFailed} and the notification it precedes.
@@ -219,7 +220,27 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     }
 
     /**
-     * A command boundary: execute, undo, or redo — and the three are no longer the same thing.
+     * The one stack event that is not a command: the stack being flushed.
+     *
+     * <h2>Why recording moved off this seam</h2>
+     * This used to do all of it — decode {@code getMostRecentCommand()} and the stack's pointers into "execute",
+     * "undo", "redo" or "flushed", then record accordingly. The stack now announces each of those directly, so the
+     * decode was inference standing in for a fact that was available. Two seams described the same event and had
+     * to agree; now each owns what only it can see. {@code flush()} opens no bracket and announces nothing, so it
+     * stays here, and it is all that stays.
+     *
+     * <p>EMFStore reached the same division: {@code AutoOperationWrapper} listens to {@code ESCommandObserver} and
+     * not to {@code CommandStackListener} at all. Its {@code EMFStoreBasicCommandStack} brackets the super call
+     * exactly as {@link VellumCommandStack} does — start before, completed after — which means its completion also
+     * lands after EMF's own {@code notifyListeners}. That ordering was the objection to moving; it only bites while
+     * the listener is still deciding something, and once it is not, it does not bite at all.
+     *
+     * <h2>Two places this deliberately does not copy EMFStore</h2>
+     * Its {@code undo()} and {@code redo()} announce the start with {@code mostRecentCommand}, which is the
+     * <em>previously</em> executed or undone command rather than the one about to run — right after an execute,
+     * wrong for a second consecutive undo. {@link VellumCommandStack} announces {@code getUndoCommand()}, captured
+     * before the call. And its {@code execute()} announces a start for a command whose {@code canExecute()} is
+     * false and then withholds the completion, leaving the bracket open; ours declines to open one at all.
      *
      * <h2>Undo is a pop, not a compensating transaction</h2>
      * Every boundary used to flush the buffer into the log, so an undo appended the inverse operations of the
@@ -230,41 +251,37 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      * <p>An undo now removes what the command recorded instead. It compares nothing for cancellation; it asks
      * whether the top of the log is the entry that command produced, and drops exactly that. The inverse
      * operations the undo fired are discarded rather than recorded, because they are how the model got back, not
-     * something the user did.
-     *
-     * <h2>When the pop cannot be trusted, undo stops being offered</h2>
-     * The guard is {@link ProjectSpace#dropLastRecorded}, and its refusal is not an error to route around. If the
-     * top of the log is not this command's entry, something else recorded after it — a direct edit outside a
-     * command, most likely — and the stack has stopped describing the log. Then the old behaviour is the correct
-     * fallback for <em>this</em> undo (record the inverses, which is always sound), and the undo history is
-     * discarded so the next one cannot compound the divergence.
-     *
-     * <p>Redo re-records what the redone command fires. It does not replay the popped entry: the operations are
-     * observed fresh against the state they actually land on, which is the same reason the update path replays a
-     * raw span rather than a canonized one.
-     *
-     * <h2>A failed command is not a flushed stack, and inference cannot tell them apart</h2>
-     * Both arrive here as {@code getMostRecentCommand() == null}, and this used to treat them alike: clear both
-     * ledgers, flush the buffer. For a failed <em>execute</em> that is wrong, because EMF never pushed the command —
-     * the stack's history is untouched and everything undoable before it still is. Clearing anyway left the ledger
-     * empty while the stack still offered undo, so the next undo could not find its entry, fell back to recording
-     * compensating inverses, and discarded the history. A command that failed before changing anything — the common
-     * shape, since a command that validates and gives up has not touched the model — silently cost the user the undo
-     * of the command before it.
-     *
-     * <p>{@code commandFailed} is what closes that hole, and it works only because the stack announces it from
-     * {@code handleError}, which EMF calls before it notifies. A failed <em>undo</em> stays in the other branch on
-     * purpose: EMF really does call {@code flush()} on that path, so there the history is genuinely gone.
-     *
-     * <p>This is also the third of the three things a plain stack cannot supply, and the one that made the
-     * requirement in the constructor's note more than a preference: there is no after-state that distinguishes the
-     * two cases, so a recorder listening to a plain stack does not get this wrong occasionally — it cannot get it
-     * right at all.
-     */
-    @Override
+     * something the user did. When the pop cannot be trusted, undo stops being offered — see {@link #undone}.
+     */    @Override
     public void commandStackChanged(EventObject event) {
+        boolean afterFailure = failureEcho;
+        failureEcho = false;
+        if (afterFailure || commandStack.getMostRecentCommand() != null) {
+            // Inside an execute, undo or redo, or the echo of a failure the bracket has already dealt with. The
+            // bracket is authoritative for all of those; this seam is left with the one event that is not a
+            // command at all.
+            return;
+        }
+        guarded(this::stackFlushed);
+    }
+
+    /**
+     * The stack was emptied outright: by {@link #discardUndoHistory}, by a client discarding history, or by EMF
+     * itself, which calls {@code flush()} on a failed undo. Nothing is undoable any more.
+     *
+     * <p>This is the whole of what the listener still does, and it is here rather than on the bracket because it
+     * is not a command boundary — no bracket opens or closes for it, so nothing announces it.
+     */
+    private void stackFlushed() {
+        undoable.clear();
+        redoable.clear();
+        flush(null); // no command produced whatever is still buffered — a direct edit, most likely
+    }
+
+    /** Runs a recording step so that a failure is reported rather than thrown at whoever called us. */
+    private void guarded(Runnable step) {
         try {
-            record();
+            step.run();
         } catch (RuntimeException failure) {
             recordingFailed(failure);
         }
@@ -322,42 +339,41 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private long recordingFailures;
     private Consumer<RuntimeException> recordingFailureSink; // null ⇒ failures are counted and not reported
 
-    private void record() {
-        Command mostRecent = commandStack.getMostRecentCommand();
-        Kind justFailed = failed;
-        Kind kind = running;
-        failed = null;
-        running = null;
-        if (mostRecent == null) {
-            if (justFailed == Kind.EXECUTE) {
-                // A command threw. EMF logged it and dropped it WITHOUT pushing it, so the stack's history is
-                // exactly what it was — the ledgers still describe it and must survive. Only the partial edit is
-                // recorded, on its own: EMF does not roll back, so it is really in the model, and it is not what
-                // the command meant to do, so no label should claim otherwise.
-                flush(null);
-                return;
+    /** A user action finished: one action, one entry, whichever of the three it was. */
+    private void completed(Command command, Kind kind) {
+        switch (kind) {
+            case UNDO -> undone(command);
+            case REDO -> {
+                if (!redoable.isEmpty() && redoable.peek().command() == command) {
+                    redoable.pop();
+                }
+                undoable.push(new Entry(command, flush(command)));
             }
-            // The stack was flushed — by us, by a client discarding history, or by EMF itself, which flushes on a
-            // failed undo. Nothing is undoable any more.
-            undoable.clear();
-            redoable.clear();
-            flush(null); // no command produced these — a failed command's partial edit, or a direct edit
-            return;
-        }
-        if (kind == Kind.UNDO) {
-            undone(mostRecent);
-            return;
-        }
-        if (kind == Kind.REDO) {
-            if (!redoable.isEmpty() && redoable.peek().command() == mostRecent) {
-                redoable.pop();
+            case EXECUTE -> {
+                redoable.clear(); // a new command makes anything that could have been redone unreachable
+                undoable.push(new Entry(command, flush(command)));
             }
-            undoable.push(new Entry(mostRecent, flush(mostRecent)));
-            return;
+            default -> throw new IllegalStateException("unknown command kind: " + kind);
         }
-        // An execute: a new command, so anything that could have been redone is now unreachable.
-        redoable.clear();
-        undoable.push(new Entry(mostRecent, flush(mostRecent)));
+    }
+
+    /**
+     * A user action failed. Whatever it changed before throwing is kept, and the ledgers are left alone.
+     *
+     * <p>EMF does not roll back, so the edits the command managed to make are really in the model and have to be
+     * in the log too — a recorder that discarded them would leave the log describing a model that no longer
+     * exists. They are recorded on their own, with no label: they are not what the command meant to do, and a
+     * composite naming it would assert that they were.
+     *
+     * <p>The ledgers survive because a failed <em>execute</em> is never pushed — the stack's history is exactly
+     * what it was, and the commands undoable before it still are. Clearing here is what used to withdraw an undo
+     * the user was entitled to whenever a command failed before changing anything. A failed <em>undo</em> or
+     * <em>redo</em> is different: EMF calls {@code flush()} itself on those paths, and the notification that
+     * follows lands in {@link #stackFlushed}, which clears them for the right reason.
+     */
+    private void failed(Command command, Kind kind) {
+        failureEcho = true; // the notification that follows is this, not a flush
+        flush(null);
     }
 
     /**
