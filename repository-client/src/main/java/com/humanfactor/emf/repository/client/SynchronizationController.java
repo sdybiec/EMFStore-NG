@@ -339,17 +339,26 @@ public final class SynchronizationController {
      * offline work — measured in {@code PowerLossDuringRebaseTest}, and unrecoverable, because a pending batch is
      * uncommitted by definition, so no server has a copy. See {@link ProjectSpace#replacePending}.
      *
-     * <h2>The one thing here that is not, and is deliberately left alone</h2>
-     * The swap and the header are still two durable writes with no atomicity between them, so a power loss between
-     * them is reachable and leaves the old base carrying the merged batch. That state is <em>not</em> the hazard a
-     * confirmed commit's ordering guards against ({@code ProjectSpace.confirmCommitted}): there, the header can
-     * name a version whose snapshot already contains what the log still holds, and recovery applies the work
-     * twice. Here it cannot, because the merged batch is precisely the work head does <em>not</em> have — so the
-     * client comes back behind on the incoming span with its own work intact, and the next update merges again.
+     * <h2>The one thing here that is not settled, and is a known open defect</h2>
+     * The swap and the header are still two durable writes with no atomicity between them, and a power loss
+     * between them is <b>reachable and harmful</b> — which is a correction of what this javadoc said when the swap
+     * was made atomic. It then claimed the intermediate state was self-repairing and that reversing the two was a
+     * matter of taste no test could decide. The torture harness's power-cut axis decided it: a cut lands exactly
+     * here (the rebase's batch swap is the write it hits), and the run fails.
      *
-     * <p>Reversing the two was tried, and no test could tell the difference: the mirror state (head, plus the
-     * pre-merge batch) is equally self-repairing. Both orders are sound and only one of them can be justified by
-     * evidence, so the order stays as it was rather than being changed on an argument.
+     * <p>What that intermediate state actually is: the log holds the batch the merger re-recorded <em>against
+     * head</em>, while the header still names the base the client was on <em>before</em> the merge. Recovery pairs
+     * them, so the client resumes believing a rebased batch belongs at the old base. Its next commit is refused
+     * for a stale base, it merges again — and a second merge over an already-merged batch is not idempotent, so an
+     * operation the incoming span had already applied is committed a second time and lands in permanent history.
+     * The accepted chain then no longer inverts to base.
+     *
+     * <p>Reversing the two is worse, not better, and that is also measured: better than twenty seeds in thirty
+     * fail, including {@code delete of unknown element}, because the mirror state pairs head with a batch recorded
+     * against the old base and the client commits it without ever merging. So the order stays as it is — not
+     * because it is safe, but because it is the less bad half of a window that needs closing properly. See the
+     * open finding in {@code docs/design/offline-torture-test-harness.md} for the evidence and the two fix
+     * directions (make these two writes atomic; or make a re-merge idempotent).
      */
     private void rebaseOnto(VersionId head, MergeResult result) {
         projectSpace.replacePending(result.mergedPending());

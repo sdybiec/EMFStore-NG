@@ -473,22 +473,46 @@ Widening past attribute edits immediately turned up two things — the harness w
      `MultiRef(r2, tags, remove [victim-3] @0)` twice, at two separate indices. A batch was committed and then
      committed again.
 
-   **What has been ruled out.** Two candidate windows, each tested by changing the code and re-running:
+   **The window, identified.** Instrumenting the minimal run says exactly where the machine stops. The cut fires
+   after **two** durable writes: the first is the commit's write-ahead token header, the second is the rebase's
+   batch swap. Recovery then reports `pending=13, token=present, base=v0` while the server head is `v2`, and the
+   batch is not the one the actor had before the sync (12 ops) — it is the 13-op batch the merger produced. So the
+   durable state is:
 
-   - *The rebase's header/batch ordering.* `SynchronizationController.rebaseOnto` installs the merged batch and then
-     advances the base, and a crash between them leaves the old base carrying a batch re-recorded against head.
-     Reversing the two makes things **much worse** — better than twenty seeds in thirty fail, including
-     `delete of unknown element` — so the existing order is not the cause and is now supported by evidence rather than
-     merely unopposed.
-   - *`clearCommitted` clearing the token before it trims.* Its javadoc names this as a deliberate trade — a crash in
-     between leaves the whole batch pending with no token, so a retry re-commits it, and "visible duplication rather
-     than silent loss is the direction to fail in". Moving the token clear after the trim does **not** fix the
-     failures, so this window is not the one being hit.
+   > the log holds the batch the merger re-recorded **against head**, while the header still names the base the
+   > client was on **before** the merge.
 
-   **Why it matters more than "duplication is visible".** That trade assumed a duplicate is an inconvenience a later
-   sync absorbs. It is not: the duplicate lands in **permanent history**, and the accepted chain then fails to invert.
-   Reverse fidelity is what undo, history export and re-baselining rest on, so a chain that cannot be reversed is
-   damage no later commit repairs — and in two seeds the client does not even converge.
+   `SynchronizationController.rebaseOnto` makes those two writes in that order and there is no atomicity between
+   them. Recovery pairs them, so the client resumes believing a rebased batch belongs at the old base. Its next
+   commit is refused for a stale base, it merges again — and **a second merge over an already-merged batch is not
+   idempotent**. The merger synthesizes reconciliation operations into `mergedPending` (`scrubDanglingReferences`
+   emits a positional remove for every edge left dangling), so a batch that already carries them, merged again,
+   can carry them twice. That is the duplicated `MultiRef` in the accepted history.
+
+   **The mirror order is worse, and that is measured too.** Reversing the swap and the header write fails better
+   than twenty seeds in thirty, including `delete of unknown element`, because it pairs head with a batch recorded
+   against the old base and the client commits it *without* ever merging. So the current order stays — not because
+   it is safe, but because it is the less bad half of a window that has to be closed properly rather than
+   reordered. The javadoc on `rebaseOnto` said this window was self-repairing and that no test could tell the two
+   orders apart; both halves of that were wrong, and it now says so.
+
+   **One window ruled out.** `clearCommitted` clears the commit token before it trims, which its javadoc names as a
+   deliberate trade — a crash in between leaves the whole batch pending with no token, so a retry re-commits it,
+   and "visible duplication rather than silent loss is the direction to fail in". Moving the token clear after the
+   trim does not fix the failures, so that window is not the one being hit. Its premise is still worth revisiting:
+   the trade assumed a duplicate is an inconvenience a later sync absorbs, and this finding shows a duplicate
+   landing in **permanent history** instead, where reverse fidelity — what undo, history export and re-baselining
+   rest on — is lost and no later commit repairs it.
+
+   **Two fix directions**, neither of which is a reordering:
+
+   - *Make the two writes atomic.* The header and the log are separate files, so this means carrying the base
+     version inside the log's own atomically-renamed file rather than in the sidecar, and having recovery prefer
+     it. That closes the window at its source and would also cover any future two-write transition on the batch.
+   - *Make a re-merge idempotent.* A merge whose output, merged again against the same incoming span, equals
+     itself would make the window harmless — and is a property worth having anyway, since a client can be asked to
+     merge twice for reasons other than a power cut. The synthesized reconciliation is the part that is not
+     idempotent today.
 
    **Reproducer.** One line, and it fails today:
 
