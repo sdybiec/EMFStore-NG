@@ -3,6 +3,7 @@ package com.humanfactor.emf.swt.editor;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.realtime.EditActivity;
 
@@ -38,7 +39,7 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
     private final XMIResource resource;
     private final ComposedAdapterFactory adapterFactory;
     private final AdapterFactoryEditingDomain editingDomain;
-    private final BasicCommandStack commandStack;
+    private final NestingAwareCommandStack commandStack;
     private final CommandStackChangeRecorder recorder;
 
     private volatile long lastEditMillis = System.currentTimeMillis();
@@ -56,7 +57,7 @@ public final class VellumEmfEditingSession implements EditActivity, AutoCloseabl
         adapterFactory.addAdapterFactory(new ResourceItemProviderAdapterFactory());
         adapterFactory.addAdapterFactory(new ReflectiveItemProviderAdapterFactory()); // generated .edit jar wins via registry
 
-        this.commandStack = new BasicCommandStack();
+        this.commandStack = new NestingAwareCommandStack();
         this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commandStack, resource.getResourceSet());
 
         // THE integration seam. One command == one composite operation == one commit-log entry == one undo step.

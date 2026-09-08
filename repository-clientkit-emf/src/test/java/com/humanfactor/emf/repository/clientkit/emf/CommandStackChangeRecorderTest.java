@@ -54,7 +54,7 @@ class CommandStackChangeRecorderTest {
     private EStructuralFeature subtitle;
 
     private XMIResource resource;
-    private CommandStack stack;
+    private NestingAwareCommandStack stack;
     private ProjectSpace ps;
 
     @BeforeEach
@@ -66,7 +66,7 @@ class CommandStackChangeRecorderTest {
         resource.setID(book, "book");
         resource.getContents().add(book);
 
-        stack = new BasicCommandStack();
+        stack = new NestingAwareCommandStack();
         ps = new ProjectSpace("p", new InMemoryProject());
         new CommandStackChangeRecorder(resource, stack).install(ps);
     }
@@ -331,7 +331,7 @@ class CommandStackChangeRecorderTest {
     @Test
     void aSingleEditStandardCommandIsNotWrappedInASingletonComposite() {
         EditingDomain domain = new AdapterFactoryEditingDomain(
-                new ReflectiveItemProviderAdapterFactory(), (BasicCommandStack) stack);
+                new ReflectiveItemProviderAdapterFactory(), stack);
         stack.execute(SetCommand.create(domain, book(), title, "EMF"));
 
         List<AbstractOperation> ops = ps.pendingOperations();
@@ -444,7 +444,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void oneUserCommandThatRunsANestedCommandBecomesOneEntry() {
-        CommandStack nesting = new NestingAwareCommandStack();
+        NestingAwareCommandStack nesting = new NestingAwareCommandStack();
         ProjectSpace space = new ProjectSpace("nested", new InMemoryProject());
         new CommandStackChangeRecorder(resource, nesting).install(space);
 
@@ -474,7 +474,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void anEditMadeOutsideAnyCommandIsNotAbsorbedByTheNextCommand() {
-        CommandStack signalling = new NestingAwareCommandStack();
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
         ProjectSpace space = new ProjectSpace("stray", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 
@@ -511,7 +511,7 @@ class CommandStackChangeRecorderTest {
      */
     @Test
     void aFailedCommandThatChangedNothingLeavesThePreviousCommandUndoable() {
-        CommandStack signalling = new NestingAwareCommandStack();
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
         ProjectSpace space = new ProjectSpace("failed-noop", new InMemoryProject());
         new CommandStackChangeRecorder(resource, signalling).install(space);
 

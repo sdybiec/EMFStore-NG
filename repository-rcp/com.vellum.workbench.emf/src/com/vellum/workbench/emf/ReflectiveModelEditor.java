@@ -193,9 +193,9 @@ public final class ReflectiveModelEditor extends EditorPart
         // boundary in the middle of the user's action. The recorder then files the outer command's first edits under
         // the inner command and orphans the rest. A listener cannot tell that case from two ordinary commands — only
         // the stack knows an outer execute is still running — so the fix has to be here, where the domain is built.
-        editingDomain = new AdapterFactoryEditingDomain(
-                adapterFactory, new NestingAwareCommandStack(), resource.getResourceSet());
-        recorder = new CommandStackChangeRecorder(resource, editingDomain.getCommandStack());
+        NestingAwareCommandStack commands = new NestingAwareCommandStack();
+        editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commands, resource.getResourceSet());
+        recorder = new CommandStackChangeRecorder(resource, commands);
         recorder.install(space); // EMF edits → recorded operations on the space, one composite per command
     }
 

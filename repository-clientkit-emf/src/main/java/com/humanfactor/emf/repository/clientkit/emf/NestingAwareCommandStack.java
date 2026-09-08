@@ -42,11 +42,17 @@ import org.eclipse.emf.common.command.Command;
  *
  * <p>The stack has to be <em>constructed</em>, which is the real constraint: an editor gets this only where it
  * builds its own editing domain ({@code ReflectiveModelEditor}) or where its author opts in inside generated code
- * (the Extended Library sample's {@code @generated NOT} on {@code initializeEditingDomain}). The recorder still
- * installs on any
- * {@link org.eclipse.emf.common.command.CommandStack} and behaves as it always did — a third-party editor keeps
- * working, and keeps the nesting flaw. Requiring this stack everywhere would buy correctness the recorder cannot
- * enforce anyway, so it is offered rather than demanded.
+ * (the Extended Library sample's {@code @generated NOT} on {@code initializeEditingDomain}).
+ *
+ * <p>It is <b>required</b>, not offered. {@link CommandStackChangeRecorder}'s constructor takes this type, and the
+ * workbench refuses to open a live model in an editor that has not adopted it. That was a deliberate reversal: the
+ * recorder used to install on any {@code CommandStack} and do quietly less with a plain one, on the reasoning that
+ * a third-party editor keeping some support beat none. What it kept was not a weaker guarantee but a wrong change
+ * package — the boundary in the middle of a user's action, above, plus a stray edit labelled with a command that
+ * never touched it and a failed command indistinguishable from a flushed stack. That package is the durable
+ * artifact a commit sends and a composite is the unit merge reasons about, and nothing at runtime can tell an
+ * editor staying inside the flat case from one mis-grouping right now. An undetectable, unbounded corruption of
+ * the synced history is not a lesser tier of an offline-first platform; it is the one thing it must not do.
  */
 public class NestingAwareCommandStack extends BasicCommandStack {
 

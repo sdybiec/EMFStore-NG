@@ -18,8 +18,15 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 
 /**
  * An {@link XMIResourceImpl} whose content is a checked-out Vellum model rather than a file. It is created by
- * {@link VellumLiveResourceFactory} for {@code vellum:} URIs, so an <em>unmodified</em> generated EMF editor —
- * which loads via {@code resourceSet.getResource(uri, true)} — transparently edits a live, versioned model.
+ * {@link VellumLiveResourceFactory} for {@code vellum:} URIs, so a generated EMF editor — which loads via
+ * {@code resourceSet.getResource(uri, true)} — edits a live, versioned model with no change to how it loads,
+ * saves, or presents anything.
+ *
+ * <p>One thing the editor's author does have to change, and it is deliberate: the editing domain must be built on a
+ * {@link NestingAwareCommandStack}. Loading transparently was never the hard part; recording the edits <em>as the
+ * commands the user actually ran</em> is, and a stack that cannot say when a command begins or ends cannot support
+ * it. An editor that has not opted in is refused rather than served a change package that is quietly wrong — see
+ * {@link #bindCommandStack} and {@link UnsupportedCommandStackException}.
  *
  * <p>{@link #load} materializes the model's {@code ProjectSpace} into this resource ({@link EmfModelMapper}, each
  * element keyed by its stable id) and installs a {@link NotificationChangeRecorder}, so every edit the generated
@@ -139,29 +146,31 @@ public final class VellumLiveResource extends XMIResourceImpl {
      * for a second editor, because each editor builds its own stack. A resource reopened in a new editor would stay
      * bound to the closed one's and record nothing.
      *
-     * <h2>What binding alone cannot reach</h2>
+     * <h2>Why an unsupported stack is refused rather than tolerated</h2>
      * An editor builds its command stack in {@code initializeEditingDomain()} and exposes no setter, so the stack
-     * cannot be replaced from here — only listened to. That is enough for grouping and for command labels, and not
-     * enough for the two things only a {@link NestingAwareCommandStack} can provide: a nested {@code execute} still
-     * announces a boundary of its own, and an edit made outside any command is still absorbed by the next one.
+     * cannot be replaced from here — only listened to, and listening cannot reach the three facts only the stack
+     * holds. This used to bind anyway and record with those flaws; it now throws
+     * {@link UnsupportedCommandStackException}, and {@link ModelEditorOpener} turns that into a refused open with
+     * the remedy in the message. The reasoning is on the exception: the resulting change package is wrong rather
+     * than coarse, it is the artifact that syncs, and nothing can detect when it has gone wrong.
      *
-     * <p>For the sample Extended Library editor that gap is closed at the other end — an {@code @generated NOT} on
-     * {@code initializeEditingDomain} builds a {@code NestingAwareCommandStack}, and this method's recorder detects
-     * it and registers for its boundary signals, so binding gets the full behaviour there. That took a hand edit
-     * inside generated code (preserved by JMerge; verified by regenerating and diffing) and a bundle dependency,
-     * both taken deliberately — see {@code GeneratedEditorCommandStackTest}.
-     *
-     * <p>An editor Vellum does not own still gets the listener-only behaviour, and it stays correct for the ordinary
-     * flat case, which is the overwhelmingly common one: a generated editor edits exclusively through commands, and
-     * an incoming update suspends the recorder. It is a real limit rather than a theoretical one, and the only way
-     * past it is the editor's own author taking the same opt-in.
+     * <p>The opt-in is the editor author's and it is small. {@code ReflectiveModelEditor} passes the stack when it
+     * constructs its domain; the sample Extended Library editor takes an {@code @generated NOT} on
+     * {@code initializeEditingDomain}, preserved by JMerge across regeneration — a hand edit inside generated code
+     * and a bundle dependency, both taken deliberately, and both demonstrated so a third party can copy them. See
+     * {@code GeneratedEditorCommandStackTest}.
      */
-    public void bindCommandStack(CommandStack stack) {
+    public void bindCommandStack(String editorId, CommandStack stack) {
         if (space == null || stack == null || stack == boundStack) {
             return;
         }
+        // Checked BEFORE anything is torn down. Uninstalling first and failing afterwards would leave the resource
+        // with no recorder at all — an editor that records nothing, silently, which is the failure this refuses.
+        if (!(stack instanceof NestingAwareCommandStack nesting)) {
+            throw new UnsupportedCommandStackException(editorId, stack);
+        }
         recorder.uninstall(); // stop recording through the old one; the command recorder wraps one of its own
-        recorder = new CommandStackChangeRecorder(this, stack);
+        recorder = new CommandStackChangeRecorder(this, nesting);
         recorder.install(this::currentSpace);
         boundStack = stack;
     }

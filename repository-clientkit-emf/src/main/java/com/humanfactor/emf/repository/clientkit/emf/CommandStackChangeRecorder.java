@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EventObject;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -35,11 +36,37 @@ import java.util.function.Supplier;
  * model through {@code EditingDomain} commands get correctly-scoped composites for free. Edits
  * made outside a command (direct {@code eSet}) are still recorded, and flush at the next
  * command boundary or on {@link #uninstall()}.
+ *
+ * <h2>Why the constructor demands a NestingAwareCommandStack</h2>
+ * It used to take any {@link CommandStack} and quietly do less with a plain one, and "less" was not a smaller
+ * guarantee — it was a wrong change package, in three ways that no listener can detect from the after-state:
+ *
+ * <ul>
+ *   <li>A command that runs another command through the stack announces a boundary in the middle of the user's
+ *       action, so the outer command's first edits are filed under the inner one and the rest are orphaned.</li>
+ *   <li>With no start signal, an edit made outside any command is swept into the next command's composite and
+ *       labelled with that command's name — a group asserting a command did something it never touched.</li>
+ *   <li>A failed command and a flushed stack arrive identically, so a command that failed without changing
+ *       anything silently costs the user the undo of the command before it.</li>
+ * </ul>
+ *
+ * <p>The pending change package is not a UI convenience: it is the durable, offline-first artifact that a commit
+ * sends, and a composite is the atomic unit conflict detection and merge reason about. A mis-grouped one is a wrong
+ * unit of work, recorded silently and synced. Nothing at runtime can tell "this editor only ever runs flat,
+ * non-nested, failure-free commands" from "this editor is mis-grouping right now", so the degradation is not merely
+ * partial, it is unbounded and undetectable — which is why it is refused rather than accepted.
+ *
+ * <p>Adopting the stack is what an editor's author does to use Vellum, and it is a small thing where the editing
+ * domain is built: {@code ReflectiveModelEditor} constructs one, and a generated EMF editor takes an
+ * {@code @generated NOT} on {@code initializeEditingDomain} (the Extended Library sample shows it). An editor that
+ * has not is refused at the point it would be bound, with a message saying so — see {@code ModelEditorOpener}.
+ * {@link NotificationChangeRecorder} remains available for a caller that has no command stack at all and wants a
+ * flat, honestly ungrouped record.
  */
 public final class CommandStackChangeRecorder implements ChangeRecorder, CommandStackListener {
 
     private final NotificationChangeRecorder inner;
-    private final CommandStack commandStack;
+    private final NestingAwareCommandStack commandStack;
     private final List<AbstractOperation> commandBuffer = new ArrayList<>();
     /**
      * What each undoable command put in the pending log, newest last — the ledger an undo pops from.
@@ -55,9 +82,9 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     /** One command and the single pending entry it produced (null when it recorded nothing). */
     private record Entry(Command command, AbstractOperation recorded) { }
 
-    public CommandStackChangeRecorder(XMIResource resource, CommandStack commandStack) {
+    public CommandStackChangeRecorder(XMIResource resource, NestingAwareCommandStack commandStack) {
         this.inner = new NotificationChangeRecorder(resource);
-        this.commandStack = commandStack;
+        this.commandStack = Objects.requireNonNull(commandStack, "commandStack");
     }
 
     @Override
@@ -66,9 +93,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         inner.install(projectSpace);
         inner.setSink(commandBuffer::add); // buffer per command instead of appending directly
         commandStack.addCommandStackListener(this);
-        if (commandStack instanceof NestingAwareCommandStack observable) {
-            observable.addCommandObserver(boundary);
-        }
+        commandStack.addCommandObserver(boundary);
     }
 
     /**
@@ -87,8 +112,8 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      * command did something the command never touched. Flushing here makes the stray edit its own unlabelled entry,
      * which is what it is.
      *
-     * <p>Registered only when the stack can announce a start. On a plain {@code CommandStack} the recorder behaves
-     * as it always did — the flaw above included — because there is no signal to register for.
+     * <p>This is the signal that cannot be inferred, and the reason the recorder requires a stack that announces
+     * it rather than making do with one that does not.
      */
     private final CommandObserver boundary = new CommandObserver() {
         @Override
@@ -105,8 +130,8 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     /**
      * The kind of the action that just failed, set between {@code commandFailed} and the notification it precedes.
      *
-     * <p>Null on a plain {@code CommandStack}, which announces nothing, so every branch that reads it falls through
-     * to the behaviour this recorder always had.
+     * <p>Null whenever no failure is in flight, which is almost always: the notification for an ordinary execute,
+     * undo or redo finds it null and takes the branch it always took.
      */
     private Kind failed;
 
@@ -173,9 +198,7 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     @Override
     public void uninstall() {
         commandStack.removeCommandStackListener(this);
-        if (commandStack instanceof NestingAwareCommandStack observable) {
-            observable.removeCommandObserver(boundary);
-        }
+        commandStack.removeCommandObserver(boundary);
         flush(null); // emit any trailing non-command edits
         inner.setSink(null);
         inner.uninstall();
@@ -218,6 +241,11 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      * <p>{@code commandFailed} is what closes that hole, and it works only because the stack announces it from
      * {@code handleError}, which EMF calls before it notifies. A failed <em>undo</em> stays in the other branch on
      * purpose: EMF really does call {@code flush()} on that path, so there the history is genuinely gone.
+     *
+     * <p>This is also the third of the three things a plain stack cannot supply, and the one that made the
+     * requirement in the constructor's note more than a preference: there is no after-state that distinguishes the
+     * two cases, so a recorder listening to a plain stack does not get this wrong occasionally — it cannot get it
+     * right at all.
      */
     @Override
     public void commandStackChanged(EventObject event) {
@@ -233,8 +261,8 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
                 flush(null);
                 return;
             }
-            // Either the stack was flushed — by us, by a client discarding history, or by EMF itself, which flushes
-            // on a failed undo — or this is a plain stack that cannot say which. Nothing is undoable any more.
+            // The stack was flushed — by us, by a client discarding history, or by EMF itself, which flushes on a
+            // failed undo. Nothing is undoable any more.
             undoable.clear();
             redoable.clear();
             flush(null); // no command produced these — a failed command's partial edit, or a direct edit

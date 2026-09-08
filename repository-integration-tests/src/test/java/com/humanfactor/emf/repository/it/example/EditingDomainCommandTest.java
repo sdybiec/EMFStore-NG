@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.it.example;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -38,7 +39,7 @@ class EditingDomainCommandTest {
         EPackage pkg = GutenbergLibrary.metamodel(mapper, rs);
         XMIResource resource = GutenbergLibrary.load(mapper, rs);
 
-        BasicCommandStack stack = new BasicCommandStack();
+        NestingAwareCommandStack stack = new NestingAwareCommandStack();
         EditingDomain domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack, rs);
 
         EmfProject project = new EmfProject(resource, pkg);

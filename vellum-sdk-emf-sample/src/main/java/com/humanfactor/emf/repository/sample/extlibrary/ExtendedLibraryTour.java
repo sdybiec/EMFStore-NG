@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
@@ -540,7 +541,7 @@ public final class ExtendedLibraryTour {
         ResourceSet rs = mapper.newResourceSet(extlib);
         XMIResource resource = mapper.toResource(co.project(), extlib, rs, URI.createURI("library-doundo.xmi"));
 
-        BasicCommandStack stack = new BasicCommandStack();
+        NestingAwareCommandStack stack = new NestingAwareCommandStack();
         EditingDomain domain = new AdapterFactoryEditingDomain(new ReflectiveItemProviderAdapterFactory(), stack, rs);
         EmfProject project = new EmfProject(resource, extlib);
         ProjectSpace space = new ProjectSpace(PROJECT_ID, project, co.version());

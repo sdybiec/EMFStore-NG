@@ -1,0 +1,41 @@
+package com.vellum.workbench.emf;
+
+import org.eclipse.emf.common.command.CommandStack;
+
+/**
+ * Raised when an editor's command stack cannot record a Vellum model correctly, so the model is not opened in it.
+ *
+ * <h2>Why this is refused rather than degraded</h2>
+ * A recorder can listen to any {@code CommandStack}, and listening is not enough. A plain
+ * {@code BasicCommandStack} notifies at the end of every {@code execute} including nested ones, never says a command
+ * is about to begin, and reports a failed command with the same after-state as a flushed stack. Each of those
+ * produces a change package that is wrong rather than merely coarse: a command's edits filed under a command that
+ * did not make them, a stray edit labelled with a command that never touched it, and an undo the user is entitled to
+ * silently withdrawn.
+ *
+ * <p>That package is the durable artifact a commit sends and a composite is the atomic unit merge reasons about, so
+ * a wrong one is wrong offline, wrong on the wire, and wrong in the history. Nothing at runtime can distinguish an
+ * editor that happens to stay within the flat case from one that is mis-grouping right now — the degradation is
+ * undetectable, and an undetectable one cannot be offered as a lesser tier.
+ *
+ * <p>The remedy is small and belongs to the editor's author: build the editing domain on a
+ * {@link com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack}. Where the domain is constructed
+ * that is one argument ({@code ReflectiveModelEditor}); in a generated EMF editor it is an {@code @generated NOT} on
+ * {@code initializeEditingDomain}, preserved by JMerge across regeneration, as the Extended Library sample shows.
+ * The message carries that instruction, because whoever hits this is the person who can act on it.
+ */
+public class UnsupportedCommandStackException extends IllegalStateException {
+
+    private static final long serialVersionUID = 1L;
+
+    public UnsupportedCommandStackException(String editorId, CommandStack stack) {
+        super("This editor cannot edit a Vellum model: its command stack is "
+                + (stack == null ? "absent" : stack.getClass().getName())
+                + ", which cannot say when a command begins, cannot suppress a nested command's boundary, and "
+                + "reports a failed command exactly as it reports a flushed stack. Recording through it would "
+                + "produce a change package that is wrong rather than coarse, and nothing can detect when. "
+                + "Build the editing domain on com.humanfactor.emf.repository.clientkit.emf."
+                + "NestingAwareCommandStack instead — in a generated EMF editor that is an @generated NOT on "
+                + "initializeEditingDomain, which JMerge preserves across regeneration. [editor: " + editorId + "]");
+    }
+}

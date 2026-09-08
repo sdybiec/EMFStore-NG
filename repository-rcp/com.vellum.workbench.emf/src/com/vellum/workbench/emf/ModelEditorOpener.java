@@ -56,7 +56,16 @@ public final class ModelEditorOpener {
         }
         URIEditorInput input = new URIEditorInput(VellumModelUri.of(projectId, modelName, nsUri), modelName);
         IEditorPart editor = page.openEditor(input, selection.editorId());
-        recordPerCommand(editor); // before keepClean: bind recording first, cosmetics after
+        try {
+            recordPerCommand(editor); // before keepClean: bind recording first, cosmetics after
+        } catch (UnsupportedCommandStackException unsupported) {
+            // The editor opened and cannot record correctly, so it does not get to hold a live model. Close it and
+            // fail the open: leaving it up would put an editable model in front of the user that writes a change
+            // package nobody can trust, which is worse than not opening. The message names what the editor's author
+            // must change, and PartInitException is what the workbench already renders to the user.
+            page.closeEditor(editor, false);
+            throw new PartInitException(unsupported.getMessage(), unsupported);
+        }
         keepClean(editor);
         return editor;
     }
@@ -109,7 +118,7 @@ public final class ModelEditorOpener {
         }
         for (Resource resource : domain.getResourceSet().getResources()) {
             if (resource instanceof VellumLiveResource live) {
-                live.bindCommandStack(domain.getCommandStack());
+                live.bindCommandStack(editor.getSite().getId(), domain.getCommandStack());
             }
         }
     }

@@ -52,8 +52,9 @@ import org.junit.Test;
  * two, split through the middle of the user's action. Reverting the {@code @generated NOT} leaves an editor that
  * still compiles, opens and records — the failure is silent everywhere else.
  *
- * <p>An editor Vellum does not own still gets the listener-only behaviour, which stays correct for the ordinary flat
- * case; {@code CommandStackChangeRecorderTest} covers that path against a plain {@code BasicCommandStack}.
+ * <p>This is now the only supported shape, not the better of two: an editor that has not adopted the stack is
+ * refused the model rather than served a change package that is quietly wrong — see
+ * {@code UnsupportedStackIsRefusedTest}. Which makes this test the demonstration a third-party author copies.
  *
  * <p>Skipped rather than failed when the workspace is not loaded, like its neighbours; needs a display, so run the
  * Tycho build under {@code xvfb-run}.

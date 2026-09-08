@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
@@ -360,7 +361,7 @@ class RecorderManagedControllerTest {
      */
     @Test
     void theCommandStackRecorderIsBracketableThroughTheSpi() {
-        BasicCommandStack commands = new BasicCommandStack();
+        NestingAwareCommandStack commands = new NestingAwareCommandStack();
         ProjectSpace ownSpace = new ProjectSpace("P2", new InMemoryProject(), BASE);
         RecorderManagedController stackManaged = new RecorderManagedController(
                 new CommandStackChangeRecorder(resource, commands),

@@ -719,8 +719,8 @@ public class EXTLibraryEditor
 	 * <p>{@code NestingAwareCommandStack} announces one boundary per user action and offers
 	 * {@code commandStarted}/{@code commandCompleted}/{@code commandFailed}; the recorder detects it and registers
 	 * for those signals on its own, so nothing else here changes. This is the opt-in an editor's <em>author</em>
-	 * can take. An editor Vellum does not own keeps the listener-only behaviour, which stays correct for the
-	 * ordinary flat case — see {@code CommandStackChangeRecorder}, whose tests cover both stacks.
+	 * takes to use Vellum at all: an editor without it is refused the model rather than served a change package
+	 * that is quietly wrong, because the flaws above are undetectable at runtime and the package is what syncs.
 	 * <!-- end-user-doc -->
 	 * @generated NOT
 	 */
