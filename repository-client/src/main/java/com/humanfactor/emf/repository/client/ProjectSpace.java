@@ -277,6 +277,39 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     /**
+     * Records a confirmed commit: drop what the new version now contains, and advance to it — in that order.
+     *
+     * <h2>Why the order is here and not at the call site</h2>
+     * This is two durable writes to two files, and there is no atomicity between them, so one of the two
+     * intermediate states is what a power loss leaves behind. Which one it is decides whether the client comes
+     * back merely <em>behind</em> or comes back <em>wrong</em>, and that is a durability question rather than a
+     * synchronization one — so it is decided once, here, instead of depending on a caller writing two statements
+     * in the right sequence.
+     *
+     * <p><b>Advancing the base first is the wrong one, measured.</b> It leaves a header naming a version that
+     * already contains the batch and a log that still holds the operations which produced it, and recovery
+     * replays the log onto that version's snapshot. A multi-valued add comes back applied twice — a reference
+     * list of {@code [alice, alice]} where the server has {@code [alice]} — and nothing repairs it, because the
+     * pending log is correct and only the materialized model is wrong. It survives to the next full checkout.
+     * ({@code PowerLossBetweenHeaderAndLogTest}.)
+     *
+     * <p><b>Trimming first leaves a state the protocol already handles.</b> The header still names the old
+     * version and the log holds only what was not committed, so recovery rebuilds exactly the old base plus the
+     * uncommitted tail — internally consistent, just out of date. The next commit is rejected as stale, the
+     * update that follows pulls the version this commit created, and the edits reappear from the server. Being
+     * behind is the ordinary offline condition; being wrong is not.
+     *
+     * <p>The token argument for the previous order still holds and is not weakened: it protects the window
+     * <em>before</em> either write, where the batch and its token are both still on disk and a retry deduplicates
+     * server-side. That window is untouched. What changes is only which of the two half-done states is reachable.
+     */
+    public void confirmCommitted(VersionId committedVersion, int committed) {
+        requireOpen("confirm a commit");
+        clearCommitted(committed);
+        setBaseVersion(committedVersion);
+    }
+
+    /**
      * Reverts the working copy to its committed base version (spec §5.3): unwinds every pending operation (applies
      * their reverses, newest-first) so {@link #project()} returns to the base state, then clears the pending list, the
      * durable log, and the commit token. A no-op when nothing is pending. Discards uncommitted work — there is no undo.

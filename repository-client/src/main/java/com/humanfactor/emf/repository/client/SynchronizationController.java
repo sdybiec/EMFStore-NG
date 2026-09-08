@@ -164,11 +164,11 @@ public final class SynchronizationController {
         try {
             Version created = server.commit(projectSpace.projectId(), branch,
                     projectSpace.baseVersion(), cp, log, owner, token);
-            // Order matters for crash safety: advance the base, clear pending, then clear the token. While
-            // pending is still present the token stays too, so a retry (even at the advanced base) dedups to
-            // the same version instead of double-applying; recovery normalizes an empty-pending lingering token.
-            projectSpace.setBaseVersion(created.id());
-            projectSpace.clearCommitted(committed);
+            // Order matters for crash safety, and it is decided in ProjectSpace.confirmCommitted rather than by
+            // these two statements: the two writes go to two files with no atomicity between them, so which
+            // half-done state a power loss leaves is a durability question, not a protocol one. See that method
+            // for what each order costs -- one comes back behind, the other comes back wrong.
+            projectSpace.confirmCommitted(created.id(), committed);
             return committed(created.id());
         } catch (CommitRejectedException rejected) {
             // A rejection never recorded the token server-side, so keep pending and the token: after an
