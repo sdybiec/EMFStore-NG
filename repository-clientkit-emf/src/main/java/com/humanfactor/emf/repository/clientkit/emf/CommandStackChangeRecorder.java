@@ -18,6 +18,7 @@ import java.util.Deque;
 import java.util.EventObject;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -116,7 +117,17 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      * <p>This is the signal that cannot be inferred, and the reason the recorder requires a stack that announces
      * it rather than making do with one that does not.
      */
-    private final CommandObserver boundary = new CommandObserver() {
+    private final Boundary boundary = new Boundary();
+
+    /**
+     * The observer this recorder registers on the stack — a named class rather than an anonymous one.
+     *
+     * <p>The name is what makes {@link #installedOn} possible: the object on the stack's observer list is this,
+     * not the recorder, so finding the recorder from the stack means recognising its observer and following the
+     * enclosing reference back. Anonymous, it would have no type to recognise.
+     */
+    private final class Boundary implements CommandObserver {
+
         @Override
         public void commandStarted(Command command, Kind kind) {
             guarded(() -> flush(null)); // whatever is buffered predates this command and belongs to no command
@@ -131,7 +142,39 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         public void commandFailed(Command command, Kind kind, Exception failure) {
             guarded(() -> failed(command, kind));
         }
-    };
+
+        /** The recorder this boundary belongs to. */
+        private CommandStackChangeRecorder recorder() {
+            return CommandStackChangeRecorder.this;
+        }
+    }
+
+    /**
+     * The recorder installed on {@code stack}, if one is.
+     *
+     * <h2>Why the stack is the seam, and not the resource</h2>
+     * UI that wants to say what an undo will do — {@code undoOutcome()} — needs the recorder, and what UI holds is
+     * an {@code EditingDomain}. Everything else differs between editors: {@code ReflectiveModelEditor} builds its
+     * resource through {@code EmfModelMapper} while the generated editor loads a {@code VellumLiveResource}, so a
+     * lookup that went via the resource answered for one editor and silently returned "no answer" for the other.
+     * The command stack is the one thing both have, both must have (it is mandatory), and it is exactly the object
+     * the recorder attached itself to.
+     *
+     * <p>Empty when nothing is recording, which is a different fact from {@link UndoOutcome#NONE} and must not be
+     * read as it: {@code NONE} means "nothing to undo", empty means "no answer available". A UI that conflated
+     * them would qualify a label on no evidence.
+     */
+    public static Optional<CommandStackChangeRecorder> installedOn(VellumCommandStack stack) {
+        if (stack == null) {
+            return Optional.empty();
+        }
+        for (CommandObserver observer : stack.commandObservers()) {
+            if (observer instanceof Boundary boundary) {
+                return Optional.of(boundary.recorder());
+            }
+        }
+        return Optional.empty();
+    }
 
     /**
      * Set by a failure, consumed by the notification that follows it — see {@link #commandStackChanged}.

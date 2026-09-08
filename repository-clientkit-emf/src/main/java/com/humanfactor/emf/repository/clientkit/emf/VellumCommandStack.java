@@ -89,6 +89,18 @@ public class VellumCommandStack extends BasicCommandStack {
     }
 
     /**
+     * The registered observers, for a caller in this package that needs to find one it put there.
+     *
+     * <p>Package-private on purpose. It exists so {@link CommandStackChangeRecorder#installedOn} can answer "is a
+     * recorder listening to this stack, and which one", which is what lets UI reach the recorder from the only
+     * thing it reliably holds — the editing domain's command stack. Widening it would turn a registration list
+     * into a public registry, and an observer another tool added is that tool's business, not ours.
+     */
+    List<CommandObserver> commandObservers() {
+        return List.copyOf(observers);
+    }
+
+    /**
      * Runs {@code command}, bracketed — unless EMF is not going to run it at all.
      *
      * <h2>Why the guard, which {@code undo} and {@code redo} always had</h2>

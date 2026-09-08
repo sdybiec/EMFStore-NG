@@ -7,6 +7,7 @@ import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.edit.ui.action.CreateChildAction;
 import org.eclipse.emf.edit.ui.action.CreateSiblingAction;
 import org.eclipse.emf.edit.ui.action.EditingDomainActionBarContributor;
+import org.eclipse.emf.edit.ui.action.UndoAction;
 import org.eclipse.jface.action.ActionContributionItem;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.action.IContributionItem;
@@ -48,6 +49,20 @@ public class ReflectiveModelEditorActionBarContributor extends EditingDomainActi
 
     public ReflectiveModelEditorActionBarContributor() {
         super(ADDITIONS_LAST_STYLE); // place our submenus after the standard edit group
+    }
+
+    /**
+     * The Undo action, replaced so its label says which of three things the undo will do.
+     *
+     * <p>{@code createUndoAction} is EMF's hook for exactly this, and overriding it reaches the workbench's global
+     * Edit &gt; Undo too: {@code EditingDomainActionBarContributor} retargets {@code ActionFactory.UNDO} to
+     * whatever this returns, so the menu item, the keybinding and any toolbar contribution all get the qualified
+     * label without a second wiring. See {@link VellumUndoAction} for what the three outcomes are and why the
+     * label could not be right before the command stack became mandatory.
+     */
+    @Override
+    protected UndoAction createUndoAction() {
+        return new VellumUndoAction();
     }
 
     @Override

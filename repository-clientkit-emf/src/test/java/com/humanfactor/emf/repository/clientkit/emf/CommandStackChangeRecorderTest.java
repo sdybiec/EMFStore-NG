@@ -39,6 +39,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -770,6 +771,45 @@ class CommandStackChangeRecorderTest {
                 "the first command's entry is in the log but no longer on top: " + space.pendingOperations());
         signalling.undo();
         assertFalse(signalling.canUndo(), "predicted a discard, and the history is gone");
+    }
+
+    /**
+     * The recorder can be found again from the stack it installed itself on, and only while it is installed.
+     *
+     * <h2>What depends on this</h2>
+     * {@code undoOutcome()} is only useful to a UI that can reach the recorder, and what a UI holds is an
+     * {@code EditingDomain} — so the lookup has to go through the command stack, the one object every editor has
+     * and every editor is required to have. The alternative that was tried first went via the resource, and it
+     * answered for the generated editor and silently returned "no answer" for the reflective one, whose resource
+     * is built by {@code EmfModelMapper} rather than loaded as a live resource. Silently, because empty is also
+     * the correct answer for a domain that is not editing a Vellum model at all.
+     *
+     * <p>So both halves are asserted: found while installed, and <em>absent</em> after {@code uninstall}. The
+     * second is not symmetry for its own sake — a stale lookup would let a closed editor's recorder answer for a
+     * stack that has moved on, which is a wrong prediction rather than a missing one.
+     */
+    @Test
+    void theRecorderIsFoundFromTheStackItIsInstalledOn() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+
+        assertTrue(CommandStackChangeRecorder.installedOn(signalling).isEmpty(),
+                "nothing is recording until install()");
+
+        recorder.install(new ProjectSpace("lookup", new InMemoryProject()));
+        assertSame(recorder, CommandStackChangeRecorder.installedOn(signalling).orElse(null),
+                "the recorder listening to this stack is the one a UI must ask about the next undo");
+
+        recorder.uninstall();
+        assertTrue(CommandStackChangeRecorder.installedOn(signalling).isEmpty(),
+                "an uninstalled recorder must stop answering for this stack, not answer staler");
+    }
+
+    /** A stack nobody is recording answers "no answer", which is not the same as "nothing to undo". */
+    @Test
+    void anUnrecordedStackYieldsNoRecorder() {
+        assertTrue(CommandStackChangeRecorder.installedOn(new VellumCommandStack()).isEmpty());
+        assertTrue(CommandStackChangeRecorder.installedOn(null).isEmpty());
     }
 
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
