@@ -17,9 +17,12 @@
 
        What it regenerates, and what it leaves alone:
          * JAVA sources are regenerated IN PLACE into each bundle's src/ (projectTypes=MODEL,EDIT,EDITOR pointed at the
-           three sibling bundles). Generating in place is what lets JMerge preserve the classic example's @generated NOT
-           hand edits — Writer.getName/setName and Library.getStock/getBooks (the stock<->books subset sync) — exactly
-           as the in-place sample-model tier does. A clean/staging output would revert them to plain generated bodies.
+           three sibling bundles). Generating in place is what lets JMerge preserve the @generated NOT hand edits —
+           the classic example's own (Writer.getName/setName and Library.getStock/getBooks, the stock<->books subset
+           sync) and ours (EXTLibraryEditor.initializeEditingDomain, which builds a NestingAwareCommandStack so the
+           generated editor announces one command boundary per user action) — exactly as the in-place sample-model
+           tier does. A clean/staging output would revert them to plain generated bodies. Verified by regenerating
+           and diffing: the run leaves all of them untouched, imports included.
          * The plugin also emits OSGi descriptors (plugin.xml, plugin.properties, build.properties, MANIFEST.MF, icons)
            flattened into the output dir; those are NOT the bundle-root layout OSGi needs, and the bundles already carry
            correct, committed descriptors at their roots (MANIFEST.MF and plugin.xml are byte-identical to what the

@@ -102,6 +102,8 @@ import org.eclipse.ui.views.properties.IPropertySheetPage;
 import org.eclipse.ui.views.properties.PropertySheet;
 import org.eclipse.ui.views.properties.PropertySheetPage;
 
+import com.humanfactor.emf.repository.clientkit.emf.NestingAwareCommandStack;
+
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
@@ -701,8 +703,26 @@ public class EXTLibraryEditor
 	/**
 	 * This sets up the editing domain for the model editor.
 	 * <!-- begin-user-doc -->
+	 * <p>Hand edit, preserved by JMerge: the command stack is a {@link NestingAwareCommandStack} rather than a
+	 * plain {@code BasicCommandStack}. Everything else is as generated.
+	 *
+	 * <h2>Why this cannot be done from outside</h2>
+	 * A generated editor builds its stack here and exposes no setter, so a tool can listen to it but never replace
+	 * it. Listening is enough to group a command's edits and to name them, and it is not enough for the two things
+	 * only the stack knows. A plain {@code BasicCommandStack} notifies its listeners at the end of <em>every</em>
+	 * {@code execute}, nested ones included, so a command that runs another command through the stack announces a
+	 * boundary in the middle of the user's action — and at that moment the stack looks exactly as it does after two
+	 * ordinary sequential commands, so no listener can tell them apart. The recorder then files the outer command's
+	 * first edits under the inner command and leaves the rest orphaned. The stack also has no "starting now"
+	 * signal, so an edit made outside any command is absorbed by whichever command runs next.
+	 *
+	 * <p>{@code NestingAwareCommandStack} announces one boundary per user action and offers
+	 * {@code commandStarted}/{@code commandCompleted}/{@code commandFailed}; the recorder detects it and registers
+	 * for those signals on its own, so nothing else here changes. This is the opt-in an editor's <em>author</em>
+	 * can take. An editor Vellum does not own keeps the listener-only behaviour, which stays correct for the
+	 * ordinary flat case — see {@code CommandStackChangeRecorder}, whose tests cover both stacks.
 	 * <!-- end-user-doc -->
-	 * @generated
+	 * @generated NOT
 	 */
 	protected void initializeEditingDomain() {
 		// Create an adapter factory that yields item providers.
@@ -715,7 +735,7 @@ public class EXTLibraryEditor
 
 		// Create the command stack that will notify this editor as commands are executed.
 		//
-		BasicCommandStack commandStack = new BasicCommandStack();
+		BasicCommandStack commandStack = new NestingAwareCommandStack();
 
 		// Add a listener to set the most recent command's affected objects to be the selection of the viewer with focus.
 		//

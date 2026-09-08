@@ -42,8 +42,11 @@
            depends on the Eclipse UI/workbench stack + native SWT and compiles only inside an Eclipse/OSGi runtime
            (the repository-rcp .editor bundle, built with Tycho). The point of this module is to prove the *generator*
            emits the Editor tier off a plain-Maven, JDK-only build — the third and last tier the plugin drives from the
-           one genmodel — not to compile UI code a JDK classpath cannot see. The Extended Library Editor tier carries no
-           @generated NOT, so there is nothing for JMerge to preserve; it regenerates cleanly on every build. -->
+           one genmodel — not to compile UI code a JDK classpath cannot see. This module generates into an empty target/ directory, so
+           JMerge has nothing to merge into and the emitted Editor tier is always the pristine generated form. The
+           RCP bundle is the one that regenerates IN PLACE, and it does carry an @generated NOT
+           (EXTLibraryEditor.initializeEditingDomain, which builds a NestingAwareCommandStack) that JMerge preserves
+           there — see repository-rcp/emf-codegen. -->
       <plugin>
         <groupId>com.humanfactor.emf</groupId>
         <artifactId>emf-codegen-maven-plugin</artifactId>

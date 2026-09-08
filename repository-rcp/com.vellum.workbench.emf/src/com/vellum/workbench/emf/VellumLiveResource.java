@@ -139,19 +139,22 @@ public final class VellumLiveResource extends XMIResourceImpl {
      * for a second editor, because each editor builds its own stack. A resource reopened in a new editor would stay
      * bound to the closed one's and record nothing.
      *
-     * <h2>What this cannot reach, and it is worth being exact</h2>
-     * The generated editor constructs its own {@code BasicCommandStack} in {@code initializeEditingDomain()}, and
-     * there is no setter, so the stack cannot be replaced from here — only listened to. That is enough for grouping
-     * and for command labels, and not enough for the two things only a {@link NestingAwareCommandStack} can
-     * provide: a nested {@code execute} still announces a boundary of its own, and an edit made outside any command
-     * is still absorbed by the next one. On this path that absorption is rare (the generated editor edits
-     * exclusively through commands, and an incoming update suspends the recorder), but it is a real difference from
-     * the reflective editor, not a theoretical one.
+     * <h2>What binding alone cannot reach</h2>
+     * An editor builds its command stack in {@code initializeEditingDomain()} and exposes no setter, so the stack
+     * cannot be replaced from here — only listened to. That is enough for grouping and for command labels, and not
+     * enough for the two things only a {@link NestingAwareCommandStack} can provide: a nested {@code execute} still
+     * announces a boundary of its own, and an edit made outside any command is still absorbed by the next one.
      *
-     * <p>Closing it properly means the generated editor constructing our stack — an {@code @generated NOT} on
-     * {@code initializeEditingDomain}, which EMF's generator preserves across regeneration. That is a change to a
-     * sample bundle's generated code and a dependency it does not currently have, so it is named here rather than
-     * taken quietly.
+     * <p>For the sample Extended Library editor that gap is closed at the other end — an {@code @generated NOT} on
+     * {@code initializeEditingDomain} builds a {@code NestingAwareCommandStack}, and this method's recorder detects
+     * it and registers for its boundary signals, so binding gets the full behaviour there. That took a hand edit
+     * inside generated code (preserved by JMerge; verified by regenerating and diffing) and a bundle dependency,
+     * both taken deliberately — see {@code GeneratedEditorCommandStackTest}.
+     *
+     * <p>An editor Vellum does not own still gets the listener-only behaviour, and it stays correct for the ordinary
+     * flat case, which is the overwhelmingly common one: a generated editor edits exclusively through commands, and
+     * an incoming update suspends the recorder. It is a real limit rather than a theoretical one, and the only way
+     * past it is the editor's own author taking the same opt-in.
      */
     public void bindCommandStack(CommandStack stack) {
         if (space == null || stack == null || stack == boundStack) {
