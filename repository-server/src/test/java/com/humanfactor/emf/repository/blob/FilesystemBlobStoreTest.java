@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.time.Duration;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -101,7 +102,7 @@ class FilesystemBlobStoreTest {
         BlobRef keep = fs.put(bytes("keep"));
         BlobRef drop = fs.put(bytes("drop"));
 
-        int collected = fs.gc(Set.of(keep));
+        int collected = fs.gc(Set.of(keep), Duration.ZERO);
 
         assertEquals(1, collected);
         assertTrue(fs.contains(keep));

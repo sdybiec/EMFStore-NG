@@ -10,6 +10,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
@@ -63,6 +66,14 @@ public final class FilesystemBlobStore implements BlobStore {
             Files.createDirectories(target.getParent());
             if (Files.exists(target)) {
                 Files.delete(temp); // dedup: identical content already stored
+                // ...but the upload clock restarts: whoever just sent these bytes is about to reference them,
+                // and gc() protects a blob by how recently it arrived. Best effort — a filesystem that refuses
+                // the touch leaves the older timestamp, which only makes the blob collectable sooner.
+                try {
+                    Files.setLastModifiedTime(target, FileTime.from(Instant.now()));
+                } catch (IOException cannotTouch) {
+                    // see above
+                }
             } else {
                 moveIntoPlace(temp, target);
             }
@@ -116,16 +127,18 @@ public final class FilesystemBlobStore implements BlobStore {
     }
 
     @Override
-    public int gc(Set<BlobRef> reachable) {
+    public int gc(Set<BlobRef> reachable, Duration minimumAge) {
         Set<String> keep = new HashSet<>();
         for (BlobRef ref : reachable) {
             keep.add(ref.hash());
         }
+        Instant cutoff = Instant.now().minus(minimumAge);
         int[] collected = {0};
         try (Stream<Path> files = Files.walk(root)) {
             files.filter(Files::isRegularFile)
                     .filter(p -> isBlobFile(p.getFileName().toString()))
                     .filter(p -> !keep.contains(p.getFileName().toString()))
+                    .filter(p -> arrivedBefore(p, cutoff)) // a recent upload's commit may still be coming
                     .forEach(p -> {
                         try {
                             Files.delete(p);
@@ -144,6 +157,22 @@ public final class FilesystemBlobStore implements BlobStore {
 
     private Path pathFor(String hash) {
         return root.resolve(hash.substring(0, 2)).resolve(hash);
+    }
+
+    /**
+     * Whether {@code blob} was last stored before {@code cutoff} — the age {@link #gc} protects a new upload by.
+     *
+     * <p>An unreadable timestamp counts as <em>old</em>. That is the wrong-looking direction and it is the right
+     * one: the alternative is a blob that can never be collected because its mtime cannot be read, which turns a
+     * transient filesystem problem into a permanent leak. Reachability is still the primary guard, so an
+     * unreadable timestamp only removes the secondary protection from a blob nothing references.
+     */
+    private static boolean arrivedBefore(Path blob, Instant cutoff) {
+        try {
+            return Files.getLastModifiedTime(blob).toInstant().isBefore(cutoff);
+        } catch (IOException unreadable) {
+            return true;
+        }
     }
 
     private static boolean isBlobFile(String name) {

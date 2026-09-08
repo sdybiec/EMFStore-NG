@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.api.BlobRef;
 
 import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -32,7 +33,7 @@ class InMemoryBlobStoreTest {
         BlobRef keep = store.put(bytes("keep"));
         BlobRef drop = store.put(bytes("drop"));
 
-        int collected = store.gc(Set.of(keep));
+        int collected = store.gc(Set.of(keep), Duration.ZERO);
         assertEquals(1, collected);
         assertTrue(store.contains(keep));
         assertFalse(store.contains(drop));

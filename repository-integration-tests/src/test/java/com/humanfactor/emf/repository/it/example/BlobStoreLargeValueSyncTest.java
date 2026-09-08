@@ -79,7 +79,10 @@ class BlobStoreLargeValueSyncTest {
             reachable.add(new BlobRef((String) library.element(id).getAttribute("coverImage")));
         }
         assertEquals(1, reachable.size()); // both books point at the one deduplicated cover
-        int collected = blobs.gc(reachable);
+        // Duration.ZERO: this is a test of the KEEP-SET, and its blobs were created milliseconds ago, so the
+        // upload grace that protects a just-uploaded attachment would protect these too and the assertion
+        // would pass on an empty sweep. GcDoesNotCollectAnUncommittedUploadTest covers the grace itself.
+        int collected = blobs.gc(reachable, java.time.Duration.ZERO);
 
         assertEquals(1, collected);                 // the orphaned cover
         assertTrue(blobs.contains(shared));         // still referenced by both books

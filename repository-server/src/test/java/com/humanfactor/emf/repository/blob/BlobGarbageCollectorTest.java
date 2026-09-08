@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link RepositoryReachableBlobs} walk over a real {@link RepositoryService}. It proves the caller the store's
  * {@code gc} always expected — sweeping unreferenced blobs — and the history-retention invariant: a blob a
  * <em>historical</em> version still references is never collected, even after the head stops referencing it.
+ *
+ * <p>Every collection here passes {@link Duration#ZERO} for the upload grace, so reachability alone decides. The
+ * grace protects blobs uploaded within the last day, and these blobs are created and collected in the same
+ * millisecond — left at its default, every assertion below would pass for the wrong reason.
+ * {@code GcDoesNotCollectAnUncommittedUploadTest} covers the grace itself.
  */
 class BlobGarbageCollectorTest {
 
@@ -57,7 +63,7 @@ class BlobGarbageCollectorTest {
                 new AttributeOperation(FILE, FileNodes.BLOB_HASH, historical.hash(), head.hash());
         service.commit("P", Branch.DEFAULT, v1.id(), new ChangePackage(List.of(rehash), LOG), LOG, "alice");
 
-        int collected = new BlobGarbageCollector(store, new RepositoryReachableBlobs(service)).collect();
+        int collected = new BlobGarbageCollector(store, new RepositoryReachableBlobs(service), Duration.ZERO).collect();
 
         assertEquals(1, collected, "only the orphan is collected");
         assertTrue(store.contains(head), "the head-referenced blob is kept");
@@ -72,7 +78,8 @@ class BlobGarbageCollectorTest {
         store.put("b".getBytes());
         RepositoryService empty = new RepositoryService(new InMemoryPersistenceProvider());
 
-        int collected = new BlobGarbageCollector(store, new RepositoryReachableBlobs(empty)).collect();
+        int collected = new BlobGarbageCollector(store, new RepositoryReachableBlobs(empty), Duration.ZERO)
+                .collect();
 
         assertEquals(2, collected, "with no projects the keep-set is empty, so all blobs are collected");
     }

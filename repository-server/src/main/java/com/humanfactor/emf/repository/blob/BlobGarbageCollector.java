@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.blob;
 
+import java.time.Duration;
 import java.util.Objects;
 
 /**
@@ -18,14 +19,36 @@ public final class BlobGarbageCollector {
 
     private final BlobStore store;
     private final ReachableBlobs reachable;
+    private final Duration minimumAge;
 
+    /** Collects with {@link BlobStore#DEFAULT_UPLOAD_GRACE} — the operator-facing constructor. */
     public BlobGarbageCollector(BlobStore store, ReachableBlobs reachable) {
-        this.store = Objects.requireNonNull(store, "store");
-        this.reachable = Objects.requireNonNull(reachable, "reachable");
+        this(store, reachable, BlobStore.DEFAULT_UPLOAD_GRACE);
     }
 
-    /** Collects every blob outside the current keep-set; returns the number of blobs removed. */
+    /**
+     * Collects with an explicit upload grace.
+     *
+     * <p>{@link Duration#ZERO} means "reachability alone decides", which is what a test of the <em>keep-set</em>
+     * wants: it creates blobs and collects them in the same millisecond, and the grace would otherwise protect
+     * every one of them and make the test say nothing. It is not a setting for a running server — see
+     * {@link BlobStore#gc(java.util.Set, Duration)} for what the window is protecting against.
+     */
+    public BlobGarbageCollector(BlobStore store, ReachableBlobs reachable, Duration minimumAge) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.reachable = Objects.requireNonNull(reachable, "reachable");
+        this.minimumAge = Objects.requireNonNull(minimumAge, "minimumAge");
+    }
+
+    /**
+     * Collects every blob that is outside the current keep-set and older than the grace; returns the number
+     * removed.
+     *
+     * <p>The keep-set is computed <b>first</b> and the sweep follows, so a version committed in between is not in
+     * it. That is safe only because the grace protects the blobs such a commit would reference — reachability
+     * alone would delete them.
+     */
     public int collect() {
-        return store.gc(reachable.reachable());
+        return store.gc(reachable.reachable(), minimumAge);
     }
 }
