@@ -1,6 +1,9 @@
 package com.vellum.workbench.tests;
 
 import org.eclipse.swtbot.eclipse.finder.SWTWorkbenchBot;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.swtbot.eclipse.finder.widgets.SWTBotView;
 import org.eclipse.swtbot.swt.finder.exceptions.WidgetNotFoundException;
 import org.eclipse.swtbot.swt.finder.finders.UIThreadRunnable;
@@ -144,11 +147,41 @@ public abstract class WorkbenchBotTest {
         return view.bot().tree();
     }
 
+    /**
+     * Returns the workbench to a clean state for the next class — editors first, and without saving.
+     *
+     * <h2>Why resetWorkbench is not enough on its own</h2>
+     * It closes editors the polite way, and a generated EMF editor over a live model is dirty as soon as anything
+     * has been edited through it — the editor tracks a command-stack dirty state of its own, whatever the model's
+     * durability does — so closing it raises a save prompt and the close does not happen. The editor then survives
+     * into the next class, still open and still <em>active</em>.
+     *
+     * <p>That is not a tidiness problem, it is a correctness one for anything that waits on "an editor became
+     * active": the wait would be satisfied by the leftover, and the test would proceed against the previous class's
+     * model. Closing without saving happens on the UI thread, where the page can be told plainly not to prompt.
+     *
+     * <p>Hygiene rather than a fix for a diagnosed failure — no test is known to have lost to a leaked editor. It
+     * is here because the mechanism is real and the cost is a few lines; {@code OpenModelScenarioTest} lost to a
+     * sibling of it (opening another project's model, from the tree rather than from a leftover editor) and was
+     * hard enough to find once.
+     */
     @AfterClass
     public static void resetBot() {
         if (bot != null) {
-            bot.resetWorkbench(); // close stray shells/editors and return to a clean state for the next class
+            closeEditorsWithoutSaving();
+            bot.resetWorkbench(); // then close stray shells and return to a clean perspective
             bot = null;
         }
+    }
+
+    /** Closes every open editor, discarding unsaved changes, so no dirty editor can outlive its test class. */
+    protected static void closeEditorsWithoutSaving() {
+        onUiThread((VoidResult) () -> {
+            for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
+                for (IWorkbenchPage page : window.getPages()) {
+                    page.closeAllEditors(false); // false = do not prompt to save
+                }
+            }
+        });
     }
 }
