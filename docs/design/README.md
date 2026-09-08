@@ -65,6 +65,13 @@ Packaging the client tiers into an embeddable SDK, and the framework-neutral `Mo
 lets a metamodel — EMF, JSON-LD, plain JSON — project onto Vellum's operation-versioned core. All four turn on the
 same six-point structural contract (identity, type, features, containment, ordering, metamodel id).
 
+- **[choosing-a-change-recorder.md](choosing-a-change-recorder.md)** — *Which recorder, and what each cannot do.*
+  The selection guide the four-backend reference in [tier-a-client.md](tier-a-client.md) does not try to be: one
+  question decides it (does your code make every edit, or does somebody else's code edit your model too), a table,
+  and the bounded limit of each recorder including the JSON-LD ones, which are not `ChangeRecorder`s. Also states
+  the two things commonly assumed backwards — that recording needs no command framework, and that
+  `VellumCommandStack` is required of command stacks rather than of recording.
+
 - **[vellum-sdk.md](vellum-sdk.md)** — *A headless, offline, metamodel-agnostic client API* (ADR 0011). The living
   status doc for extracting the existing client tiers into one embeddable SDK — the `WorkspaceSdk` façade, the
   de-static/inject/relocate refactor of the UI-coupled services, the `MetamodelBinding` bundle, and the `vellum-sdk`

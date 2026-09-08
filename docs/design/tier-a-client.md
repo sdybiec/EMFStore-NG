@@ -67,8 +67,21 @@ The biggest fork, because it's where the EMF runtime binds in. There's no single
   operations. Transparent (catches every mutation) — what an editor wants. The translation is the subtle part:
   SET vs UNSET vs default value, multi-reference move ordering, cascading containment deletes.
 - **Command-stack** (`CommandStackChangeRecorder`) — groups edits per editing-domain command, so composite
-  boundaries and undo/redo grouping come for free. Only catches command-routed edits, and pulls in the editing
-  domain, so it must stay separable to keep the SDK Eclipse-free.
+  boundaries and undo/redo grouping come for free. It pulls in the editing domain, so it must stay separable to
+  keep the SDK Eclipse-free.
+
+  It does **not** only catch command-routed edits, and the earlier wording here said so. It wraps the notification
+  recorder, so every mutation is still recorded; commands decide only where the boundary falls. An edit made
+  outside any command is flushed as its own unlabelled entry when the next command starts — which is what the
+  stack's start signal buys, and what a plain `CommandStackListener` cannot do, since it hears only that something
+  finished and would sweep the stray edit into that command's composite.
+
+  It also requires a `VellumCommandStack` in its constructor rather than any `CommandStack`. A plain
+  `BasicCommandStack` cannot say when a command begins, cannot suppress a nested command's boundary, and reports a
+  failed command exactly as it reports a flushed stack; none of those is detectable at runtime, so the degradation
+  could not be bounded and is refused instead. The requirement is on *editors that have a command stack* — see
+  [choosing-a-change-recorder.md](choosing-a-change-recorder.md), which is also where the JSON-LD recorders sit,
+  since they are not `ChangeRecorder`s.
 
   **Undo is a pop, not a compensating transaction.** An undo removes the pending entry its command recorded
   (`ProjectSpace.dropLastRecorded`, which refuses if that entry is not on top) rather than appending the inverse

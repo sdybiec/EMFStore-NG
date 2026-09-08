@@ -174,6 +174,10 @@
       <p>Packaging the client tiers into an embeddable SDK, and the <code>ModelMapper</code> seam (ADR 0008) that lets a metamodel — EMF, JSON-LD, plain JSON — project onto Vellum's operation-versioned core. All turn on the same six-point structural contract: identity, type, features, containment, ordering, metamodel id.</p>
       <div class="notes">
         <div class="note">
+          <div class="top"><span class="name"><a href="../choosing-a-change-recorder.md">Which recorder, and what each cannot do</a></span><span class="src">choosing-a-change-recorder.md</span> <span class="v built">built</span></div>
+          <p>The selection guide the four-backend reference does not try to be. One question decides it — does your code make every edit, or does somebody else's code edit your model too — and the rest is a table and the bounded limit of each recorder, including the JSON-LD ones, which are not <code>ChangeRecorder</code>s. States the two things commonly assumed backwards: recording needs no command framework, and <code>VellumCommandStack</code> is required of command stacks rather than of recording.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../vellum-sdk.md">A headless, offline, metamodel-agnostic client API</a></span><span class="src">vellum-sdk.md</span> <span class="v built">built</span></div>
           <p>The living status doc (ADR 0011) for extracting the client tiers into one embeddable SDK — the <code>WorkspaceSdk</code> façade, the de-static/inject/relocate refactor, the <code>MetamodelBinding</code> bundle, and the aggregate. All four phases complete; §5.4 adds the binding's fifth collaborator, instance-conformance enforcement (ADR 0013).</p>
           <div class="links"><a href="vellum-sdk.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/77b39d8b-6894-4fd8-9569-05ea05518be5">live ↗</a></div>
