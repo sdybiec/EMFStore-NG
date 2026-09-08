@@ -504,6 +504,23 @@ Widening past attribute edits immediately turned up two things — the harness w
    landing in **permanent history** instead, where reverse fidelity — what undo, history export and re-baselining
    rest on — is lost and no later commit repairs it.
 
+   **Where the duplicate is, exactly, and one wrong fix already ruled out.** Tagging every committed operation with
+   the version and author that carried it shows both copies in **one change package** — `v5`, committed by the
+   power-cut actor. So it is not two clients scrubbing the same edge; it is one merge emitting the same operation
+   twice. The two copies have different origins: one is the scrub the *first* merge synthesized, kept in the local
+   batch and carried through `MergeRerecord.normalizeAndApply` as an ordinary local op; the other is a *fresh*
+   scrub the second merge synthesizes because the edge is dangling again in the rebuilt workspace.
+
+   The obvious guard — skip a synthesized scrub the package already carries — was tried and is **not** the fix. It
+   does help, taking the adversarial soak from 7 failures in 30 to 5 (and leaving the non-adversarial soak at 3),
+   but it repairs the wrong end: `scrubDanglingReferences` *applies* each scrub to the workspace as it emits it, so
+   by the time the guard drops the duplicate from the package the workspace has already had it applied twice. That
+   breaks the load-bearing invariant this merge maintains — *committing `mergedPending` onto head reproduces the
+   local workspace* — in exchange for a smaller symptom. The stale copy is the one that should not be there, and
+   dropping a kept positional remove whose target is no longer present is the shape that would do it (the same
+   shape `stripRedundantDeletes` already uses for a redundant delete), but it needs its own justification rather
+   than being bolted on here.
+
    **Two fix directions**, neither of which is a reordering:
 
    - *Make the two writes atomic.* The header and the log are separate files, so this means carrying the base
