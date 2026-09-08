@@ -31,6 +31,50 @@ interface Backend {
     /** The optimistic-sync endpoint the actor's {@code SynchronizationController} commits/updates through. */
     RepositoryEndpoint endpoint();
 
+    /**
+     * Whether this substrate can kill the <b>server</b> an actor is talking to, mid-request.
+     *
+     * <h2>Why the fault lives on this seam and not on the actor</h2>
+     * Every other fault the harness injects is the client's own — it closes its space, or loses power inside its
+     * own durable writes — and an actor can do those to itself whatever it is talking to. A node death is not the
+     * actor's to perform: it is a property of what is on the other end. One in-process {@code RepositoryService}
+     * shared by every actor (Tier&nbsp;A) has no node to kill that would not kill the whole world, and an HTTP
+     * client (Tier&nbsp;C) is talking to a server this JVM does not own the database of. Only the JDBC fleet
+     * (Tier&nbsp;D) has a machine that can stop while its neighbours carry on, which is the fault worth injecting.
+     *
+     * <p>So the axis is declared here and defaults to off, and a scenario that asks for node deaths against a tier
+     * that has none gets a no-op rather than a pretend one. The run's own tally is what keeps that honest: a test
+     * asserting on node deaths fails on a substrate that cannot produce them, instead of passing vacuously.
+     */
+    default boolean canKillNode() {
+        return false;
+    }
+
+    /**
+     * Arms this actor's node to stop after {@code statements} more database statements — mid-request, wherever
+     * that lands. A no-op unless {@link #canKillNode()}.
+     */
+    default void armNodeDeath(int statements) {
+        // no node to kill on this substrate
+    }
+
+    /**
+     * Replaces this actor's dead node with a freshly started one on the same shared database — the operator
+     * restarting the process, or a load balancer routing to a machine that is up.
+     *
+     * <p>A restart rather than a resurrection: the new node has none of the dead one's memory, which is the point.
+     * Any per-node state that was load-bearing rather than merely cached is gone, and the run then says whether
+     * the fleet noticed. A no-op unless {@link #canKillNode()}.
+     */
+    default void restartNode() {
+        // no node to restart on this substrate
+    }
+
+    /** Whether this actor's node has actually died and not yet been restarted — the axis's anti-vacuity witness. */
+    default boolean nodeDied() {
+        return false;
+    }
+
     /** Tier A: an in-process service every actor shares (its own reads/writes are the whole client↔server path). */
     static Backend forService(RepositoryService service) {
         return new Backend() {

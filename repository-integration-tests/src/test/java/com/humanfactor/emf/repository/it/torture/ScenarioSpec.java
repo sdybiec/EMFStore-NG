@@ -28,49 +28,55 @@ package com.humanfactor.emf.repository.it.torture;
  *                        {@code ClientActor#powerCut}). Only meaningful when {@code crashProbability > 0}; at
  *                        {@code 0.0} no extra draw is made, so a plan is byte-identical to one from before this
  *                        axis existed.
+ * @param nodeDeathProbability per edit step, the chance the actor's <b>server</b> stops mid-request and is
+ *                        restarted. The client-side faults are the actor doing something to itself; this is the
+ *                        machine on the other end going away while its neighbours carry on, so it is meaningful
+ *                        only on a substrate that has more than one ({@code Backend.canKillNode}) — elsewhere the
+ *                        step is a no-op and the run's tally says so. {@code 0.0} makes no extra draw, so a plan
+ *                        is byte-identical to one from before this axis existed.
  */
 public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books,
                            double syncProbability, long seed, boolean adversarial, double crashProbability,
-                           double powerCutProbability) {
+                           double powerCutProbability, double nodeDeathProbability) {
 
     /** A small, fast, CI-friendly default: 4 users, 12 rounds, frequent-but-not-always sync, non-adversarial. */
     public static ScenarioSpec defaults() {
-        return new ScenarioSpec(4, 12, 6, 40, 0.6, 42L, false, 0.0, 0.0);
+        return new ScenarioSpec(4, 12, 6, 40, 0.6, 42L, false, 0.0, 0.0, 0.0);
     }
 
     public ScenarioSpec withSeed(long newSeed) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, newSeed, adversarial,
-                crashProbability, powerCutProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     public ScenarioSpec withClients(int newClients) {
         return new ScenarioSpec(newClients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     public ScenarioSpec withRounds(int newRounds) {
         return new ScenarioSpec(clients, newRounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     public ScenarioSpec withEditsPerRound(int newEditsPerRound) {
         return new ScenarioSpec(clients, rounds, newEditsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     public ScenarioSpec withSyncProbability(double newSyncProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, newSyncProbability, seed, adversarial,
-                crashProbability, powerCutProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     public ScenarioSpec withAdversarial(boolean newAdversarial) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, newAdversarial,
-                crashProbability, powerCutProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     public ScenarioSpec withCrashProbability(double newCrashProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                newCrashProbability, powerCutProbability);
+                newCrashProbability, powerCutProbability, nodeDeathProbability);
     }
 
     /**
@@ -82,6 +88,18 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
      */
     public ScenarioSpec withPowerCutProbability(double newPowerCutProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, newPowerCutProbability);
+                crashProbability, newPowerCutProbability, nodeDeathProbability);
+    }
+
+    /**
+     * Kills the actor's server node, mid-request, with probability {@code newNodeDeathProbability} per edit step.
+     *
+     * <p>Independent of the crash and power-cut axes rather than a flavour of them: those are the client failing,
+     * this is the server failing, and a run can want either, both, or a run in which a client crashes while its
+     * node is down. Only the JDBC fleet has nodes to kill; elsewhere it is a no-op, which the tally exposes.
+     */
+    public ScenarioSpec withNodeDeathProbability(double newNodeDeathProbability) {
+        return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
+                crashProbability, powerCutProbability, newNodeDeathProbability);
     }
 }

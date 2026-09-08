@@ -201,6 +201,7 @@
   .v.done { color: var(--good); background: var(--good-tint); }
   .v.gated { color: var(--caution); background: var(--caution-tint); }
   .v.on { color: var(--accent-ink); background: var(--accent-tint); }
+  .v.open { color: #b3261e; background: rgba(179, 38, 30, .1); }
 
   /* ---- rule flag ---- */
   .flag {
@@ -434,6 +435,12 @@
       <div class="finding">
         <div class="head"><span class="n">#5</span><h3>A shared in-process server needs atomic requests — the merge was fine</h3><span class="v done">fixed at source</span></div>
         <p>The first real-thread run surfaced a duplicate reference target at head. Not a merge defect: Tier-A's service served reads with no lock over a plain map, so a peer's commit landing mid-rebase let it observe a <em>torn snapshot</em> and the uniqueness trim misfired. 3b <em>distinguished</em> "a torn in-process read" from "a merge bug" — the violation vanishes under atomic requests, merge untouched. <code>VersioningEngine</code> gained a <strong>per-project</strong> <code>ReadWriteLock</code>; the harness serialization was then removed, and different projects still run fully in parallel (pinned by <code>CrossProjectParallelismTest</code>).</p>
+      </div>
+
+      <div class="finding">
+        <div class="head"><span class="n">#6</span><h3>A power cut mid-sync puts a duplicated operation into permanent history</h3><span class="v open">open</span></div>
+        <p>The client crash axis was a clean <code>close()</code> between scheduler steps, so every durable write sequence had already finished. Arming the pending log to stop <em>between two writes of one sequence</em> broke the reverse-cancellation oracle on its first run: the accepted history no longer inverts to base, and two seeds in thirty leave an actor that never converges. Four things are measured &mdash; the identical plan passes with the fault disarmed, so the cut is the cause; a non-adversarial soak fails too, so it is not an adversarial edge; the shrinker reduces it to <strong>6 clients &times; 1 round</strong> with one <code>POWER_CUT</code> step; and the committed chain holds the same <code>MultiRef</code> operation twice, so a batch was committed and then committed again.</p>
+        <p>Two candidate windows are ruled out by changing the code and re-running. Reversing the rebase's batch/header order makes it <em>much</em> worse (20+ seeds in 30, including <code>delete of unknown element</code>), which turns the existing order from merely unopposed into evidenced. Moving <code>clearCommitted</code>'s token clear after its trim &mdash; the window whose javadoc chooses "visible duplication rather than silent loss" &mdash; does not help, so that is not the one being hit. What the finding shows is that the trade's premise was too generous: the duplicate lands in <strong>permanent history</strong>, and a chain that cannot be reversed is damage no later commit repairs.</p>
       </div>
     </section>
 

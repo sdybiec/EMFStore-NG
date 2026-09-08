@@ -44,10 +44,10 @@ import java.util.logging.Logger;
  * {@code close} is deliberately still allowed through, so H2 reclaims the connection: a real dead process needs no
  * close, a test pretending to be one does.
  */
-final class DyingDataSource implements DataSource {
+public final class DyingDataSource implements DataSource {
 
     /** What the node's database access throws once it has died. */
-    static final class NodeDied extends SQLException {
+    public static final class NodeDied extends SQLException {
 
         private static final long serialVersionUID = 1L;
 
@@ -61,7 +61,7 @@ final class DyingDataSource implements DataSource {
     private int executions;
     private boolean dead;
 
-    DyingDataSource(DataSource delegate) {
+    public DyingDataSource(DataSource delegate) {
         this.delegate = delegate;
     }
 
@@ -72,19 +72,19 @@ final class DyingDataSource implements DataSource {
      * node runs the schema bootstrap, which is a burst of statements, so a source armed at construction spends its
      * fault on the fixture. Build the fleet disarmed, arm immediately before the call being tortured.
      */
-    void arm(int executionsFromNow) {
+    public void arm(int executionsFromNow) {
         this.failAfter = executionsFromNow;
         this.executions = 0;
         this.dead = false;
     }
 
     /** Whether the node actually died — so a test can assert it reached the window rather than missing it. */
-    boolean died() {
+    public boolean died() {
         return dead;
     }
 
     /** How many statements executed; what a test scans when it does not know the sequence length. */
-    int executions() {
+    public int executions() {
         return executions;
     }
 

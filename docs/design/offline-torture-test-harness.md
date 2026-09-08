@@ -450,6 +450,63 @@ Widening past attribute edits immediately turned up two things — the harness w
    now drives multi-valued references through the live write-through EMF path with no impedance (finding #4 above,
    under the EMF driver). Verified by the full non-RCP reactor.
 
+5. **A power cut mid-sync puts a duplicated operation into permanent history (OPEN).** The client-side crash axis used
+   to be a clean `ProjectSpace.close()` between scheduler steps, so every durable write sequence had already run to
+   completion and recovery always started from a state the code meant to leave behind. `PowerLossLog` armed inside the
+   pending log changes that — the machine stops *between two writes of one sequence* — and the first thing the new axis
+   produced was a failing oracle.
+
+   **What fails.** `ConvergenceOracle.assertHistoryReversesToBase` — applying every committed operation base → head and
+   then each one's reverse in reverse order must restore the base. Under power cuts it does not: a residue is left
+   behind (in the minimal case, `r2.related=[victim-0]` and `r2.tags=[victim-0]` on a model whose base had neither).
+   Two of thirty seeds fail harder still, with an actor that does not converge to head at all.
+
+   **What is established.** Each of these is measured, not argued:
+
+   - *The power cut is the cause.* Replaying the **identical plan** with the fault disarmed passes. The step does the
+     same edits and the same sync either way; only whether the log stops existing differs.
+   - *It is not confined to the adversarial generator.* It was found there, but a non-adversarial soak at six clients
+     over forty rounds fails too. Adversarial edits reach it sooner, not exclusively.
+   - *It is small.* `TortureShrinker` reduces one failing seed to **6 clients × 1 round × 6 edits**, a plan containing
+     exactly one `POWER_CUT` step, and it still fails.
+   - *The accepted history contains a duplicated operation.* In the minimal case the committed chain holds
+     `MultiRef(r2, tags, remove [victim-3] @0)` twice, at two separate indices. A batch was committed and then
+     committed again.
+
+   **What has been ruled out.** Two candidate windows, each tested by changing the code and re-running:
+
+   - *The rebase's header/batch ordering.* `SynchronizationController.rebaseOnto` installs the merged batch and then
+     advances the base, and a crash between them leaves the old base carrying a batch re-recorded against head.
+     Reversing the two makes things **much worse** — better than twenty seeds in thirty fail, including
+     `delete of unknown element` — so the existing order is not the cause and is now supported by evidence rather than
+     merely unopposed.
+   - *`clearCommitted` clearing the token before it trims.* Its javadoc names this as a deliberate trade — a crash in
+     between leaves the whole batch pending with no token, so a retry re-commits it, and "visible duplication rather
+     than silent loss is the direction to fail in". Moving the token clear after the trim does **not** fix the
+     failures, so this window is not the one being hit.
+
+   **Why it matters more than "duplication is visible".** That trade assumed a duplicate is an inconvenience a later
+   sync absorbs. It is not: the duplicate lands in **permanent history**, and the accepted chain then fails to invert.
+   Reverse fidelity is what undo, history export and re-baselining rest on, so a chain that cannot be reversed is
+   damage no later commit repairs — and in two seeds the client does not even converge.
+
+   **Reproducer.** One line, and it fails today:
+
+   ```java
+   TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(6).withRounds(1)
+           .withEditsPerRound(6).withSyncProbability(0.4).withCrashProbability(0.25)
+           .withPowerCutProbability(0.7).withSeed(10L));
+   ```
+
+   Seeds 0, 16, 21, 25 and 29 fail on reverse fidelity and 10 and 19 on convergence at
+   `6 clients × 40 rounds × P(sync)=0.4 × P(crash)=0.25 × P(cut)=0.7`.
+
+   **Why there is no gated soak for it.** A soak everyone knows is red is a soak nobody reads, and shrinking one until
+   it passes is the move the falsification budget's own guidance calls illegitimate — "deleting the row you were about
+   to add and calling the claim covered". `PowerCutTortureTest` therefore keeps only the scenarios that pass and are
+   worth defending, and this entry carries the failure with the evidence and the reproducer until it is fixed.
+
+
 ### The EMF driver realization (Tier B)
 
 The harness above drives edits through the **neutral** `ApiChangeRecorder` (Option 2's default driver). The design's

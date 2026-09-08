@@ -25,8 +25,12 @@ final class LogicalScheduler {
      * stop existing partway through a write sequence, so the process disappears <em>inside</em> a canonize, a commit
      * trim, or a header update. Only the second can land in the windows where the durable state is momentarily not a
      * state the code ever intended to leave behind.
+     *
+     * <p>{@link #NODE_DEATH} is neither: both of those are the client failing, and this is the machine on the
+     * other end failing while its neighbours carry on. Only a substrate with more than one node can produce it
+     * (see {@code Backend.canKillNode}), which is why it is a separate draw rather than a third crash flavour.
      */
-    enum Action { EDIT, SYNC, CRASH, POWER_CUT }
+    enum Action { EDIT, SYNC, CRASH, POWER_CUT, NODE_DEATH }
 
     /**
      * One scheduled step.
@@ -58,6 +62,12 @@ final class LogicalScheduler {
                     boolean cut = spec.powerCutProbability() > 0
                             && rnd.nextDouble() < spec.powerCutProbability();
                     steps.add(new Step(actor, cut ? Action.POWER_CUT : Action.CRASH, cut ? rnd.nextLong() : 0L));
+                }
+                // Independent of the crash draw: the server failing is not a flavour of the client failing, and a
+                // scenario may want a node to go down under an actor that is perfectly healthy. Guarded the same
+                // way, so a plan without the axis consumes the same random numbers it always did.
+                if (spec.nodeDeathProbability() > 0 && rnd.nextDouble() < spec.nodeDeathProbability()) {
+                    steps.add(new Step(actor, Action.NODE_DEATH, rnd.nextLong()));
                 }
             }
         }

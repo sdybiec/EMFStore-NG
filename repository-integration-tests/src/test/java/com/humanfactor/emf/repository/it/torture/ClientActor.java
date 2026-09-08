@@ -60,6 +60,17 @@ final class ClientActor {
      */
     private static final int COMMIT_WRITE_WINDOW = 10;
 
+    /**
+     * The arming window for a node death, in database statements into the sync.
+     *
+     * <p>Measured rather than guessed: a fleet commit is ten statements, of which the ninth inserts the version
+     * row and the tenth moves the branch head ({@code NodeDeathDuringCommitTest} walks them). Twelve reaches past
+     * the end of that sequence so the window covers the reads before the writes, the torn middle, and the point
+     * after the commit is complete but before its token is recorded — three quite different things for a client to
+     * retry into. A draw past the end simply means the node survives, which the tally records.
+     */
+    private static final int NODE_DEATH_WINDOW = 12;
+
     private final String name;
     private final int index;
     private final int count;
@@ -78,6 +89,7 @@ final class ClientActor {
     private int rebases;
     private int recoveries;
     private int powerCuts;
+    private int nodeDeaths;
 
     private ClientActor(String name, int index, int count, boolean adversarial, Backend backend,
                         String projectId, Path durabilityDir, ProjectSpace space, PowerLossLog log,
@@ -187,6 +199,58 @@ final class ClientActor {
         space.close(); // the handle is this JVM's; a real power cut needs no close, a test pretending to be one does
 
         return restart(recoveries + 1, powerCuts + (fired ? 1 : 0));
+    }
+
+    /**
+     * Models the actor's <b>server</b> stopping mid-request and being restarted underneath it.
+     *
+     * <h2>Why this is not another client fault</h2>
+     * Every other fault the harness injects is the actor's own: it closes its space, or its own durable log stops
+     * existing. Those are faithful and they all share a blind spot — the server is never the thing that breaks. A
+     * fleet exists precisely so one machine can go down while the others carry on, and the interesting question is
+     * what a client sees when its node stops halfway through writing something: whether the work landed, whether
+     * it can tell, and whether retrying repeats it.
+     *
+     * <p>So the step arms the node for a seeded number of database statements and then makes the actor sync
+     * through it. The node stops wherever that lands — before the version row, between the version row and the
+     * branch head, after both and before the idempotency token — and the actor is left in exactly the ignorance a
+     * real client has: an error that says nothing about whether the commit was taken.
+     *
+     * <h2>The restart, and why the retry is the assertion</h2>
+     * A replacement node starts on the same shared database, carrying none of the dead one's memory, and the actor
+     * simply syncs again — the ordinary retry, with the same pending batch and the same commit token. That retry
+     * is where the fleet's exactly-once claim is actually tested: it either commits, or is refused for a stale base
+     * because the first attempt landed, or is deduplicated by its token. What it must not do is put the work in
+     * history twice or lose it, and the {@link ConvergenceOracle} at the end of the run is what says which happened.
+     *
+     * <p>A no-op on a substrate with no node to kill, which is every tier but the JDBC fleet. That is deliberate
+     * and visible: the tally counts deaths that actually happened, so a test that asks for them on the wrong tier
+     * fails rather than passing on a fault that was never injected.
+     */
+    ClientActor nodeDeath(long seed, LogMessage message) {
+        if (!backend.canKillNode()) {
+            return this;
+        }
+        backend.armNodeDeath(1 + new Random(seed).nextInt(NODE_DEATH_WINDOW));
+        try {
+            trySync(message);
+        } catch (RuntimeException died) {
+            // The node stopped. Whether the commit was taken first is exactly what the actor cannot know.
+        }
+        boolean fired = backend.nodeDied();
+        backend.restartNode();
+        if (fired) {
+            nodeDeaths++;
+            // The ordinary retry a client makes when a request failed for reasons it cannot interpret. It carries
+            // the same pending batch and the same commit token, which is the whole exactly-once mechanism.
+            try {
+                trySync(message);
+            } catch (RuntimeException stillFailing) {
+                // A restarted node that still refuses is a real failure; let the final drain surface it, where a
+                // non-converging actor is reported against the oracle rather than as a bare exception here.
+            }
+        }
+        return this;
     }
 
     /**
@@ -318,5 +382,16 @@ final class ClientActor {
      */
     int powerCuts() {
         return powerCuts;
+    }
+
+    /**
+     * How many of this actor's node deaths actually <em>fired</em> — not how many were scheduled.
+     *
+     * <p>The anti-vacuity witness for the axis, and it does double duty: a scenario that asks for node deaths on a
+     * substrate with no nodes to kill scores zero here rather than silently running an ordinary sync, so the
+     * mistake shows up as a failing tally instead of a green run that tested nothing.
+     */
+    int nodeDeaths() {
+        return nodeDeaths;
     }
 }

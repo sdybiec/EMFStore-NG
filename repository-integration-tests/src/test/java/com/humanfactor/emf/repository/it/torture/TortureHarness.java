@@ -45,9 +45,11 @@ final class TortureHarness {
      *
      * @param totalPowerCuts power cuts that actually fired, which is what makes the power-cut axis falsifiable: a run
      *                       can schedule cuts and trip none of them, and would then pass while testing nothing new
+     * @param totalNodeDeaths server nodes that actually stopped mid-request; zero on every substrate but the JDBC
+     *                       fleet, so a scenario asking for them elsewhere scores zero rather than passing quietly
      */
     record Result(int steps, int totalCommits, int totalRebases, int totalRecoveries, int totalPowerCuts,
-                  Map<OpKind, Integer> coverage) {}
+                  int totalNodeDeaths, Map<OpKind, Integer> coverage) {}
 
     /**
      * The wired-up state a scenario runs over: the <em>oracle</em> service (the backing {@link RepositoryService} the
@@ -123,6 +125,11 @@ final class TortureHarness {
                 // than between steps, so recovery starts from a state no line of code meant to leave behind.
                 case POWER_CUT -> actors.set(step.actor(), actor.powerCut(step.editSeed(), spec.editsPerRound(),
                         new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "power cut")));
+                // Node death: the machine on the other end stops mid-request and is restarted. Unlike the two
+                // above, the actor object survives — it is the server that was replaced, so the actor stays put
+                // and retries through whatever is now answering.
+                case NODE_DEATH -> actor.nodeDeath(step.editSeed(),
+                        new LogMessage(actor.name(), Instant.ofEpochSecond(clock++), "node death"));
             }
         }
 
@@ -141,11 +148,13 @@ final class TortureHarness {
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
         int recoveries = actors.stream().mapToInt(ClientActor::recoveries).sum();
         int powerCuts = actors.stream().mapToInt(ClientActor::powerCuts).sum();
+        int nodeDeaths = actors.stream().mapToInt(ClientActor::nodeDeaths).sum();
         Map<OpKind, Integer> coverage = new EnumMap<>(OpKind.class);
         for (ClientActor actor : actors) {
             actor.coverage().forEach((kind, n) -> coverage.merge(kind, n, Integer::sum));
         }
-        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, powerCuts, coverage);
+        return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, powerCuts,
+                nodeDeaths, coverage);
     }
 
     private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
