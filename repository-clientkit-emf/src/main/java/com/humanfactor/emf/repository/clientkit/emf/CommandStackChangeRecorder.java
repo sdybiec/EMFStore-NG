@@ -377,6 +377,82 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     }
 
     /**
+     * What an undo would do to the pending log, decided <em>before</em> it runs.
+     *
+     * <h2>Why the answer is worth having in advance</h2>
+     * An undo has three outcomes and, until now, the user learned which one only afterwards and only by its
+     * effects. The workbench's Undo action is enabled by {@code CommandStack.canUndo()}, which knows the stack and
+     * nothing about the pending log — so the same click sometimes unwinds an edit, sometimes appends a reversing
+     * one, and sometimes additionally throws away every remaining undo. Three different things behind one label is
+     * the shape of quiet substitution this codebase declines everywhere else.
+     *
+     * <p>It is answerable now because {@link VellumCommandStack} announces the start of an undo <em>before</em>
+     * {@code super.undo()} runs, carrying the command that is about to be undone. Nothing about the log has moved
+     * at that point, so the same facts {@link #undone} will act on are all readable. The stack being mandatory is
+     * what makes that dependable rather than best-effort.
+     */
+    public enum UndoOutcome {
+
+        /** Nothing to undo: the stack is empty, or offers a command this recorder has no entry for. */
+        NONE,
+
+        /**
+         * The command's entry is on top of the pending log and will be removed — a true undo. The inverse
+         * operations the undo fires are discarded, because they are how the model got back rather than an edit.
+         */
+        POP,
+
+        /**
+         * The entry is gone from the log, so it was almost certainly committed, and the undo will record the
+         * inverses as a <b>new forward edit</b>. Sound, and not a divergence: redo stays available. This is the
+         * ordinary edit-commit-undo cycle.
+         */
+        COMPENSATE,
+
+        /**
+         * The entry is still in the log but no longer on top — something recorded after it — so the stack has
+         * stopped describing the log. The undo compensates <em>and</em> the undo history is discarded, because the
+         * next pop could not land. The costly outcome, and the one worth warning about before the click.
+         */
+        COMPENSATE_AND_DISCARD_HISTORY
+    }
+
+    /** What {@link CommandStack#undo()} would do to the pending log if it were called now. */
+    public UndoOutcome undoOutcome() {
+        return commandStack.canUndo() ? outcomeFor(commandStack.getUndoCommand()) : UndoOutcome.NONE;
+    }
+
+    /**
+     * The outcome for undoing {@code command}, computed from the ledger and the log without touching either.
+     *
+     * <p>Ordered so the ordinary answer costs nothing: the two {@link UndoOutcome#POP} tests are {@code O(1)} —
+     * hence {@link ProjectSpace#lastPending} — and the {@code O(n)} scan that separates "committed away" from
+     * "buried" runs only once it is already known not to be a pop, which is the rare path.
+     *
+     * <p><b>This predicts; it does not decide.</b> {@link #undone} still branches on what
+     * {@link ProjectSpace#dropLastRecorded} actually returns, so a disagreement between the two could only mean
+     * the log moved between the prediction and the undo — which nothing can do, since both run on the UI thread
+     * inside one bracket. They are two readings of the same facts rather than one implementation, and what binds
+     * them is a test that drives every outcome and checks the prediction against what the undo then did.
+     */
+    private UndoOutcome outcomeFor(Command command) {
+        Entry entry = undoable.peek();
+        if (entry == null || entry.command() != command) {
+            return entry == null ? UndoOutcome.NONE : UndoOutcome.COMPENSATE_AND_DISCARD_HISTORY;
+        }
+        AbstractOperation recorded = entry.recorded();
+        if (recorded == null) {
+            return UndoOutcome.POP; // the command recorded nothing, so there is nothing to fail to remove
+        }
+        if (recorded.equals(projectSpace.get().lastPending())) {
+            return UndoOutcome.POP;
+        }
+        return projectSpace.get().pendingOperations().contains(recorded)
+                ? UndoOutcome.COMPENSATE_AND_DISCARD_HISTORY
+                : UndoOutcome.COMPENSATE;
+    }
+
+    /**
      * Pops the command's recorded entry out of the log, or compensates — and the two failures differ.
      *
      * <h2>Why a refused pop is not one situation but two</h2>

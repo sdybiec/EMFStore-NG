@@ -155,6 +155,20 @@ public final class ProjectSpace implements EditSessionSpace {
     }
 
     /**
+     * The most recently recorded pending operation, or null when nothing is pending.
+     *
+     * <h2>Why this exists next to pendingOperations()</h2>
+     * {@link #pendingOperations()} returns {@code List.copyOf(pending)} — a defensive copy, and {@code O(n)} every
+     * time it is asked. That is the right shape for a caller that wants the batch and the wrong one for a caller
+     * that only wants to know what is on top, which is the question {@link #dropLastRecorded} turns on and the one
+     * a UI asks whenever it re-evaluates whether Undo will pop or compensate. Enablement runs on every selection
+     * change, so an {@code O(n)} copy per keystroke-adjacent event is a real cost for a one-element answer.
+     */
+    public AbstractOperation lastPending() {
+        return pending.isEmpty() ? null : pending.get(pending.size() - 1);
+    }
+
+    /**
      * Canonizes the pending operations in place (spec §5.3): normalizes each operation and reduces the
      * sequence, so inverse-adjacent pairs (e.g. an edit then its undo) annihilate and sequential attribute
      * sets merge. May leave the pending list empty. Rewrites the durable log to match when durability is on.

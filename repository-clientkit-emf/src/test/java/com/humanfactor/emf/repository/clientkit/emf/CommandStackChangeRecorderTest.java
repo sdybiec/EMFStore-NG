@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -688,6 +689,87 @@ class CommandStackChangeRecorderTest {
         assertEquals(2, space.pendingOperations().size(),
                 "the stray edit belongs in the log, and exactly once — twice means the listener is still doing "
                         + "the bracket's job as well as its own: " + space.pendingOperations());
+    }
+
+    /**
+     * The predicted undo outcome matches what the undo then does — one test per outcome, deliberately.
+     *
+     * <h2>Why this is the thing holding the feature up</h2>
+     * {@code undoOutcome()} and {@link CommandStackChangeRecorder#undone} read the same facts and are separate
+     * code: one peeks, the other pops and performs, and the shapes genuinely differ. Two readings that must agree
+     * and share no implementation are exactly where drift lives, and drift here would be worse than no prediction
+     * at all — a UI that confidently says "this will pop" and then compensates is a more expensive lie than saying
+     * nothing. Sharing the code was considered and rejected: {@code undone} has to branch on what
+     * {@code dropLastRecorded} actually returned, because that boolean is the authority. So the binding is these
+     * tests, driving each outcome and checking the prediction against the observed effect.
+     *
+     * <p><b>One method per outcome, and that is not style.</b> Written as a single test walking all three, the
+     * first mismatch ends the method and the later cases are never reached — measured: an injection aimed at the
+     * buried branch failed at the committed-away assertion instead, so the branch it was aimed at was never
+     * exercised. Separate methods make each outcome independently falsifiable, which is the only way any of them
+     * is evidence.
+     */
+    @Test
+    void anEmptyStackPredictsNothingToUndo() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.install(new ProjectSpace("none", new InMemoryProject()));
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.NONE, recorder.undoOutcome());
+    }
+
+    /** The command's entry is on top of the log, so the undo removes it — a true undo. */
+    @Test
+    void anUndoThatWillPopIsPredictedAsPop() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("pop", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "one"), () -> book().eSet(title, null)));
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.POP, recorder.undoOutcome());
+        signalling.undo();
+        assertEquals(List.of(), space.pendingOperations(), "predicted POP, and the log shrank to nothing");
+    }
+
+    /** The entry was committed away, so there is nothing to pop and the inverses become a new forward edit. */
+    @Test
+    void anUndoOfACommittedEditIsPredictedAsCompensating() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("committed", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "one"), () -> book().eSet(title, null)));
+        space.clearPending(); // what a confirmed commit does
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.COMPENSATE, recorder.undoOutcome());
+        signalling.undo();
+        assertEquals(1, space.pendingOperations().size(),
+                "predicted COMPENSATE, and the inverse was recorded as a new forward edit: "
+                        + space.pendingOperations());
+        assertTrue(signalling.canRedo(), "and redo survives, because this is not a divergence");
+    }
+
+    /** A non-command edit landed on top of the entry, so the stack has stopped describing the log. */
+    @Test
+    void anUndoUnderAStrayEditIsPredictedAsDiscardingTheHistory() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("buried", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "kept"), () -> book().eSet(title, null)));
+        book().eSet(subtitle, "typed straight at the model, after the command");
+        // A second command flushes the stray edit into the log, burying the first command's entry.
+        signalling.execute(reversible(() -> book().eSet(title, "second"), () -> book().eSet(title, "kept")));
+        signalling.undo(); // undo the second, leaving the first buried under the stray edit
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.COMPENSATE_AND_DISCARD_HISTORY, recorder.undoOutcome(),
+                "the first command's entry is in the log but no longer on top: " + space.pendingOperations());
+        signalling.undo();
+        assertFalse(signalling.canUndo(), "predicted a discard, and the history is gone");
     }
 
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
