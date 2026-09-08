@@ -99,6 +99,33 @@ class SpaceRecycleMeasurementTest {
         assertEquals(1, node.open().pendingOperations().size(), "the edit that went through the node survives");
     }
 
+    /**
+     * A node the workspace discards is closed on its way out, so it cannot become a second open space over one slot.
+     *
+     * <p>{@code restore()} rebuilds the node list from the registry and used to simply clear it. Clearing a node's
+     * reference does not clear its space: an opened node holds a materialized space with the {@code pending.log}
+     * handle open, so the discarded one kept the file locked and — once the replacement node materialized its own —
+     * both appended to the same log while each saw only its own pending list. An editor holding one then disagreed
+     * with the one Commit reads, with neither obviously wrong. This is the harder half of the same defect as
+     * {@link #aDroppedSpaceRefusesEdits}: there, the stale space was closed and silent; here it was open.
+     */
+    @Test
+    void restoreClosesTheNodesItDiscards(@TempDir Path root) {
+        WorkspaceView workspace = new WorkspaceView(new WorkspaceLocator(new FilesystemWorkspaceStore(root)));
+        workspace.restore();
+        InMemoryProject base = new InMemoryProject();
+        base.addElement(ModelElement.create(BOOK, "Book"));
+        ProjectSpaceView node = workspace.createLocal("p1", "Drafts", base);
+        ProjectSpace held = node.open();
+
+        workspace.restore(); // rebuilds the nodes; the one above is discarded
+
+        assertNotSame(node, workspace.project("Drafts").orElseThrow(), "restore replaced the node");
+        assertThrows(IllegalStateException.class,
+                () -> held.record(new AttributeOperation(BOOK, "title", null, "into-the-discarded-node")),
+                "the discarded node's space must be closed, not left open over the same log");
+    }
+
     private static ProjectSpaceView localProject(Path root) {
         WorkspaceView workspace = new WorkspaceView(new WorkspaceLocator(new FilesystemWorkspaceStore(root)));
         workspace.restore();

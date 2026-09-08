@@ -52,14 +52,42 @@ public final class WorkspaceView {
     /**
      * Load the workspace registry and (re)populate the project nodes (drill-down §8). Project spaces are not
      * opened here — each {@link ProjectSpaceView} materializes on first use. Fires {@link WorkspaceEvent#loaded()}.
+     *
+     * <p>Any nodes already present are {@linkplain #dropNodes closed} before being discarded — a re-restore over a
+     * live workspace otherwise leaves every open space behind with its pending-log handle still held.
      */
     public void restore() {
         workspace = locator.locate();
-        projects.clear();
+        dropNodes(p -> true);
         for (ProjectSpaceHandle handle : workspace.projectSpaces()) {
             projects.add(new ProjectSpaceView(handle, ProjectState.forHandle(handle), locator));
         }
         fire(WorkspaceEvent.loaded());
+    }
+
+    /**
+     * Removes the matching nodes from this model, closing each one on its way out.
+     *
+     * <h2>Why the close is not optional</h2>
+     * Dropping a node's reference does not drop its {@link com.humanfactor.emf.repository.client.ProjectSpace}. A
+     * node that has been opened holds a materialized space with the project's {@code pending.log} handle open, and a
+     * dropped-but-unclosed node keeps holding it — which leaves the file locked (notably on Windows, defeating a
+     * later delete or re-materialize) and, worse, leaves a <em>second</em> open space over the same slot as soon as
+     * the replacement node materializes its own. Two open spaces over one log each see only their own in-memory
+     * pending list while both append to the same file, so whichever one an editor happens to be holding disagrees
+     * with the one Commit reads, and neither is obviously wrong.
+     *
+     * <p>Closing on the way out makes the discarded space read-only, so an editor still holding it now fails loudly
+     * on the next edit instead of recording into a fork. {@link #promoteInPlace} deliberately does not come through
+     * here: a Share keeps the same node and the same live space precisely so an open editor's edits survive it.
+     */
+    private void dropNodes(java.util.function.Predicate<ProjectSpaceView> matching) {
+        for (ProjectSpaceView dropped : List.copyOf(projects)) {
+            if (matching.test(dropped)) {
+                dropped.close();
+            }
+        }
+        projects.removeIf(matching);
     }
 
     /** Flush the workspace registry durably (drill-down §8). No-op semantics require a prior {@link #restore()}. */
@@ -103,7 +131,7 @@ public final class WorkspaceView {
     public ProjectSpaceView addProject(ProjectSpaceHandle handle, ProjectState state) {
         requireLoaded();
         workspace.addHandle(handle);
-        projects.removeIf(p -> p.localName().equals(handle.localName()));
+        dropNodes(p -> p.localName().equals(handle.localName())); // an upsert replaces the node: close what it drops
         ProjectSpaceView node = new ProjectSpaceView(handle, state, locator);
         projects.add(node);
         fire(WorkspaceEvent.added(node));
