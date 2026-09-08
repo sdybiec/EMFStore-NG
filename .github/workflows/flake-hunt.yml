@@ -1,0 +1,110 @@
+# Hunt intermittent failures by repeating the reactor, where a soak can actually run.
+#
+# WHY THIS EXISTS. A full-reactor run failed once in
+# `HessianPortCompressionTest.aCheckoutIsCompressedAndRebuildsIdentically`:
+#
+#   Frame type(58) length(6648610) exceeds MAX_FRAME_SIZE(16384)
+#
+# That message is the JDK's HTTP/2 FramesDecoder — 16384 is HTTP/2's default SETTINGS_MAX_FRAME_SIZE — so the
+# client was framing a cleartext connection as HTTP/2, and the numbers are the response's own bytes read as a
+# frame header (length 0x656E62 is 'e','n','b'; type 0x3A is ':'). The h2c-upgrade hazard behind it was already
+# diagnosed once in HybridRepositoryClient and is now pinned for every cleartext route by CleartextHttpVersion.
+#
+# THAT FIX IS NOT PROVEN TO BE THE CAUSE, and this workflow exists because of the gap. The failure did not
+# reproduce in five full-module runs, eight runs of the class alone, three runs of the whole 191-test transport
+# package, or a forty-request probe that forced HTTP/2 onto that route directly and got 20/20 both ways. Against
+# roughly one occurrence in five full runs, a handful of repetitions proves nothing either way; a few dozen
+# starts to.
+#
+# WHY NOT A LOOP ON A DEV MACHINE. It was tried in the agent container it was requested from, three times, and
+# died three times without recording a single completed run. The container is suspended when the session goes
+# idle and resumed when something wakes it, so a background loop only runs while someone is actively working —
+# which is exactly when a competing full build should not be running. `uptime` reporting "up 1 min" after a
+# half-hour gap is what settled it. A soak needs a machine that stays awake, and that is CI.
+#
+# WHAT IT DOES. Repeats `mvn verify` in one job, counting passes and failures, and stops at the first failure so
+# the reports are the ones that matter. Manual by default with a chosen repeat count; the nightly schedule keeps
+# a small standing sample without anyone remembering to ask. It is deliberately NOT on push or pull_request:
+# nothing here gates a change, and a slow job that gates nothing trains people to ignore it.
+
+name: flake-hunt
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "How many times to repeat the reactor"
+        required: false
+        default: "12"
+      module:
+        description: "Maven -pl selector, or blank for the whole reactor"
+        required: false
+        default: ""
+  schedule:
+    # 03:15 UTC nightly. Off the hour because GitHub's scheduler is busiest there and delays the queue.
+    - cron: "15 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    # Generous, because the point is repetition: a full reactor run is ~5 minutes and the default is 12 of them.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # Warm the local repository once so the repetitions measure the tests rather than the downloads, and so a
+      # network blip mid-soak cannot be mistaken for the defect being hunted.
+      - name: Prime dependencies
+        run: mvn -B -ntp -DskipTests install
+
+      - name: Soak
+        id: soak
+        env:
+          RUNS: ${{ github.event.inputs.runs || '12' }}
+          MODULE: ${{ github.event.inputs.module || '' }}
+        run: |
+          set -u
+          pl=""
+          if [ -n "$MODULE" ]; then pl="-pl $MODULE -am"; fi
+          passed=0
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::run $i of $RUNS"
+            if mvn -o -B -ntp $pl clean verify > "run-$i.log" 2>&1; then
+              passed=$((passed+1))
+              tail -5 "run-$i.log"
+              rm -f "run-$i.log"          # a clean run carries no evidence; keep only failures
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::run $i failed after $passed clean runs"
+              # The lines a diagnosis starts from, in the log the job page shows.
+              grep -E "<<< (ERROR|FAILURE)|MAX_FRAME_SIZE|RST_STREAM|GOAWAY|PrefaceParser|Frame type" \
+                "run-$i.log" | head -40 || true
+              echo "passed=$passed" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          done
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+          echo "$passed of $RUNS runs clean; nothing reproduced"
+
+      # Surefire's per-class reports carry the stack and the standard output that a console line truncates. Only
+      # on failure — the whole value of this job is the one run that goes red.
+      - name: Upload surefire reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flake-hunt-reports
+          path: |
+            **/target/surefire-reports/**
+            run-*.log
+          retention-days: 30
+          if-no-files-found: ignore
