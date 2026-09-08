@@ -28,9 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A rebase replaces the pending log, and a power loss inside that replacement must not lose the work.
  *
- * <h2>The window</h2>
- * {@code SynchronizationController.update(policy)} rebases a divergent client onto head. Its last act is to swap
- * the pending batch for the merged re-expression of it, and it does that as
+ * <h2>The window this was written against</h2>
+ * {@code SynchronizationController.update(policy)} rebases a divergent client onto head, and its last act used to
+ * swap the pending batch for the merged re-expression of it like this:
  *
  * <pre>
  *   projectSpace.clearPending();                                   // durable: the log is emptied
@@ -41,19 +41,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </pre>
  *
  * <p>That is the truncate-then-rebuild shape {@link com.humanfactor.emf.repository.client.PendingLog#rewrite}
- * exists to eliminate — reintroduced here as three separate calls on {@code ProjectSpace} rather than one, so the
- * atomic seam never sees it. Between the clear and the last record the durable log holds <em>less</em> than either
- * the old batch or the new one, and at the very first instant it holds nothing at all.
+ * exists to eliminate — reintroduced as three separate calls on {@code ProjectSpace} rather than one, so the
+ * atomic seam never saw it. Between the clear and the last record the durable log held <em>less</em> than either
+ * the old batch or the new one, and at the very first instant it held nothing at all.
  *
- * <h2>Why the loss is total and unrecoverable</h2>
- * A rebase is exactly the moment a client's work is at its most exposed: the batch is uncommitted, so the server
- * does not have it, and the header still names the old base, so recovery replays an empty log onto the pre-rebase
- * snapshot. The client comes back having lost every local edit it had accumulated — silently, because the
- * resulting state is perfectly self-consistent and converges with everybody else. Nothing later can notice.
+ * <h2>Why the loss was total and unrecoverable</h2>
+ * A rebase is the moment a client's work is at its most exposed: the batch is uncommitted, so the server does not
+ * have it, and the header still names the old base, so recovery replays whatever the log holds onto the pre-rebase
+ * snapshot. An empty log meant the client came back having lost every local edit it had accumulated — silently,
+ * because the resulting state is perfectly self-consistent and converges with everybody else.
  *
  * <p>Found by the torture harness's power-cut axis rather than by reading, which is the point of that axis: the
- * commit path was audited and fixed, and this is the same shape one call away from it, on the branch a commit
- * takes when someone else got there first.
+ * commit path had been audited and fixed, and this was the same shape one call away from it, on the branch a
+ * commit takes when someone else got there first.
+ *
+ * <h2>What the code does now, and why this test still earns its seconds</h2>
+ * The swap is one {@code PendingLog.rebase} — batch and base version together, indivisibly, because a later
+ * finding showed that making only the <em>batch</em> atomic still left the two paired wrong
+ * ({@code RebasePairsBatchWithBaseTest} pins that half). This test pins the half it was written for: whatever
+ * shape the swap takes, no crash point inside it may leave the client with less work than it had. Reintroducing
+ * the loop above is what it is replayed against.
  */
 class PowerLossDuringRebaseTest {
 
@@ -113,11 +120,11 @@ class PowerLossDuringRebaseTest {
             ProjectSpace recovered = ProjectSpace.recover(dir, snapshotFor(recoveredBase(dir)));
             assertEquals("mine", model(recovered).element(book).getAttribute("title"),
                     "power lost after durable write " + crashAt + " of the rebase: the client's uncommitted edit "
-                            + "is gone. clearPending() empties the durable log and the merged batch is appended "
-                            + "back one record at a time, so a loss in between leaves a log holding neither the "
-                            + "old batch nor the new one — and because the batch was uncommitted, the server has "
-                            + "no copy to restore it from. The recovered state is self-consistent and converges "
-                            + "with everyone else, so nothing downstream can notice the work is missing.");
+                            + "is gone. A swap that empties the durable log and appends the merged batch back one "
+                            + "record at a time leaves a log holding neither the old batch nor the new one — and "
+                            + "because the batch was uncommitted, the server has no copy to restore it from. The "
+                            + "recovered state is self-consistent and converges with everyone else, so nothing "
+                            + "downstream can notice the work is missing.");
         }
     }
 

@@ -17,10 +17,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>A power cut is not scheduled from outside; it is armed inside the pending log and fires after a seeded number
  * of durable writes, wherever that lands. The states it leaves behind are the ones between the writes of a
  * sequence — a log replaced but a header not yet updated, a committed batch trimmed but a base version not yet
- * advanced, a burst of edits half on disk. Three defects have already been measured in exactly those windows by
- * hand-picked tests ({@code PowerLossDuringRewriteTest}, {@code PowerLossBetweenHeaderAndLogTest}); this axis is
- * what stops the next one needing to be guessed at, because it walks the windows a real workload produces rather
- * than the ones someone thought to write down.
+ * advanced, a batch swapped but a base version not yet moved. Four defects have been measured in exactly those
+ * windows — three by hand-picked tests written before this axis existed ({@code PowerLossDuringRewriteTest},
+ * {@code PowerLossBetweenHeaderAndLogTest}), and the fourth by this axis, which is the point of it: it walks the
+ * windows a real workload produces rather than the ones someone thought to write down.
  *
  * <h2>What convergence means when work is legitimately lost, and what it therefore cannot see</h2>
  * A power cut loses work — that is what a power cut is. So the invariant is emphatically <em>not</em> "the actor
@@ -57,7 +57,7 @@ class PowerCutTortureTest {
         TortureHarness.Result result = TortureHarness.run(spec);
         assertTrue(result.totalPowerCuts() > 0,
                 "no power cut fired, so this run exercised no window a clean close could not have reached; the "
-                        + "arming window (ClientActor.COMMIT_WRITE_HEADROOM) may have drifted past the number of "
+                        + "arming window (ClientActor.COMMIT_WRITE_WINDOW) may have drifted past the number of "
                         + "durable writes a step actually makes");
     }
 

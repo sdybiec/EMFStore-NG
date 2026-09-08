@@ -32,7 +32,7 @@ pending-log-rewrite-seam	b3155f29d84a9b65ba114a659c1afeb08cd09267	160d45e9915f4f
 power-cut-axis-actually-cuts	ea1186f07591971c6110e8029e06d1187c54376c	9a02783de5569ce6
 rebase-pairs-batch-with-base-atomically	ae0bd4d8d3931a15e3822d2d38f13c69c77c4c22	420f97d40279b60d
 rebase-stamp-is-retired-by-a-later-header	ae0bd4d8d3931a15e3822d2d38f13c69c77c4c22	c15144210575f978
-rebase-swaps-the-log-atomically	ae0bd4d8d3931a15e3822d2d38f13c69c77c4c22	dfbab3a512676d14
+rebase-swaps-the-log-atomically	e0fc9461c331ccca0bcfd2f936495da50890ef2e	dfbab3a512676d14
 recorder-stack-delegates-suspend	1a23ccadf1004dfc46778bacccc0778c63f99351	004c15e3930a5f53
 retry-is-once-not-a-loop	67a97663b307acb96bff96659e5d6f33147b1e5a	d667217312a86562
 retry-when-no-response-arrived	67a97663b307acb96bff96659e5d6f33147b1e5a	ac57c8277a5d2b5d
