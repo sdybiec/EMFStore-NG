@@ -64,6 +64,35 @@ public interface PendingLog {
         flush();
     }
 
+    /**
+     * Replaces the whole batch <b>and</b> the base version it is expressed against, as one durable step.
+     *
+     * <h2>Why these two are one operation and not two</h2>
+     * A rebase re-expresses the pending batch against a new head, so the batch and the base version stop being
+     * independent: a batch the merger re-recorded against head is meaningless paired with the base the client was
+     * on before. Written as {@link #rewrite} then {@link #writeHeader}, a power loss lands between them and
+     * produces exactly that pairing — and it is not a theoretical state. Measured: the client resumes believing a
+     * rebased batch belongs at the old base, its commit is refused for a stale base, it merges a second time, and
+     * an operation the incoming span already applied is committed twice into permanent history, after which the
+     * accepted chain no longer inverts to base (harness open finding&nbsp;#5). Reversing the two writes is worse
+     * still — the client then commits pre-merge operations onto head without ever merging.
+     *
+     * <p>So the reshape is one operation on this seam, and an implementation whose store can swap both atomically
+     * is expected to do so. The contract is <em>all or nothing</em>: after a crash at any instant, the batch and
+     * the base version {@link #readHeader} reports are the pair that were written together, never one of each.
+     *
+     * <h2>The default is honest, not safe</h2>
+     * It does the two writes in the order that fails less badly, because a store with only one atomic unit has
+     * nothing better available and pretending otherwise would be worse than saying so. {@link FilePendingLog}
+     * overrides it, by writing the base version inside the file its rename swaps; the browser's OPFS-backed log
+     * ({@code BridgedPendingLog}) does not yet, so a browser client still has this exposure.
+     */
+    default void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion,
+                        String commitToken) {
+        rewrite(operations);
+        writeHeader(projectId, baseVersion, commitToken);
+    }
+
     /** Persists the header: the space's {@code projectId}, its base version, and the in-flight commit token (may be null). */
     void writeHeader(String projectId, VersionId baseVersion, String commitToken);
 

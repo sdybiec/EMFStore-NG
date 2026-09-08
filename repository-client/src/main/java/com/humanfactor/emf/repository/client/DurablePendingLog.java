@@ -52,6 +52,95 @@ final class DurablePendingLog implements Closeable {
         this.syncEachRecord = syncEachRecord;
     }
 
+    /**
+     * Magic length prefix marking a <b>base-version stamp</b> at the head of the file, and the same slot once it has
+     * been cleared. Real records carry a non-negative length, so neither value can be mistaken for one.
+     *
+     * <h2>Why a stamp lives in the log at all</h2>
+     * A rebase changes two things at once — the pending batch and the base version the batch is expressed against —
+     * and they live in two files with no atomicity between them. A power loss in between leaves the merged batch
+     * paired with the pre-merge base, which is the state open finding&nbsp;#5 traces a duplicated operation in
+     * permanent history back to. One file can be replaced atomically by a rename; two cannot. So the base version
+     * rides <em>inside</em> the file the rename swaps, and recovery reads it from there.
+     *
+     * <p>The slot is cleared rather than removed, by flipping the magic in place, so clearing is one small
+     * positioned write instead of rewriting the whole log.
+     */
+    private static final int STAMP = -1;
+    private static final int STAMP_CLEARED = -2;
+
+    /**
+     * Writes the base-version stamp at the head of an <b>empty</b> log — the staged file a rebase is building.
+     *
+     * <p>Only meaningful before any record is appended, which is the only way it is used: a stamp exists to be
+     * swapped in with the batch it belongs to, and a stamp added later would not have been paired with anything.
+     */
+    void writeStamp(String baseVersion) {
+        try {
+            byte[] bytes = baseVersion.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ByteBuffer buf = ByteBuffer.allocate(2 * Integer.BYTES + bytes.length);
+            buf.putInt(STAMP).putInt(bytes.length).put(bytes).flip();
+            channel.position(0);
+            while (buf.hasRemaining()) {
+                channel.write(buf);
+            }
+            unsynced = true;
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot stamp pending log", e);
+        }
+    }
+
+    /** The base version this log was swapped in with, or {@code null} when it carries no live stamp. */
+    String stamp() {
+        try {
+            if (channel.size() < 2 * Integer.BYTES) {
+                return null;
+            }
+            ByteBuffer head = ByteBuffer.allocate(2 * Integer.BYTES);
+            readFully(head, 0);
+            if (head.getInt(0) != STAMP) {
+                return null;
+            }
+            int len = head.getInt(Integer.BYTES);
+            if (len < 0 || 2L * Integer.BYTES + len > channel.size()) {
+                return null; // torn stamp: fall back to the sidecar rather than trust half of one
+            }
+            ByteBuffer body = ByteBuffer.allocate(len);
+            readFully(body, 2L * Integer.BYTES);
+            return new String(body.array(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read pending log stamp", e);
+        }
+    }
+
+    /**
+     * Retires the stamp, so the header sidecar is authoritative again — one four-byte write, not a rewrite.
+     *
+     * <p>Called whenever the header is written for a reason other than a rebase. The stamp is only more current
+     * than the sidecar in the instant between a rebase's rename and its header write; every later header write
+     * makes the sidecar the newer of the two, and a stamp left behind would then answer with a stale base.
+     */
+    void clearStamp() {
+        try {
+            if (channel.size() < Integer.BYTES) {
+                return;
+            }
+            ByteBuffer head = ByteBuffer.allocate(Integer.BYTES);
+            readFully(head, 0);
+            if (head.getInt(0) != STAMP) {
+                return;
+            }
+            ByteBuffer cleared = ByteBuffer.allocate(Integer.BYTES).putInt(STAMP_CLEARED).flip();
+            channel.position(0);
+            while (cleared.hasRemaining()) {
+                channel.write(cleared);
+            }
+            channel.force(false);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot clear pending log stamp", e);
+        }
+    }
+
     /** Appends one operation; fsyncs it immediately under sync-each, else defers to {@link #flush}. */
     void append(AbstractOperation operation) {
         try {
@@ -112,6 +201,20 @@ final class DurablePendingLog implements Closeable {
                 readFully(lenBuf, pos);
                 int len = lenBuf.getInt(0);
                 long bodyStart = pos + Integer.BYTES;
+                if (pos == 0 && (len == STAMP || len == STAMP_CLEARED)) {
+                    // The base-version stamp, live or retired: skipped here, read by stamp().
+                    if (bodyStart + Integer.BYTES > size) {
+                        break;
+                    }
+                    ByteBuffer stampLen = ByteBuffer.allocate(Integer.BYTES);
+                    readFully(stampLen, bodyStart);
+                    int payload = stampLen.getInt(0);
+                    if (payload < 0 || bodyStart + Integer.BYTES + payload > size) {
+                        break;
+                    }
+                    pos = bodyStart + Integer.BYTES + payload;
+                    continue;
+                }
                 if (len < 0 || bodyStart + len > size) {
                     break; // torn final record → discard
                 }

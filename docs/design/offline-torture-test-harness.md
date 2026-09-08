@@ -450,113 +450,56 @@ Widening past attribute edits immediately turned up two things — the harness w
    now drives multi-valued references through the live write-through EMF path with no impedance (finding #4 above,
    under the EMF driver). Verified by the full non-RCP reactor.
 
-5. **A power cut mid-sync puts a duplicated operation into permanent history (OPEN).** The client-side crash axis used
-   to be a clean `ProjectSpace.close()` between scheduler steps, so every durable write sequence had already run to
-   completion and recovery always started from a state the code meant to leave behind. `PowerLossLog` armed inside the
-   pending log changes that — the machine stops *between two writes of one sequence* — and the first thing the new axis
-   produced was a failing oracle.
+5. **A power cut mid-sync put a duplicated operation into permanent history (now FIXED).** The client-side crash
+   axis used to be a clean `ProjectSpace.close()` between scheduler steps, so every durable write sequence had
+   already run to completion and recovery always started from a state the code meant to leave behind.
+   `PowerLossLog` armed inside the pending log changes that — the machine stops *between two writes of one
+   sequence* — and the first thing the new axis produced was a failing oracle:
+   `ConvergenceOracle.assertHistoryReversesToBase`, with two of thirty seeds failing harder still on an actor that
+   never converged.
 
-   **What fails.** `ConvergenceOracle.assertHistoryReversesToBase` — applying every committed operation base → head and
-   then each one's reverse in reverse order must restore the base. Under power cuts it does not: a residue is left
-   behind (in the minimal case, `r2.related=[victim-0]` and `r2.tags=[victim-0]` on a model whose base had neither).
-   Two of thirty seeds fail harder still, with an actor that does not converge to head at all.
+   **What was established, in order.** The power cut was the cause (replaying the identical plan with the fault
+   disarmed passed); it was not an adversarial edge (a non-adversarial soak failed too); it was small (the shrinker
+   reduced one seed to **6 clients × 1 round × 6 edits** with a single `POWER_CUT` step); and the accepted history
+   held the same `MultiRef` operation twice, in **one change package**, committed by the power-cut actor.
 
-   **What is established.** Each of these is measured, not argued:
+   **The window.** Instrumenting the minimal run said where the machine stops: after two durable writes — the
+   commit's write-ahead token header, then the rebase's batch swap — leaving `pending=13, base=v0` against a server
+   head of `v2`, with a batch that was not the 12-op one the actor held before the sync. So the log held the batch
+   the merger re-recorded **against head** while the header still named the base the client was on **before** the
+   merge, and `SynchronizationController.rebaseOnto` wrote those two with no atomicity between them. The client
+   resumed believing a rebased batch belonged at the old base, was refused for a stale base, and merged again — and
+   a second merge over an already-merged batch is not idempotent.
 
-   - *The power cut is the cause.* Replaying the **identical plan** with the fault disarmed passes. The step does the
-     same edits and the same sync either way; only whether the log stops existing differs.
-   - *It is not confined to the adversarial generator.* It was found there, but a non-adversarial soak at six clients
-     over forty rounds fails too. Adversarial edits reach it sooner, not exclusively.
-   - *It is small.* `TortureShrinker` reduces one failing seed to **6 clients × 1 round × 6 edits**, a plan containing
-     exactly one `POWER_CUT` step, and it still fails.
-   - *The accepted history contains a duplicated operation.* In the minimal case the committed chain holds
-     `MultiRef(r2, tags, remove [victim-3] @0)` twice, at two separate indices. A batch was committed and then
-     committed again.
+   **Two wrong fixes, both measured.** Reversing the two writes is *worse*: better than twenty seeds in thirty fail,
+   including `delete of unknown element`, because it pairs head with a batch recorded against the old base and the
+   client commits it without ever merging. And guarding the merge — skipping a synthesized scrub the package already
+   carries — helps (7 in 30 down to 5) while repairing the wrong end: at reconciliation time the edge is genuinely
+   dangling, so the freshly synthesized scrub is the correct one and the *kept* copy is the stale one. Dropping that
+   is not a filter either, since `MergeRerecord.normalizeAndApply` already drops a remove of an absent value and did
+   not drop this one — the value was absent when it applied, and a later kept operation re-added the edge before the
+   delete removed the element again.
 
-   **The window, identified.** Instrumenting the minimal run says exactly where the machine stops. The cut fires
-   after **two** durable writes: the first is the commit's write-ahead token header, the second is the rebase's
-   batch swap. Recovery then reports `pending=13, token=present, base=v0` while the server head is `v2`, and the
-   batch is not the one the actor had before the sync (12 ops) — it is the 13-op batch the merger produced. So the
-   durable state is:
+   **The fix: the pair changes in one instant.** Neither file ordering is safe, so the base version stopped living
+   only in the header sidecar. `PendingLog.rebase` is a seam that replaces the batch *and* the base together;
+   `FilePendingLog` implements it by writing the base as a **stamp inside the staged log file** and swapping it in
+   with the same `ATOMIC_MOVE` that swaps the batch, and `readHeader` prefers a live stamp over the sidecar. The
+   sidecar write that follows is deliberately outside the atomic step — a loss there leaves the stamp answering,
+   which recovers correctly — and any later header write retires the stamp with one four-byte positioned write, so
+   the sidecar is authoritative again the moment it is the newer of the two.
 
-   > the log holds the batch the merger re-recorded **against head**, while the header still names the base the
-   > client was on **before** the merge.
+   **Result.** The adversarial soak went from 7 failures in 30 to **0**, and the non-adversarial one from 3 to
+   **0**. `PowerCutTortureTest.powerCutSoak` now runs the size that used to be red rather than a smaller one that
+   passed. The store's own contract is pinned by `RebasePairsBatchWithBaseTest`, which stages the crash by putting
+   the pre-rebase sidecar bytes back rather than injecting a fault — deliberately, because `PowerLossLog` counts a
+   forwarded `rebase` as one durable write, which is true *because* the store makes it one, so a fault model that
+   assumes the fix cannot falsify it.
 
-   `SynchronizationController.rebaseOnto` makes those two writes in that order and there is no atomicity between
-   them. Recovery pairs them, so the client resumes believing a rebased batch belongs at the old base. Its next
-   commit is refused for a stale base, it merges again — and **a second merge over an already-merged batch is not
-   idempotent**. The merger synthesizes reconciliation operations into `mergedPending` (`scrubDanglingReferences`
-   emits a positional remove for every edge left dangling), so a batch that already carries them, merged again,
-   can carry them twice. That is the duplicated `MultiRef` in the accepted history.
-
-   **The mirror order is worse, and that is measured too.** Reversing the swap and the header write fails better
-   than twenty seeds in thirty, including `delete of unknown element`, because it pairs head with a batch recorded
-   against the old base and the client commits it *without* ever merging. So the current order stays — not because
-   it is safe, but because it is the less bad half of a window that has to be closed properly rather than
-   reordered. The javadoc on `rebaseOnto` said this window was self-repairing and that no test could tell the two
-   orders apart; both halves of that were wrong, and it now says so.
-
-   **One window ruled out.** `clearCommitted` clears the commit token before it trims, which its javadoc names as a
-   deliberate trade — a crash in between leaves the whole batch pending with no token, so a retry re-commits it,
-   and "visible duplication rather than silent loss is the direction to fail in". Moving the token clear after the
-   trim does not fix the failures, so that window is not the one being hit. Its premise is still worth revisiting:
-   the trade assumed a duplicate is an inconvenience a later sync absorbs, and this finding shows a duplicate
-   landing in **permanent history** instead, where reverse fidelity — what undo, history export and re-baselining
-   rest on — is lost and no later commit repairs it.
-
-   **Where the duplicate is, exactly, and one wrong fix already ruled out.** Tagging every committed operation with
-   the version and author that carried it shows both copies in **one change package** — `v5`, committed by the
-   power-cut actor. So it is not two clients scrubbing the same edge; it is one merge emitting the same operation
-   twice. The two copies have different origins: one is the scrub the *first* merge synthesized, kept in the local
-   batch and carried through `MergeRerecord.normalizeAndApply` as an ordinary local op; the other is a *fresh*
-   scrub the second merge synthesizes because the edge is dangling again in the rebuilt workspace.
-
-   The obvious guard — skip a synthesized scrub the package already carries — was tried and is **not** the fix. It
-   does help, taking the adversarial soak from 7 failures in 30 to 5 (and leaving the non-adversarial soak at 3),
-   but it repairs the wrong end. Instrumenting the merge that emits the duplicate says which copy is wrong:
-
-   ```
-   r2.tags at reconciliation time = [victim-3],  victim-3 present in workspace = false
-   duplicate at mergedPending[12] (kept, rerecorded) and [14] (freshly synthesized)
-   ```
-
-   The edge is **genuinely dangling** when `scrubDanglingReferences` runs, so the fresh scrub at index 14 is
-   correct and removing it would leave a dangling id to replicate. It is the copy at index 12 — the previous
-   merge's reconciliation, carried in the batch and re-recorded as an ordinary local op — that is spurious. So the
-   guard above deletes the right operation for the wrong reason and keeps the wrong one.
-
-   **Why the stale copy is not simply droppable either.** `MergeRerecord.normalizeAndApply` already drops "a remove
-   of an already-absent value", and it did not drop this one, because at the moment it was applied the value was
-   absent and a *later* kept operation re-added the edge before the delete removed the element again. The stale
-   scrub is a no-op sitting in the middle of a sequence that is not, so the drop has to be decided against the
-   state at that point in the sequence and against what follows it — which is the merge-idempotence property in
-   full, not a filter. That is the fix direction, and it is a design change rather than a guard.
-
-   **Two fix directions**, neither of which is a reordering:
-
-   - *Make the two writes atomic.* The header and the log are separate files, so this means carrying the base
-     version inside the log's own atomically-renamed file rather than in the sidecar, and having recovery prefer
-     it. That closes the window at its source and would also cover any future two-write transition on the batch.
-   - *Make a re-merge idempotent.* A merge whose output, merged again against the same incoming span, equals
-     itself would make the window harmless — and is a property worth having anyway, since a client can be asked to
-     merge twice for reasons other than a power cut. The synthesized reconciliation is the part that is not
-     idempotent today.
-
-   **Reproducer.** One line, and it fails today:
-
-   ```java
-   TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(6).withRounds(1)
-           .withEditsPerRound(6).withSyncProbability(0.4).withCrashProbability(0.25)
-           .withPowerCutProbability(0.7).withSeed(10L));
-   ```
-
-   Seeds 0, 16, 21, 25 and 29 fail on reverse fidelity and 10 and 19 on convergence at
-   `6 clients × 40 rounds × P(sync)=0.4 × P(crash)=0.25 × P(cut)=0.7`.
-
-   **Why there is no gated soak for it.** A soak everyone knows is red is a soak nobody reads, and shrinking one until
-   it passes is the move the falsification budget's own guidance calls illegitimate — "deleting the row you were about
-   to add and calling the claim covered". `PowerCutTortureTest` therefore keeps only the scenarios that pass and are
-   worth defending, and this entry carries the failure with the evidence and the reproducer until it is fixed.
+   **What is not closed.** The merge is still not idempotent under a second pass over its own output; the fix
+   removes the way a power cut could ask for one, not the property itself. A client asked to merge twice for some
+   other reason would still duplicate a reconciliation scrub. And the browser's OPFS-backed `BridgedPendingLog`
+   inherits the honest-but-not-atomic default, so a browser client keeps this exposure until its store grows a
+   swap primitive that can carry the stamp.
 
 
 ### The EMF driver realization (Tier B)

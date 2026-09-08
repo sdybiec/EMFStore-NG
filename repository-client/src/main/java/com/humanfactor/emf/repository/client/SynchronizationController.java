@@ -361,8 +361,7 @@ public final class SynchronizationController {
      * directions (make these two writes atomic; or make a re-merge idempotent).
      */
     private void rebaseOnto(VersionId head, MergeResult result) {
-        projectSpace.replacePending(result.mergedPending());
-        projectSpace.setBaseVersion(head);
+        projectSpace.rebaseTo(head, result.mergedPending());
     }
 
     /** Locked update + commit in one step (spec §7.3), aborting on any hard conflict (no merge policy). */

@@ -160,6 +160,31 @@ public final class PowerLossLog implements PendingLog {
         recordWrite();
     }
 
+    /**
+     * Forwarded, and counted as <b>one</b> durable write — which is a claim about {@link FilePendingLog}, not a
+     * convenience.
+     *
+     * <p>A rebase changes the batch and the base version together, and {@code FilePendingLog} makes that one
+     * atomic instant by writing the base inside the file its rename swaps. There is therefore exactly one place a
+     * power loss can land, and counting one write says so. The header sidecar it writes afterwards is outside the
+     * atomic step deliberately: a loss there leaves the stamp answering for the base, which recovers correctly, so
+     * it is not a state worth arming into.
+     *
+     * <p>Forwarding it at all is the point made on {@link #rewrite}, and it caught this class out a second time.
+     * Left unforwarded, {@link PendingLog}'s default ran against this decorator, which split the pair back into two
+     * counted writes — and the soak that had gone green under a hand-collapsed probe measured 7 failures in 30
+     * again, looking exactly like a fix that did not work. A decorator over an interface with default methods has
+     * to forward every one of them, including the ones added after it was written.
+     */
+    @Override
+    public void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion,
+                       String commitToken) {
+        alive();
+        aboutToWrite();
+        delegate.rebase(operations, projectId, baseVersion, commitToken);
+        recordWrite();
+    }
+
     @Override
     public void writeHeader(String projectId, VersionId baseVersion, String commitToken) {
         alive();

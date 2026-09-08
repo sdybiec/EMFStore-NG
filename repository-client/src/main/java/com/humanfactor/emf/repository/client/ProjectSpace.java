@@ -255,6 +255,25 @@ public final class ProjectSpace implements EditSessionSpace {
         fireChanged();
     }
 
+    /**
+     * Lands a rebase: the merged batch and the base version it was re-recorded against, as one durable step.
+     *
+     * <p>Distinct from {@link #replacePending} because the two facts are one fact here. A batch the merger
+     * re-expressed against {@code head} is only meaningful at {@code head}; pairing it with the base the client
+     * was on before is a state no line of code intends and one a power loss used to be able to leave behind. See
+     * {@link PendingLog#rebase} for what that cost when the two were written separately.
+     */
+    public void rebaseTo(VersionId head, List<AbstractOperation> operations) {
+        requireOpen("rebase");
+        pending.clear();
+        pending.addAll(operations);
+        this.baseVersion = head;
+        if (log != null) {
+            log.rebase(pending, projectId, head, commitToken == null ? null : commitToken.value());
+        }
+        fireChanged();
+    }
+
     /** Clears the pending list — called after a confirmed commit (spec §7.1). */
     public void clearPending() {
         requireOpen("clear the pending operations");

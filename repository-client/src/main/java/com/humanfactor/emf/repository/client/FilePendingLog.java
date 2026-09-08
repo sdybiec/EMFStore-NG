@@ -98,18 +98,71 @@ final class FilePendingLog implements PendingLog {
         log.clear();
     }
 
+    /**
+     * Replaces the batch and the base version together, atomically — the rebase seam (offline-client spec §8.6).
+     *
+     * <h2>Why one rename can do what two writes cannot</h2>
+     * A rebase changes the pending batch and the base version it is expressed against, and those live in two
+     * files. Neither order of two writes is safe: leave the batch new and the base old and the client resumes
+     * believing a rebased batch belongs at the pre-merge base — measured to put a duplicated operation into
+     * permanent history (open finding&nbsp;#5); leave the base new and the batch old and it commits pre-merge
+     * operations onto head without ever merging, which is worse. So the base version is written <em>inside</em>
+     * the file the {@code ATOMIC_MOVE} swaps, as a stamp ahead of the records, and the pair changes in one
+     * instant.
+     *
+     * <p>The header sidecar is written afterwards and is deliberately <b>not</b> part of the atomic step. A power
+     * loss between the rename and that write leaves a log carrying the merged batch stamped with the new base and
+     * a sidecar still naming the old one — and {@link #readHeader} prefers the stamp precisely so that state
+     * recovers correctly. The sidecar catches up on the next header write, which retires the stamp.
+     */
+    @Override public void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion,
+                                 String commitToken) {
+        Path replacement = dir.resolve(REWRITE);
+        try {
+            Files.deleteIfExists(replacement); // a leftover from an earlier interrupted rewrite; never authoritative
+            DurablePendingLog staged = new DurablePendingLog(replacement, false);
+            try {
+                staged.writeStamp(baseVersion.value()); // the pairing: this batch belongs to this base
+                for (AbstractOperation operation : operations) {
+                    staged.append(operation);
+                }
+                staged.flushAlways();
+            } finally {
+                staged.close();
+            }
+            log.close();
+            Files.move(replacement, dir.resolve(LOG), StandardCopyOption.ATOMIC_MOVE);
+            log = new DurablePendingLog(dir.resolve(LOG), syncEachRecord);
+            Header.write(dir.resolve(HEADER), projectId, baseVersion, commitToken);
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot rebase pending log at " + dir, e);
+        }
+    }
+
     @Override public void writeHeader(String projectId, VersionId baseVersion, String commitToken) {
         try {
+            // Retire any stamp first: from here the sidecar is the newer of the two, and a stamp left in place
+            // would answer a later recovery with the base some earlier rebase swapped in.
+            log.clearStamp();
             Header.write(dir.resolve(HEADER), projectId, baseVersion, commitToken);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot write header at " + dir, e);
         }
     }
 
+    /**
+     * The persisted header, with the log's stamp preferred over the sidecar's base version when one is live.
+     *
+     * <p>That preference is the whole point of the stamp: it exists only in the window between a rebase's atomic
+     * rename and its sidecar write, and in that window it is the newer of the two. Outside it, {@link #writeHeader}
+     * has retired the stamp and this reads the sidecar exactly as it always did.
+     */
     @Override public PendingLogHeader readHeader() {
         try {
             Header header = Header.read(dir.resolve(HEADER));
-            return new PendingLogHeader(header.projectId, header.baseVersion, header.commitToken);
+            String stamped = log.stamp();
+            VersionId base = stamped == null ? header.baseVersion : VersionId.of(stamped);
+            return new PendingLogHeader(header.projectId, base, header.commitToken);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read header at " + dir, e);
         }

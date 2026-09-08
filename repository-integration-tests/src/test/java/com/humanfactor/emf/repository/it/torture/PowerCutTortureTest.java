@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.torture;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -98,11 +99,9 @@ class PowerCutTortureTest {
      * mid-write, at once. The two axes interact — a merge rebases a pending batch and rewrites the log, so a cut
      * during recovery-then-rebase lands on operations the merger has already reshaped once.
      *
-     * <p><b>These dimensions pass and larger ones do not</b>, which is why the seeds and sizes here are the ones
-     * they are rather than a round number. Six clients over forty rounds fails 7 seeds in 30 — see the open
-     * finding in the harness design note (§"Findings surfaced while building the generator", item 5). This
-     * case is kept because it is the region that works and a regression in it would matter, not because the region
-     * is safe.
+     * <p>These dimensions used to be chosen because larger ones failed: six clients over forty rounds failed 7
+     * seeds in 30 while a rebase wrote its batch and its base version as two durable steps. They are now the
+     * fast case rather than the safe one, and {@link #powerCutSoak} runs the size that used to be red.
      */
     @Test
     void convergesUnderPowerCutsWithAdversarialEdits() throws Exception {
@@ -115,6 +114,25 @@ class PowerCutTortureTest {
                 throw new AssertionError("adversarial power-cut scenario failed to converge for seed=" + seed,
                         failure);
             }
+        }
+    }
+
+    /**
+     * The long-running version, for the soak — the size and shape that open finding #5 was found at.
+     *
+     * <p>Adversarial edits and power cuts together, six clients over forty rounds: 7 seeds in 30 failed here while
+     * a rebase wrote its merged batch and its new base version as two durable steps, and a power loss between them
+     * paired the one with the other. {@code PendingLog.rebase} made that one atomic step and this went to 0 in 30,
+     * as did the non-adversarial soak that failed 3. It is the size that used to be red on purpose: shrinking a
+     * soak until it passes is how a finding stops being findable.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
+    void powerCutSoak() throws Exception {
+        for (long seed = 0; seed < 30; seed++) {
+            TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(6).withRounds(40)
+                    .withSyncProbability(0.4).withCrashProbability(0.25).withPowerCutProbability(0.7)
+                    .withSeed(seed));
         }
     }
 }
