@@ -16,13 +16,15 @@ now, and everything here is Tycho/OSGi.
 
 ## Layout
 
-All sixteen are `tycho`-profile modules, listed in reactor order. The packaging in the right-hand column is what
+All seventeen are `tycho`-profile modules, listed in reactor order. The packaging in the right-hand column is what
 decides how each is built, so it is the honest grouping:
 
 ```
 repository-rcp/
   com.vellum.workbench.target/                    pinned Eclipse + EMF + SWTBot + wrapped SDK   target-definition
 
+  com.vellum.emf.ui/                              VellumUndoAction — the EMF.Edit UI tier a
+                                                  third-party editor can adopt (no workbench)   plugin
   com.vellum.workbench.emf/                       reflective editor (M2) + registry glue        plugin
   com.vellum.workbench.ui/                        Model Explorer, M4–M9 views/dialogs/wizard    plugin
   com.vellum.workbench.dev/                       Developer perspective + M10 (below)           plugin

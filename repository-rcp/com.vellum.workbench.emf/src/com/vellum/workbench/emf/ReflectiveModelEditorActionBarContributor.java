@@ -1,5 +1,7 @@
 package com.vellum.workbench.emf;
 
+import com.vellum.emf.ui.VellumUndoAction;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import org.eclipse.emf.edit.domain.EditingDomain;

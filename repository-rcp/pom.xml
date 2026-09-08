@@ -36,8 +36,8 @@
       network fetch) and, to run the SWTBot tiers, a display — not because it is unfinished. The lifecycle IS
       wired: see README.md, "Tycho build", for the verified invocation and what it produces.
 
-      Verified 2026-08-28 on this repository: all 17 modules build (bundles, feature, both products) and the
-      three test bundles run 76 tests across 39 classes, 0 failures. Requirements are JDK 21 (the pinned
+      Verified 2026-09-08 on this repository: all 18 modules build (bundles, feature, both products) and the
+      three test bundles run 81 tests across 44 classes, 0 failures. Requirements are JDK 21 (the pinned
       Eclipse 2025-09 platform's osgi.ee), reachable download.eclipse.org, and xvfb-run on a headless host —
       without a display the UI tiers fail with SWTError "No more handles [gtk_init_check() failed]" (exit 13),
       which is environmental and says nothing about the code.
@@ -52,6 +52,9 @@
 
       <modules>
         <module>com.vellum.workbench.target</module>
+        <!-- Before the workbench bundles and before the sample editor, because both consume it: the reusable
+             EMF.Edit UI tier, which requires neither the workbench nor org.eclipse.ui. -->
+        <module>com.vellum.emf.ui</module>
         <module>com.vellum.workbench.emf</module>
         <!-- EMF-generated Extended Library sample (model / edit / editor), produced headlessly by
              repository-rcp/emf-codegen from org.eclipse.emf.examples.library/model/extlibrary.genmodel. -->

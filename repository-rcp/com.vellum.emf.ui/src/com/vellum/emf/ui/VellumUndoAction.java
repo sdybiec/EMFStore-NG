@@ -1,4 +1,4 @@
-package com.vellum.workbench.emf;
+package com.vellum.emf.ui;
 
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder.UndoOutcome;
@@ -35,6 +35,21 @@ import org.eclipse.emf.edit.ui.action.UndoAction;
  *
  * <p>Redo needs no equivalent. A redo always re-executes the command and records what it fires fresh — there is no
  * pop-or-compensate fork to disclose.
+ *
+ * <h2>How an editor adopts it, and why it lives here</h2>
+ * Override {@code createUndoAction()} on your {@code EditingDomainActionBarContributor} to return one of these.
+ * That is EMF's own hook, and it reaches the workbench's global Edit &gt; Undo, its keybinding and any toolbar
+ * item in one move, because the contributor retargets {@code ActionFactory.UNDO} to whatever it returns. Both of
+ * this repository's editors do exactly that and nothing else: {@code ReflectiveModelEditorActionBarContributor}
+ * in the workbench, and the generated {@code EXTLibraryActionBarContributor} under an {@code @generated NOT}.
+ *
+ * <p>It sits in {@code com.vellum.emf.ui} rather than in the workbench because of what a consumer would
+ * otherwise have to take with it. This began in {@code com.vellum.workbench.emf}, whose only exported package is
+ * {@code x-friends}'d to the test bundle and which requires {@code org.eclipse.ui} and the Vellum workbench UI —
+ * so a third-party editor could not reach the class at all, and the sample editor could only reach it through a
+ * friendship nobody outside this repository can grant themselves. A sample that demonstrates something a reader
+ * cannot copy is worse than no sample. This bundle requires neither the workbench nor the Eclipse UI: an
+ * {@code UndoAction} and the recorder, which is all the action actually uses.
  */
 public class VellumUndoAction extends UndoAction {
 
@@ -103,7 +118,7 @@ public class VellumUndoAction extends UndoAction {
      * The outcome, asked of the recorder listening to this domain's command stack, or empty when none is.
      *
      * <h2>Why the stack and not the resource</h2>
-     * This looked for a {@link VellumLiveResource} in the domain's resource set first, and that answered for one
+     * This looked for a {@code VellumLiveResource} in the domain's resource set first, and that answered for one
      * editor only. The generated editor loads a {@code VellumLiveResource}; {@code ReflectiveModelEditor} builds
      * its resource through {@code EmfModelMapper} and has none — so the qualifier would simply never appear in
      * the editor whose action bar this is wired into, and nothing would have said so. The command stack is what

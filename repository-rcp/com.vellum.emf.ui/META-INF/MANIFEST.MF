@@ -1,0 +1,19 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Vellum SDK EMF Editor UI
+Bundle-SymbolicName: com.vellum.emf.ui;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Automatic-Module-Name: com.vellum.emf.ui
+Bundle-Vendor: Human Factor
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-ActivationPolicy: lazy
+Export-Package: com.vellum.emf.ui
+Import-Package: com.humanfactor.emf.repository.client,
+ com.humanfactor.emf.repository.clientkit.emf,
+ org.eclipse.core.commands.common,
+ org.eclipse.emf.common.command,
+ org.eclipse.emf.edit.domain,
+ org.eclipse.emf.edit.ui.action,
+ org.eclipse.jface.action,
+ org.eclipse.jface.resource,
+ org.eclipse.jface.util

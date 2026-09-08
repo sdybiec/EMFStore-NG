@@ -5,10 +5,9 @@ import static org.junit.Assert.assertTrue;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
+import com.vellum.emf.ui.VellumUndoAction;
 import com.vellum.workbench.emf.ModelEditorOpener;
-import com.vellum.workbench.emf.ReflectiveModelEditorActionBarContributor;
 import com.vellum.workbench.emf.ReflectiveModelEditorInput;
-import com.vellum.workbench.emf.VellumUndoAction;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 
 import org.eclipse.emf.ecore.EObject;
@@ -17,6 +16,7 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.domain.EditingDomain;
 import org.eclipse.emf.edit.domain.IEditingDomainProvider;
+import org.eclipse.emf.edit.ui.action.EditingDomainActionBarContributor;
 import org.eclipse.emf.examples.extlibrary.EXTLibraryPackage;
 import org.eclipse.jface.action.IAction;
 import org.eclipse.jface.action.LegacyActionTools;
@@ -33,21 +33,22 @@ import org.junit.Test;
  *
  * <h2>What is being tested, and where it could break silently</h2>
  * {@code CommandStackChangeRecorder.undoOutcome()} is unit-tested against the recorder, and those tests construct
- * the stack themselves. They say the prediction is right; they cannot say anybody asks for it. Three separate
+ * the stack themselves. They say the prediction is right; they cannot say anybody asks for it. Four separate
  * joints stand between the prediction and the menu item, and each of them fails quietly:
  *
  * <ol>
- *   <li>{@code ReflectiveModelEditorActionBarContributor.createUndoAction()} must return a
- *       {@link VellumUndoAction}. Drop the override and the editor still opens and still undoes — with EMF's plain
- *       label, which is exactly the state this change was made to end.</li>
+ *   <li>The editor's contributor must override {@code createUndoAction()} to return a {@link VellumUndoAction}
+ *       — {@code ReflectiveModelEditorActionBarContributor} in the workbench, {@code EXTLibraryActionBarContributor}
+ *       in the sample. Drop the override and the editor still opens and still undoes, with EMF's plain label,
+ *       which is exactly the state this change was made to end.</li>
  *   <li>EMF must retarget it, so the test reads the action back from
  *       {@code ActionBars.getGlobalActionHandler(ActionFactory.UNDO)} rather than from the contributor's field.
  *       That is the object the workbench's Edit menu and the Ctrl+Z binding actually run, and a subclass that is
  *       constructed but not retargeted would pass a field check and change nothing a user sees.</li>
  *   <li>The action must be able to <em>find</em> the recorder. It first looked for a {@code VellumLiveResource} in
- *       the domain's resource set, which the generated editor has and {@code ReflectiveModelEditor} — the editor
- *       this contributor belongs to — does not, so the qualifier would never once have appeared here. It now asks
- *       the domain's command stack, which both editors have and both are required to have.</li>
+ *       the domain's resource set, which the generated editor has and {@code ReflectiveModelEditor} does not, so
+ *       the qualifier would never once have appeared in the workbench's own editor. It now asks the domain's
+ *       command stack, which both editors have and both are required to have.</li>
  *   <li>The qualifier must survive the trip to the menu item. EMF's label keeps the accelerator inside the text
  *       ({@code "&Undo Set@Ctrl+Z"}) and {@code ActionContributionItem} cuts everything from that separator
  *       onwards before showing it, so a qualifier appended at the end is thrown away by JFace and never seen.
@@ -55,7 +56,7 @@ import org.junit.Test;
  *       the label — a test reading the raw text called the appended version correct.</li>
  * </ol>
  *
- * <p>All three are load-bearing and none of them raises anything when it breaks: the label simply reverts to
+ * <p>All four are load-bearing and none of them raises anything when it breaks: the label simply reverts to
  * saying nothing, which is the failure the whole change is about.
  *
  * <h2>One test per outcome, deliberately</h2>
@@ -125,15 +126,69 @@ public class UndoLabelSaysWhichUndoTest extends WorkbenchBotTest {
     }
 
     /**
-     * Opens the reflective editor on a freshly provisioned model, arranges, and returns the retargeted Undo label.
+     * The generated editor gets the same qualified label, through the same hook a third party would use.
+     *
+     * <h2>Why this is a test and not a footnote</h2>
+     * The sample Extended Library editor is the demonstration a third-party author copies, and it was deliberately
+     * left unwired for a while because {@code VellumUndoAction} sat in {@code com.vellum.workbench.emf}, whose
+     * only exported package is {@code x-friends}'d to this test bundle. Wiring it from there would have shown a
+     * reader a move they cannot make. The action now lives in {@code com.vellum.emf.ui}, which requires neither
+     * the workbench nor {@code org.eclipse.ui}, and the sample's {@code @generated NOT createUndoAction} is
+     * exactly what any editor's author writes.
+     *
+     * <p>So what this pins is not a second copy of the label logic — there is one — but that the adoption an
+     * outsider is told to perform actually reaches the menu from a generated editor. It drives the committed-away
+     * case because that is the one where the qualifier appears at all; the outcome branches themselves are
+     * covered above and in the recorder's unit tests, and repeating all three through a second editor would buy
+     * editor coverage at three times the cost of the thing being covered.
+     */
+    @Test
+    public void theGeneratedEditorsUndoIsQualifiedThroughTheSameHook() {
+        String label = undoLabelAfter("undo-label-generated-uitest",
+                UndoLabelSaysWhichUndoTest::generatedEditor, (domain, library, space) -> {
+                    domain.getCommandStack().execute(
+                            SetCommand.create(domain, library, feature(library, "name"), "renamed by a command"));
+                    space.clearPending();
+                });
+
+        assertTrue("the sample editor is what a third-party author copies, so its Undo has to carry the same "
+                        + "qualifier the workbench's does — and get it the same way: " + label,
+                label.contains("as a new edit"));
+    }
+
+    /** Opens an editor on the provisioned model. Which editor is a variable here, because both are wired. */
+    private interface EditorOpener {
+        IEditorPart open(IWorkbenchPage page, String projectId) throws Exception;
+    }
+
+    private static IEditorPart reflectiveEditor(IWorkbenchPage page, String projectId) throws Exception {
+        return new ModelEditorOpener().openReflective(page,
+                new ReflectiveModelEditorInput(projectId, "Extended Library", EXTLibraryPackage.eNS_URI));
+    }
+
+    private static IEditorPart generatedEditor(IWorkbenchPage page, String projectId) throws Exception {
+        // The real selection path (content type → editor id → vellum: URI), as OpenModelHandler does it.
+        return new ModelEditorOpener().open(page, projectId, "Extended Library", EXTLibraryPackage.eNS_URI, null);
+    }
+
+    private String undoLabelAfter(String projectBase, Arrangement arrangement) {
+        return undoLabelAfter(projectBase, UndoLabelSaysWhichUndoTest::reflectiveEditor, arrangement);
+    }
+
+    /**
+     * Opens an editor on a freshly provisioned model, arranges, and returns the retargeted Undo label.
      *
      * <p>The arrangement runs on the UI thread with the editor open, because a command stack and an editing domain
      * are UI-thread things; the assertion runs on the JUnit thread, on the returned string. That split is not
      * decoration — an assertion that fails inside a raw {@code syncExec} is handed to the display's
      * runtime-exception handler and merely logged, and the test reports green. {@code onUiThread} does rethrow, and
      * {@code UiThreadFailuresReachJUnitTest} pins that, but a value coming back needs no such argument.
+     *
+     * <p>The contributor is read as EMF's {@code EditingDomainActionBarContributor} rather than as either editor's
+     * subclass, because the two editors have different ones and the thing being checked is the same in both: what
+     * {@code createUndoAction} returned, seen through the retargeting that carries it to Edit &gt; Undo.
      */
-    private String undoLabelAfter(String projectBase, Arrangement arrangement) {
+    private String undoLabelAfter(String projectBase, EditorOpener open, Arrangement arrangement) {
         WorkspaceView workspace = WorkbenchSession.workspaceView();
         Assume.assumeTrue("the workspace must be loaded", workspace != null && workspace.isLoaded());
 
@@ -144,10 +199,9 @@ public class UndoLabelSaysWhichUndoTest extends WorkbenchBotTest {
             IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
             IEditorPart editor;
             try {
-                editor = new ModelEditorOpener().openReflective(page,
-                        new ReflectiveModelEditorInput(projectId, "Extended Library", EXTLibraryPackage.eNS_URI));
+                editor = open.open(page, projectId);
             } catch (Exception opening) {
-                throw new AssertionError("could not open the reflective editor: " + opening, opening);
+                throw new AssertionError("could not open the editor: " + opening, opening);
             }
             try {
                 EditingDomain domain = ((IEditingDomainProvider) editor).getEditingDomain();
@@ -155,19 +209,19 @@ public class UndoLabelSaysWhichUndoTest extends WorkbenchBotTest {
                         .filter(resource -> !resource.getContents().isEmpty())
                         .map(Resource::getContents)
                         .findFirst()
-                        .orElseThrow(() -> new AssertionError("the reflective editor materialized nothing"))
+                        .orElseThrow(() -> new AssertionError("the editor materialized nothing"))
                         .get(0);
                 ProjectSpace space = workspace.project(projectId).orElseThrow().open();
                 arrangement.arrange(domain, library, space);
 
                 // Read back what the workbench would actually run for Edit > Undo, not the contributor's field.
-                ReflectiveModelEditorActionBarContributor contributor =
-                        (ReflectiveModelEditorActionBarContributor) editor.getEditorSite().getActionBarContributor();
+                EditingDomainActionBarContributor contributor =
+                        (EditingDomainActionBarContributor) editor.getEditorSite().getActionBarContributor();
                 IAction undo = contributor.getActionBars().getGlobalActionHandler(ActionFactory.UNDO.getId());
                 if (!(undo instanceof VellumUndoAction qualified)) {
-                    throw new AssertionError("Edit > Undo is retargeted to " + (undo == null ? "nothing"
-                            + " at all" : undo.getClass().getName()) + ", so nothing can qualify its label; "
-                            + "ReflectiveModelEditorActionBarContributor.createUndoAction() must return a "
+                    throw new AssertionError("Edit > Undo is retargeted to " + (undo == null ? "nothing at all"
+                            : undo.getClass().getName()) + ", so nothing can qualify its label; "
+                            + contributor.getClass().getSimpleName() + ".createUndoAction() must return a "
                             + VellumUndoAction.class.getSimpleName());
                 }
                 if (qualified.getEditingDomain() != domain) {

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.emf.ui</artifactId>
+  <packaging>eclipse-plugin</packaging>
+
+  <name>Vellum SDK (EMF editor UI)</name>
+  <description>JFace/EMF.Edit actions that any EMF editor can adopt to use Vellum, published as a public package
+    rather than an internal one. Today that is VellumUndoAction, which labels Edit &gt; Undo with which of three
+    outcomes the next undo will have.
+
+    This exists as its own bundle because of what it must NOT drag in. The action needs exactly two things —
+    org.eclipse.emf.edit.ui for UndoAction and repository-clientkit-emf for the recorder that predicts the
+    outcome — and it lived in com.vellum.workbench.emf, whose only exported package is x-friends'd to the test
+    bundle and which requires org.eclipse.ui and the Vellum workbench UI. A third-party editor could not use the
+    action at all, and the sample editor could only reach it through a friendship no third party can copy, which
+    would make the sample a demonstration of something nobody else can do. So the reusable half moved down to a
+    bundle that requires neither the workbench nor the Eclipse UI, and both the workbench's reflective editor and
+    the Extended Library sample now consume it the same way a third party would.</description>
+</project>

@@ -15,7 +15,10 @@ import org.eclipse.emf.edit.ui.action.CreateChildAction;
 import org.eclipse.emf.edit.ui.action.CreateSiblingAction;
 import org.eclipse.emf.edit.ui.action.EditingDomainActionBarContributor;
 import org.eclipse.emf.edit.ui.action.LoadResourceAction;
+import org.eclipse.emf.edit.ui.action.UndoAction;
 import org.eclipse.emf.edit.ui.action.ValidateAction;
+
+import com.vellum.emf.ui.VellumUndoAction;
 
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.ActionContributionItem;
@@ -155,6 +158,30 @@ public class EXTLibraryActionBarContributor
 		loadResourceAction = new LoadResourceAction();
 		validateAction = new ValidateAction();
 		controlAction = new ControlAction();
+	}
+
+	/**
+	 * Returns Vellum's Undo action, so Edit &gt; Undo says which of three things the undo will do.
+	 * <!-- begin-user-doc -->
+	 * <p>The second of the two hand edits this sample carries, and the smaller one. {@code initializeEditingDomain}
+	 * below builds a {@code VellumCommandStack}, which is what lets Vellum record the user's commands at all and is
+	 * mandatory. This one is optional and is the visible half: an undo on a versioned model either removes the
+	 * command's entry from the pending changes, or — if that entry was already committed, or a non-command edit
+	 * landed on top of it — records a reversing edit instead, and in the last case discards the undo history too.
+	 * EMF's {@code UndoAction} is enabled from {@code CommandStack.canUndo()}, which knows nothing about any of
+	 * that, so all three outcomes arrive under one label and the user finds out afterwards.
+	 *
+	 * <p>{@code createUndoAction} is EMF's own hook and this is the whole adoption: overriding it also reaches the
+	 * workbench's global Edit &gt; Undo and its keybinding, because {@code EditingDomainActionBarContributor}
+	 * retargets {@code ActionFactory.UNDO} to whatever this returns. {@link VellumUndoAction} lives in
+	 * {@code com.vellum.emf.ui}, a bundle that requires neither the Vellum workbench nor {@code org.eclipse.ui} —
+	 * so what this sample does here is exactly what any third-party editor can do.
+	 * <!-- end-user-doc -->
+	 * @generated NOT
+	 */
+	@Override
+	protected UndoAction createUndoAction() {
+		return new VellumUndoAction();
 	}
 
 	/**

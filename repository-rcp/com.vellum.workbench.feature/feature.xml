@@ -19,6 +19,11 @@
 
    <!-- Workbench bundles. (com.vellum.workbench.core is gone: ADR 0004 promoted the SWT-free view-models out of the
         RCP tree into the plain-Maven repository-clientkit jar, wrapped below.) -->
+   <!-- The reusable EMF.Edit UI tier (VellumUndoAction), consumed by the workbench's reflective editor AND by the
+        Extended Library sample editor. It is a separate bundle precisely so the sample — the thing a third party
+        copies — does not have to require the workbench to get it; it requires neither the workbench nor
+        org.eclipse.ui, only org.eclipse.emf.edit.ui and repository-clientkit-emf. -->
+   <plugin id="com.vellum.emf.ui"         download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.ui"   download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.emf"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
    <plugin id="com.vellum.workbench.dev"  download-size="0" install-size="0" version="0.0.0" unpack="false"/>
