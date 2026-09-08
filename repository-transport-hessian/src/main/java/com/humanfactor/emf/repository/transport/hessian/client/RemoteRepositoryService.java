@@ -150,7 +150,7 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> call(Map<String, Object> request) {
-        HttpRequest httpRequest = HttpRequest.newBuilder(base)
+        HttpRequest httpRequest = CleartextHttpVersion.pin(HttpRequest.newBuilder(base), base)
                 .header("Content-Type", HessianWire.CONTENT_TYPE)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(HessianWire.encode(request, serializers)))
                 .build();

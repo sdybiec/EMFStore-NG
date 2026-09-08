@@ -264,23 +264,9 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
         if (credential != null) {
             builder.header(TransportHeaders.SESSION, credential);
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme())) {
-            // Cleartext only: pin these two routes to HTTP/1.1, because the h2c upgrade and a streaming request
-            // body do not survive each other. The JDK client offers "Upgrade: h2c" on a cleartext request, Jetty
-            // answers 101, and then reads the frames that follow as an HTTP/2 connection preface — the server
-            // fails in PrefaceParser and resets the stream, and the client reports a bare "RST_STREAM: Stream
-            // cancelled" with nothing in it naming the cause.
-            //
-            // It is also order-dependent, which is what makes it worth pinning rather than tolerating: the
-            // upgrade only happens on the FIRST request over a connection, so a streamed commit succeeds or
-            // fails depending on whether an RPC call happened to run before it and upgrade the connection first.
-            //
-            // Over TLS none of this applies — ALPN negotiates h2 during the handshake, with no upgrade and no
-            // preface to misread — so an https client keeps HTTP/2 and its multiplexing. That is the deployment
-            // configuration; this branch exists for a loopback or behind-a-proxy one.
-            builder.version(HttpClient.Version.HTTP_1_1);
-        }
-        return builder;
+        // Cleartext is pinned to HTTP/1.1; the whole reasoning lives on CleartextHttpVersion, which is where it
+        // moved when it turned out the checkout stream and the RPC routes needed it too and had not got it.
+        return CleartextHttpVersion.pin(builder, uri);
     }
 
     private Object sendForFrame(String path, HttpRequest.BodyPublisher body, boolean gzipped) {

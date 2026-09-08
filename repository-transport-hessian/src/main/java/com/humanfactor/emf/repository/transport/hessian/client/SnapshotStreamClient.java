@@ -75,7 +75,8 @@ public final class SnapshotStreamClient {
     }
 
     private CheckoutResult receive(String query) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(checkoutEndpoint + "?" + query)).GET()
+        URI target = URI.create(checkoutEndpoint + "?" + query);
+        HttpRequest.Builder builder = CleartextHttpVersion.pin(HttpRequest.newBuilder(target), target).GET()
                 // java.net.http neither offers gzip nor decodes it, unlike most HTTP clients, so both halves
                 // are ours: asking without decoding below would turn every checkout into garbage.
                 .header("Accept-Encoding", HttpCompression.GZIP);

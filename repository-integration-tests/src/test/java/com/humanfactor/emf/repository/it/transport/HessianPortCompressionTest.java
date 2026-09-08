@@ -247,7 +247,7 @@ class HessianPortCompressionTest {
             b.header("Accept-Encoding", "gzip");
         }
         // ofByteArray, deliberately: java.net.http does not decode gzip, so this is what crossed the socket.
-        return HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+        return cleartext().send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
     private static byte[] rawCheckout(ServerLauncher.Node node, String session, boolean offerGzip)
@@ -259,7 +259,22 @@ class HessianPortCompressionTest {
         if (offerGzip) {
             b.header("Accept-Encoding", "gzip");
         }
-        return HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofByteArray()).body();
+        return cleartext().send(b.build(), HttpResponse.BodyHandlers.ofByteArray()).body();
+    }
+
+    /**
+     * A client pinned to HTTP/1.1, matching what the production cleartext clients now do.
+     *
+     * <p>Not a workaround for a flake: this test asserts what <em>crossed the socket</em>, and the JDK's default
+     * client offers {@code Upgrade: h2c} on a cleartext connection, so with the default it is asserting about a
+     * transport it did not choose and cannot see. A run of this class once died in the JDK's HTTP/2
+     * {@code FramesDecoder} — "Frame type(58) length(6648610) exceeds MAX_FRAME_SIZE(16384)", which is the
+     * response's own bytes read as a frame header — and it has not reproduced since, in five full-module runs or
+     * a forty-request probe that forced HTTP/2 directly. So the pin is here because it makes the test measure the
+     * thing it names, and the flake is unexplained rather than fixed. See {@code CleartextHttpVersion}.
+     */
+    private static HttpClient cleartext() {
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     }
 
     private static ServerLauncher.Config config(String jdbcUrl) {
