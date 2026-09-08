@@ -287,7 +287,7 @@ public final class SynchronizationController {
         if (result.isAborted()) {
             return conflict(head); // workspace left untouched
         }
-        // clearPending() here, not clearCommitted(): this is a rebase, replacing the pending log with its merged
+        // replacePending() here, not clearCommitted(): this is a rebase, replacing the pending log with its merged
         // re-expression rather than confirming a batch. The window that makes the difference on the commit path —
         // an operation recorded between the snapshot and the clear — is not reachable here, because every caller
         // that has a live recorder runs this whole call with it suspended (RecorderManagedController brackets
@@ -295,12 +295,8 @@ public final class SynchronizationController {
         //
         // That is a property of the bracketing, not of this code. Narrowing the bracket to the applying phase —
         // which is a reasonable thing to want, and was tried — makes the recorder live across the merge and this
-        // clear starts losing edits. Whoever does that must scope these two the way doCommit is scoped.
-        projectSpace.clearPending();
-        for (AbstractOperation op : result.mergedPending()) {
-            projectSpace.record(op);
-        }
-        projectSpace.setBaseVersion(head);
+        // swap starts losing edits. Whoever does that must scope these two the way doCommit is scoped.
+        rebaseOnto(head, result);
         return merged(head);
     }
 
@@ -329,13 +325,35 @@ public final class SynchronizationController {
         // Rebase only when there was something to reconcile; ABORTED leaves the workspace untouched.
         if (result.isMerged() && !upToDate) {
             // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.
-            projectSpace.clearPending();
-            for (AbstractOperation op : result.mergedPending()) {
-                projectSpace.record(op);
-            }
-            projectSpace.setBaseVersion(head);
+            rebaseOnto(head, result);
         }
         return result;
+    }
+
+    /**
+     * Lands a merge on the workspace: install the merged batch, then advance the base to {@code head}.
+     *
+     * <h2>The one thing here that is settled</h2>
+     * The batch swap is a single durable operation. It used to be {@code clearPending()} followed by a
+     * {@code record} per merged operation, and a power loss in that gap recovered a client with <b>none</b> of its
+     * offline work — measured in {@code PowerLossDuringRebaseTest}, and unrecoverable, because a pending batch is
+     * uncommitted by definition, so no server has a copy. See {@link ProjectSpace#replacePending}.
+     *
+     * <h2>The one thing here that is not, and is deliberately left alone</h2>
+     * The swap and the header are still two durable writes with no atomicity between them, so a power loss between
+     * them is reachable and leaves the old base carrying the merged batch. That state is <em>not</em> the hazard a
+     * confirmed commit's ordering guards against ({@code ProjectSpace.confirmCommitted}): there, the header can
+     * name a version whose snapshot already contains what the log still holds, and recovery applies the work
+     * twice. Here it cannot, because the merged batch is precisely the work head does <em>not</em> have — so the
+     * client comes back behind on the incoming span with its own work intact, and the next update merges again.
+     *
+     * <p>Reversing the two was tried, and no test could tell the difference: the mirror state (head, plus the
+     * pre-merge batch) is equally self-repairing. Both orders are sound and only one of them can be justified by
+     * evidence, so the order stays as it was rather than being changed on an argument.
+     */
+    private void rebaseOnto(VersionId head, MergeResult result) {
+        projectSpace.replacePending(result.mergedPending());
+        projectSpace.setBaseVersion(head);
     }
 
     /** Locked update + commit in one step (spec §7.3), aborting on any hard conflict (no merge policy). */

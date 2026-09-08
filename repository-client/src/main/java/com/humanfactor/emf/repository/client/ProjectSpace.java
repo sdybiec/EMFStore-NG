@@ -224,6 +224,37 @@ public final class ProjectSpace implements EditSessionSpace {
         return true;
     }
 
+    /**
+     * Replaces the whole pending batch with {@code operations}, durably, in one all-or-nothing step (offline-client spec §8.6).
+     *
+     * <h2>Why a rebase needs this and cannot use clear-then-record</h2>
+     * A rebase swaps the local batch for its merged re-expression. Written as {@link #clearPending()} followed by a
+     * {@link #record} per merged operation, the durable log passes through <em>empty</em> — and that is the single
+     * worst instant in a client's life to lose power, because a pending batch is by definition uncommitted, so the
+     * server has no copy and nothing can restore it. Measured, not argued: a power loss immediately after the clear
+     * recovered a client with none of its offline work, in {@code PowerLossDuringRebaseTest}. It is the same
+     * truncate-then-rebuild shape {@link PendingLog#rewrite} exists to eliminate, reintroduced by expressing it as
+     * two calls on this class instead of one, where the atomic seam could never see it.
+     *
+     * <p>One {@code rewrite} on the log is therefore the whole method, and callers that swap a batch use this
+     * rather than assembling the swap themselves.
+     *
+     * <h2>What it deliberately does not do</h2>
+     * It bypasses {@link #record}'s composite bracketing, because a batch being installed wholesale is not being
+     * <em>recorded</em> — its operations already exist and their composite structure, if any, is already in them.
+     * Change listeners fire once, for the swap, rather than once per operation: a rebase is one event to a view,
+     * and N refreshes for it were an artifact of the loop this replaces.
+     */
+    public void replacePending(List<AbstractOperation> operations) {
+        requireOpen("replace the pending operations");
+        pending.clear();
+        pending.addAll(operations);
+        if (log != null) {
+            rewriteLog();
+        }
+        fireChanged();
+    }
+
     /** Clears the pending list — called after a confirmed commit (spec §7.1). */
     public void clearPending() {
         requireOpen("clear the pending operations");

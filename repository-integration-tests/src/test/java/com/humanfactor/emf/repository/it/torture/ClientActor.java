@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.it.torture;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
+import com.humanfactor.emf.repository.client.PowerLossLog;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
@@ -15,6 +16,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Random;
 
 /**
  * One simulated user (design note §"Recommended shape", item 2). Wraps the trio — a
@@ -32,12 +34,31 @@ import java.util.Map;
  * {@link #crashAndRecover} models a process crash + restart: the live {@link ProjectSpace} is discarded and rebuilt
  * from the durable log via {@link ProjectSpace#recover}, replaying the recovered pending onto the base version's
  * snapshot. The recovered actor keeps editing and must still converge — the offline crash-recovery path (spec §14.2)
- * exercised end to end.
+ * exercised end to end. {@link #powerCut} is the harder half of the same axis: the machine stops <em>during</em> a
+ * durable write sequence rather than between logical steps.
  */
 final class ClientActor {
 
     private static final HeadlessMergePolicy REBASE_POLICY = new PreferLocalPolicy();
     private static final int MAX_ATTEMPTS = 16;
+
+    /**
+     * The arming window for a power cut, in durable writes into the sync.
+     *
+     * <p>The step drives {@link #trySync}, not a bare commit, so the window has to span both of its halves. A
+     * commit that lands makes about four durable writes — the header that records the in-flight commit token, then
+     * the trim, the base-version update and the token clear once the server confirms. A commit that is rejected
+     * instead rebases, and a rebase replaces the whole log with the merged batch and moves the base. Ten reaches
+     * comfortably into a second attempt; a draw past the end of the sequence simply means the cut never fires,
+     * which the step handles and the run's tally records.
+     *
+     * <p>Driving the rebase path matters and is not incidental. The commit path deliberately canonizes a
+     * <em>copy</em> and leaves the durable log untouched until the server confirms, so the only log rewrite it
+     * makes is one the server has already accepted the batch for. The rebase is where the log is replaced with
+     * work the server does <b>not</b> have — the most exposed instant in a client's life, and the one this axis
+     * reached first ({@code PowerLossDuringRebaseTest}).
+     */
+    private static final int COMMIT_WRITE_WINDOW = 10;
 
     private final String name;
     private final int index;
@@ -48,6 +69,7 @@ final class ClientActor {
     private final Path durabilityDir; // null unless the crash/restart axis is on
 
     private final ProjectSpace space;
+    private final PowerLossLog log; // null unless durability is on; disarmed except during a power-cut step
     private final SynchronizationController controller;
     private final ApiChangeRecorder recorder;
     private final EditGenerator generator;
@@ -55,9 +77,10 @@ final class ClientActor {
     private int commits;
     private int rebases;
     private int recoveries;
+    private int powerCuts;
 
     private ClientActor(String name, int index, int count, boolean adversarial, Backend backend,
-                        String projectId, Path durabilityDir, ProjectSpace space,
+                        String projectId, Path durabilityDir, ProjectSpace space, PowerLossLog log,
                         SynchronizationController controller, ApiChangeRecorder recorder, EditGenerator generator) {
         this.name = name;
         this.index = index;
@@ -67,6 +90,7 @@ final class ClientActor {
         this.projectId = projectId;
         this.durabilityDir = durabilityDir;
         this.space = space;
+        this.log = log;
         this.controller = controller;
         this.recorder = recorder;
         this.generator = generator;
@@ -77,8 +101,12 @@ final class ClientActor {
                                 boolean adversarial, Path durabilityDir) {
         CheckoutResult co = backend.checkout(projectId);
         ProjectSpace space = new ProjectSpace(projectId, co.project(), co.version());
+        PowerLossLog log = null;
         if (durabilityDir != null) {
-            space.enableDurability(durabilityDir); // SYNC_EACH: each recorded op is durable before it is used
+            // SYNC_EACH: each recorded op is durable before it is used. Wrapped but DISARMED — a disarmed decorator
+            // forwards every call unchanged, so a run without power cuts behaves exactly as it did without it.
+            log = PowerLossLog.overFilesystem(durabilityDir, true);
+            space.enableDurability(log);
         }
         // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
         // the conservative torture choice. A later ScenarioSpec knob can swap in FineGrainedConflictDetection.
@@ -87,7 +115,7 @@ final class ClientActor {
         recorder.install(space);
         EditGenerator generator = new EditGenerator(space, recorder, name, index, count, adversarial);
         return new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
-                space, controller, recorder, generator);
+                space, log, controller, recorder, generator);
     }
 
     /**
@@ -100,20 +128,90 @@ final class ClientActor {
         if (durabilityDir == null) {
             return this;
         }
-        VersionId cachedBase = space.baseVersion();
         space.close(); // release the log handle — the OS would reclaim it on a real crash
-        Project baseState = backend.checkoutVersion(projectId, cachedBase).project();
-        ProjectSpace recovered = ProjectSpace.recover(durabilityDir, baseState);
+        return restart(recoveries + 1, powerCuts);
+    }
+
+    /**
+     * Models a <b>power cut</b>: the machine stops partway through a durable write sequence, not between steps.
+     *
+     * <h2>Why this is a different fault from {@link #crashAndRecover}</h2>
+     * A crash step is {@code ProjectSpace.close()} called from the scheduler, so it can only land where the harness
+     * already is — between logical operations, with every write sequence run to completion. The durable state it
+     * leaves behind is therefore always one the code meant to leave behind, and the recovery it exercises is the easy
+     * one. The interesting states are the ones no line of code names: a canonize that replaced the log but has not
+     * updated the header, a confirmed commit that trimmed the batch but has not advanced the base, a burst of edits
+     * of which some are on disk and some are not. Only a fault scheduled from <em>inside</em> the log reaches those,
+     * which is what {@code PowerLossLog} is for.
+     *
+     * <h2>Why the edit burst is recorded before the log is armed</h2>
+     * The burst could be cut into, and at first it was. But an edit burst is N independent appends with no invariant
+     * between them: losing a suffix of it is by definition a correct outcome, and a fault that lands there is
+     * indistinguishable from one that lands anywhere else in it. The multi-write sequences — the ones where the
+     * durable state is momentarily something no line of code names — are all in the sync: the confirmed-commit
+     * transition that trims the batch and advances the base, and the rebase that swaps the batch for its merged
+     * re-expression. So the burst is recorded unarmed and the fault is spent on the sync.
+     *
+     * <h2>What this axis can and cannot see</h2>
+     * It asserts convergence, and convergence catches a recovered client that comes back <em>wrong</em> — the
+     * confirmed-commit ordering defect ({@code PowerLossBetweenHeaderAndLogTest}) fails this file's scenarios when
+     * reintroduced. It cannot catch a client that comes back merely <em>poorer</em>: a client that lost work simply
+     * commits less, every replica still agrees, and the head is still the serial replay of what the server accepted.
+     * <b>Silent data loss is invisible to a convergence oracle by construction</b> — measured, not assumed, by
+     * reverting the atomic {@code PendingLog.rewrite} and watching every scenario here stay green.
+     *
+     * <p>That is why the loss windows have their own direct tests rather than being left to this axis, and why
+     * finding a new one is still an investigation rather than a run: this step is what put a fault inside a rebase
+     * for the first time, and the loss it exposed there needed {@code PowerLossDuringRebaseTest} written to state it.
+     *
+     * <p>What it deliberately does <em>not</em> model is a torn individual write: the fault fires after the delegate
+     * call returns, so every file on disk is a file some write finished. A half-written record is a different fault
+     * with its own coverage ({@code DurablePendingLog}'s torn-tail discard); mixing the two here would make a failure
+     * ambiguous about which of them produced it.
+     *
+     * <p>A no-op when durability is off.
+     */
+    ClientActor powerCut(long seed, int edits, LogMessage message) {
+        if (durabilityDir == null || log == null) {
+            return this;
+        }
+        generator.emit(edits, seed); // unarmed: everything pending below is durably acknowledged work
+
+        log.arm(1 + new Random(seed).nextInt(COMMIT_WRITE_WINDOW));
+        try {
+            trySync(message); // the real commit path, rebase loop included — see COMMIT_WRITE_WINDOW
+        } catch (PowerLossLog.PowerLoss cut) {
+            // The point of the step. Anything else propagates: a power cut must not be a licence to swallow.
+        }
+        boolean fired = log.lost();
+        space.close(); // the handle is this JVM's; a real power cut needs no close, a test pretending to be one does
+
+        return restart(recoveries + 1, powerCuts + (fired ? 1 : 0));
+    }
+
+    /**
+     * Rebuilds this actor from whatever is durably on disk — the shared body of both fault steps.
+     *
+     * <p>The base version comes from the <b>durable header</b>, not from the discarded space's memory. For a clean
+     * close those agree; after a power cut they need not, and reading the header is the only honest choice, because a
+     * restarted process has no memory to consult. The fresh log is wrapped again so a later step can arm it.
+     */
+    private ClientActor restart(int newRecoveries, int newPowerCuts) {
+        PowerLossLog freshLog = PowerLossLog.overFilesystem(durabilityDir, true);
+        VersionId base = freshLog.readHeader().baseVersion();
+        Project baseState = backend.checkoutVersion(projectId, base).project();
+        ProjectSpace recovered = ProjectSpace.recover(freshLog, baseState);
         ApiChangeRecorder newRecorder = new ApiChangeRecorder();
         newRecorder.install(recovered);
         SynchronizationController newController = new SynchronizationController(backend.endpoint(), recovered);
         EditGenerator newGenerator = new EditGenerator(recovered, newRecorder, name, index, count, adversarial);
         newGenerator.counts().putAll(generator.counts()); // preserve catalog coverage across the restart
         ClientActor resumed = new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
-                recovered, newController, newRecorder, newGenerator);
+                recovered, freshLog, newController, newRecorder, newGenerator);
         resumed.commits = commits;
         resumed.rebases = rebases;
-        resumed.recoveries = recoveries + 1;
+        resumed.recoveries = newRecoveries;
+        resumed.powerCuts = newPowerCuts;
         return resumed;
     }
 
@@ -208,5 +306,17 @@ final class ClientActor {
 
     int recoveries() {
         return recoveries;
+    }
+
+    /**
+     * How many power cuts actually <em>fired</em> on this actor — not how many were scheduled.
+     *
+     * <p>The distinction is the anti-vacuity check for the whole axis. A cut armed for more durable writes than the
+     * step goes on to make never trips, and the step then degenerates into an ordinary restart; a run where that
+     * happened every time would pass while testing nothing new. The tally counts trips, so a test can insist the fault
+     * was reached.
+     */
+    int powerCuts() {
+        return powerCuts;
     }
 }

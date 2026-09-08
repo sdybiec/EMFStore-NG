@@ -77,6 +77,15 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- PowerLossLog: the fault-injecting PendingLog decorator, so the torture harness can cut the power
+           *inside* a durable write sequence rather than only between logical steps (see ClientActor.powerCut). -->
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-client</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-emf</artifactId>
     </dependency>

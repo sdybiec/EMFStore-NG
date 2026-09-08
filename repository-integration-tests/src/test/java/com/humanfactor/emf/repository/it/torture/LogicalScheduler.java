@@ -17,7 +17,16 @@ import java.util.Random;
  */
 final class LogicalScheduler {
 
-    enum Action { EDIT, SYNC, CRASH }
+    /**
+     * What an actor does at a step.
+     *
+     * <p>{@link #CRASH} and {@link #POWER_CUT} are two different faults, not two settings of one. A crash is a clean
+     * {@code ProjectSpace.close()} between logical steps — the application quit. A power cut arms the durable log to
+     * stop existing partway through a write sequence, so the process disappears <em>inside</em> a canonize, a commit
+     * trim, or a header update. Only the second can land in the windows where the durable state is momentarily not a
+     * state the code ever intended to leave behind.
+     */
+    enum Action { EDIT, SYNC, CRASH, POWER_CUT }
 
     /**
      * One scheduled step.
@@ -44,7 +53,11 @@ final class LogicalScheduler {
                 // Guarded so the draw is skipped entirely when crashes are off — a non-crash plan is byte-identical to
                 // before this axis existed. A crash after a (possible) sync recovers whatever pending survived.
                 if (spec.crashProbability() > 0 && rnd.nextDouble() < spec.crashProbability()) {
-                    steps.add(new Step(actor, Action.CRASH, 0L));
+                    // The flavour draw is itself guarded, so a plan with power cuts off consumes exactly the random
+                    // numbers it consumed before this axis existed and replays byte-identically from its seed.
+                    boolean cut = spec.powerCutProbability() > 0
+                            && rnd.nextDouble() < spec.powerCutProbability();
+                    steps.add(new Step(actor, cut ? Action.POWER_CUT : Action.CRASH, cut ? rnd.nextLong() : 0L));
                 }
             }
         }

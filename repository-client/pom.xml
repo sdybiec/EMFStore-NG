@@ -31,4 +31,53 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Always compile the test sources, even under -Dmaven.test.skip=true, so the published test-jar (below)
+           exists for repository-integration-tests to resolve. maven.test.skip otherwise skips test compilation,
+           leaving target/test-classes empty and the test-jar goal a no-op ("Skipping packaging of the test-jar"),
+           which breaks the downstream reactor. Test *execution* still honours the user's skip — only compilation is
+           forced here. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>default-testCompile</id>
+            <phase>test-compile</phase>
+            <goals>
+              <goal>testCompile</goal>
+            </goals>
+            <configuration>
+              <skip>false</skip>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- Publish a test-jar so the torture harness can arm PowerLossLog over a real FilePendingLog. The fault
+           model (which calls count as durable writes, that rewrite must be forwarded rather than inherited) is
+           subtle enough that a second copy in the harness would quietly drift into testing something else, so
+           there is one definition and the harness consumes it. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <!-- version inherited from the parent pluginManagement (pinned) -->
+        <executions>
+          <execution>
+            <id>test-jar</id>
+            <phase>package</phase>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+            <configuration>
+              <!-- The test-jar goal also honours maven.test.skip; override it so the jar is always published
+                   (the sources are force-compiled above). -->
+              <skip>false</skip>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

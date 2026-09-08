@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.client;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -32,10 +33,10 @@ import java.util.List;
  * {@code flush}. {@code readAll} and {@code readHeader} are not counted — nothing is at stake in a read — but they
  * do throw after the trip, because the process is gone.
  */
-final class PowerLossLog implements PendingLog {
+public final class PowerLossLog implements PendingLog {
 
     /** Raised in place of any log operation once the simulated power loss has occurred. */
-    static final class PowerLoss extends RuntimeException {
+    public static final class PowerLoss extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
 
@@ -51,8 +52,24 @@ final class PowerLossLog implements PendingLog {
     private boolean lost;
 
     /** Wraps {@code delegate} <b>disarmed</b>: it behaves exactly like the delegate until {@link #arm} is called. */
-    PowerLossLog(PendingLog delegate) {
+    public PowerLossLog(PendingLog delegate) {
         this.delegate = delegate;
+    }
+
+    /**
+     * The default filesystem log under {@code dir}, wrapped and disarmed — the entry the torture harness uses.
+     *
+     * <h2>Why this factory exists here rather than a public one in main</h2>
+     * {@link FilePendingLog} is package-private, so nothing outside this package can build the real log in order to
+     * wrap it. Publishing a factory from production code would widen the API for a test's benefit; this class is
+     * already in the package, so it can hand out the wrapped log without changing what ships. That is also why the
+     * module publishes a test-jar: the fault model is one definition, consumed by the harness, rather than a second
+     * copy that drifts.
+     *
+     * @param syncEachRecord the fsync policy, matching {@code ProjectSpace.DurabilityMode.SYNC_EACH} when true
+     */
+    public static PowerLossLog overFilesystem(Path dir, boolean syncEachRecord) {
+        return new PowerLossLog(new FilePendingLog(dir, syncEachRecord));
     }
 
     /**
@@ -65,7 +82,7 @@ final class PowerLossLog implements PendingLog {
      *
      * @param writesFromNow 1 means "the next write lands, then the machine dies"
      */
-    void arm(int writesFromNow) {
+    public void arm(int writesFromNow) {
         this.failAfter = writesFromNow;
         this.before = false;
         this.writes = 0;
@@ -80,7 +97,7 @@ final class PowerLossLog implements PendingLog {
      * that both are intact logs. {@link #arm} tests the after; this tests the before, where the previous contents
      * must survive untouched.
      */
-    void armBefore(int writesFromNow) {
+    public void armBefore(int writesFromNow) {
         this.failAfter = writesFromNow;
         this.before = true;
         this.writes = 0;
@@ -88,12 +105,12 @@ final class PowerLossLog implements PendingLog {
     }
 
     /** How many durable writes have been made; the count a test scans when it does not know the sequence length. */
-    int writes() {
+    public int writes() {
         return writes;
     }
 
     /** Whether the loss has been triggered — so a test can assert it reached the window rather than missing it. */
-    boolean lost() {
+    public boolean lost() {
         return lost;
     }
 
