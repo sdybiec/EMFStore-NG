@@ -45,6 +45,13 @@
 # stricter than the tool it guards.
 * text=auto eol=lf
 
+# Vendored build artifacts: byte-for-byte as the sibling project installed them, including the .pom files.
+# `text=auto eol=lf` above would renormalise a pom written on Windows, which changes its bytes and breaks
+# the SHA-256 that VendoredPluginTest pins -- and it would break it on a FRESH CLONE while still passing
+# on the machine that vendored it, which is the worst shape a check can fail in. These are artifacts, not
+# sources: nothing here is edited, diffed or read by a human.
+third-party/m2/** -text
+
 # Binary: never touched, never diffed as text.
 *.png binary
 *.gif binary

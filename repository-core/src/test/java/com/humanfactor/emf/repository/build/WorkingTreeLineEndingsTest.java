@@ -50,9 +50,16 @@ class WorkingTreeLineEndingsTest {
             ".java", ".ts", ".tsx", ".js", ".md", ".xml", ".yml", ".yaml", ".json", ".properties", ".ecore",
             ".tsv", ".py", ".sh", ".css", ".html", ".txt");
 
-    /** Directories holding build output, dependencies or vendored code rather than sources. */
+    /**
+     * Directories holding build output, dependencies or vendored code rather than sources.
+     *
+     * <p>{@code third-party} is pruned for a reason worth stating: its contents are artifacts vendored byte for
+     * byte from elsewhere and pinned by SHA-256 ({@code VendoredPluginTest}), so "must end in LF" is not a rule
+     * that can apply to them — normalising one would break the pin. Byte-exactness is the stronger guarantee and
+     * it is already enforced; this guard would only contradict it.
+     */
     private static final Set<String> PRUNED =
-            Set.of("target", "node_modules", "dist", "installers", ".git", "build", ".idea");
+            Set.of("target", "node_modules", "dist", "installers", ".git", "build", ".idea", "third-party");
 
     @Test
     void noTextFileInTheWorkingTreeHasCrlfLineEndings() throws IOException {

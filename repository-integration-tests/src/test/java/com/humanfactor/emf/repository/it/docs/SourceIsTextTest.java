@@ -43,7 +43,7 @@ class SourceIsTextTest {
      * excluded everything instead and left the guard passing over an empty walk.
      */
     private static final Set<String> NOT_SOURCE =
-            Set.of("target", "node_modules", "dist", "installers", ".git", "build");
+            Set.of("target", "node_modules", "dist", "installers", ".git", "build", "third-party");
 
     @Test void noTextFileContainsARawControlByte() {
         List<String> offenders = new ArrayList<>();

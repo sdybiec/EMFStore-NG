@@ -80,6 +80,29 @@
 		</repository>
 	</repositories>
 
+  <!--
+    THE VENDORED BUILD PLUGIN lives in third-party/m2 and is wired in by .mvn/maven.config, not here.
+
+    WHY IT EXISTS. `vellum-sdk-emf-sample-editor` runs emf-codegen-maven-plugin in generate-sources on every
+    ordinary build — that module's whole purpose is to prove the EMF generator emits the Editor tier from a plain
+    JDK build — and the plugin is built from a sibling project (com.humanfactor.emf:emodel) published to no remote
+    this build can reach. So a clean machine could not build the full reactor at all: it got as far as that module
+    and stopped with "Could not find artifact com.humanfactor.emf:emf-codegen-maven-plugin:jar:4.2.0-SNAPSHOT".
+    Measured rather than assumed — hide the plugin from ~/.m2 and `mvn -o install` reproduces it exactly. "Works
+    on the machine that has it installed" was the only place the full build was known to work, which is the thing
+    a reproducible build exists to rule out.
+
+    WHY NOT A <pluginRepository> HERE, which was tried first. A file:// repository is still a *remote* repository
+    to Maven, so `mvn -o` refuses it — "Cannot access vellum-vendored (file:///…) in offline mode" — and the CI
+    soak this unblocks runs offline on purpose, so the repetitions measure tests rather than downloads. A
+    local-repository tail (maven.repo.local.tail, Maven 3.9+) is read-only, needs no network semantics, and works
+    identically online and off. It is set in .mvn/maven.config so it applies to every invocation in this tree,
+    including the Tycho ones, without each having to remember a flag.
+
+    See third-party/m2/README.md for what is vendored, where it came from, and how to refresh it; VendoredPluginTest
+    pins the bytes.
+  -->
+
   <dependencyManagement>
     <dependencies>
 			<!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->
