@@ -25,7 +25,7 @@ persistence-and-fleet-coordination.html	docs/design/persistence-and-fleet-coordi
 rendered-map.html	docs/design/rendered/README.md	670554dc426bdf4d8aa6e1e05b6115665e6554cae8af19add4c8fb4790b5cfc7
 reservation-conflict-detection.html	docs/design/reservation-conflict-detection.md	ba524cfdad59084e70188eff6f598b8e9a90f9d21cc5913c95f283f8192b7c84
 reserved-structure-metamodel.html	docs/design/reserved-structure-metamodel.md	9cb212959ab63935233c5ef7dc2cd850dbfa41cbf020eb714f963afa5152d690
-tier-a-client.html	docs/design/tier-a-client.md	e37ce3d4ee0bc9e6ae073dd217c561a9f172154b881520f21a2f915e9eb2d87d
+tier-a-client.html	docs/design/tier-a-client.md	e9b716dc94c672336aa736be5e1b9e1acedd695653ca37049a5232194c40f6d3
 tier-b-buildout.html	docs/design/tier-b-buildout.md	e687f7fc59b3d70749dc0e07597f4d87dcb1105377eb43f61766811423bd0894
 tier-bc-client.html	docs/design/tier-bc-client.md	79284aa7c6bf3cf5236a3af3783cb36b81be94646d6140d88a7b06220a2fc04d
 vellum-rcp-index.html	docs/design/vellum-rcp-index.md	f6a6f425b6e5256bdb4236dda8cc28c6a66c4481dbcc3bbbec389a1e5f2d2d9e

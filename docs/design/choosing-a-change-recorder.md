@@ -83,7 +83,11 @@ The limits are the part worth knowing before you choose, and each is documented 
   to open a live model in an editor that has not adopted one (`UnsupportedCommandStackException` names the
   remedy). It does *not* only catch command-routed edits: it wraps the notification recorder, so a non-command
   edit is still recorded — flushed as its own unlabelled entry when the next command starts, rather than absorbed
-  into that command's composite.
+  into that command's composite. What such an edit *does* cost is the undo history: once something is recorded on
+  top of a command's entry, that command can no longer be undone by removing it, and by default the remaining
+  history is discarded rather than kept in a state where a pop cannot land. `undoAfterDivergence(KEEP_COMPENSATING)`
+  keeps it instead and compensates from there on, at the price of a pending change set carrying each later undo's
+  inverse. Neither is free; the default protects the change package, the option protects the user's history.
 - **`TransactionalChangeRecorder`** — records the transaction's net change, so intra-transaction intermediate
   states are gone by design. That is the feature, and it is the wrong recorder if you need them.
 - **`ApiChangeRecorder`** — an edit that does not go through it is not recorded, and nothing detects that.

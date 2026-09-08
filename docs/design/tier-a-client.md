@@ -93,9 +93,14 @@ The biggest fork, because it's where the EMF runtime binds in. There's no single
     as an undo.
   - **A refused pop is two situations, not one.** If the entry is *gone* from the log it was almost certainly
     committed — the ordinary edit-commit-undo cycle — so the undo compensates with the inverse and redo stays
-    available. If the entry is *still there but buried*, a non-command edit landed on top, the stack has stopped
-    describing the log, and the history is discarded. Collapsing these breaks the common case to defend against the
-    rare one.
+    available. If the entry is *still there but buried*, a non-command edit landed on top and the stack has stopped
+    describing the log; the undo compensates, and what happens to the entries underneath is
+    `CommandStackChangeRecorder.undoAfterDivergence`. `DISCARD_HISTORY` (the default) drops them rather than offer a
+    pop that cannot land; `KEEP_COMPENSATING` keeps them, demoted so they are never popped again — the demotion is
+    the safety, since after a divergence an entry's operation can be *value-equal* to a compensation recorded for a
+    different command, and an unguarded pop would remove that one instead. Collapsing the two refusals breaks the
+    common case to defend against the rare one; a third refusal, the ledger disagreeing with the stack about which
+    command is being undone, discards under both settings.
 
   This replaced compensating transactions plus canonization. The old path leaned on `reverse()` equality holding for
   every operation shape — the assumption that fails for a rebased index-bearing operation — and, in the SWT editor,

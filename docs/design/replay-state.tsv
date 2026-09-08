@@ -20,3 +20,4 @@ command-start-signal	1a23ccadf1004dfc46778bacccc0778c63f99351	1604ebc26fbdfd47
 failed-command-partial-edit	1a23ccadf1004dfc46778bacccc0778c63f99351	f28da6da82c1f85e
 nested-command-one-entry	1a23ccadf1004dfc46778bacccc0778c63f99351	a3efe15ac6a1a1d9
 recorder-stack-delegates-suspend	1a23ccadf1004dfc46778bacccc0778c63f99351	004c15e3930a5f53
+undo-kept-entry-not-popped	c817f51a061936a41296c74e9a7683d556dc8393	9fa29936d480ede3

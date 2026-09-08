@@ -774,6 +774,197 @@ class CommandStackChangeRecorderTest {
     }
 
     /**
+     * The arrangement every mode test below shares: a divergence with a command still underneath it.
+     *
+     * <p>Two commands, then an edit typed straight at the model, then a third command — whose start flushes the
+     * stray edit into the log, burying the second command's entry. Undoing the third is an ordinary pop; undoing
+     * the second is the divergence. What is left is the first command, still on the stack, whose fate is the
+     * whole of what {@link CommandStackChangeRecorder.UndoAfterDivergence} decides.
+     */
+    private Diverged divergedHistory(String spaceName, CommandStackChangeRecorder.UndoAfterDivergence mode) {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace(spaceName, new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.undoAfterDivergence(mode);
+        recorder.install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "a"), () -> book().eSet(title, null)));
+        signalling.execute(reversible(() -> book().eSet(title, "b"), () -> book().eSet(title, "a")));
+        book().eSet(subtitle, "typed straight at the model, outside any command");
+        signalling.execute(reversible(() -> book().eSet(title, "c"), () -> book().eSet(title, "b")));
+        signalling.undo(); // the third: its operation is on top of the log, so this is a pop
+        signalling.undo(); // the second: buried under the stray edit — the divergence
+        return new Diverged(signalling, space, recorder);
+    }
+
+    private record Diverged(VellumCommandStack stack, ProjectSpace space, CommandStackChangeRecorder recorder) { }
+
+    /**
+     * The default: the same divergence takes the first command's undo with it.
+     *
+     * <p>Here for contrast rather than coverage — {@code anUndoUnderAStrayEditIsPredictedAsDiscardingTheHistory}
+     * already pins the behaviour. What this adds is that the two modes are told apart by the mode and not by the
+     * arrangement, since both run the identical sequence.
+     */
+    @Test
+    void discardingIsWhatTheDefaultDoesWithTheSameDivergence() {
+        Diverged diverged = divergedHistory("discard", CommandStackChangeRecorder.UndoAfterDivergence.DISCARD_HISTORY);
+
+        assertFalse(diverged.stack().canUndo(),
+                "the default stops offering an undo it can no longer honour as a pop");
+    }
+
+    /**
+     * {@code KEEP_COMPENSATING}: the same divergence, and the command underneath is still undoable.
+     *
+     * <h2>What this mode is buying, and from whom</h2>
+     * The default is safe for the change package and expensive for the user: one {@code eSet} from a view, a
+     * drag-and-drop handler or a wizard — code the editor's author may not own — and every undo the user had is
+     * gone at the next undo. This mode says the history is worth more than the tidiness of the pending list,
+     * which is a judgement about an application rather than about the recorder, and so belongs to the consumer.
+     *
+     * <p>One test per property, for the reason the outcome tests above are split: a single method walking all of
+     * them stops at the first mismatch, and an injection aimed at a later property fails at an earlier assertion
+     * while the branch it was aimed at goes unexercised.
+     */
+    @Test
+    void keepingTheHistoryLeavesTheEarlierCommandUndoable() {
+        Diverged diverged = divergedHistory("kept", CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
+
+        assertTrue(diverged.stack().canUndo(), "the first command is still on the stack and still offered");
+        int before = diverged.space().pendingOperations().size();
+        diverged.stack().undo();
+        assertEquals(before + 1, diverged.space().pendingOperations().size(),
+                "and undoing it compensates — a reversing edit recorded, nothing removed: "
+                        + diverged.space().pendingOperations());
+        assertTrue(diverged.stack().canRedo(), "and it stays redoable, as a committed-away command does");
+    }
+
+    /** The prediction follows the mode: the same divergence is an ordinary compensation, not a history loss. */
+    @Test
+    void keepingTheHistoryIsPredictedAsAPlainCompensation() {
+        Diverged diverged = divergedHistory("kept-outcome",
+                CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.COMPENSATE, diverged.recorder().undoOutcome(),
+                "the buried entry still compensates, but the history is not lost, and a label warning about "
+                        + "losing it would be warning about nothing: " + diverged.space().pendingOperations());
+    }
+
+    /**
+     * A command run <em>after</em> a divergence is popped normally — the demotion is not a one-way latch.
+     *
+     * <p>It would be easy and wrong to mark the recorder diverged once and for all. The reason the earlier
+     * entries cannot be popped is that their operations are no longer on top of the log; an operation recorded
+     * after the divergence is, so it can be removed exactly as before. Latching would turn every later undo into
+     * a compensation for no reason, which is precisely the pending-list growth this mode is already paying for.
+     */
+    @Test
+    void aCommandRunAfterADivergenceIsStillPopped() {
+        Diverged diverged = divergedHistory("kept-then-fresh",
+                CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
+
+        diverged.stack().execute(reversible(() -> book().eSet(title, "fresh"), () -> book().eSet(title, "a")));
+        int afterFresh = diverged.space().pendingOperations().size();
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.POP, diverged.recorder().undoOutcome(),
+                "this command's operation IS the top of the log: " + diverged.space().pendingOperations());
+        diverged.stack().undo();
+        assertEquals(afterFresh - 1, diverged.space().pendingOperations().size(),
+                "predicted a pop, and the log shrank by exactly the entry that command recorded: "
+                        + diverged.space().pendingOperations());
+    }
+
+    /**
+     * A ledger that disagrees with the stack still discards, in both modes.
+     *
+     * <p>{@code KEEP_COMPENSATING} relaxes one thing: a log that has moved on underneath entries the recorder
+     * still understands. It does not relax not knowing what one is looking at. Here the stack's undo command is
+     * one the recorder never saw — it was uninstalled while that command ran, which is what a rebound editor
+     * does — so the ledger's top entry belongs to a different command, and no mode keeps a history it cannot
+     * read.
+     */
+    @Test
+    void aLedgerThatDisagreesWithTheStackDiscardsUnderBothModes() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("desync", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.undoAfterDivergence(CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
+        recorder.install(space);
+
+        // Two commands the recorder saw, so there is still a history underneath for a mode to keep or discard —
+        // without that, the ledger empties on the mismatch anyway and the test would pass on either behaviour.
+        signalling.execute(reversible(() -> book().eSet(title, "seen"), () -> book().eSet(title, null)));
+        signalling.execute(reversible(() -> book().eSet(title, "seen again"), () -> book().eSet(title, "seen")));
+        recorder.uninstall();
+        signalling.execute(reversible(() -> book().eSet(title, "unseen"),
+                () -> book().eSet(title, "seen again")));
+        recorder.install(space); // the ledger's top is the second command; the stack is undoing the third
+
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.COMPENSATE_AND_DISCARD_HISTORY,
+                recorder.undoOutcome(),
+                "the ledger and the stack name different commands, which no mode can reconcile");
+        signalling.undo();
+        assertFalse(signalling.canUndo(),
+                "and the whole history went, KEEP_COMPENSATING notwithstanding — the two commands the recorder "
+                        + "did see are no more trustworthy than the one it did not, because what is in doubt is "
+                        + "the correspondence itself");
+    }
+
+    /**
+     * A kept entry is never popped, even when the top of the log is its exact value twin.
+     *
+     * <h2>The mis-removal this exists to prevent</h2>
+     * {@code dropLastRecorded} removes the top of the log if it {@code equals} the operation handed in, and
+     * equality is by value. That guard is exactly strong enough while the stack still describes the log, because
+     * there the entry's operation <em>is</em> the object on top. After a divergence it is not, and compensation
+     * makes the collision likely rather than exotic: undoing "set subtitle to s" appends "subtitle: s → null",
+     * which is value-equal to whatever earlier command set subtitle back to null.
+     *
+     * <p>The sequence below builds precisely that. Without the demotion, the third undo hands its own operation
+     * to {@code dropLastRecorded}, matches the compensation recorded for a <em>different</em> command, and
+     * deletes it — while leaving its own operation in the log. Both directions wrong at once, silently, in the
+     * artifact a commit sends. Measured: the log ends at four operations instead of six.
+     *
+     * <p>This is the test that makes the mode defensible. Without it, "keep the history" is a preference; with
+     * it, the thing being kept is safe to keep.
+     */
+    @Test
+    void aKeptEntryIsNotPoppedEvenWhenAnInverseIsItsValueTwin() {
+        VellumCommandStack signalling = new VellumCommandStack();
+        ProjectSpace space = new ProjectSpace("twin", new InMemoryProject());
+        CommandStackChangeRecorder recorder = new CommandStackChangeRecorder(resource, signalling);
+        recorder.undoAfterDivergence(CommandStackChangeRecorder.UndoAfterDivergence.KEEP_COMPENSATING);
+        recorder.install(space);
+
+        // Three commands that walk subtitle null → s → null → s, so the second's operation and the third's
+        // inverse are the same value: Composite[Attr(subtitle, s → null)].
+        signalling.execute(reversible(() -> book().eSet(subtitle, "s"), () -> book().eSet(subtitle, null)));
+        signalling.execute(reversible(() -> book().eSet(subtitle, null), () -> book().eSet(subtitle, "s")));
+        signalling.execute(reversible(() -> book().eSet(subtitle, "s"), () -> book().eSet(subtitle, null)));
+        book().eSet(title, "typed straight at the model"); // the divergence, flushed by the next boundary
+        signalling.execute(reversible(() -> book().eSet(title, "by a command"),
+                () -> book().eSet(title, "typed straight at the model")));
+
+        signalling.undo(); // the fourth: its operation is on top, so this is an ordinary pop
+        signalling.undo(); // the third: buried under the stray edit — compensates, and the inverse is the twin
+
+        // The prediction has to refuse the pop for the same reason the undo does. It reads the log with equals()
+        // too, so an unguarded reading answers POP here — and a UI that promised a clean removal would then
+        // watch a compensation happen instead, which is the substitution undoOutcome() exists to end.
+        assertEquals(CommandStackChangeRecorder.UndoOutcome.COMPENSATE, recorder.undoOutcome(),
+                "the next entry's operation is value-equal to the top of the log and is still not it: "
+                        + space.pendingOperations());
+
+        signalling.undo(); // the second: its operation equals the top of the log, and must NOT be matched to it
+
+        assertEquals(6, space.pendingOperations().size(),
+                "three commands, one stray edit and two compensations. Fewer means an undo matched its own "
+                        + "operation to another command's compensation by value and removed that instead — the "
+                        + "log wrong in both directions at once: " + space.pendingOperations());
+    }
+
+    /**
      * The recorder can be found again from the stack it installed itself on, and only while it is installed.
      *
      * <h2>What depends on this</h2>

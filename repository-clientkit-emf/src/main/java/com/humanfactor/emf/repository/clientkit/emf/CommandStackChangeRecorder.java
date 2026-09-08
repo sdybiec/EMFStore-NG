@@ -81,8 +81,37 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private final Deque<Entry> redoable = new ArrayDeque<>();
     private Supplier<ProjectSpace> projectSpace;
 
-    /** One command and the single pending entry it produced (null when it recorded nothing). */
-    private record Entry(Command command, AbstractOperation recorded) { }
+    /**
+     * One command, the single pending entry it produced (null when it recorded nothing), and whether that entry
+     * may still be <em>popped</em>.
+     *
+     * <h2>Why an entry stops being poppable</h2>
+     * A pop asks {@link ProjectSpace#dropLastRecorded}, which removes the top of the log only if it {@code equals}
+     * the operation handed in. Equality is by value, and while the stack still describes the log that is exactly
+     * as strong as identity: the entry's operation <em>is</em> the object on top. Once the log has diverged, it
+     * stops being that strong, and {@link UndoAfterDivergence#KEEP_COMPENSATING} is the mode that keeps such
+     * entries around — so the flag says which ones came from before the divergence and must never be offered to
+     * {@code dropLastRecorded} again.
+     *
+     * <p>The hazard is not theoretical, and it is not a refused pop — it is an <em>accepted</em> one that removes
+     * the wrong operation. Compensating an undo appends the inverse of what it undid, and an inverse is a very
+     * likely value-match for an earlier entry: undo a "set subtitle to s" and the log gains "subtitle: s → null",
+     * which equals whatever earlier command set subtitle back to null. The next undo would hand its own operation
+     * to {@code dropLastRecorded}, match that inverse, and delete the compensation for a different command while
+     * leaving its own operation in place — corrupting the log in both directions at once, which is precisely the
+     * failure {@code dropLastRecorded}'s guard exists to prevent and cannot detect here.
+     */
+    private record Entry(Command command, AbstractOperation recorded, boolean poppable) {
+
+        Entry(Command command, AbstractOperation recorded) {
+            this(command, recorded, true);
+        }
+
+        /** The same entry, no longer eligible for a pop. */
+        Entry compensating() {
+            return poppable ? new Entry(command, recorded, false) : this;
+        }
+    }
 
     public CommandStackChangeRecorder(XMIResource resource, VellumCommandStack commandStack) {
         this.inner = new NotificationChangeRecorder(resource);
@@ -460,6 +489,66 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
         COMPENSATE_AND_DISCARD_HISTORY
     }
 
+    /**
+     * What happens to the rest of the undo history when the stack stops describing the log.
+     *
+     * <h2>The situation both modes are answering</h2>
+     * An undo finds the command's entry still in the pending log but no longer on top: something was recorded
+     * after it, which in practice means an edit that went around the command stack. Compensating <em>this</em>
+     * undo is sound either way — the inverse operations are recorded as a new forward edit, and the log still
+     * describes the model. The question is only what to do with the entries underneath.
+     *
+     * <h2>Why the default throws them away</h2>
+     * Because the alternative is not free, and the cost lands in the artifact that syncs. Every later undo would
+     * also compensate, so a user who undoes five times after a divergence produces five operations and their five
+     * inverses in the pending change set. What is supposed to clean that up is canonization at commit, whose
+     * inverse-annihilation assumes each operation applied exactly as recorded — the assumption the torture
+     * harness already found failing for a rebased index-bearing operation. Discarding keeps that pile from being
+     * built: undo stops being offered the moment it can no longer be honoured properly.
+     *
+     * <h2>Why it is nevertheless a choice</h2>
+     * The default is silent about how expensive it is for the user. One stray {@code eSet} from a view, a
+     * drag-and-drop handler, a wizard — code the editor's author may not own — and every undo the user had is
+     * gone at the next undo. For an application whose edits are small and whose commits are frequent, keeping the
+     * history is plainly the better trade, and it is not the recorder's place to decide that for every consumer.
+     * So both modes exist, the safe-for-the-history one is the default, and the choice is one call.
+     *
+     * <p>Neither mode covers the <em>other</em> reason a pop can be refused: the ledger disagreeing with the
+     * stack about which command is being undone. That is not a diverged log, it is not knowing what one is
+     * looking at, and it discards under both modes.
+     */
+    public enum UndoAfterDivergence {
+
+        /** Compensate this undo and drop the remaining history. The default; see the enum's javadoc for why. */
+        DISCARD_HISTORY,
+
+        /**
+         * Keep the history and compensate from here on. Entries that predate the divergence are never popped
+         * again — see {@link Entry} for the mis-removal that would otherwise be possible — so undo stays
+         * available at the price of a noisier pending change set.
+         */
+        KEEP_COMPENSATING
+    }
+
+    private UndoAfterDivergence undoAfterDivergence = UndoAfterDivergence.DISCARD_HISTORY;
+
+    /** The mode in force; {@link UndoAfterDivergence#DISCARD_HISTORY} unless a consumer has said otherwise. */
+    public UndoAfterDivergence undoAfterDivergence() {
+        return undoAfterDivergence;
+    }
+
+    /**
+     * Chooses what a divergence costs. Takes effect from the next undo; it does not resurrect a history that an
+     * earlier undo already discarded, and it does not make entries already marked non-poppable poppable again.
+     *
+     * <p>A host that did not construct the recorder — the workbench builds one inside the editor — reaches it
+     * from the editing domain's command stack through {@link #installedOn}, so the choice is available to an
+     * application without a hook of its own.
+     */
+    public void undoAfterDivergence(UndoAfterDivergence policy) {
+        this.undoAfterDivergence = Objects.requireNonNull(policy, "policy");
+    }
+
     /** What {@link CommandStack#undo()} would do to the pending log if it were called now. */
     public UndoOutcome undoOutcome() {
         return commandStack.canUndo() ? outcomeFor(commandStack.getUndoCommand()) : UndoOutcome.NONE;
@@ -481,16 +570,22 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private UndoOutcome outcomeFor(Command command) {
         Entry entry = undoable.peek();
         if (entry == null || entry.command() != command) {
+            // Ledger desync rather than a diverged log: no mode keeps a history it cannot read.
             return entry == null ? UndoOutcome.NONE : UndoOutcome.COMPENSATE_AND_DISCARD_HISTORY;
         }
         AbstractOperation recorded = entry.recorded();
-        if (recorded == null) {
-            return UndoOutcome.POP; // the command recorded nothing, so there is nothing to fail to remove
+        if (entry.poppable()) {
+            if (recorded == null) {
+                return UndoOutcome.POP; // the command recorded nothing, so there is nothing to fail to remove
+            }
+            if (recorded.equals(projectSpace.get().lastPending())) {
+                return UndoOutcome.POP;
+            }
         }
-        if (recorded.equals(projectSpace.get().lastPending())) {
-            return UndoOutcome.POP;
+        if (recorded == null || !projectSpace.get().pendingOperations().contains(recorded)) {
+            return UndoOutcome.COMPENSATE; // committed away, or already compensating after an earlier divergence
         }
-        return projectSpace.get().pendingOperations().contains(recorded)
+        return undoAfterDivergence == UndoAfterDivergence.DISCARD_HISTORY
                 ? UndoOutcome.COMPENSATE_AND_DISCARD_HISTORY
                 : UndoOutcome.COMPENSATE;
     }
@@ -507,30 +602,65 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
      * edit-commit-undo-commit cycle, and it must not disable anything.
      *
      * <p><b>The entry is still in the log, just not on top.</b> Something recorded after it — a direct edit that
-     * bypassed the command stack — so the stack has stopped describing the log. Compensating is still sound, but
-     * continuing to offer undo is not: the next pop would reach further into operations that were never this
-     * stack's. So the history goes.
+     * bypassed the command stack — so the stack has stopped describing the log. Compensating is still sound;
+     * what to do with the entries underneath is {@link UndoAfterDivergence}, and it is the consumer's call.
+     * {@code DISCARD_HISTORY}, the default, stops offering a pop that cannot land. {@code KEEP_COMPENSATING}
+     * keeps them and demotes them to compensate-only, which is what makes keeping them safe rather than merely
+     * generous — {@link #keepHistoryCompensating}.
      *
      * <p>Collapsing the two, which the first version of this did, breaks the common case to defend against the rare
      * one: an undo after a commit discarded the redo history, and a redo the user was entitled to silently did
      * nothing.
+     *
+     * <p><b>And a third case that is neither.</b> The ledger's top entry may belong to a different command than
+     * the one the stack says it is undoing. That is not a diverged log but a desync between the two structures,
+     * and it discards under both modes: a history that cannot be read is not a history to keep.
      */
     private void undone(Command command) {
         Entry entry = undoable.isEmpty() ? null : undoable.pop();
-        if (entry != null && entry.command() == command
+        boolean ours = entry != null && entry.command() == command;
+        if (ours && entry.poppable()
                 && (entry.recorded() == null || projectSpace.get().dropLastRecorded(entry.recorded()))) {
             commandBuffer.clear(); // the inverses got the model back; they are not an edit to record
             redoable.push(entry);
             return;
         }
-        boolean buried = entry != null && entry.recorded() != null
+        boolean buried = ours && entry.recorded() != null
                 && projectSpace.get().pendingOperations().contains(entry.recorded());
         flush(command); // the inverses become a compensating edit — always sound, merely noisier than a pop
-        if (buried || entry == null || entry.command() != command) {
-            discardUndoHistory(); // the stack no longer describes the log; stop offering a pop that cannot land
-        } else {
-            redoable.push(entry); // committed away, not diverged: redo is still the user's to take
+        if (!ours) {
+            // Not a diverged log: the ledger and the stack disagree about which command is being undone, so
+            // nothing here can be trusted and no mode pretends otherwise.
+            discardUndoHistory();
+            return;
         }
+        if (buried && undoAfterDivergence == UndoAfterDivergence.DISCARD_HISTORY) {
+            discardUndoHistory(); // the stack no longer describes the log; stop offering a pop that cannot land
+            return;
+        }
+        if (buried) {
+            keepHistoryCompensating();
+        }
+        redoable.push(entry); // committed away, or kept by choice: redo is still the user's to take
+    }
+
+    /**
+     * Keeps the remaining undo history after a divergence, with every entry in it demoted to compensate-only.
+     *
+     * <p>Demoting is not caution, it is the whole safety argument — {@link Entry} carries the mis-removal it
+     * prevents. Popping is offered again only for commands executed <em>after</em> this point, whose operations
+     * genuinely are on top of the log; those push ordinary entries and are unaffected.
+     *
+     * <p>The redo side needs nothing: a redo re-executes its command and records what that fires as a fresh
+     * entry on top of the log, so it arrives poppable on its own merits.
+     */
+    private void keepHistoryCompensating() {
+        List<Entry> demoted = new ArrayList<>(undoable.size());
+        for (Entry remaining : undoable) {
+            demoted.add(remaining.compensating());
+        }
+        undoable.clear();
+        undoable.addAll(demoted); // ArrayDeque iterates head-first and addAll appends at the tail: order is kept
     }
 
     /**
