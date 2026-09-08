@@ -41,7 +41,9 @@ import org.eclipse.emf.common.command.Command;
  * before, so the recorder's undo handling is untouched.
  *
  * <p>The stack has to be <em>constructed</em>, which is the real constraint: an editor gets this only where it
- * builds its own editing domain, as {@code ReflectiveModelEditor} does. The recorder still installs on any
+ * builds its own editing domain ({@code ReflectiveModelEditor}) or where its author opts in inside generated code
+ * (the Extended Library sample's {@code @generated NOT} on {@code initializeEditingDomain}). The recorder still
+ * installs on any
  * {@link org.eclipse.emf.common.command.CommandStack} and behaves as it always did — a third-party editor keeps
  * working, and keeps the nesting flaw. Requiring this stack everywhere would buy correctness the recorder cannot
  * enforce anyway, so it is offered rather than demanded.
@@ -55,13 +57,20 @@ public class NestingAwareCommandStack extends BasicCommandStack {
     private final List<CommandObserver> observers = new CopyOnWriteArrayList<>();
 
     /**
-     * The exception EMF swallowed during the action currently running, or null.
+     * Whether a bracket is open — tracked separately from {@link #action} rather than inferred from it.
      *
-     * <p>{@code BasicCommandStack} catches the exception and hands it to {@code handleError(Exception)}, which
-     * logs and returns — so {@code execute} completes normally and the caller cannot tell. Capturing it there is
-     * the only way to close a bracket with {@code commandFailed} instead of {@code commandCompleted}.
+     * <p>{@code action} would be the obvious flag, and it is the wrong one: a command can legitimately be null in
+     * EMF's API, so "no command" and "no open bracket" are different states. Conflating them makes a bracket opened
+     * for a null command impossible to close, which leaks a {@code commandStarted} with no partner. The guards in
+     * {@code execute}/{@code undo}/{@code redo} mean that cannot happen today; this makes it not depend on them.
      */
-    private Exception failure;
+    private boolean bracketOpen;
+
+    /** The command whose bracket is open; meaningless unless {@link #bracketOpen}. */
+    private Command action;
+
+    /** Which stack operation {@link #action} is; meaningless unless {@link #bracketOpen}. */
+    private Kind actionKind;
 
     /** Registers an observer of command boundaries. */
     public void addCommandObserver(CommandObserver observer) {
@@ -73,12 +82,29 @@ public class NestingAwareCommandStack extends BasicCommandStack {
         observers.remove(observer);
     }
 
+    /**
+     * Runs {@code command}, bracketed — unless EMF is not going to run it at all.
+     *
+     * <h2>Why the guard, which {@code undo} and {@code redo} always had</h2>
+     * {@code BasicCommandStack.execute} does nothing for a null command, and for one whose {@code canExecute()} is
+     * false it disposes the command and returns <em>without even notifying its listeners</em>. Announcing a bracket
+     * for either says a user action happened when none did, and it says it only to observers — the listener path
+     * never hears about the declined command, so the two seams disagree about what occurred. Harmless while the only
+     * observer uses the start signal to flush a buffer, and a wrong entry the moment anything records on a boundary.
+     *
+     * <p>{@code canExecute()} is asked twice, here and inside {@code super.execute}. That is EMF's own pattern —
+     * {@code CompoundCommand} does the same — and {@code AbstractCommand} caches the answer from its first
+     * {@code prepare()}, so the work is done once.
+     */
     @Override
     public void execute(Command command) {
+        if (command == null || !command.canExecute()) {
+            super.execute(command); // let EMF do whatever it does with one (dispose it, or nothing); no bracket
+            return;
+        }
         boolean outermost = depth == 0;
         if (outermost) {
-            failure = null;
-            started(command, Kind.EXECUTE);
+            open(command, Kind.EXECUTE);
         }
         depth++;
         try {
@@ -87,7 +113,7 @@ public class NestingAwareCommandStack extends BasicCommandStack {
             depth--;
         }
         if (outermost) {
-            finished(command, Kind.EXECUTE);
+            closeAsCompleted();
         }
     }
 
@@ -97,11 +123,9 @@ public class NestingAwareCommandStack extends BasicCommandStack {
             return;
         }
         // Captured before the call: undo moves the stack pointer, so afterwards this command is the REDO command.
-        Command command = getUndoCommand();
-        failure = null;
-        started(command, Kind.UNDO);
+        open(getUndoCommand(), Kind.UNDO);
         super.undo();
-        finished(command, Kind.UNDO);
+        closeAsCompleted();
     }
 
     @Override
@@ -109,49 +133,75 @@ public class NestingAwareCommandStack extends BasicCommandStack {
         if (!canRedo()) {
             return;
         }
-        Command command = getRedoCommand();
-        failure = null;
-        started(command, Kind.REDO);
+        open(getRedoCommand(), Kind.REDO);
         super.redo();
-        finished(command, Kind.REDO);
+        closeAsCompleted();
     }
 
     /**
-     * Records the exception EMF is about to swallow, when it belongs to the action being bracketed.
+     * Closes the bracket as a failure, here rather than after the call — which is what makes the signal usable.
      *
-     * <p>The depth test keeps a nested command's failure from being reported as the outer one's: a nested
-     * {@code execute} runs at depth 2, and the outer command may well carry on and finish successfully. Undo and
-     * redo run at depth 0. Logging still happens, because {@code super} still runs.
+     * <h2>Where this sits relative to everything else, measured</h2>
+     * {@code BasicCommandStack.execute} catches the exception and calls {@code handleError}, then nulls
+     * {@code mostRecentCommand}, disposes the command, and only then notifies its listeners. So announcing from here
+     * puts {@code commandFailed} <em>before</em> {@code commandStackChanged}, which is the order a listener needs if
+     * it is to treat the notification that follows as a failure rather than as a flushed stack — the two are
+     * otherwise the same after-state, and {@link CommandStackChangeRecorder} could not tell them apart.
+     *
+     * <p>Closing after {@code super.execute} returned, as this used to, is too late for that: the listener has
+     * already run and already decided. The success path has no such constraint and still closes after the call —
+     * deliberately, because the notify inside {@code super.execute} is covered by that method's own
+     * {@code RuntimeException} handler, so an observer that threw there would be caught by EMF, logged, and
+     * misreported as a failure of a command that had actually succeeded.
+     *
+     * <p>The depth test keeps a nested command's failure from closing the outer one's bracket: a nested
+     * {@code execute} runs at depth 2, and the outer command may well carry on and finish successfully. Undo and redo
+     * run at depth 0. Logging still happens, because {@code super} still runs.
      */
     @Override
     protected void handleError(Exception exception) {
-        if (depth <= 1) {
-            failure = exception;
+        if (depth <= 1 && bracketOpen) {
+            Command failed = action;
+            Kind kind = actionKind;
+            bracketOpen = false;
+            action = null;
+            for (CommandObserver observer : observers) {
+                try {
+                    observer.commandFailed(failed, kind, exception);
+                } catch (RuntimeException misbehaving) {
+                    // Best effort by contract: one tool's observer must not break another's, or the user's edit.
+                }
+            }
         }
         super.handleError(exception);
     }
 
-    private void started(Command command, Kind kind) {
+    /** Opens a bracket and announces its start. */
+    private void open(Command command, Kind kind) {
+        bracketOpen = true;
+        action = command;
+        actionKind = kind;
         for (CommandObserver observer : observers) {
             try {
                 observer.commandStarted(command, kind);
             } catch (RuntimeException misbehaving) {
-                // Best effort by contract: one tool's observer must not break another's, or the user's edit.
+                // as above
             }
         }
     }
 
-    /** Closes the bracket with exactly one of completed or failed. */
-    private void finished(Command command, Kind kind) {
-        Exception failed = failure;
-        failure = null;
+    /** Closes the bracket as a success, unless {@link #handleError} already closed it as a failure. */
+    private void closeAsCompleted() {
+        if (!bracketOpen) {
+            return;
+        }
+        Command command = action;
+        Kind kind = actionKind;
+        bracketOpen = false;
+        action = null;
         for (CommandObserver observer : observers) {
             try {
-                if (failed == null) {
-                    observer.commandCompleted(command, kind);
-                } else {
-                    observer.commandFailed(command, kind, failed);
-                }
+                observer.commandCompleted(command, kind);
             } catch (RuntimeException misbehaving) {
                 // as above
             }

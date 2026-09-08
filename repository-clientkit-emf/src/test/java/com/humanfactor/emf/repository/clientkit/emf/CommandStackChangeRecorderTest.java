@@ -14,6 +14,7 @@ import org.eclipse.emf.common.command.AbstractCommand;
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.common.command.UnexecutableCommand;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.domain.EditingDomain;
@@ -37,6 +38,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The EMF command-stack listener (spec §5.2, §5.4): operations produced within one EMF
@@ -486,6 +488,83 @@ class CommandStackChangeRecorderTest {
         assertEquals("Set Subtitle", fromCommand.label());
         assertEquals(1, fromCommand.subOperations().size(),
                 "the command's group holds what the command did and nothing else: " + fromCommand);
+    }
+
+    /**
+     * A command that fails without changing anything leaves the command before it undoable.
+     *
+     * <h2>The defect, which is about the ledger rather than about the edit</h2>
+     * A failed execute and a flushed stack both reach {@code commandStackChanged} as
+     * {@code getMostRecentCommand() == null}, and the recorder used to treat them alike and clear its undo ledger.
+     * But EMF never pushes a command that threw, so the stack's history is untouched: it still offers to undo the
+     * command before it, while the recorder no longer holds that command's entry. The undo then cannot pop, falls
+     * back to recording compensating inverses, and discards the history — so the pending log grows
+     * {@code [op, inverse]} where it should have shrunk to nothing, and redo is gone.
+     *
+     * <p>The edit case hid this: a command that fails <em>after</em> changing something puts its partial edit on top
+     * of the log, which legitimately buries the previous command's entry and produces the same fallback for a good
+     * reason. Only a command that gives up before touching the model separates the two — and that is the ordinary
+     * shape, since a command that validates and refuses has not edited anything.
+     *
+     * <p>Needs the signalling stack: on a plain one the two cases are genuinely indistinguishable from the
+     * after-state, which is the whole reason {@code commandFailed} has to come from the stack.
+     */
+    @Test
+    void aFailedCommandThatChangedNothingLeavesThePreviousCommandUndoable() {
+        CommandStack signalling = new NestingAwareCommandStack();
+        ProjectSpace space = new ProjectSpace("failed-noop", new InMemoryProject());
+        new CommandStackChangeRecorder(resource, signalling).install(space);
+
+        signalling.execute(reversible(() -> book().eSet(title, "kept"), () -> book().eSet(title, null)));
+        assertEquals(1, space.pendingOperations().size(), "the first command recorded its edit");
+
+        signalling.execute(command(() -> {
+            throw new IllegalStateException("gave up before touching the model");
+        }));
+        assertEquals(1, space.pendingOperations().size(),
+                "a command that changed nothing adds nothing: " + space.pendingOperations());
+
+        signalling.undo();
+
+        assertEquals(List.of(), space.pendingOperations(),
+                "the undo must POP the first command's entry, leaving the log empty; a compensating [op, inverse] "
+                        + "pair means the failure wiped the ledger and the pop could not find its entry: "
+                        + space.pendingOperations());
+        assertTrue(signalling.canRedo(), "and redo is still the user's to take");
+    }
+
+    /**
+     * A command EMF declines to run is not a user action and gets no bracket.
+     *
+     * <p>{@code BasicCommandStack.execute} disposes a command whose {@code canExecute()} is false and returns
+     * without notifying its listeners at all, and does nothing whatever for a null one. Announcing a start and a
+     * completion for either tells observers a user action happened that the listener path never heard about, so the
+     * two seams disagree about what occurred — harmless while the only observer flushes a buffer on start, and a
+     * wrong entry as soon as anything records on a boundary.
+     */
+    @Test
+    void aCommandEmfWillNotRunAnnouncesNothing() {
+        NestingAwareCommandStack signalling = new NestingAwareCommandStack();
+        List<String> seen = new ArrayList<>();
+        signalling.addCommandObserver(new CommandObserver() {
+            @Override
+            public void commandStarted(Command command, CommandObserver.Kind kind) {
+                seen.add("started");
+            }
+
+            @Override
+            public void commandCompleted(Command command, CommandObserver.Kind kind) {
+                seen.add("completed");
+            }
+        });
+
+        signalling.execute(null);
+        signalling.execute(UnexecutableCommand.INSTANCE);
+
+        assertEquals(List.of(), seen, "neither is an action the user took: " + seen);
+
+        signalling.execute(command(() -> book().eSet(title, "real")));
+        assertEquals(List.of("started", "completed"), seen, "and a real command still brackets normally");
     }
 
     /** Execute, undo and redo each announce a start and a completion, and say which they were. */
