@@ -214,30 +214,41 @@ public class UndoLabelSaysWhichUndoTest extends WorkbenchBotTest {
                 ProjectSpace space = workspace.project(projectId).orElseThrow().open();
                 arrangement.arrange(domain, library, space);
 
-                // Read back what the workbench would actually run for Edit > Undo, not the contributor's field.
-                EditingDomainActionBarContributor contributor =
-                        (EditingDomainActionBarContributor) editor.getEditorSite().getActionBarContributor();
-                IAction undo = contributor.getActionBars().getGlobalActionHandler(ActionFactory.UNDO.getId());
-                if (!(undo instanceof VellumUndoAction qualified)) {
-                    throw new AssertionError("Edit > Undo is retargeted to " + (undo == null ? "nothing at all"
-                            : undo.getClass().getName()) + ", so nothing can qualify its label; "
-                            + contributor.getClass().getSimpleName() + ".createUndoAction() must return a "
-                            + VellumUndoAction.class.getSimpleName());
-                }
-                if (qualified.getEditingDomain() != domain) {
-                    throw new AssertionError("the retargeted Undo action is not bound to this editor's domain, so "
-                            + "it can neither enable nor label itself from the edits just made");
-                }
-                qualified.update();
-                // What the menu item is actually given. EMF's label carries the accelerator inside the text
-                // ("&Undo Set@Ctrl+Z") and ActionContributionItem strips it with exactly this call before showing
-                // it, so a qualifier appended past that separator is silently cut and getText() alone would not
-                // notice. Measured: it happened.
-                return LegacyActionTools.removeAcceleratorText(qualified.getText());
+                return undoLabel(editor);
             } finally {
                 page.closeEditor(editor, false);
             }
         });
+    }
+
+    /**
+     * The label the workbench would put on Edit &gt; Undo for {@code editor}, right now. Call on the UI thread.
+     *
+     * <p>It reads the action back from {@code getGlobalActionHandler} rather than from the contributor's field,
+     * because that is the object the Edit menu and the Ctrl+Z binding actually run — a subclass that is
+     * constructed but not retargeted would pass a field check and change nothing a user sees. And it returns the
+     * text with the accelerator removed, because EMF's label carries the accelerator inside it
+     * ("&amp;Undo Set@Ctrl+Z") and {@code ActionContributionItem} strips it with exactly this call before setting
+     * the menu item's text: a qualifier appended past that separator is silently cut, and {@code getText()} alone
+     * would not notice. Measured — it happened.
+     */
+    static String undoLabel(IEditorPart editor) {
+        EditingDomainActionBarContributor contributor =
+                (EditingDomainActionBarContributor) editor.getEditorSite().getActionBarContributor();
+        IAction undo = contributor.getActionBars().getGlobalActionHandler(ActionFactory.UNDO.getId());
+        if (!(undo instanceof VellumUndoAction qualified)) {
+            throw new AssertionError("Edit > Undo is retargeted to " + (undo == null ? "nothing at all"
+                    : undo.getClass().getName()) + ", so nothing can qualify its label; "
+                    + contributor.getClass().getSimpleName() + ".createUndoAction() must return a "
+                    + VellumUndoAction.class.getSimpleName());
+        }
+        if (!(editor instanceof IEditingDomainProvider provider)
+                || qualified.getEditingDomain() != provider.getEditingDomain()) {
+            throw new AssertionError("the retargeted Undo action is not bound to this editor's domain, so it can "
+                    + "neither enable nor label itself from the edits just made");
+        }
+        qualified.update();
+        return LegacyActionTools.removeAcceleratorText(qualified.getText());
     }
 
     /** The named feature of {@code owner}'s class — by name, so the test holds for a dynamic metamodel too. */

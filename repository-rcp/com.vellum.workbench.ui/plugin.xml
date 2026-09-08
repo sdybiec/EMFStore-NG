@@ -930,6 +930,11 @@
             name="Change Views"
             class="com.vellum.workbench.ui.preferences.ChangeViewsPreferencePage"/>
       <page
+            id="com.vellum.workbench.ui.preferences.editing"
+            category="com.vellum.workbench.ui.preferences"
+            name="Editing"
+            class="com.vellum.workbench.ui.preferences.EditingPreferencePage"/>
+      <page
             id="com.vellum.workbench.ui.preferences.conflicts"
             category="com.vellum.workbench.ui.preferences"
             name="Conflicts"

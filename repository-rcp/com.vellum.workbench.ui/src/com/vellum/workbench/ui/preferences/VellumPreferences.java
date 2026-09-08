@@ -80,6 +80,21 @@ public final class VellumPreferences {
     /** Internal state (no page): the last filter text, persisted only while {@link #CHANGE_REMEMBER_FILTER} is on. */
     public static final String CHANGE_LAST_FILTER = "vellum.changes.lastFilter";
 
+    // ---- Editing (model editors) ----
+    /**
+     * What an undo does to the rest of the undo history when an edit has been recorded on top of the entry it is
+     * undoing — which happens when something edits the model outside the editor's commands.
+     * {@link #UNDO_DISCARD_HISTORY} (the default) stops offering undos it can no longer honour as a removal;
+     * {@link #UNDO_KEEP_COMPENSATING} keeps them and records a reversing edit each time instead.
+     *
+     * <p>Written through to {@code CommandStackChangeRecorder.undoAfterDivergence}, which is where the trade-off
+     * is documented: the default keeps inverse pairs out of the pending change set, the alternative keeps the
+     * user's history. Neither is free, which is why this is a setting and not a decision.
+     */
+    public static final String UNDO_AFTER_DIVERGENCE = "vellum.editing.undoAfterDivergence";
+    public static final String UNDO_DISCARD_HISTORY = "discardHistory";
+    public static final String UNDO_KEEP_COMPENSATING = "keepCompensating";
+
     // ---- Local Vellum (embedded server) ----
     /** {@code auto} | {@code jdk} | {@code jetty}; written through to the child-process launcher. */
     public static final String LOCAL_HTTP_PROVIDER = "vellum.local.httpProvider";
@@ -177,6 +192,28 @@ public final class VellumPreferences {
 
     /** Persists the raw encoded saved-servers registry (written only by {@code SavedServerRegistry}). */
     public static void setSavedServersCsv(String encoded) { STORE.setValue(SAVED_SERVERS, encoded == null ? "" : encoded); }
+
+    /**
+     * The undo-after-divergence policy: {@link #UNDO_DISCARD_HISTORY} or {@link #UNDO_KEEP_COMPENSATING}.
+     *
+     * <p>Returns the stored string rather than the recorder's enum on purpose: this bundle is the workbench UI and
+     * knows nothing about {@code repository-clientkit-emf}, which is where that enum lives. The mapping happens in
+     * {@code com.vellum.workbench.emf}, which depends on both.
+     */
+    public static String getUndoAfterDivergence() { return STORE.getString(UNDO_AFTER_DIVERGENCE); }
+
+    /**
+     * Persists the undo-after-divergence policy.
+     *
+     * <p>The preference page writes it through its field editor, which is why the workbench has no other caller;
+     * this exists so that anything else needing to set it — the UI test that drives the setting end to end —
+     * does not have to pair {@link #store()} with the key, which is the one thing this class exists to prevent.
+     * An unrecognised value is stored as given and read back as {@link #UNDO_DISCARD_HISTORY} by the consumer,
+     * which is the safe direction.
+     */
+    public static void setUndoAfterDivergence(String policy) {
+        STORE.setValue(UNDO_AFTER_DIVERGENCE, policy == null ? UNDO_DISCARD_HISTORY : policy);
+    }
 
     public static String getLocalHttpProvider() { return STORE.getString(LOCAL_HTTP_PROVIDER); }
 

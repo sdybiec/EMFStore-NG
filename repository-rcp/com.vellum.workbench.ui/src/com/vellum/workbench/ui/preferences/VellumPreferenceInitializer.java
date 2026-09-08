@@ -37,6 +37,9 @@ public final class VellumPreferenceInitializer extends org.eclipse.core.runtime.
         store.setDefault(VellumPreferences.CHANGE_NAME_DISPLAY, VellumPreferences.NAME_DISPLAY_NAME);
         store.setDefault(VellumPreferences.CHANGE_REMEMBER_FILTER, false);
 
+        // Editing — the recorder's own default, so the preference changes nothing until a user changes it
+        store.setDefault(VellumPreferences.UNDO_AFTER_DIVERGENCE, VellumPreferences.UNDO_DISCARD_HISTORY);
+
         // Local Vellum (embedded server) — jdk preserves the lean Local-Vellum default the launcher used
         store.setDefault(VellumPreferences.LOCAL_HTTP_PROVIDER, VellumPreferences.PROVIDER_JDK);
         store.setDefault(VellumPreferences.LOCAL_PORT, 0); // 0 = launcher default

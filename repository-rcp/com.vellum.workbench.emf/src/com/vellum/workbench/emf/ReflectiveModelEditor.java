@@ -195,7 +195,7 @@ public final class ReflectiveModelEditor extends EditorPart
         // the stack knows an outer execute is still running — so the fix has to be here, where the domain is built.
         VellumCommandStack commands = new VellumCommandStack();
         editingDomain = new AdapterFactoryEditingDomain(adapterFactory, commands, resource.getResourceSet());
-        recorder = new CommandStackChangeRecorder(resource, commands);
+        recorder = RecorderSettings.configured(new CommandStackChangeRecorder(resource, commands));
         recorder.install(space); // EMF edits → recorded operations on the space, one composite per command
     }
 

@@ -87,7 +87,9 @@ The limits are the part worth knowing before you choose, and each is documented 
   top of a command's entry, that command can no longer be undone by removing it, and by default the remaining
   history is discarded rather than kept in a state where a pop cannot land. `undoAfterDivergence(KEEP_COMPENSATING)`
   keeps it instead and compensates from there on, at the price of a pending change set carrying each later undo's
-  inverse. Neither is free; the default protects the change package, the option protects the user's history.
+  inverse. Neither is free; the default protects the change package, the option protects the user's history. The
+  workbench surfaces the choice as **Vellum ▸ Editing**, read when a model is opened, so an application built on
+  it does not have to reach the recorder to make it.
 - **`TransactionalChangeRecorder`** — records the transaction's net change, so intra-transaction intermediate
   states are gone by design. That is the feature, and it is the wrong recorder if you need them.
 - **`ApiChangeRecorder`** — an edit that does not go through it is not recorded, and nothing detects that.

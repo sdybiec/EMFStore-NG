@@ -170,7 +170,7 @@ public final class VellumLiveResource extends XMIResourceImpl {
             throw new UnsupportedCommandStackException(editorId, stack);
         }
         recorder.uninstall(); // stop recording through the old one; the command recorder wraps one of its own
-        recorder = new CommandStackChangeRecorder(this, nesting);
+        recorder = RecorderSettings.configured(new CommandStackChangeRecorder(this, nesting));
         recorder.install(this::currentSpace);
         boundStack = stack;
     }
