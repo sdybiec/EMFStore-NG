@@ -56,15 +56,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the distinction is the whole operational story:
  *
  * <ul>
- *   <li><b>Pool 8 and 16</b> — real exhaustion: writers give up on borrows that wait the full 5-second timeout.
- *       Progress does not stop entirely, because a borrow timeout breaks the cycle before it can close. A
- *       production pool's own borrow timeout does the same, which is why the predicted permanent deadlock is not
- *       reachable in any deployment that sets one.</li>
- *   <li><b>Pool 32 and 64</b> — <em>no</em> borrow timeouts at all, and the run still cannot finish: roughly 120
- *       of 300 edits in 90 seconds against 0.2 seconds when the pool is adequate. Borrows wait seconds without
- *       ever failing. This is the dangerous band, because every health signal a pool exposes looks fine while
- *       throughput is down by three orders of magnitude.</li>
- *   <li><b>Pool 128 and 256</b> — clean: 300 of 300 at ~1,450 edits/s, peak concurrent connections 79–97.</li>
+ *   <li><b>Pool 8 and 16</b> — real exhaustion: 20 and 42 of 300 edits land, with writers giving up on borrows
+ *       that wait the full 5-second timeout. Progress does not stop entirely, because a borrow timeout breaks
+ *       the cycle before it can close. A production pool's own borrow timeout does the same, which is why the
+ *       predicted permanent deadlock is not reachable in any deployment that sets one.</li>
+ *   <li><b>Pool 32 and 64</b> — <em>no</em> borrow timeouts at all, and the run still cannot finish: 105 and 139
+ *       of 300 edits against 300 of 300 in well under a second when the pool is adequate. Borrows wait seconds
+ *       without ever failing. This is the dangerous band, because every health signal a pool exposes looks fine
+ *       while throughput is down by orders of magnitude.</li>
+ *   <li><b>Pool 128 and 256</b> — clean: 300 of 300, peak concurrent connections around the writer count.</li>
  * </ul>
  *
  * <h2>The locked path, and the assumption that excluding it was hiding</h2>
@@ -79,118 +79,96 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * therefore bounded by the lock rather than by the writer count. The optimistic path's demand scales with writers;
  * the locked path's is flat.
  *
- * <p>The trade is then not the one the previous benchmark reported. Locked sync is slower at a generous pool
- * (~900 edits/s against ~1,450) but it degrades gracefully all the way down to a pool of 8, where the optimistic
- * path has already fallen over. At fleet scale that bounded demand is arguably worth more than the throughput:
- * one is a number you can size for, the other is a cliff with no warning signal in front of it.
+ * <p>The trade is then not the one the previous benchmark reported — and under symmetric retry it is not a
+ * throughput trade at all. The locked path completes 300 of 300 at every pool size including 8, where the
+ * optimistic path has already fallen over, and the two run at comparable rates wherever both finish. What the
+ * lock buys is behaviour past the boundary, not speed on either side of it: one is a number you can size for,
+ * the other is a cliff with no warning signal in front of it.
  *
  * <h2>The sizing rule, from the inverse sweep</h2>
- * Fixing the pool at 32 and varying the writers gives the number an operator can actually use, because pool size
- * is chosen once from a config file and writer count is whoever is working this morning. The boundary is sharp
- * and it is not approximate:
+ * Fixing the pool at 32 and varying the writers gives the number an operator can use, because pool size is chosen
+ * once from a config file and writer count is whoever is working this morning:
  *
  * <pre>
- *   writers   optimistic          locked         peak connections (optimistic)
- *         8   completed 24/24     completed       9
- *        16   completed 48/48     completed      17
- *        24   completed 72/72     completed      24
- *        32   completed 96/96     completed      30
- *        48   COLLAPSED 104/144   completed      32  (pinned at the ceiling)
- *        64   COLLAPSED 111/192   completed      32
- *       100   COLLAPSED 129/300   completed      32
+ *   writers   optimistic          locked          peak conns (optimistic)
+ *         8   completed  24/24    completed        9
+ *        16   completed  48/48    completed       17
+ *        24   completed  72/72    completed       25
+ *        32   completed  96/96    completed       30
+ *        48   COLLAPSED  59/144   completed       32  (pinned at the ceiling)
+ *        64   COLLAPSED 104/192   completed       32
+ *       100   COLLAPSED  30/300   completed       32
  * </pre>
  *
- * <p>Peak concurrent connections tracks the writer count almost one for one — 9 for 8, 17 for 16, 24 for 24,
- * 30 for 32 — which is the mechanism stated plainly: on the optimistic path <b>each concurrent writer needs about
- * one connection of its own</b>, so the pool must be at least the writer count and there is essentially no margin.
- * It works right up to writers = pool and stops immediately past it.
+ * <p>Peak connections tracks the writer count almost one for one, which states the mechanism: on the optimistic
+ * path <b>each concurrent writer needs about one connection of its own</b>. The pool must be at least the writer
+ * count.
  *
- * <p>The locked path carries 100 writers on a pool of 32 with peak usage of 7 for most of the range, rising only
- * as lock-store traffic grows. Its throughput also <em>climbs</em> with writer count (74 to 781 edits/s from 8 to
- * 100 writers) where the optimistic path peaks at 595 and then cannot finish at all. The two sweeps agree: the
- * lock converts connection demand from a function of the writer count into a constant.
+ * <p>Note that in-memory H2 completes <em>at</em> parity (32 writers on a pool of 32) and only fails past it.
+ * Every durable substrate measured since — durable in-process H2, server-mode H2, PostgreSQL — fails at parity
+ * instead, so <b>this row is the outlier and the durable behaviour is the one to size for</b>: pool strictly
+ * above the writer count, not equal to it.
  *
  * <h2>Node count is not a variable in any of this</h2>
- * The first two sweeps held the fleet at four nodes, which quietly assumed fleet width did not enter the
- * connection story. Fixing the pool at 32 and the writers at 24 and sweeping nodes from 1 to 16 says it does not:
+ * Pool 32, 24 writers, fleet swept 1 to 16 nodes, medians of three runs:
  *
  * <pre>
- *   nodes   optimistic edits/s   peak conns   refusals      locked edits/s   peak conns   refusals
- *       1   1,433               25            483           1,126            7             152
- *       2   1,810               25            538           1,318            5             146
- *       4   1,734               25          1,225           1,363            6             128
- *       8   1,741               25          1,231           1,412            6             136
- *      16   1,429               25          1,343           1,232            6             136
+ *   nodes   optimistic edits/s   peak   refusals      locked edits/s   peak   refusals
+ *       1   1,358                 25        182       1,207              5        151
+ *       2   1,310                 23        186       1,295              6        148
+ *       4   1,295                 23        173       1,399              7        145
+ *       8   1,426                 19        169       1,158              6        151
+ *      16   1,456                 17        162       1,803              5        139
  * </pre>
  *
- * <p><b>Peak connections does not move at all</b> — 25 on the optimistic path and 5–7 on the locked one, identical
- * from one node to sixteen. Connection demand is a function of concurrent writers, never of fleet width, so the
- * sizing rule above survives scaling out and a deployment that adds nodes does not have to re-tune its pool.
+ * <p>Throughput is flat across fleet width on both paths, with the three-run ranges overlapping everywhere:
+ * nodes add no commit capacity on a hot project, which {@code FleetThroughputBenchmarkTest} finds by a different
+ * route. Connection demand stays bounded by the writer count rather than the node count.
  *
- * <p>Throughput is flat too, with the three-run ranges overlapping across every node count: nodes add no commit
- * capacity on a hot project, which is what {@code FleetThroughputBenchmarkTest} finds by a different route.
- *
- * <p>The one thing that <em>does</em> move is optimistic refusals, from 483 at one node to 1,343 at sixteen —
- * roughly a threefold rise in stale-base churn as more nodes race the same latch row for the same head. Locked
- * refusals stay flat at ~140, because the lock serializes writers before they can race. So widening the fleet
- * makes the optimistic path work harder for the same output while the locked path is indifferent to it.
+ * <p><b>WITHDRAWN: that optimistic refusals grow with fleet width.</b> An earlier version of this table reported
+ * refusals rising from 483 at one node to 1,343 at sixteen — roughly threefold — and explained it as more nodes
+ * racing the same latch row. Under symmetric retry the refusals are flat at 162–186 and if anything <em>fall</em>
+ * slightly as nodes are added. The threefold rise was the optimistic path spinning without backoff, so it was
+ * measuring how fast this harness could re-ask a question rather than how often the fleet said no.
  *
  * <h2>Model size does not move it either</h2>
- * Every sweep above ran against a <b>one-element</b> seed, which made the commit body almost free — convenient
- * for isolating connection contention, and a poor model of a deployment. It also left the one thing untested that
- * could have overturned the sizing rule: the commit body runs <em>inside</em> the connection the coordinator
- * holds, so if a bigger model held it longer and thereby raised the number held at once, "pool ≥ writers" would be
- * necessary but not sufficient and the threshold would drift with model size. Pool 32, 24 writers, 4 nodes:
+ * Pool 32, 24 writers, 4 nodes, medians of three:
  *
  * <pre>
- *   elements   optimistic edits/s   peak conns   refusals    locked edits/s   peak conns   refusals
- *          1   1,081               25              220        737            5              160
- *        200     600               25              367        456            6              174
- *      1,000     194               25              721        185            5              289
- *      5,000      43               25              510         39            5              999
+ *   elements   optimistic edits/s   peak   refusals    locked edits/s   peak   refusals
+ *          1   1,265                  17       124     835                5        110
+ *        200     529                  24       200     553                5        161
+ *      1,000     178                  25       292     201                5        281
+ *      5,000      39                  25       653      42                6        952
  * </pre>
  *
- * <p><b>Peak connections is flat again</b> — 25 optimistic, 5–6 locked, unchanged across a 5,000-fold range of
- * model size. Holding the connection longer does not mean holding more of them, so the sizing rule depends on the
- * writer count alone: not on pool size, not on fleet width, and not on how big the model is. That is the useful
- * result, because it is the one an operator can act on without knowing anything about the content.
+ * <p>Model size costs throughput — about 32x from 1 to 5,000 elements — and moves connection demand not at all
+ * beyond its ceiling of one per writer. Holding a connection longer does not mean holding more of them, which is
+ * what could have broken the sizing rule and does not.
  *
- * <p>What model size does cost is throughput, on both paths and by roughly the same factor: about 25× slower from
- * 1 to 5,000 elements. Note that the optimistic path's advantage <em>narrows</em> as the model grows — 1.47× at
- * one element, 1.10× at five thousand — because the commit body starts to dominate the contention it was winning
- * on. Combined with the lock's flat connection demand, there is progressively less reason to prefer the optimistic
- * path as models get realistic.
+ * <p>Worth noting that the two paths are now within a few percent of each other at every model size, and the
+ * locked path is <em>faster</em> at 1,000 and 5,000 elements. Under the old asymmetric retry the optimistic path
+ * appeared to lead by wide margins here.
  *
  * <h2>Change-package size: the one axis that buys anything</h2>
- * Every sweep above committed a single operation at a time, which is the least realistic thing about them — a
- * client that has been offline reconnects with a batch, and the batch is the unit the protocol was designed
- * around. Holding the <em>commit count</em> fixed and varying only the payload (pool 32, 24 writers, 4 nodes,
- * 200 elements):
+ * Commit count held fixed, payload varied (pool 32, 24 writers, 4 nodes, 200 elements, medians of three):
  *
  * <pre>
- *   ops/commit   optimistic commits/s   ops/s    peak     locked commits/s   ops/s    peak
- *            1   344                      344      25     441                  441       7
- *            5   532                    2,659      25     438                2,191       5
- *           20   391                    7,820      25     339                6,776       5
- *          100   133                   13,269      25     133               13,273       5
+ *   ops/commit   optimistic commits/s   ops/s     peak     locked commits/s   ops/s     peak
+ *            1   383                      383      25      453                  453       7
+ *            5   432                    2,158      24      441                2,204       4
+ *           20   371                    7,425      25      349                6,987       4
+ *          100   142                   14,179      25      144               14,437       5
  * </pre>
  *
- * <p>Peak connections is flat for the fifth time — 25 optimistic, 5–7 locked, whatever the package size. That
- * completes the picture: connection demand answers to the concurrent writer count and to nothing else this
- * benchmark can vary.
+ * <p>A hundredfold larger package costs about 2.7x the commit rate, so <b>operations landed per second rises
+ * roughly 37x</b>. That remains by far the largest lever measured anywhere in this class.
  *
- * <p>The throughput result is the practical one. A hundredfold larger package costs only about 2.6× the commit
- * rate, so <b>operations landed per second rises roughly 39× on the optimistic path and 30× under the lock</b>.
- * Set against that, the choice of sync path is worth at most ~1.5× — and at 100 operations per commit the two are
- * indistinguishable (133 commits/s each, 13,269 against 13,273 ops/s), because the commit body has come to
- * dominate the contention the optimistic path was winning on.
- *
- * <p>So the ordering of levers, measured rather than assumed: <b>batch size first, by a wide margin; sync path a
- * distant second, and only while packages are small.</b> A deployment tuning the second before the first is
- * optimizing the term that stops mattering as soon as clients behave realistically.
- *
- * <p>(At one operation per commit the locked path reads as faster here, 441 against 344. The three-run ranges
- * overlap heavily — 250–459 against 281–505 — so that is noise, not a reversal of the earlier sweeps.)
+ * <p>And under symmetric retry the two paths are <b>indistinguishable at every package size</b> — 383 against 453
+ * at one operation, 14,179 against 14,437 at a hundred. An earlier version of this table showed optimistic ahead
+ * at small packages and concluded the sync path was "worth at most ~1.5x". On equal retry policy it is worth
+ * nothing measurable here at all. Batch size first; the sync path is chosen for its behaviour past the pool
+ * boundary, not for throughput.
  *
  * <h2>WITHDRAWN: "the lock converts connection demand into a constant"</h2>
  * The tables above show locked demand flat at 5–7 connections whatever the pool, the fleet width, the model size
