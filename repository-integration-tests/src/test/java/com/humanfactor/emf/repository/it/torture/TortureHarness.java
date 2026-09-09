@@ -196,6 +196,12 @@ final class TortureHarness {
         for (ClientActor actor : actors) {
             actor.coverage().forEach((kind, n) -> coverage.merge(kind, n, Integer::sum));
         }
+        // Release every durable log handle before the caller deletes the scratch tree: that delete is refused on
+        // Windows while a handle is open, and free on Linux, so leaving them open is a portability bug that only
+        // one platform reports (OpenHandleHygieneTest).
+        for (ClientActor actor : actors) {
+            actor.close();
+        }
         return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, powerCuts,
                 nodeDeaths, lostAnswers, coverage);
     }

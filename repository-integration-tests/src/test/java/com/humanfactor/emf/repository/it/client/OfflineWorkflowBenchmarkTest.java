@@ -112,7 +112,7 @@ class OfflineWorkflowBenchmarkTest {
         });
 
         long logBytes = size(groupDir.resolve("pending.log"));
-        long recoverNs = time(() -> ProjectSpace.recover(groupDir, oneElementProject()));
+        long recoverNs = time(() -> ProjectSpace.recover(groupDir, oneElementProject()).close());
 
         System.out.printf("durable pending log (%,d ops):%n", logOps);
         System.out.printf("  in-memory record            %,10.0f ops/s%n", rate(logOps, inMemNs));
@@ -205,6 +205,7 @@ class OfflineWorkflowBenchmarkTest {
         if (cycle >= 0) {
             assertEquals(CommitResult.Status.COMMITTED, result.status());
         }
+        recovered.close();
     }
 
     // ---- fixtures / helpers ---------------------------------------------------

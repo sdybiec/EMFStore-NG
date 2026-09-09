@@ -51,6 +51,8 @@ class DurabilityTest {
         assertEquals(original.project(), recovered.project());
         assertEquals("EMF, 2nd ed", ((InMemoryProject) recovered.project())
                 .element(book).getAttribute("title"));
+        recovered.close();
+        original.close();
     }
 
     @Test
@@ -61,6 +63,8 @@ class DurabilityTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
         assertEquals(original.pendingOperations(), recovered.pendingOperations());
         assertEquals(original.project(), recovered.project());
+        recovered.close();
+        original.close();
     }
 
     @Test
@@ -73,6 +77,8 @@ class DurabilityTest {
 
         ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
         assertEquals(original.pendingOperations(), recovered.pendingOperations());
+        recovered.close();
+        original.close();
     }
 
     @Test
@@ -89,6 +95,8 @@ class DurabilityTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
         assertEquals("p2", recovered.projectId());
         assertEquals(0, recovered.pendingOperations().size(), "the stale log must be truncated on reuse");
+        recovered.close();
+        fresh.close();
     }
 
     /**
@@ -115,6 +123,7 @@ class DurabilityTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
         assertEquals(durable, recovered.pendingOperations().size(),
                 "edits after close must not reach the durable log");
+        recovered.close();
     }
 
     @Test
@@ -139,5 +148,7 @@ class DurabilityTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, new InMemoryProject());
         assertEquals(intact, recovered.pendingOperations().size(),
                 "torn trailing record must be discarded, intact records preserved");
+        recovered.close();
+        original.close();
     }
 }

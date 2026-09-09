@@ -177,6 +177,7 @@ class SynchronizationControllerTest {
         // recorded pending.
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertEquals(recorded, recovered.pendingOperations(), "durable pending is intact after a commit attempt");
+        recovered.close();
     }
 
     private InMemoryProject bookBaseProject() {
@@ -210,6 +211,7 @@ class SynchronizationControllerTest {
         assertEquals(List.of(new AttributeOperation(book, "title", null, "b")),
                 server.getChanges(P, base, result.newVersion()),
                 "the committed version carries the canonized (merged) change");
+        recovered.close();
     }
 
     @Test
@@ -231,6 +233,7 @@ class SynchronizationControllerTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertFalse(recovered.hasPendingOperations(), "durable log cleared on a successful group-commit commit");
         assertEquals(result.newVersion(), recovered.baseVersion());
+        recovered.close();
     }
 
     @Test
@@ -263,6 +266,7 @@ class SynchronizationControllerTest {
         assertEquals(2, server.getHistory(P, "trunk").size(), "no duplicate version appended");
         assertFalse(recovered.hasPendingOperations());
         assertNull(recovered.commitToken(), "token cleared after the confirmed (deduped) commit");
+        recovered.close();
     }
 
     @Test
@@ -300,6 +304,7 @@ class SynchronizationControllerTest {
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertFalse(recovered.hasPendingOperations());
         assertNull(recovered.commitToken(), "empty pending ⇒ no active token after recovery");
+        recovered.close();
     }
 
     @Test

@@ -117,6 +117,9 @@ final class BarrierRunner {
         // No crash, power-cut, node-death or lost-answer axis in the contended runner: real threads race the same
         // base, and a fault there would confound "lost the race" with "lost the machine". All four tallies are
         // therefore zero by construction.
+        for (ClientActor actor : actors) {
+            actor.close(); // see TortureHarness.runScheduled: an open handle refuses the scratch-tree delete on Windows
+        }
         return new TortureHarness.Result(spec.clients() * spec.rounds(), commits, rebases, 0, 0, 0, 0, coverage);
     }
 

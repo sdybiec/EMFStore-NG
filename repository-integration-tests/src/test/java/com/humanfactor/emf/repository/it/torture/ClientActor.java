@@ -146,6 +146,20 @@ final class ClientActor {
     }
 
     /**
+     * Releases this actor's durable log handle at the end of a run — not housekeeping, a portability fix.
+     *
+     * <p>{@code TortureHarness.run} deletes the scenario's durability tree in a {@code finally}, and a delete of a
+     * file this JVM still holds open succeeds on Linux and is refused on Windows with {@code AccessDeniedException}.
+     * Every scenario with {@code crashProbability > 0} leaves a live space holding {@code pending.log}, so without
+     * this the whole crash axis fails at cleanup on Windows while being invisible here. See
+     * {@code OpenHandleHygieneTest} for the detector, and note that this one was found by looking rather than by a
+     * report — the reported failure was in an earlier module, so the build never reached this to fail on it.
+     */
+    void close() {
+        space.close();
+    }
+
+    /**
      * Models a <b>power cut</b>: the machine stops partway through a durable write sequence, not between steps.
      *
      * <h2>Why this is a different fault from {@link #crashAndRecover}</h2>

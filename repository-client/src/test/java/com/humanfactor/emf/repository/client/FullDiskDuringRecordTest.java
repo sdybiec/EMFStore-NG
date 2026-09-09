@@ -204,6 +204,7 @@ class FullDiskDuringRecordTest {
                             + "absent from the durable log is lost the moment the application closes — with no "
                             + "crash, nothing corrupt, and nothing to recover from. ProjectSpace.record must "
                             + "either get the operation onto the disk or leave it in neither place.");
+            recovered.close(); // a peek left open holds pending.log; the next walk step renames over it
         }
         assertTrue(refusalsThatFired >= 5,
                 "only " + refusalsThatFired + " of the 8 walked refusal points actually declined a write, so this "

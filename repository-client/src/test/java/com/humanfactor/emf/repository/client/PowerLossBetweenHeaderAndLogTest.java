@@ -143,6 +143,7 @@ class PowerLossBetweenHeaderAndLogTest {
                             + ": authors came back as " + authors + ". The server confirmed the version, so the "
                             + "only question is which half-done local state is reachable — and duplicating the "
                             + "edit is the one no version has and nothing repairs.");
+            recovered.close();
         }
     }
 

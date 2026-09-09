@@ -71,14 +71,22 @@ class PowerLossDuringRewriteTest {
      * replayed onto the wrong world — which is what this test did until the assertion was read properly.
      */
     private String recoveredTitle(Path dir, InMemoryProject base) {
+        // Closed in a finally, and that is not tidiness: this helper is a read-only peek, so several tests call it
+        // partway through and then keep working on the live space. A peek left open holds a second handle on
+        // pending.log, and the next rewrite renames a replacement over that file — legal on Linux, refused on
+        // Windows with AccessDeniedException from inside FilePendingLog. See OpenHandleHygieneTest.
         ProjectSpace recovered = ProjectSpace.recover(dir, base);
-        InMemoryProject project = (InMemoryProject) recovered.project();
-        ModelElement element = project.element(book);
-        if (element == null) {
-            return "GONE (" + recovered.pendingOperations().size() + " operation(s) recovered; the element the "
-                    + "user created is not in the recovered model at all)";
+        try {
+            InMemoryProject project = (InMemoryProject) recovered.project();
+            ModelElement element = project.element(book);
+            if (element == null) {
+                return "GONE (" + recovered.pendingOperations().size() + " operation(s) recovered; the element the "
+                        + "user created is not in the recovered model at all)";
+            }
+            return String.valueOf(element.getAttribute("title"));
+        } finally {
+            recovered.close();
         }
-        return String.valueOf(element.getAttribute("title"));
     }
 
     /**

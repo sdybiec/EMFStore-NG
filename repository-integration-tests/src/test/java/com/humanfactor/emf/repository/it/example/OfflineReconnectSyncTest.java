@@ -96,6 +96,8 @@ class OfflineReconnectSyncTest {
         CheckoutResult base = service.checkoutVersion(PROJECT, v0);
         EmfProject recoveredModel = new EmfProject(toResource(base, "roamer-restarted"), pkg);
         ProjectSpace recovered = ProjectSpace.recover(workspace, recoveredModel);
+        // Closed at the end of the test: an open handle on pending.log is free on Linux and refuses the next
+        // rename on Windows (OpenHandleHygieneTest).
 
         assertEquals(2, recovered.pendingOperations().size()); // offline work survived the crash
         assertEquals("Fairy Tales (roamer's offline draft)", recoveredModel.element(book0).getAttribute("title"));
@@ -116,6 +118,7 @@ class OfflineReconnectSyncTest {
         assertEquals("Traveling Librarian", head.element(patron1).getAttribute("profession"));
         assertEquals("The Office Copy", head.element(book1).getAttribute("title"));
         assertFalse(recovered.hasPendingOperations()); // committed work cleared from the pending log
+        recovered.close();
     }
 
     // ---- helpers ---------------------------------------------------------------

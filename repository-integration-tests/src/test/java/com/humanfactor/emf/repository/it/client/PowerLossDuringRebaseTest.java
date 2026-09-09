@@ -125,6 +125,7 @@ class PowerLossDuringRebaseTest {
                             + "because the batch was uncommitted, the server has no copy to restore it from. The "
                             + "recovered state is self-consistent and converges with everyone else, so nothing "
                             + "downstream can notice the work is missing.");
+            recovered.close();
         }
     }
 

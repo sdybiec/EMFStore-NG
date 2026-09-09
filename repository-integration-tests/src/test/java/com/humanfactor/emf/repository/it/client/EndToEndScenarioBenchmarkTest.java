@@ -176,6 +176,7 @@ class EndToEndScenarioBenchmarkTest {
         if (cycle >= 0) {
             assertEquals(CommitResult.Status.COMMITTED, result.status(), "offline cycle should commit");
         }
+        recovered.close();
     }
 
     // ---- scenario 3: snapshot-interval sweep (the replay-vs-snapshot tradeoff) -

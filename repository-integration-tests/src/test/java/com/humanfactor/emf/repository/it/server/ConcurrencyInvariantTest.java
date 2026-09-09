@@ -224,17 +224,24 @@ class ConcurrencyInvariantTest {
                     }
                     ps.flush();
                     // Reopen from disk and assert this workspace recovered exactly its own ops, in order.
+                    // try/finally rather than a trailing close(): every path out of this block is an early
+                    // return, so a close at the end would run only on success — the case that needs it least.
                     ProjectSpace recovered = ProjectSpace.recover(dir, bookProject());
-                    if (recovered.pendingOperations().size() != opsEach) {
-                        return false;
-                    }
-                    for (int i = 0; i < opsEach; i++) {
-                        AttributeOperation op = (AttributeOperation) recovered.pendingOperations().get(i);
-                        if (!op.featureName().equals("f" + id + "-" + i)) {
-                            return false; // an op from another workspace, or out of order → cross-contamination
+                    try {
+                        if (recovered.pendingOperations().size() != opsEach) {
+                            return false;
                         }
+                        for (int i = 0; i < opsEach; i++) {
+                            AttributeOperation op = (AttributeOperation) recovered.pendingOperations().get(i);
+                            if (!op.featureName().equals("f" + id + "-" + i)) {
+                                return false; // an op from another workspace, or out of order → cross-contamination
+                            }
+                        }
+                        return true;
+                    } finally {
+                        recovered.close();
+                        ps.close();
                     }
-                    return true;
                 }));
             }
             for (Future<Boolean> f : fs) {
