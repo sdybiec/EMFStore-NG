@@ -677,6 +677,121 @@ class FleetConnectionPoolBenchmarkTest {
         }
     }
 
+    /**
+     * <b>Four nodes against durable H2 in server mode</b> — the configuration that decomposes the cost of a real
+     * datastore into its two parts.
+     *
+     * <h2>What this isolates</h2>
+     * Three substrates are already measured and each differs from its neighbour in two ways at once, so no
+     * comparison between them attributes cost to one cause:
+     *
+     * <ul>
+     *   <li><b>In-memory H2, in process</b> — no durability, no hop. ~13,000 ops/s.</li>
+     *   <li><b>Durable H2, in process, single node</b> — durability, still no hop. Hundreds of ops/s.</li>
+     *   <li><b>PostgreSQL over TCP, four nodes</b> — durability <em>and</em> a hop, and a different engine. 14–25
+     *       ops/s.</li>
+     * </ul>
+     *
+     * <p>The gap from the second to the third was attributed to "the client/server hop", which was a guess with a
+     * confound in it: PostgreSQL is also not H2. This run holds the engine and the durability setting fixed and
+     * adds only the hop — the same H2, the same {@code WRITE_DELAY=0}, the same fleet width as the PostgreSQL run,
+     * reached over a TCP socket instead of in-process. Whatever separates it from the in-process durable numbers
+     * is the hop; whatever separates it from PostgreSQL is PostgreSQL.
+     *
+     * <p>Parameters match {@code aSingleNodeOnDurableInProcessH2} exactly (pool 32, 5 commits of 20 operations per
+     * writer, 200-element model) so the two tables can be read against each other directly. The only deliberate
+     * difference is four nodes instead of one, matching the PostgreSQL runs — and the node sweep already
+     * established that fleet width moves neither throughput nor connection demand, so it is not a second variable.
+     *
+     * <h2>The decomposition, and the term I had guessed wrong</h2>
+     * <pre>
+     *   substrate                                    optimistic, best observed
+     *   in-memory H2, in process                     ~13,000 ops/s
+     *   durable H2, in process, 1 node                   565 – 1,398 ops/s
+     *   durable H2, SERVER mode, 4 nodes                 422 ops/s
+     *   PostgreSQL over TCP, 4 nodes                      14 – 25 ops/s
+     * </pre>
+     *
+     * <p>Read as successive costs: durability is worth about <b>13x</b> (in-memory to in-process durable), the
+     * client/server hop about <b>2.4x</b> (in-process to server mode, same engine and same durability setting),
+     * and the change of engine about <b>20x</b> (server-mode H2 to PostgreSQL, both durable, both over TCP, both
+     * four nodes).
+     *
+     * <p>That last term is the one worth having measured. The PostgreSQL numbers were previously explained as
+     * durability plus "not having a client/server hop", which put weight on the hop. The hop is the <em>smallest</em>
+     * of the three terms. Holding H2 fixed and adding only the socket costs 2.4x; swapping the engine underneath
+     * an otherwise identical configuration costs an order of magnitude more.
+     *
+     * <p><b>What that comparison does not establish.</b> Both engines are configured for durability, but the
+     * strength of the two guarantees was not shown to be equal. H2 at {@code WRITE_DELAY=0} was verified to lose
+     * nothing across a {@code SIGKILL}, which proves <em>process-crash</em> durability; PostgreSQL's default
+     * {@code synchronous_commit} fsyncs WAL, which is a stronger promise about power loss that no test here
+     * exercises — neither engine was checked against losing the OS page cache. Some of the 20x may be PostgreSQL
+     * keeping a promise H2 is not making. Reported as a measured difference in throughput under each engine's
+     * durable setting, not as a like-for-like efficiency claim.
+     *
+     * <p>Two structural results repeat here: peak connections is one per writer over a socket exactly as in
+     * process, and {@code commit-rejected} is zero on the locked path at every writer count — the third substrate
+     * to show both.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
+    void aFourNodeFleetOnDurableH2InServerMode() throws Exception {
+        int pool = 32;
+        int[] counts = {4, 8, 16, 24, 32};
+        int commits = 5;
+        int ops = 20;
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("vellum-h2-server-");
+        org.h2.tools.Server tcp = org.h2.tools.Server.createTcpServer(
+                "-tcpPort", "0", "-baseDir", dir.toString(), "-ifNotExists").start();
+        try {
+            int port = tcp.getPort();
+            List<Sized> optimistic = new ArrayList<>();
+            List<Sized> locked = new ArrayList<>();
+            for (int writers : counts) {
+                optimistic.add(runWithPool(pool, 4, Path.OPTIMISTIC, writers, commits, 200, ops,
+                        serverUrl(port, "o" + writers)));
+                locked.add(runWithPool(pool, 4, Path.LOCKED, writers, commits, 200, ops,
+                        serverUrl(port, "l" + writers)));
+            }
+            durableTable("optimistic, 4 nodes, durable H2 in SERVER mode, pool " + pool, counts, optimistic, ops);
+            durableTable("locked sync, 4 nodes, durable H2 in SERVER mode, pool " + pool, counts, locked, ops);
+
+            for (int i = 0; i < counts.length; i++) {
+                if (counts[i] >= pool) {
+                    continue; // parity has no margin on any durable substrate; established twice already
+                }
+                for (Sized r : List.of(optimistic.get(i), locked.get(i))) {
+                    assertTrue(r.completed() && r.landed() == r.writers() * r.editsPerWriter(),
+                            "a 4-node fleet on server-mode H2 landed " + r.landed() + " of "
+                                    + (r.writers() * r.editsPerWriter()) + " commits at " + counts[i]
+                                    + " writers, strictly below the pool of " + pool);
+                    assertTrue(r.peakInUse() <= r.writers() + 2,
+                            "peak connections " + r.peakInUse() + " for " + r.writers() + " writers over a TCP "
+                                    + "socket. One connection per concurrent writer has held on every substrate "
+                                    + "measured; a hop must not change it, or the sizing rule depends on how the "
+                                    + "database is reached and not just on how many people are writing");
+                }
+            }
+        } finally {
+            tcp.stop();
+            try (java.util.stream.Stream<java.nio.file.Path> paths = java.nio.file.Files.walk(dir)) {
+                paths.sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
+                    try {
+                        java.nio.file.Files.deleteIfExists(f);
+                    } catch (java.io.IOException ignored) {
+                        // best effort: a scratch database left behind fails nothing
+                    }
+                });
+            }
+        }
+    }
+
+    /** A server-mode H2 URL carrying the same durability parameter the in-process durable run uses. */
+    private static String serverUrl(int port, String name) {
+        return "jdbc:h2:tcp://localhost:" + port + "/" + name + ";WRITE_DELAY=0";
+    }
+
     /** {@link #best} with a model size; kept separate so the node sweep's signature stays about node count. */
     private Sized bestAtSize(int pool, int nodes, Path path, int writers, int edits, int books, int repeats,
                              List<double[]> rates) throws Exception {
