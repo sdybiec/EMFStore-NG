@@ -192,6 +192,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>(At one operation per commit the locked path reads as faster here, 441 against 344. The three-run ranges
  * overlap heavily — 250–459 against 281–505 — so that is noise, not a reversal of the earlier sweeps.)
  *
+ * <h2>WITHDRAWN: "the lock converts connection demand into a constant"</h2>
+ * The tables above show locked demand flat at 5–7 connections whatever the pool, the fleet width, the model size
+ * or the package size, and four commits concluded from them that the sync lock bounds connection demand
+ * independently of the writer count. <b>That conclusion is an artefact of H2 and does not hold on a real
+ * datastore.</b>
+ *
+ * <p>Measured on PostgreSQL over TCP by {@code PostgresLatencyBenchmarkTest}, the same fleet with 24 writers
+ * peaks at <b>25</b> connections under the lock — the same as the optimistic path, not 5–7. The mechanism is that
+ * {@code JdbcLockStore.tryAcquire} is itself a transaction: a {@code SELECT … FOR UPDATE}, a write and a commit.
+ * Every writer <em>contending</em> for the lock holds a pool connection for the duration of its own acquire
+ * attempt, even though only one of them wins and enters the critical section. The lock serializes the section it
+ * guards; it does not serialize the queue in front of it.
+ *
+ * <p>On an in-memory database that acquire window is microseconds, so contenders essentially never overlap and
+ * the measurement shows the one winner. On a database with real latency and real fsyncs the window is the
+ * dominant term, and all 24 contenders hold connections at once. The flat rows above are correct about H2 and
+ * were wrong as a statement about the design.
+ *
+ * <p>What survives, and is now asserted on <em>both</em> paths in both benchmarks: <b>peak connection demand
+ * tracks the concurrent writer count</b>, on either path, at any pool size, fleet width, model size, package size
+ * or network distance. That is the sizing rule, and it is simpler than the two-tier story it replaces — the pool
+ * needs a connection per concurrent writer regardless of which sync path the clients use.
+ *
  * <h2>What the locked measurement is, exactly</h2>
  * Lock acquisition around the same {@code commit} call, with the same retry structure — not a full client
  * {@code sync}, which would add a {@code ProjectSpace}, a checkout and a merge, and put that cost inside numbers

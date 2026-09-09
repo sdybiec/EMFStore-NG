@@ -166,4 +166,21 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <profiles>
+    <profile>
+      <!-- Puts a real PostgreSQL driver on the test classpath for PostgresLatencyBenchmarkTest, which is
+           otherwise skipped. Kept out of the default build because the driver is only needed when a server is
+           actually supplied via -Dvellum.pg.url; the test itself talks to DriverManager, so nothing here is a
+           compile-time dependency. -->
+      <id>postgres-it</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.postgresql</groupId>
+          <artifactId>postgresql</artifactId>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
 </project>
