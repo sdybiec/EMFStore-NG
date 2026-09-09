@@ -244,7 +244,20 @@ class FleetConnectionPoolBenchmarkTest {
      * contention is high, and 50 attempts of backoff is a couple of seconds against a run that needs six. A real
      * client retries until it succeeds or its user stops caring, which is a duration, not a count.
      */
-    private static final long WRITER_DEADLINE_MILLIS = 60_000;
+    /**
+     * How long one edit may keep retrying before its writer gives up.
+     *
+     * <p>Raised from 60 s to 180 s when server-mode H2 was measured: at 24 writers the locked path there runs at
+     * roughly 1.5 commits/s across the fleet, so a writer waiting its turn behind 23 others legitimately waits
+     * tens of seconds for a single edit, and a handful were timing out. That produced a 115-of-120 shortfall
+     * strictly below the pool size — which reads as a system limit and was the deadline.
+     *
+     * <p>The deadline exists to tell "slow" from "stuck", so it has to sit well above the slowest substrate's
+     * honest waiting time or it stops measuring the system and starts measuring itself. It costs nothing on the
+     * fast substrates, where every sweep finishes in under a second; it only lengthens how long a genuinely
+     * wedged run takes to be reported as wedged.
+     */
+    private static final long WRITER_DEADLINE_MILLIS = 180_000;
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /** One pool size's result: everything needed to tell "slow" from "stopped". */
@@ -706,36 +719,38 @@ class FleetConnectionPoolBenchmarkTest {
      * difference is four nodes instead of one, matching the PostgreSQL runs — and the node sweep already
      * established that fleet width moves neither throughput nor connection demand, so it is not a second variable.
      *
-     * <h2>The decomposition, and the term I had guessed wrong</h2>
+     * <h2>The decomposition, measured at one configuration</h2>
+     * All three H2 substrates at <b>16 writers, 4 nodes, pool 32, 5 commits of 20 operations, 200-element model,
+     * one JVM, symmetric retry</b> — only the storage differs. Two runs:
+     *
      * <pre>
-     *   substrate                                    optimistic, best observed
-     *   in-memory H2, in process                     ~13,000 ops/s
-     *   durable H2, in process, 1 node                   565 – 1,398 ops/s
-     *   durable H2, SERVER mode, 4 nodes                 422 ops/s
-     *   PostgreSQL over TCP, 4 nodes                      14 – 25 ops/s
+     *   H2 in memory, in process     4,864 – 5,666 ops/s
+     *   H2 durable, in process         177 –   199 ops/s     durability costs 27.5x – 28.5x
+     *   H2 durable, SERVER mode        140 –   116 ops/s     the socket costs a further 1.3x – 1.7x
      * </pre>
      *
-     * <p>Read as successive costs: durability is worth about <b>13x</b> (in-memory to in-process durable), the
-     * client/server hop about <b>2.4x</b> (in-process to server mode, same engine and same durability setting),
-     * and the change of engine about <b>20x</b> (server-mode H2 to PostgreSQL, both durable, both over TCP, both
-     * four nodes).
+     * <p><b>Durability dominates and the socket is nearly free.</b> Writing to disk costs about 28x; putting a
+     * TCP hop in front of the same engine costs under 2x on top of that. A deployment choosing between an
+     * embedded database and a server-mode one is choosing between 177 and 140 ops/s here — the decision should be
+     * made on operability, not on this.
      *
-     * <p>That last term is the one worth having measured. The PostgreSQL numbers were previously explained as
-     * durability plus "not having a client/server hop", which put weight on the hop. The hop is the <em>smallest</em>
-     * of the three terms. Holding H2 fixed and adding only the socket costs 2.4x; swapping the engine underneath
-     * an otherwise identical configuration costs an order of magnitude more.
+     * <p><b>Two earlier versions of this table were wrong, in opposite directions.</b> The first attributed the
+     * PostgreSQL numbers largely to "not having a client/server hop", overweighting the hop. The second, which
+     * corrected that, drew its four rows from <em>different sweeps</em> — 100 operations per commit for the
+     * in-memory figure, 20 for the durable ones, 5 for a PostgreSQL writer sweep — so the costs it reported
+     * included the parameter changes between them. It put the change of engine at ~20x. On comparable
+     * configuration (24 writers, 20 operations per commit, 4 nodes) server-mode H2 runs at 160 ops/s against
+     * PostgreSQL's 43–49, which is nearer <b>3–4x</b> than 20x. The engine still costs the most of any single
+     * change measured here, but far less than a table built from mismatched runs suggested.
      *
-     * <p><b>What that comparison does not establish.</b> Both engines are configured for durability, but the
-     * strength of the two guarantees was not shown to be equal. H2 at {@code WRITE_DELAY=0} was verified to lose
-     * nothing across a {@code SIGKILL}, which proves <em>process-crash</em> durability; PostgreSQL's default
-     * {@code synchronous_commit} fsyncs WAL, which is a stronger promise about power loss that no test here
-     * exercises — neither engine was checked against losing the OS page cache. Some of the 20x may be PostgreSQL
-     * keeping a promise H2 is not making. Reported as a measured difference in throughput under each engine's
-     * durable setting, not as a like-for-like efficiency claim.
+     * <p>The PostgreSQL comparison keeps its earlier caveat: both engines are set to their durable mode, but the
+     * two guarantees were not shown to be equal — H2 at {@code WRITE_DELAY=0} was verified only against
+     * {@code SIGKILL}, which is process-crash durability, while PostgreSQL's {@code synchronous_commit} fsyncs
+     * WAL, a stronger promise about power loss that nothing here exercises. Some of the remaining difference may
+     * be PostgreSQL keeping a promise H2 is not making.
      *
-     * <p>Two structural results repeat here: peak connections is one per writer over a socket exactly as in
-     * process, and {@code commit-rejected} is zero on the locked path at every writer count — the third substrate
-     * to show both.
+     * <p>Two structural results repeat on this substrate: peak connections is one per writer over a socket
+     * exactly as in process, and {@code commit-rejected} is zero on the locked path at every writer count.
      */
     @Test
     @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
@@ -759,6 +774,42 @@ class FleetConnectionPoolBenchmarkTest {
             }
             durableTable("optimistic, 4 nodes, durable H2 in SERVER mode, pool " + pool, counts, optimistic, ops);
             durableTable("locked sync, 4 nodes, durable H2 in SERVER mode, pool " + pool, counts, locked, ops);
+
+            // The decomposition, at ONE fixed configuration across all three H2 substrates. The earlier version
+            // of this table drew its rows from different sweeps — 100 operations per commit for the in-memory
+            // figure, 20 for the durable ones, 5 for a PostgreSQL writer sweep — so the "costs" it reported
+            // included the parameter changes between them. Same writers, same nodes, same pool, same payload,
+            // same model, same JVM, same retry policy; only the storage changes.
+            int at = 16;
+            java.nio.file.Path memDir = java.nio.file.Files.createTempDirectory("vellum-h2-decomp-");
+            try {
+                Sized memory = runWithPool(pool, 4, Path.OPTIMISTIC, at, commits, 200, ops, null);
+                Sized inProcess = runWithPool(pool, 4, Path.OPTIMISTIC, at, commits, 200, ops,
+                        "jdbc:h2:file:" + memDir.resolve("d") + ";WRITE_DELAY=0");
+                Sized server = runWithPool(pool, 4, Path.OPTIMISTIC, at, commits, 200, ops, serverUrl(port, "dcmp"));
+                System.out.printf("%n=== what durability and a socket each cost, %d writers, 4 nodes, pool %d, "
+                        + "%d ops/commit ===%n", at, pool, ops);
+                double[] rates = new double[3];
+                Sized[] all = {memory, inProcess, server};
+                String[] names = {"H2 in memory, in process   ", "H2 durable, in process     ",
+                        "H2 durable, SERVER mode    "};
+                for (int k = 0; k < 3; k++) {
+                    rates[k] = all[k].landed() * (double) ops / Math.max(0.001, all[k].wallSeconds());
+                    System.out.printf("  %s %10.0f ops/s%n", names[k], rates[k]);
+                }
+                System.out.printf("  durability costs %.1fx; the client/server socket costs a further %.1fx%n",
+                        rates[0] / Math.max(0.001, rates[1]), rates[1] / Math.max(0.001, rates[2]));
+            } finally {
+                try (java.util.stream.Stream<java.nio.file.Path> paths = java.nio.file.Files.walk(memDir)) {
+                    paths.sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
+                        try {
+                            java.nio.file.Files.deleteIfExists(f);
+                        } catch (java.io.IOException ignored) {
+                            // best effort
+                        }
+                    });
+                }
+            }
 
             for (int i = 0; i < counts.length; i++) {
                 if (counts[i] >= pool) {
