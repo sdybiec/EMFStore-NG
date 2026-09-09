@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.it.server;
 
 import com.humanfactor.emf.repository.api.CommitRejectedException;
+import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.InMemoryProject;
@@ -10,6 +12,8 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.commit.JdbcCommitCoordinator;
+import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
+import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -48,31 +52,50 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * permanently, not slowly."
  *
  * <h2>What actually happens, which is not that</h2>
- * Measured at 100 writers over a 4-node fleet, it is a <b>collapse</b>, not a deadlock, and the distinction is the
- * whole operational story:
+ * Measured at 100 writers over a 4-node fleet, the optimistic path <b>collapses</b> rather than deadlocking, and
+ * the distinction is the whole operational story:
  *
  * <ul>
- *   <li><b>Pool 8 and 16</b> — real exhaustion: 69 and 32 writers respectively gave up on a borrow that waited the
- *       full 5-second timeout. Progress does not stop (9 and 38 of 300 edits still land), because a borrow timeout
- *       breaks the cycle before it can close. A production pool's own borrow timeout does the same thing, which is
- *       why the predicted permanent deadlock is not reachable in any deployment that sets one.</li>
- *   <li><b>Pool 32 and 64</b> — <em>no</em> borrow timeouts at all, and yet the run still cannot finish: 49 and
- *       118 of 300 edits in 90 seconds, against 0.7 seconds when the pool is adequate. Borrows wait seconds
- *       (4,005 ms and 2,012 ms at the maximum) without ever failing. This is the dangerous band, because every
- *       health signal a pool exposes looks fine — no errors, no timeouts, nothing exhausted — while throughput is
- *       down by roughly five hundred times.</li>
- *   <li><b>Pool 128 and 256</b> — clean: 300 of 300, no waits at all, peak concurrent connections 99 and 86.</li>
+ *   <li><b>Pool 8 and 16</b> — real exhaustion: writers give up on borrows that wait the full 5-second timeout.
+ *       Progress does not stop entirely, because a borrow timeout breaks the cycle before it can close. A
+ *       production pool's own borrow timeout does the same, which is why the predicted permanent deadlock is not
+ *       reachable in any deployment that sets one.</li>
+ *   <li><b>Pool 32 and 64</b> — <em>no</em> borrow timeouts at all, and the run still cannot finish: roughly 120
+ *       of 300 edits in 90 seconds against 0.2 seconds when the pool is adequate. Borrows wait seconds without
+ *       ever failing. This is the dangerous band, because every health signal a pool exposes looks fine while
+ *       throughput is down by three orders of magnitude.</li>
+ *   <li><b>Pool 128 and 256</b> — clean: 300 of 300 at ~1,450 edits/s, peak concurrent connections 79–97.</li>
  * </ul>
  *
- * <p>The shape is a cliff between 64 and 128 for 100 writers, and peak usage says why: the fleet wants close to
- * one connection per concurrent writer <em>plus</em> headroom for the nested second borrow. A pool sized at or
- * below the writer count does not degrade gracefully into it.
+ * <h2>The locked path, and the assumption that excluding it was hiding</h2>
+ * This benchmark originally measured only the optimistic path, and said so on the grounds that the sync lock
+ * "would serialize writers before they ever reached the latch, hiding the very contention being measured behind a
+ * different queue". That reasoning was mechanically right and exactly backwards as a decision: the serialization
+ * is not noise obscuring the finding, it <em>is</em> a finding, and a large one.
+ *
+ * <p>With a fleet-wide {@link JdbcLockStore} lock held around each commit, the same 100 writers complete
+ * <b>300 of 300 at every pool size, including 8</b>. Peak concurrent connections sit at 8–14 no matter how many
+ * are available, because the lock admits one writer to the critical section at a time and connection demand is
+ * therefore bounded by the lock rather than by the writer count. The optimistic path's demand scales with writers;
+ * the locked path's is flat.
+ *
+ * <p>The trade is then not the one the previous benchmark reported. Locked sync is slower at a generous pool
+ * (~900 edits/s against ~1,450) but it degrades gracefully all the way down to a pool of 8, where the optimistic
+ * path has already fallen over. At fleet scale that bounded demand is arguably worth more than the throughput:
+ * one is a number you can size for, the other is a cliff with no warning signal in front of it.
+ *
+ * <h2>What the locked measurement is, exactly</h2>
+ * Lock acquisition around the same {@code commit} call, with the same retry structure — not a full client
+ * {@code sync}, which would add a {@code ProjectSpace}, a checkout and a merge, and put that cost inside numbers
+ * meant to be about connections. It is the same <em>resource</em> shape, which is what the pool question turns on,
+ * and holding everything else identical is what makes the two tables comparable.
  *
  * <h2>What is asserted, and what is left as a measurement</h2>
- * Only that a pool comfortably above the writer count completes cleanly. The cliff's exact location is a function
- * of how many connections a commit body opens — an implementation detail that may legitimately change — and the
- * collapse band is a throughput observation on one machine, so pinning either as a threshold would produce a test
- * that fails for being run somewhere else. The numbers above are the finding; the assertion guards the shape.
+ * Only that a pool comfortably above the writer count completes cleanly, on both paths. The cliff's exact location
+ * is a function of how many connections a commit body opens — an implementation detail that may legitimately
+ * change — and the collapse band is a throughput observation on one machine, so pinning either as a threshold
+ * would produce a test that fails for being run somewhere else. The numbers are the finding; the assertion guards
+ * the shape.
  */
 class FleetConnectionPoolBenchmarkTest {
 
@@ -86,6 +109,9 @@ class FleetConnectionPoolBenchmarkTest {
     private record Sized(int poolSize, boolean completed, int landed, int refused, int poolFailures,
                          double wallSeconds, long waits, long timeouts, double maxWaitMillis, int peakInUse) {}
 
+    /** Which write path a sweep row used — the one variable that changes between the two tables. */
+    private enum Path { OPTIMISTIC, LOCKED }
+
     /**
      * The sweep: hold the writers at 100 and vary the pool.
      *
@@ -96,31 +122,50 @@ class FleetConnectionPoolBenchmarkTest {
     @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
     void theFleetAgainstASizedConnectionPool() throws Exception {
         int[] sizes = {8, 16, 32, 64, 128, 256};
-        List<Sized> results = new ArrayList<>();
+        List<Sized> optimistic = new ArrayList<>();
+        List<Sized> locked = new ArrayList<>();
         for (int size : sizes) {
-            results.add(runWithPool(size, 4));
+            optimistic.add(runWithPool(size, 4, Path.OPTIMISTIC));
+            locked.add(runWithPool(size, 4, Path.LOCKED));
+        }
+        table("optimistic update+commit", optimistic);
+        table("locked sync (fleet-wide JdbcLockStore)", locked);
+
+        System.out.printf("%n=== does the sync lock relieve the pool? ===%n");
+        System.out.printf("  %5s  %22s  %22s%n", "pool", "optimistic", "locked");
+        for (int i = 0; i < sizes.length; i++) {
+            Sized o = optimistic.get(i);
+            Sized l = locked.get(i);
+            System.out.printf("  %5d  %10s %4d/%-4d   %10s %4d/%-4d%n",
+                    sizes[i], o.completed() ? "completed" : "COLLAPSED", o.landed(), WRITERS * EDITS_PER_WRITER,
+                    l.completed() ? "completed" : "COLLAPSED", l.landed(), WRITERS * EDITS_PER_WRITER);
         }
 
-        System.out.printf("%n=== fleet of 4 nodes, %d concurrent writers, one project ===%n", WRITERS);
-        System.out.printf("  %5s  %9s  %9s  %9s  %9s  %8s  %9s  %9s  %s%n",
-                "pool", "completed", "landed", "stale-base", "pool-fail", "waits", "timeouts", "max wait",
-                "peak used");
+        for (List<Sized> sweep : List.of(optimistic, locked)) {
+            Sized generous = sweep.get(sweep.size() - 1);
+            assertTrue(generous.completed() && generous.poolFailures() == 0,
+                    "a pool of " + generous.poolSize() + " for " + WRITERS + " writers could not complete: "
+                            + generous.landed() + " of " + (WRITERS * EDITS_PER_WRITER) + " edits landed with "
+                            + generous.timeouts() + " borrow timeouts. If even a pool well above the writer count "
+                            + "exhausts, the commit path holds connections for longer than one per writer and this "
+                            + "class's header is wrong about the shape, not just the number");
+        }
+    }
+
+    /** One sweep's table. Both paths print identically so the two can be read against each other directly. */
+    private void table(String label, List<Sized> results) {
+        System.out.printf("%n=== %s: fleet of 4 nodes, %d writers, one project ===%n", label, WRITERS);
+        System.out.printf("  %5s  %9s  %9s  %9s  %10s  %9s  %8s  %9s  %9s  %s%n",
+                "pool", "completed", "landed", "edits/s", "refusals", "pool-fail", "waits", "timeouts",
+                "max wait", "peak used");
         for (Sized r : results) {
-            System.out.printf("  %5d  %9s  %4d/%-4d  %9d  %9d  %8d  %9d  %7.0f ms  %d%n",
+            System.out.printf("  %5d  %9s  %4d/%-4d  %9s  %10d  %9d  %8d  %9d  %7.0f ms  %d%n",
                     r.poolSize(), r.completed() ? "yes" : "NO",
-                    r.landed(), WRITERS * EDITS_PER_WRITER, r.refused(), r.poolFailures(),
+                    r.landed(), WRITERS * EDITS_PER_WRITER,
+                    r.completed() ? String.format("%.0f", r.landed() / Math.max(0.001, r.wallSeconds())) : "-",
+                    r.refused(), r.poolFailures(),
                     r.waits(), r.timeouts(), r.maxWaitMillis(), r.peakInUse());
         }
-        System.out.printf("  (stale-base = optimistic retries, the healthy cost of contention; pool-fail = "
-                + "writers that gave up because a borrow timed out)%n");
-
-        Sized generous = results.get(results.size() - 1);
-        assertTrue(generous.completed() && generous.poolFailures() == 0,
-                "a pool of " + generous.poolSize() + " for " + WRITERS + " writers could not complete: "
-                        + generous.landed() + " of " + (WRITERS * EDITS_PER_WRITER) + " edits landed with "
-                        + generous.timeouts() + " borrow timeouts. If even a pool well above the writer count "
-                        + "exhausts, the commit path is holding connections for longer than one per writer and "
-                        + "the arithmetic in this class's header is wrong about the shape, not just the number");
     }
 
     /**
@@ -130,15 +175,19 @@ class FleetConnectionPoolBenchmarkTest {
      * cannot complete is <em>how</em> it failed to — a report saying "0 landed, 300 borrow timeouts" is the
      * finding, and an exception escaping to the runner would replace it with a stack trace.
      */
-    private Sized runWithPool(int poolSize, int nodes) throws Exception {
+    private Sized runWithPool(int poolSize, int nodes, Path path) throws Exception {
         JdbcDataSource raw = new JdbcDataSource();
         raw.setURL("jdbc:h2:mem:pool" + poolSize + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
         BoundedPool pool = new BoundedPool(raw, poolSize, BORROW_TIMEOUT_MILLIS);
 
         List<RepositoryService> fleet = new ArrayList<>(nodes);
         for (int i = 0; i < nodes; i++) {
+            // The lock store must be the shared JDBC one, or "locked" would mean a per-node lock and the fleet
+            // would not be serialized at all — four writers inside the section instead of one, measured as if it
+            // were the locked path. It also borrows connections, which is part of what is being counted.
             fleet.add(new RepositoryService(new JdbcPersistenceProvider(pool))
-                    .withCommitCoordinator(new JdbcCommitCoordinator(pool)));
+                    .withCommitCoordinator(new JdbcCommitCoordinator(pool))
+                    .withLockManager(new LockManager(new JdbcLockStore(pool))));
         }
         InMemoryProject seed = new InMemoryProject();
         seed.addElement(ModelElement.create(BOOK, "Book"));
@@ -163,7 +212,7 @@ class FleetConnectionPoolBenchmarkTest {
                     ready.countDown();
                     go.await();
                     try {
-                        writeEdits(node, writer, landed, refused, poolFailures);
+                        writeEdits(node, writer, path, landed, refused, poolFailures);
                     } finally {
                         stillRunning.decrementAndGet();
                     }
@@ -200,11 +249,20 @@ class FleetConnectionPoolBenchmarkTest {
      * holds, and the sync lock would serialize writers before they ever reached it — hiding the very contention
      * being measured behind a different queue.
      */
-    private void writeEdits(RepositoryService node, int writer, LongAdder landed, LongAdder refused,
-                            LongAdder poolFailures) {
+    private void writeEdits(RepositoryService node, int writer, Path path, LongAdder landed,
+                            LongAdder refused, LongAdder poolFailures) {
         for (int edit = 0; edit < EDITS_PER_WRITER; edit++) {
+            long backoff = 1;
             for (int attempt = 0; attempt < 50; attempt++) {
+                LockToken held = null;
                 try {
+                    if (path == Path.LOCKED) {
+                        // What sync() does server-side: take the project, read head under it, commit, release.
+                        // Not the full client sync — there is no ProjectSpace or merge here — but it is the same
+                        // resource shape, which is what the pool question turns on, and holding everything else
+                        // identical is what makes the two tables comparable.
+                        held = node.acquireLock(P, "w" + writer);
+                    }
                     VersionId head = node.headOf(P, Branch.DEFAULT);
                     ChangePackage cp = new ChangePackage(
                             List.<AbstractOperation>of(new AttributeOperation(
@@ -213,6 +271,15 @@ class FleetConnectionPoolBenchmarkTest {
                     node.commit(P, Branch.DEFAULT, head, cp, log("w" + writer), "w" + writer, null);
                     landed.increment();
                     break;
+                } catch (LockUnavailableException busy) {
+                    refused.increment();
+                    try {
+                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException staleOrLocked) {
                     refused.increment(); // another writer moved head first: retry against the new one
                 } catch (RuntimeException e) {
@@ -222,6 +289,10 @@ class FleetConnectionPoolBenchmarkTest {
                         return; // this writer is done; the run will report the fleet could not carry the load
                     }
                     throw e;
+                } finally {
+                    if (held != null) {
+                        node.releaseLock(P, held);
+                    }
                 }
             }
         }
