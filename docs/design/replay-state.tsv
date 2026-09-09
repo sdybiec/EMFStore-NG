@@ -40,4 +40,5 @@ recorder-stack-delegates-suspend	1a23ccadf1004dfc46778bacccc0778c63f99351	004c15
 refused-durable-write-unwinds-the-edit	e9933b2866114ba289e5fb0aafcefa5e01a1c43c	b1cd4f22b947b675
 retry-is-once-not-a-loop	67a97663b307acb96bff96659e5d6f33147b1e5a	d667217312a86562
 retry-when-no-response-arrived	67a97663b307acb96bff96659e5d6f33147b1e5a	ac57c8277a5d2b5d
+schema-dialect-portability	33f4ffe1a47aa643acfcc318c27341ed12f55f66	fb546ea15843014a
 undo-kept-entry-not-popped	c817f51a061936a41296c74e9a7683d556dc8393	9fa29936d480ede3
