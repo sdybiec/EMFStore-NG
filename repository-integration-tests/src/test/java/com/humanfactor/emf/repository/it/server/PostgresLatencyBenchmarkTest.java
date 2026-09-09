@@ -60,6 +60,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code SchemaDialectPortabilityTest}, and it is worth stating plainly that the fault was invisible from inside
  * a build whose every test uses H2.
  *
+ * <h2>The writer sweep: the sizing rule needs margin here, and the paths diverge</h2>
+ * The same question the H2 sweeps answered exactly — how many writers does a pool of 32 carry — asked of a real
+ * datastore, at zero injected delay:
+ *
+ * <pre>
+ *   writers   optimistic              locked                  peak conns (both)
+ *         8   completed  24/24        completed   24/24        9
+ *        16   completed  48/48        completed   48/48       17
+ *        24   completed  72/72        completed   72/72       25
+ *        32   SHORT      93/96        completed   96/96       32
+ *        48   SHORT      93/144       completed  144/144      32
+ *        64   SHORT      93/192       SHORT      163/192      32
+ * </pre>
+ *
+ * <p><b>"Pool ≥ writers" was exact on H2 and needs margin here.</b> At 32 writers on a pool of 32 the optimistic
+ * path lands 93 of 96 — it fails <em>at</em> parity, where H2 completed and only failed past it. Peak usage
+ * explains it: a writer briefly holds a second connection while its first is still open, so a pool sized at
+ * exactly the writer count has no room for the overlap. Size above the writer count, not at it.
+ *
+ * <p>Past parity the optimistic path does not degrade, it <b>plateaus</b>: 93 commits landed at 32 writers, 93 at
+ * 48, 93 at 64. Adding writers past the pool adds nothing at all — the same absolute amount of work completes and
+ * everything beyond it is refusals.
+ *
+ * <p>And the two paths <b>diverge</b>, which contradicts what was predicted before this ran. Having established
+ * that both need a connection per contending writer, the expectation was that both would hit the same wall at 32.
+ * They do not: the locked path completes 144 of 144 at <b>48 writers on a pool of 32</b> and only falls short at
+ * 64. Peak connections is 32 for both, so the difference is not demand but behaviour under refusal — a writer
+ * refused the lock sleeps, releasing its connection, while an optimistic writer refused for a stale base retries
+ * immediately and holds one. Backoff lowers average occupancy even when peak is pinned at the ceiling.
+ *
+ * <p>So the locked path keeps a graceful-degradation advantage on a real datastore, just not the one earlier
+ * commits claimed. It is not that its demand is bounded — that was the H2 artefact — it is that being refused
+ * makes a client wait rather than spin. The cost is visible in the refusal column: 17,120 refusals to land 144
+ * commits at 48 writers.
+ *
  * <h2>Skipping honestly</h2>
  * Enabled only when {@code vellum.pg.url} names a server, so the default build skips rather than failing for a
  * missing database — but the skip is <em>visible</em>: the property is named in {@code verification-map.md} with
@@ -78,8 +113,9 @@ class PostgresLatencyBenchmarkTest {
     private static final long WRITER_DEADLINE_MILLIS = 120_000;
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
-    private record Row(long delayMicros, boolean completed, int landed, int refused, double wallSeconds,
-                       long roundTrips, int peakInUse, long poolWaits) {}
+    private record Row(long delayMicros, int writers, int commitsPerWriter, int opsPerCommit,
+                       boolean completed, int landed, int refused, double wallSeconds, long roundTrips,
+                       int peakInUse, long poolWaits) {}
 
     /**
      * The sweep: the same fleet at four network distances, on both write paths.
@@ -110,9 +146,9 @@ class PostgresLatencyBenchmarkTest {
 
         for (int i = 0; i < delays.length; i++) {
             for (Row r : List.of(optimistic.get(i), locked.get(i))) {
-                assertTrue(r.completed() && r.landed() == WRITERS * COMMITS_PER_WRITER,
+                assertTrue(r.completed() && r.landed() == r.writers() * r.commitsPerWriter(),
                         "at a one-way delay of " + (r.delayMicros() / 1000.0) + " ms the fleet landed "
-                                + r.landed() + " of " + (WRITERS * COMMITS_PER_WRITER) + " commits on PostgreSQL. "
+                                + r.landed() + " of " + (r.writers() * r.commitsPerWriter()) + " commits on PostgreSQL. "
                                 + "The same load completes on H2, so a failure here is what the real datastore or "
                                 + "the network adds — which is the whole reason this benchmark exists");
             }
@@ -131,6 +167,81 @@ class PostgresLatencyBenchmarkTest {
     }
 
     /**
+     * The writer sweep against a real datastore: does the "pool ≥ writers, and no margin" cliff hold on Postgres?
+     *
+     * <p>On H2 it was exact — a pool of 32 carried 32 writers and collapsed at 48 — but that was measured where
+     * only the optimistic path needed a connection per writer. On PostgreSQL both paths do, because contending
+     * for the lock is itself a transaction, so the interesting question is whether the locked path now hits the
+     * same wall and in the same place.
+     *
+     * <p>Runs at zero injected delay: network distance is already characterized by the sweep above, and adding it
+     * here would only slow every point without changing which of them collapse. Payload is small and commits per
+     * writer few, because a real datastore fsyncs and this sweep needs six writer counts on both paths.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.pg.url", matches = ".+")
+    void theWriterCountAgainstPostgresOnAFixedPool() throws Exception {
+        int[] counts = {8, 16, 24, 32, 48, 64};
+        int commits = 3;
+        int ops = 5;
+        List<Row> optimistic = new ArrayList<>();
+        List<Row> locked = new ArrayList<>();
+        for (int writers : counts) {
+            optimistic.add(run(0, false, writers, commits, ops));
+            locked.add(run(0, true, writers, commits, ops));
+        }
+        writerTable("optimistic update+commit on PostgreSQL, pool " + POOL, optimistic);
+        writerTable("locked sync on PostgreSQL, pool " + POOL, locked);
+
+        System.out.printf("%n=== how many writers does a PostgreSQL pool of %d carry? ===%n", POOL);
+        System.out.printf("  %8s  %26s  %26s%n", "writers", "optimistic", "locked");
+        for (int i = 0; i < counts.length; i++) {
+            Row o = optimistic.get(i);
+            Row l = locked.get(i);
+            System.out.printf("  %8d  %11s %4d/%-4d peak %-3d  %11s %4d/%-4d peak %-3d%n",
+                    counts[i], verdict(o), o.landed(), counts[i] * commits, o.peakInUse(),
+                    verdict(l), l.landed(), counts[i] * commits, l.peakInUse());
+        }
+
+        // Asserted only where the pool is not the binding constraint, and that boundary is STRICT — writers
+        // strictly below the pool size, not equal to it. Measured: at 32 writers on a pool of 32 the optimistic
+        // path lands 93 of 96. "Pool >= writers" was exact on H2 and needs margin on a real datastore, because
+        // a writer briefly holds a second connection while its held one is still open. Asserting the H2 boundary
+        // here would encode a rule the measurement disproves.
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] >= POOL) {
+                continue;
+            }
+            for (Row r : List.of(optimistic.get(i), locked.get(i))) {
+                assertTrue(r.completed() && r.landed() == r.writers() * r.commitsPerWriter(),
+                        "a PostgreSQL pool of " + POOL + " could not carry " + counts[i] + " writers, which is "
+                                + "within it: " + r.landed() + " of " + (counts[i] * commits) + " commits landed. "
+                                + "The sizing rule says a connection per concurrent writer suffices, so a failure "
+                                + "below the pool size means something holds more than one and the rule is wrong");
+                assertBounded(r, counts[i] + " writers");
+            }
+        }
+    }
+
+    private static String verdict(Row r) {
+        return r.completed() && r.landed() == r.writers() * r.commitsPerWriter() ? "completed" : "SHORT";
+    }
+
+    /** The writer sweep's table, keyed by writer count. */
+    private void writerTable(String label, List<Row> rows) {
+        System.out.printf("%n=== %s ===%n", label);
+        System.out.printf("  %8s  %9s  %9s  %10s  %10s  %10s  %s%n",
+                "writers", "completed", "commits", "commits/s", "ops/s", "refusals", "peak used");
+        for (Row r : rows) {
+            System.out.printf("  %8d  %9s  %4d/%-4d  %10.1f  %10.0f  %10d  %d%n",
+                    r.writers(), verdict(r), r.landed(), r.writers() * r.commitsPerWriter(),
+                    r.landed() / Math.max(0.001, r.wallSeconds()),
+                    r.landed() * (double) r.opsPerCommit() / Math.max(0.001, r.wallSeconds()),
+                    r.refused(), r.peakInUse());
+        }
+    }
+
+    /**
      * Peak connections must stay within a writer per writer, whatever the path and however far away the database.
      *
      * <p>The slack is two, not zero, and it is not a fudge to make a number fit: connections are held briefly by
@@ -139,15 +250,20 @@ class PostgresLatencyBenchmarkTest {
      * it until it means nothing. Two is small enough that a per-node or per-round-trip leak still fails here.
      */
     private void assertBounded(Row r, String path) {
-        assertTrue(r.peakInUse() <= WRITERS + 2,
+        assertTrue(r.peakInUse() <= r.writers() + 2,
                 "on the " + path + " path at a one-way delay of " + (r.delayMicros() / 1000.0) + " ms the fleet "
-                        + "held " + r.peakInUse() + " connections at once for " + WRITERS + " writers. The sizing "
+                        + "held " + r.peakInUse() + " connections at once for " + r.writers() + " writers. The sizing "
                         + "rule this whole series rests on is that connection demand tracks the concurrent writer "
                         + "count and nothing else; demand above that means something holds a connection per node, "
                         + "per round trip or per retry, and a pool sized from a user count would be short");
     }
 
     private Row run(long delayMicros, boolean locked) throws Exception {
+        return run(delayMicros, locked, WRITERS, COMMITS_PER_WRITER, OPS_PER_COMMIT);
+    }
+
+    private Row run(long delayMicros, boolean locked, int writers, int commitsPerWriter, int opsPerCommit)
+            throws Exception {
         String url = System.getProperty("vellum.pg.url");
         String user = System.getProperty("vellum.pg.user", "vellum");
         String password = System.getProperty("vellum.pg.password", "vellum");
@@ -168,20 +284,20 @@ class PostgresLatencyBenchmarkTest {
 
         LongAdder landed = new LongAdder();
         LongAdder refused = new LongAdder();
-        CountDownLatch ready = new CountDownLatch(WRITERS);
+        CountDownLatch ready = new CountDownLatch(writers);
         CountDownLatch go = new CountDownLatch(1);
-        ExecutorService threads = Executors.newFixedThreadPool(WRITERS);
+        ExecutorService threads = Executors.newFixedThreadPool(writers);
         boolean completed = true;
         double wall;
         try {
-            List<Future<?>> futures = new ArrayList<>(WRITERS);
-            for (int w = 0; w < WRITERS; w++) {
+            List<Future<?>> futures = new ArrayList<>(writers);
+            for (int w = 0; w < writers; w++) {
                 int writer = w;
                 RepositoryService node = fleet.get(w % NODES);
                 futures.add(threads.submit(() -> {
                     ready.countDown();
                     go.await();
-                    write(node, writer, locked, landed, refused);
+                    write(node, writer, locked, commitsPerWriter, opsPerCommit, landed, refused);
                     return null;
                 }));
             }
@@ -199,12 +315,13 @@ class PostgresLatencyBenchmarkTest {
         } finally {
             threads.shutdownNow();
         }
-        return new Row(delayMicros, completed, (int) landed.sum(), (int) refused.sum(), wall,
-                latent.roundTrips(), pool.peakInUse(), pool.waits());
+        return new Row(delayMicros, writers, commitsPerWriter, opsPerCommit, completed, (int) landed.sum(),
+                (int) refused.sum(), wall, latent.roundTrips(), pool.peakInUse(), pool.waits());
     }
 
-    private void write(RepositoryService node, int writer, boolean locked, LongAdder landed, LongAdder refused) {
-        for (int commit = 0; commit < COMMITS_PER_WRITER; commit++) {
+    private void write(RepositoryService node, int writer, boolean locked, int commitsPerWriter,
+                       int opsPerCommit, LongAdder landed, LongAdder refused) {
+        for (int commit = 0; commit < commitsPerWriter; commit++) {
             long backoff = 1;
             long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
             while (System.currentTimeMillis() < giveUpAt) {
@@ -214,8 +331,8 @@ class PostgresLatencyBenchmarkTest {
                         held = node.acquireLock(P, "w" + writer);
                     }
                     VersionId head = node.headOf(P, Branch.DEFAULT);
-                    List<AbstractOperation> ops = new ArrayList<>(OPS_PER_COMMIT);
-                    for (int op = 0; op < OPS_PER_COMMIT; op++) {
+                    List<AbstractOperation> ops = new ArrayList<>(opsPerCommit);
+                    for (int op = 0; op < opsPerCommit; op++) {
                         ops.add(new AttributeOperation(BOOK, "f" + writer + "-" + commit + "-" + op, null, "v"));
                     }
                     node.commit(P, Branch.DEFAULT, head, new ChangePackage(ops, log("w" + writer)),
@@ -250,9 +367,9 @@ class PostgresLatencyBenchmarkTest {
         for (Row r : rows) {
             System.out.printf("  %8.1f ms  %9s  %4d/%-4d  %10.1f  %10.0f  %12d  %10d  %d%n",
                     r.delayMicros() / 1000.0, r.completed() ? "yes" : "NO",
-                    r.landed(), WRITERS * COMMITS_PER_WRITER,
+                    r.landed(), r.writers() * r.commitsPerWriter(),
                     r.landed() / Math.max(0.001, r.wallSeconds()),
-                    r.landed() * (double) OPS_PER_COMMIT / Math.max(0.001, r.wallSeconds()),
+                    r.landed() * (double) r.opsPerCommit() / Math.max(0.001, r.wallSeconds()),
                     r.roundTrips(), r.refused(), r.peakInUse());
         }
     }
