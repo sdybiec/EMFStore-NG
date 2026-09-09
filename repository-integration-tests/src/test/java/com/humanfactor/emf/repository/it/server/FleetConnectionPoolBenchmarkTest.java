@@ -84,6 +84,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * path has already fallen over. At fleet scale that bounded demand is arguably worth more than the throughput:
  * one is a number you can size for, the other is a cliff with no warning signal in front of it.
  *
+ * <h2>The sizing rule, from the inverse sweep</h2>
+ * Fixing the pool at 32 and varying the writers gives the number an operator can actually use, because pool size
+ * is chosen once from a config file and writer count is whoever is working this morning. The boundary is sharp
+ * and it is not approximate:
+ *
+ * <pre>
+ *   writers   optimistic          locked         peak connections (optimistic)
+ *         8   completed 24/24     completed       9
+ *        16   completed 48/48     completed      17
+ *        24   completed 72/72     completed      24
+ *        32   completed 96/96     completed      30
+ *        48   COLLAPSED 104/144   completed      32  (pinned at the ceiling)
+ *        64   COLLAPSED 111/192   completed      32
+ *       100   COLLAPSED 129/300   completed      32
+ * </pre>
+ *
+ * <p>Peak concurrent connections tracks the writer count almost one for one — 9 for 8, 17 for 16, 24 for 24,
+ * 30 for 32 — which is the mechanism stated plainly: on the optimistic path <b>each concurrent writer needs about
+ * one connection of its own</b>, so the pool must be at least the writer count and there is essentially no margin.
+ * It works right up to writers = pool and stops immediately past it.
+ *
+ * <p>The locked path carries 100 writers on a pool of 32 with peak usage of 7 for most of the range, rising only
+ * as lock-store traffic grows. Its throughput also <em>climbs</em> with writer count (74 to 781 edits/s from 8 to
+ * 100 writers) where the optimistic path peaks at 595 and then cannot finish at all. The two sweeps agree: the
+ * lock converts connection demand from a function of the writer count into a constant.
+ *
  * <h2>What the locked measurement is, exactly</h2>
  * Lock acquisition around the same {@code commit} call, with the same retry structure — not a full client
  * {@code sync}, which would add a {@code ProjectSpace}, a checkout and a merge, and put that cost inside numbers
@@ -106,8 +132,9 @@ class FleetConnectionPoolBenchmarkTest {
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /** One pool size's result: everything needed to tell "slow" from "stopped". */
-    private record Sized(int poolSize, boolean completed, int landed, int refused, int poolFailures,
-                         double wallSeconds, long waits, long timeouts, double maxWaitMillis, int peakInUse) {}
+    private record Sized(int poolSize, int writers, boolean completed, int landed, int refused,
+                         int poolFailures, double wallSeconds, long waits, long timeouts, double maxWaitMillis,
+                         int peakInUse) {}
 
     /** Which write path a sweep row used — the one variable that changes between the two tables. */
     private enum Path { OPTIMISTIC, LOCKED }
@@ -137,18 +164,84 @@ class FleetConnectionPoolBenchmarkTest {
             Sized o = optimistic.get(i);
             Sized l = locked.get(i);
             System.out.printf("  %5d  %10s %4d/%-4d   %10s %4d/%-4d%n",
-                    sizes[i], o.completed() ? "completed" : "COLLAPSED", o.landed(), WRITERS * EDITS_PER_WRITER,
-                    l.completed() ? "completed" : "COLLAPSED", l.landed(), WRITERS * EDITS_PER_WRITER);
+                    sizes[i], o.completed() ? "completed" : "COLLAPSED", o.landed(), o.writers() * EDITS_PER_WRITER,
+                    l.completed() ? "completed" : "COLLAPSED", l.landed(), l.writers() * EDITS_PER_WRITER);
         }
 
         for (List<Sized> sweep : List.of(optimistic, locked)) {
             Sized generous = sweep.get(sweep.size() - 1);
             assertTrue(generous.completed() && generous.poolFailures() == 0,
                     "a pool of " + generous.poolSize() + " for " + WRITERS + " writers could not complete: "
-                            + generous.landed() + " of " + (WRITERS * EDITS_PER_WRITER) + " edits landed with "
+                            + generous.landed() + " of " + (generous.writers() * EDITS_PER_WRITER) + " edits landed with "
                             + generous.timeouts() + " borrow timeouts. If even a pool well above the writer count "
                             + "exhausts, the commit path holds connections for longer than one per writer and this "
                             + "class's header is wrong about the shape, not just the number");
+        }
+    }
+
+    /**
+     * The complementary sweep: fix the pool and vary the writers, which is the direction a deployment actually
+     * moves in.
+     *
+     * <p>Pool size is chosen once, at deploy time, from a config file. Writer count is whoever happens to be
+     * working this morning. So the operationally useful question is not "how big a pool does 100 writers need"
+     * but its inverse — <b>given the pool I have, how many concurrent writers can I carry before the optimistic
+     * path stops working?</b> That is the number an operator can hold against a user count, and it is the one
+     * this sweep produces.
+     *
+     * <p>A pool of 32 is the fixed point because it is an ordinary production choice, comfortably above the
+     * common default of 10 and below anything anyone would call generous.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
+    void theWriterCountAgainstAFixedPool() throws Exception {
+        int pool = 32;
+        int[] counts = {8, 16, 24, 32, 48, 64, 100};
+        List<Sized> optimistic = new ArrayList<>();
+        List<Sized> locked = new ArrayList<>();
+        for (int writers : counts) {
+            optimistic.add(runWithPool(pool, 4, Path.OPTIMISTIC, writers));
+            locked.add(runWithPool(pool, 4, Path.LOCKED, writers));
+        }
+        writerTable("optimistic update+commit, pool fixed at " + pool, optimistic);
+        writerTable("locked sync, pool fixed at " + pool, locked);
+
+        System.out.printf("%n=== how many writers can a pool of %d carry? ===%n", pool);
+        System.out.printf("  %8s  %24s  %24s%n", "writers", "optimistic", "locked");
+        for (int i = 0; i < counts.length; i++) {
+            Sized o = optimistic.get(i);
+            Sized l = locked.get(i);
+            System.out.printf("  %8d  %11s %4d/%-4d  %11s %4d/%-4d%n",
+                    counts[i], o.completed() ? "completed" : "COLLAPSED", o.landed(), counts[i] * EDITS_PER_WRITER,
+                    l.completed() ? "completed" : "COLLAPSED", l.landed(), counts[i] * EDITS_PER_WRITER);
+        }
+
+        Sized fewest = optimistic.get(0);
+        assertTrue(fewest.completed() && fewest.poolFailures() == 0,
+                "a pool of " + pool + " could not carry even " + counts[0] + " writers on the optimistic path, "
+                        + "which would mean the commit body holds far more connections per writer than the "
+                        + "nesting accounts for — read that as a defect in the commit path, not as a sizing result");
+        for (Sized l : locked) {
+            assertTrue(l.completed() && l.poolFailures() == 0,
+                    "the locked path failed to carry " + l.writers() + " writers on a pool of " + pool + ": "
+                            + l.landed() + " of " + (l.writers() * EDITS_PER_WRITER) + " edits landed. The lock "
+                            + "admits one writer to the critical section at a time, so its connection demand must "
+                            + "not scale with the writer count — if it does, the flat-demand finding is wrong");
+        }
+    }
+
+    /** The writer sweep's table: same columns, keyed by writers rather than pool. */
+    private void writerTable(String label, List<Sized> results) {
+        System.out.printf("%n=== %s ===%n", label);
+        System.out.printf("  %8s  %9s  %9s  %9s  %10s  %9s  %8s  %9s  %s%n",
+                "writers", "completed", "landed", "edits/s", "refusals", "pool-fail", "waits", "timeouts",
+                "peak used");
+        for (Sized r : results) {
+            System.out.printf("  %8d  %9s  %4d/%-4d  %9s  %10d  %9d  %8d  %9d  %d%n",
+                    r.writers(), r.completed() ? "yes" : "NO",
+                    r.landed(), r.writers() * EDITS_PER_WRITER,
+                    r.completed() ? String.format("%.0f", r.landed() / Math.max(0.001, r.wallSeconds())) : "-",
+                    r.refused(), r.poolFailures(), r.waits(), r.timeouts(), r.peakInUse());
         }
     }
 
@@ -161,7 +254,7 @@ class FleetConnectionPoolBenchmarkTest {
         for (Sized r : results) {
             System.out.printf("  %5d  %9s  %4d/%-4d  %9s  %10d  %9d  %8d  %9d  %7.0f ms  %d%n",
                     r.poolSize(), r.completed() ? "yes" : "NO",
-                    r.landed(), WRITERS * EDITS_PER_WRITER,
+                    r.landed(), r.writers() * EDITS_PER_WRITER,
                     r.completed() ? String.format("%.0f", r.landed() / Math.max(0.001, r.wallSeconds())) : "-",
                     r.refused(), r.poolFailures(),
                     r.waits(), r.timeouts(), r.maxWaitMillis(), r.peakInUse());
@@ -176,6 +269,10 @@ class FleetConnectionPoolBenchmarkTest {
      * finding, and an exception escaping to the runner would replace it with a stack trace.
      */
     private Sized runWithPool(int poolSize, int nodes, Path path) throws Exception {
+        return runWithPool(poolSize, nodes, path, WRITERS);
+    }
+
+    private Sized runWithPool(int poolSize, int nodes, Path path, int writers) throws Exception {
         JdbcDataSource raw = new JdbcDataSource();
         raw.setURL("jdbc:h2:mem:pool" + poolSize + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
         BoundedPool pool = new BoundedPool(raw, poolSize, BORROW_TIMEOUT_MILLIS);
@@ -196,16 +293,16 @@ class FleetConnectionPoolBenchmarkTest {
         LongAdder landed = new LongAdder();
         LongAdder refused = new LongAdder();
         LongAdder poolFailures = new LongAdder();
-        AtomicInteger stillRunning = new AtomicInteger(WRITERS);
-        CountDownLatch ready = new CountDownLatch(WRITERS);
+        AtomicInteger stillRunning = new AtomicInteger(writers);
+        CountDownLatch ready = new CountDownLatch(writers);
         CountDownLatch go = new CountDownLatch(1);
 
-        ExecutorService threads = Executors.newFixedThreadPool(WRITERS);
+        ExecutorService threads = Executors.newFixedThreadPool(writers);
         boolean completed;
         double wallSeconds;
         try {
-            List<Future<?>> futures = new ArrayList<>(WRITERS);
-            for (int w = 0; w < WRITERS; w++) {
+            List<Future<?>> futures = new ArrayList<>(writers);
+            for (int w = 0; w < writers; w++) {
                 int writer = w;
                 RepositoryService node = fleet.get(w % nodes);
                 futures.add(threads.submit(() -> {
@@ -238,8 +335,9 @@ class FleetConnectionPoolBenchmarkTest {
         } finally {
             threads.shutdownNow();
         }
-        return new Sized(poolSize, completed, (int) landed.sum(), (int) refused.sum(), (int) poolFailures.sum(),
-                wallSeconds, pool.waits(), pool.timeouts(), pool.maxWaitMillis(), pool.peakInUse());
+        return new Sized(poolSize, writers, completed, (int) landed.sum(), (int) refused.sum(),
+                (int) poolFailures.sum(), wallSeconds, pool.waits(), pool.timeouts(), pool.maxWaitMillis(),
+                pool.peakInUse());
     }
 
     /**
