@@ -90,6 +90,7 @@ final class ClientActor {
     private int recoveries;
     private int powerCuts;
     private int nodeDeaths;
+    private int lostAnswers;
 
     private ClientActor(String name, int index, int count, boolean adversarial, Backend backend,
                         String projectId, Path durabilityDir, ProjectSpace space, PowerLossLog log,
@@ -289,10 +290,24 @@ final class ClientActor {
         return generator.counts();
     }
 
-    /** Optimistic commit with rebase-on-reject; returns the terminal commit status. */
+    /**
+     * Optimistic commit with rebase-on-reject; returns the terminal commit status.
+     *
+     * <p>A commit whose answer goes missing ({@code LyingEndpoint.LostAnswer}) is retried rather than propagated,
+     * because that is what a real client does and because the retry is the whole point of the fault. The pending
+     * batch and its idempotency token both survive the throw — {@code doCommit} only clears them once the server
+     * confirms — so the retry either commits fresh or is de-duplicated against the version the lost answer was
+     * announcing. Treating it as a failure here would test nothing except that an exception propagates.
+     */
     CommitResult.Status sync(LogMessage log) {
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            CommitResult result = controller.commit(log);
+            CommitResult result;
+            try {
+                result = controller.commit(log);
+            } catch (LyingEndpoint.LostAnswer lost) {
+                lostAnswers++;
+                continue; // the token makes the retry safe; whether the commit landed is exactly what is untestable
+            }
             switch (result.status()) {
                 case COMMITTED -> {
                     commits++;
@@ -320,7 +335,13 @@ final class ClientActor {
      */
     CommitResult.Status trySync(LogMessage log) {
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            CommitResult result = controller.commit(log);
+            CommitResult result;
+            try {
+                result = controller.commit(log);
+            } catch (LyingEndpoint.LostAnswer lost) {
+                lostAnswers++;
+                continue; // see sync(): retrying is the client behaviour the token exists to make safe
+            }
             switch (result.status()) {
                 case COMMITTED -> {
                     commits++;
@@ -393,5 +414,15 @@ final class ClientActor {
      */
     int nodeDeaths() {
         return nodeDeaths;
+    }
+
+    /**
+     * Commits whose answer went missing and were retried — the anti-vacuity witness for the lost-answer axis.
+     *
+     * <p>Counts both flavours, because a client cannot tell them apart and neither can this. What separates them
+     * is whether the server had already committed, and {@code LyingEndpoint} keeps that tally on its own side.
+     */
+    int lostAnswers() {
+        return lostAnswers;
     }
 }

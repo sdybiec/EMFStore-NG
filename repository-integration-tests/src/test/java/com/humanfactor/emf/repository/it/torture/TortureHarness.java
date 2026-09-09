@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.it.torture;
 
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.it.client.GutenbergFixture;
 import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
@@ -47,9 +49,11 @@ final class TortureHarness {
      *                       can schedule cuts and trip none of them, and would then pass while testing nothing new
      * @param totalNodeDeaths server nodes that actually stopped mid-request; zero on every substrate but the JDBC
      *                       fleet, so a scenario asking for them elsewhere scores zero rather than passing quietly
+     * @param totalLostAnswers commits whose answer went missing and were retried — the anti-vacuity witness for the
+     *                       lost-answer axis, counted on the client because that is the side that cannot tell
      */
     record Result(int steps, int totalCommits, int totalRebases, int totalRecoveries, int totalPowerCuts,
-                  int totalNodeDeaths, Map<OpKind, Integer> coverage) {}
+                  int totalNodeDeaths, int totalLostAnswers, Map<OpKind, Integer> coverage) {}
 
     /**
      * The wired-up state a scenario runs over: the <em>oracle</em> service (the backing {@link RepositoryService} the
@@ -96,10 +100,48 @@ final class TortureHarness {
         List<ClientActor> actors = new ArrayList<>(spec.clients());
         for (int i = 0; i < spec.clients(); i++) {
             Path dir = durabilityRoot == null ? null : Files.createDirectories(durabilityRoot.resolve("c" + i));
-            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, backendFor.apply(i), i, spec.clients(),
-                    spec.adversarial(), dir));
+            actors.add(ClientActor.checkout("c" + i, PROJECT_ID, lying(spec, backendFor.apply(i), i), i,
+                    spec.clients(), spec.adversarial(), dir));
         }
         return new Bootstrap(oracle, baseVersion, actors);
+    }
+
+    /**
+     * Wraps {@code backend}'s endpoint so some commits succeed without the client hearing so — off unless the
+     * scenario asks for it, and then tier-agnostic, because it decorates the endpoint rather than the substrate.
+     *
+     * <p>Applied here rather than inside {@link ClientActor} so every tier gets it from one place, and so the
+     * actor stays a description of a user rather than of a network.
+     */
+    private static Backend lying(ScenarioSpec spec, Backend backend, int actor) {
+        if (spec.lostAnswerProbability() <= 0) {
+            return backend;
+        }
+        RepositoryEndpoint lying = new LyingEndpoint(backend.endpoint(), spec.lostAnswerProbability(),
+                spec.seed() * 0x9E3779B97F4A7C15L + actor);
+        return new Backend() {
+            @Override public CheckoutResult checkout(String projectId) {
+                return backend.checkout(projectId);
+            }
+            @Override public CheckoutResult checkoutVersion(String projectId, VersionId version) {
+                return backend.checkoutVersion(projectId, version);
+            }
+            @Override public RepositoryEndpoint endpoint() {
+                return lying;
+            }
+            @Override public boolean canKillNode() {
+                return backend.canKillNode();
+            }
+            @Override public void armNodeDeath(int statements) {
+                backend.armNodeDeath(statements);
+            }
+            @Override public void restartNode() {
+                backend.restartNode();
+            }
+            @Override public boolean nodeDied() {
+                return backend.nodeDied();
+            }
+        };
     }
 
     /**
@@ -149,12 +191,13 @@ final class TortureHarness {
         int recoveries = actors.stream().mapToInt(ClientActor::recoveries).sum();
         int powerCuts = actors.stream().mapToInt(ClientActor::powerCuts).sum();
         int nodeDeaths = actors.stream().mapToInt(ClientActor::nodeDeaths).sum();
+        int lostAnswers = actors.stream().mapToInt(ClientActor::lostAnswers).sum();
         Map<OpKind, Integer> coverage = new EnumMap<>(OpKind.class);
         for (ClientActor actor : actors) {
             actor.coverage().forEach((kind, n) -> coverage.merge(kind, n, Integer::sum));
         }
         return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, powerCuts,
-                nodeDeaths, coverage);
+                nodeDeaths, lostAnswers, coverage);
     }
 
     private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {

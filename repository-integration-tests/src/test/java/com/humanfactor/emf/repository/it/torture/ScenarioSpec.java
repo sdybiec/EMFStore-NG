@@ -34,49 +34,56 @@ package com.humanfactor.emf.repository.it.torture;
  *                        only on a substrate that has more than one ({@code Backend.canKillNode}) — elsewhere the
  *                        step is a no-op and the run's tally says so. {@code 0.0} makes no extra draw, so a plan
  *                        is byte-identical to one from before this axis existed.
+ * @param lostAnswerProbability per commit, the chance the client never learns what happened to it — half the time
+ *                        because the request never arrived, half because it arrived, <b>committed</b>, and the
+ *                        answer was thrown away. The second half is the one the idempotency token exists for and
+ *                        the one no other axis produces: a client stopped mid-write and a server stopped
+ *                        mid-commit both leave the client able to work out where it stands, and this does not.
+ *                        Tier-agnostic, since it decorates the endpoint rather than a substrate.
  */
 public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books,
                            double syncProbability, long seed, boolean adversarial, double crashProbability,
-                           double powerCutProbability, double nodeDeathProbability) {
+                           double powerCutProbability, double nodeDeathProbability,
+                           double lostAnswerProbability) {
 
     /** A small, fast, CI-friendly default: 4 users, 12 rounds, frequent-but-not-always sync, non-adversarial. */
     public static ScenarioSpec defaults() {
-        return new ScenarioSpec(4, 12, 6, 40, 0.6, 42L, false, 0.0, 0.0, 0.0);
+        return new ScenarioSpec(4, 12, 6, 40, 0.6, 42L, false, 0.0, 0.0, 0.0, 0.0);
     }
 
     public ScenarioSpec withSeed(long newSeed) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, newSeed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     public ScenarioSpec withClients(int newClients) {
         return new ScenarioSpec(newClients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     public ScenarioSpec withRounds(int newRounds) {
         return new ScenarioSpec(clients, newRounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     public ScenarioSpec withEditsPerRound(int newEditsPerRound) {
         return new ScenarioSpec(clients, rounds, newEditsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     public ScenarioSpec withSyncProbability(double newSyncProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, newSyncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     public ScenarioSpec withAdversarial(boolean newAdversarial) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, newAdversarial,
-                crashProbability, powerCutProbability, nodeDeathProbability);
+                crashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     public ScenarioSpec withCrashProbability(double newCrashProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                newCrashProbability, powerCutProbability, nodeDeathProbability);
+                newCrashProbability, powerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     /**
@@ -88,7 +95,7 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
      */
     public ScenarioSpec withPowerCutProbability(double newPowerCutProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, newPowerCutProbability, nodeDeathProbability);
+                crashProbability, newPowerCutProbability, nodeDeathProbability, lostAnswerProbability);
     }
 
     /**
@@ -100,6 +107,18 @@ public record ScenarioSpec(int clients, int rounds, int editsPerRound, int books
      */
     public ScenarioSpec withNodeDeathProbability(double newNodeDeathProbability) {
         return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
-                crashProbability, powerCutProbability, newNodeDeathProbability);
+                crashProbability, powerCutProbability, newNodeDeathProbability, lostAnswerProbability);
+    }
+
+    /**
+     * Makes a commit's answer go missing with probability {@code newLostAnswerProbability}.
+     *
+     * <p>Unlike the crash and node-death axes this needs no substrate support — it decorates the endpoint, so it
+     * works on every tier including the in-process one. Half its faults land after the server has committed, which
+     * is the case the idempotency token exists for and the one a client cannot tell from the harmless half.
+     */
+    public ScenarioSpec withLostAnswerProbability(double newLostAnswerProbability) {
+        return new ScenarioSpec(clients, rounds, editsPerRound, books, syncProbability, seed, adversarial,
+                crashProbability, powerCutProbability, nodeDeathProbability, newLostAnswerProbability);
     }
 }

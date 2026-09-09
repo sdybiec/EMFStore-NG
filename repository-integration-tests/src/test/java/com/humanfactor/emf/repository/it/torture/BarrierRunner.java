@@ -114,10 +114,10 @@ final class BarrierRunner {
         for (ClientActor actor : actors) {
             actor.coverage().forEach((kind, k) -> coverage.merge(kind, k, Integer::sum));
         }
-        // No crash, power-cut or node-death axis in the contended runner: real threads race the same base, and a
-        // restart there would confound "lost the race" with "lost the machine". All three tallies are therefore
-        // zero by construction.
-        return new TortureHarness.Result(spec.clients() * spec.rounds(), commits, rebases, 0, 0, 0, coverage);
+        // No crash, power-cut, node-death or lost-answer axis in the contended runner: real threads race the same
+        // base, and a fault there would confound "lost the race" with "lost the machine". All four tallies are
+        // therefore zero by construction.
+        return new TortureHarness.Result(spec.clients() * spec.rounds(), commits, rebases, 0, 0, 0, 0, coverage);
     }
 
     /** One actor's whole run: each round, meet the barrier, then edit and (probabilistically) best-effort commit. */
