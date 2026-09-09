@@ -82,7 +82,28 @@ public final class ProjectSpace implements EditSessionSpace {
 
     // ---- recording -------------------------------------------------------------
 
-    /** Records one operation, respecting any open composite boundary. */
+    /**
+     * Records one operation, respecting any open composite boundary — <b>atomically</b> with its durable write.
+     *
+     * <h2>Why the durable write is not simply attempted and left</h2>
+     * The caller has already applied the operation to the model by the time this is called, so a refused append
+     * used to leave the edit visible in the model and present in {@link #pendingOperations()} while it existed in
+     * no durable record at all. That is the one failure an offline-first client must not have: the user sees their
+     * work, {@code hasPendingOperations()} agrees it is there, and a later restart recovers a batch without it.
+     * They are told once, by an exception thrown up through whatever command stack invoked this, and the edit stays
+     * on screen contradicting it.
+     *
+     * <p>So a refused write is unwound: the operation leaves the pending list and is reversed out of the model, and
+     * the failure is then true when it reaches the caller — nothing happened. That is the same trade
+     * {@code NodeDeathDuringCommitTest} records on the server side and for the same reason: a visibly-undone edit
+     * costs the user a retype, and a silently-dropped one costs them the work without telling them.
+     *
+     * <p><b>A crash is not a refusal.</b> A machine that stops mid-write may well have landed the bytes, and
+     * unwinding memory would then contradict the disk. It cannot: a process that stopped does not run this
+     * handler, and one that runs it is a process whose write was declined and which is still alive to be told so.
+     * The distinction is the reason this reaches only the survivable half of the fault space, and the reason
+     * {@code FullDiskDuringRecordTest} is a separate axis from the power-cut tests rather than another case in them.
+     */
     public void record(AbstractOperation operation) {
         requireOpen("record an operation");
         List<AbstractOperation> open = compositeStack.peek();
@@ -91,9 +112,31 @@ public final class ProjectSpace implements EditSessionSpace {
         } else {
             pending.add(operation);
             if (log != null) {
-                log.append(operation);
+                try {
+                    log.append(operation);
+                } catch (RuntimeException durableWriteRefused) {
+                    unrecord(operation, durableWriteRefused);
+                    throw durableWriteRefused;
+                }
             }
             fireChanged(); // one top-level record = one "model changed" hint
+        }
+    }
+
+    /**
+     * Backs {@code operation} out of the pending list and the model after its durable write was refused.
+     *
+     * <p>No {@link #fireChanged()}: listeners were never told the operation happened — the hint fires after the
+     * durable write, not before it — so the apply and its reversal are jointly invisible, which is what makes them
+     * one step rather than two. A reversal that itself fails is attached to the original failure rather than
+     * replacing it, because the refused write is the diagnosis and this is a detail of the cleanup.
+     */
+    private void unrecord(AbstractOperation operation, RuntimeException cause) {
+        pending.remove(pending.size() - 1);
+        try {
+            operation.reverse().apply(project);
+        } catch (RuntimeException reversalFailed) {
+            cause.addSuppressed(reversalFailed);
         }
     }
 

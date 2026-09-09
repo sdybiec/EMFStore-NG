@@ -509,6 +509,40 @@ Widening past attribute edits immediately turned up two things — the harness w
    default, so a browser client keeps this exposure until its store grows a swap primitive that can carry the
    stamp.
 
+6. **A refused durable write left an edit in the model that was in no durable record** — found by asking what
+   the fault axes had in common rather than by running any of them.
+
+   **How it was reached.** Four axes existed: a client quitting between operations, a machine dying inside a write
+   sequence, a fleet node dying inside a commit, an answer that never came back. Every one is a variant of
+   *something stopped*, and in every one the process under test is gone at the instant of the fault, so nothing
+   observes the state the fault left — the next thing that runs is recovery. That is a whole half of the fault
+   space missing: a write that is **refused** while the application keeps running. A full disk, a revoked quota, a
+   volume remounted read-only. It is the most ordinary durability fault a desktop client meets and the only one
+   where the process survives to hold an opinion about what happened — so it is the only one that can produce a
+   *disagreement* between what the user is looking at and what is on disk.
+
+   **What was measured.** `ProjectSpace.record` added the operation to the pending list and then appended it to
+   the log. With one append refused, a probe measured an in-memory batch of **4** operations against a durable log
+   of **3**. The edit was in the model, `hasPendingOperations()` agreed it was there, and the only notice was an
+   exception thrown up through the command stack *after* the model had already changed — so the edit stayed on
+   screen contradicting it. Quit, and the work was gone: no crash, nothing corrupt, nothing to recover from.
+
+   **Fix.** A refused write is unwound — the operation leaves the pending list and is reversed out of the model,
+   so the exception is true by the time the caller sees it. That is the trade `NodeDeathDuringCommitTest` already
+   records on the server side, for the same reason: a visibly-undone edit costs a retype, a silently-dropped one
+   costs the work. A crash is deliberately *not* treated this way and cannot be — a process that stopped does not
+   run the handler; one that runs it is a process that was told no and is still alive to be told.
+
+   The oracle in `FullDiskDuringRecordTest` is not an operation count, which is an encoding detail, but a
+   canonical dump of every element, attribute and reference: **the model the user is looking at is the model a
+   restart rebuilds**. It fails in both directions, which matters, because "leave it in neither place" is
+   otherwise satisfiable by dropping every edit silently.
+
+   **What is not closed.** `flush()` is the same question one level up and is not answered here. Under
+   `DurabilityMode.BATCH` an append can succeed into a buffer and the *flush* fail, and then many operations are
+   in memory and none on disk — an unwind of one operation cannot express that. Naming it rather than widening the
+   claim: this finding covers the refused append, not the refused flush.
+
    Merge idempotence was listed here and is withdrawn: the one constructed case reproducing the shape the
    investigation pointed at is idempotent and reverses cleanly, so there is no evidence for the property failing.
    It may still fail in some shape nobody has built — that is true of most properties — but an unevidenced
