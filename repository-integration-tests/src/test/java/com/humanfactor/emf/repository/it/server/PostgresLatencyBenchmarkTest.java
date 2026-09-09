@@ -95,6 +95,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * makes a client wait rather than spin. The cost is visible in the refusal column: 17,120 refusals to land 144
  * commits at 48 writers.
  *
+ * <h2>What a refusal is, on each path — they are not the same thing</h2>
+ * The refusal figures reported here were one column until it was split, and the two paths were never counting
+ * the same event. Measured, with the counters separated:
+ *
+ * <pre>
+ *   writers   optimistic: lock-refused / commit-rejected   locked: lock-refused / commit-rejected
+ *         8   0 / 80                                          297 / 0
+ *        16   0 / 357                                       1,234 / 0
+ *        24   0 / 817                                       3,158 / 0
+ *        32   0 / 1,344                                     6,790 / 0
+ *        48   0 / 1,356                                    17,259 / 0
+ *        64   0 / 1,388                                    35,011 / 0
+ * </pre>
+ *
+ * <p>On the <b>locked</b> path every refusal is {@link LockUnavailableException}: another writer holds the
+ * project's sync lock. {@code LockManager.acquire} never blocks — {@code tryAcquire} returns null and the manager
+ * throws at once — so a contender is refused immediately and backs off. On the <b>optimistic</b> path there are
+ * no lock refusals at all, because it takes no lock, and every refusal is a stale base.
+ *
+ * <p><b>{@code CommitRejectedException} is zero on the locked path at every writer count</b>, and that zero is
+ * the load-bearing number rather than a null result. It is direct evidence the lock delivers what it exists for:
+ * while a writer holds it, head cannot move underneath, so the base read under the lock is still head at commit.
+ * A nonzero value here would mean one of three things, all worth investigating — a lease that expired mid-sync
+ * (the 30-second lease has no renewal, pinned by
+ * {@code HundredClientContentionBenchmarkTest#aSyncThatOutlivesItsLeaseIsRefusedRatherThanLettingTwoWritersIn}),
+ * a client committing without taking the lock while another holds it, or a genuinely stale base, which under a
+ * held lock can only arise if some client bypassed the lock entirely. The lock is cooperative, not enforced on
+ * the commit path.
+ *
+ * <p>Reporting the two as one column made the paths look comparable when they are not: 17,259 against 1,356 at
+ * 48 writers reads as "the lock is twelve times more contended" and actually contrasts contention-to-acquire with
+ * lost optimistic races. Both tables now print them separately.
+ *
  * <h2>Skipping honestly</h2>
  * Enabled only when {@code vellum.pg.url} names a server, so the default build skips rather than failing for a
  * missing database — but the skip is <em>visible</em>: the property is named in {@code verification-map.md} with
@@ -113,9 +146,22 @@ class PostgresLatencyBenchmarkTest {
     private static final long WRITER_DEADLINE_MILLIS = 120_000;
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
+    /**
+     * @param lockRefusals  {@code LockUnavailableException} — another writer holds the sync lock. Acquisition
+     *                      never blocks, so a contender is refused at once and backs off.
+     * @param commitRejects {@code CommitRejectedException} — the commit itself was refused, for a stale base or
+     *                      a project locked by someone else. Split from the above because the two mean opposite
+     *                      things on the locked path: a lock refusal is the mechanism working, while a commit
+     *                      rejection under a held lock would mean head moved while this writer owned the project.
+     */
     private record Row(long delayMicros, int writers, int commitsPerWriter, int opsPerCommit,
-                       boolean completed, int landed, int refused, double wallSeconds, long roundTrips,
-                       int peakInUse, long poolWaits) {}
+                       boolean completed, int landed, int lockRefusals, int commitRejects, double wallSeconds,
+                       long roundTrips, int peakInUse, long poolWaits) {
+
+        int refused() {
+            return lockRefusals + commitRejects;
+        }
+    }
 
     /**
      * The sweep: the same fleet at four network distances, on both write paths.
@@ -230,14 +276,15 @@ class PostgresLatencyBenchmarkTest {
     /** The writer sweep's table, keyed by writer count. */
     private void writerTable(String label, List<Row> rows) {
         System.out.printf("%n=== %s ===%n", label);
-        System.out.printf("  %8s  %9s  %9s  %10s  %10s  %10s  %s%n",
-                "writers", "completed", "commits", "commits/s", "ops/s", "refusals", "peak used");
+        System.out.printf("  %8s  %9s  %9s  %10s  %10s  %13s  %15s  %s%n",
+                "writers", "completed", "commits", "commits/s", "ops/s", "lock-refused", "commit-rejected",
+                "peak used");
         for (Row r : rows) {
-            System.out.printf("  %8d  %9s  %4d/%-4d  %10.1f  %10.0f  %10d  %d%n",
+            System.out.printf("  %8d  %9s  %4d/%-4d  %10.1f  %10.0f  %13d  %15d  %d%n",
                     r.writers(), verdict(r), r.landed(), r.writers() * r.commitsPerWriter(),
                     r.landed() / Math.max(0.001, r.wallSeconds()),
                     r.landed() * (double) r.opsPerCommit() / Math.max(0.001, r.wallSeconds()),
-                    r.refused(), r.peakInUse());
+                    r.lockRefusals(), r.commitRejects(), r.peakInUse());
         }
     }
 
@@ -283,7 +330,8 @@ class PostgresLatencyBenchmarkTest {
         fleet.get(0).share(P, seed, log("seed"));
 
         LongAdder landed = new LongAdder();
-        LongAdder refused = new LongAdder();
+        LongAdder lockRefusals = new LongAdder();
+        LongAdder commitRejects = new LongAdder();
         CountDownLatch ready = new CountDownLatch(writers);
         CountDownLatch go = new CountDownLatch(1);
         ExecutorService threads = Executors.newFixedThreadPool(writers);
@@ -297,7 +345,8 @@ class PostgresLatencyBenchmarkTest {
                 futures.add(threads.submit(() -> {
                     ready.countDown();
                     go.await();
-                    write(node, writer, locked, commitsPerWriter, opsPerCommit, landed, refused);
+                    write(node, writer, locked, commitsPerWriter, opsPerCommit, landed, lockRefusals,
+                            commitRejects);
                     return null;
                 }));
             }
@@ -316,11 +365,12 @@ class PostgresLatencyBenchmarkTest {
             threads.shutdownNow();
         }
         return new Row(delayMicros, writers, commitsPerWriter, opsPerCommit, completed, (int) landed.sum(),
-                (int) refused.sum(), wall, latent.roundTrips(), pool.peakInUse(), pool.waits());
+                (int) lockRefusals.sum(), (int) commitRejects.sum(), wall, latent.roundTrips(), pool.peakInUse(),
+                pool.waits());
     }
 
     private void write(RepositoryService node, int writer, boolean locked, int commitsPerWriter,
-                       int opsPerCommit, LongAdder landed, LongAdder refused) {
+                       int opsPerCommit, LongAdder landed, LongAdder lockRefusals, LongAdder commitRejects) {
         for (int commit = 0; commit < commitsPerWriter; commit++) {
             long backoff = 1;
             long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
@@ -340,7 +390,7 @@ class PostgresLatencyBenchmarkTest {
                     landed.increment();
                     break;
                 } catch (LockUnavailableException busy) {
-                    refused.increment();
+                    lockRefusals.increment();
                     try {
                         Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
                     } catch (InterruptedException e) {
@@ -349,7 +399,7 @@ class PostgresLatencyBenchmarkTest {
                     }
                     backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException stale) {
-                    refused.increment();
+                    commitRejects.increment();
                 } finally {
                     if (held != null) {
                         node.releaseLock(P, held);

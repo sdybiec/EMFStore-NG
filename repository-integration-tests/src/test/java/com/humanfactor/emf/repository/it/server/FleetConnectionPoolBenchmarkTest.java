@@ -248,9 +248,24 @@ class FleetConnectionPoolBenchmarkTest {
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /** One pool size's result: everything needed to tell "slow" from "stopped". */
+    /**
+     * @param lockRefusals   {@code LockUnavailableException}: the sync lock was already held by another writer.
+     *                       Acquisition never blocks, so a contender is told no immediately and backs off.
+     * @param commitRejects  {@code CommitRejectedException}: the <em>commit</em> was refused — a stale base, or
+     *                       the project locked by someone else. Kept separate from the above because on the
+     *                       locked path they mean opposite things. A lock refusal is the mechanism working; a
+     *                       commit rejection under a held lock would mean head moved while this writer owned the
+     *                       project, which is the one thing the lock exists to prevent.
+     */
     private record Sized(int poolSize, int writers, int editsPerWriter, boolean completed, int landed,
-                         int refused, int poolFailures, double wallSeconds, long waits, long timeouts,
-                         double maxWaitMillis, int peakInUse) {}
+                         int lockRefusals, int commitRejects, int poolFailures, double wallSeconds, long waits,
+                         long timeouts, double maxWaitMillis, int peakInUse) {
+
+        /** The two together, for the tables that predate the split and report one contention figure. */
+        int refused() {
+            return lockRefusals + commitRejects;
+        }
+    }
 
     /** Which write path a sweep row used — the one variable that changes between the two tables. */
     private enum Path { OPTIMISTIC, LOCKED }
@@ -651,14 +666,14 @@ class FleetConnectionPoolBenchmarkTest {
     /** The durable single-node table, reported in commits and operations because both are asked about. */
     private void durableTable(String label, int[] counts, List<Sized> results, int ops) {
         System.out.printf("%n=== %s ===%n", label);
-        System.out.printf("  %8s  %9s  %10s  %10s  %10s  %s%n",
-                "writers", "commits", "commits/s", "ops/s", "refusals", "peak used");
+        System.out.printf("  %8s  %9s  %10s  %10s  %14s  %14s  %s%n",
+                "writers", "commits", "commits/s", "ops/s", "lock-refused", "commit-rejected", "peak used");
         for (int i = 0; i < results.size(); i++) {
             Sized r = results.get(i);
             double rate = r.landed() / Math.max(0.001, r.wallSeconds());
-            System.out.printf("  %8d  %4d/%-4d  %10.0f  %10.0f  %10d  %d%n",
+            System.out.printf("  %8d  %4d/%-4d  %10.0f  %10.0f  %14d  %14d  %d%n",
                     counts[i], r.landed(), r.writers() * r.editsPerWriter(), rate, rate * ops,
-                    r.refused(), r.peakInUse());
+                    r.lockRefusals(), r.commitRejects(), r.peakInUse());
         }
     }
 
@@ -831,7 +846,8 @@ class FleetConnectionPoolBenchmarkTest {
         fleet.get(0).share(P, seed, log("seed"));
 
         LongAdder landed = new LongAdder();
-        LongAdder refused = new LongAdder();
+        LongAdder lockRefusals = new LongAdder();
+        LongAdder commitRejects = new LongAdder();
         LongAdder poolFailures = new LongAdder();
         LongAdder gaveUp = new LongAdder();
         AtomicInteger stillRunning = new AtomicInteger(writers);
@@ -850,8 +866,8 @@ class FleetConnectionPoolBenchmarkTest {
                     ready.countDown();
                     go.await();
                     try {
-                        writeEdits(node, writer, path, editsPerWriter, opsPerCommit, landed, refused,
-                                poolFailures, gaveUp);
+                        writeEdits(node, writer, path, editsPerWriter, opsPerCommit, landed, lockRefusals,
+                                commitRejects, poolFailures, gaveUp);
                     } finally {
                         stillRunning.decrementAndGet();
                     }
@@ -878,8 +894,8 @@ class FleetConnectionPoolBenchmarkTest {
             threads.shutdownNow();
         }
         return new Sized(poolSize, writers, editsPerWriter, completed, (int) landed.sum(),
-                (int) refused.sum(), (int) poolFailures.sum(), wallSeconds, pool.waits(), pool.timeouts(),
-                pool.maxWaitMillis(), pool.peakInUse());
+                (int) lockRefusals.sum(), (int) commitRejects.sum(), (int) poolFailures.sum(), wallSeconds,
+                pool.waits(), pool.timeouts(), pool.maxWaitMillis(), pool.peakInUse());
     }
 
     /**
@@ -890,8 +906,8 @@ class FleetConnectionPoolBenchmarkTest {
      * being measured behind a different queue.
      */
     private void writeEdits(RepositoryService node, int writer, Path path, int editsPerWriter,
-                            int opsPerCommit, LongAdder landed, LongAdder refused, LongAdder poolFailures,
-                            LongAdder gaveUp) {
+                            int opsPerCommit, LongAdder landed, LongAdder lockRefusals,
+                            LongAdder commitRejects, LongAdder poolFailures, LongAdder gaveUp) {
         for (int edit = 0; edit < editsPerWriter; edit++) {
             long backoff = 1;
             long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
@@ -919,7 +935,7 @@ class FleetConnectionPoolBenchmarkTest {
                     landedThis = true;
                     break;
                 } catch (LockUnavailableException busy) {
-                    refused.increment();
+                    lockRefusals.increment();
                     try {
                         Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
                     } catch (InterruptedException e) {
@@ -928,7 +944,7 @@ class FleetConnectionPoolBenchmarkTest {
                     }
                     backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException staleOrLocked) {
-                    refused.increment(); // another writer moved head first: retry against the new one
+                    commitRejects.increment(); // head moved first, or the project is locked by another writer
                 } catch (RuntimeException e) {
                     // A pool exhaustion surfaces here, wrapped by whichever layer borrowed the connection.
                     if (mentionsPool(e)) {
