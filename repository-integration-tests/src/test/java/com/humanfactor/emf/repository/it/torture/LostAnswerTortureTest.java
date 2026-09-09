@@ -6,18 +6,18 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Exactly-once, under the fault the idempotency token exists for: a commit that landed and was never acknowledged.
+ * A commit that landed and was never acknowledged, which is the fault the commit token (spec §14.3) is there for.
  *
  * <h2>The gap this fills</h2>
  * The harness can stop a client partway through its own durable writes and stop a server partway through a commit.
  * Neither produces the case in between — the request arrived, the server did the work, and the answer never came
- * back — and that is the case a commit token (spec §14.3) exists for. Every other axis leaves the client able to
- * work out where it stands by reading its own log or asking again; this one does not, which is precisely why the
- * protocol carries a token instead of relying on the client to know.
+ * back. Every other axis leaves the client able to work out where it stands by reading its own log or asking
+ * again; this one does not, which is precisely why the protocol carries a token instead of relying on the client
+ * to know.
  *
  * <p>It was reached by accident before it was reached by design. A pooled keep-alive connection the server had
  * already closed failed one full-reactor run in twenty with {@code EOF reached while reading}, and the fix was to
- * retry a request whose response never began. That fix is only sound if a retried commit cannot land twice — a
+ * retry a request whose response never began. That fix is only sound if a retried commit cannot do damage — a
  * claim nothing tested under the fault that provokes it. This makes the fault ordinary.
  *
  * <h2>What is asserted, and what breaking the token actually breaks</h2>

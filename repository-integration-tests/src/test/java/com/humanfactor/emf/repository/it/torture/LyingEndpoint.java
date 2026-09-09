@@ -25,8 +25,8 @@ import java.util.Random;
  *
  * <p>This session found one of those by accident rather than by test: a pooled keep-alive connection the server had
  * closed produced {@code EOF reached while reading} on one full-reactor run in twenty, and the fix was a retry.
- * A retry is only safe if committing twice is impossible, which is what the idempotency token (spec §14.3) is for —
- * and nothing exercised that claim under the fault it exists for. This does.
+ * A retry is only safe if a retried commit cannot do damage — and nothing exercised that under the fault that
+ * provokes it. This does.
  *
  * <h2>Two failures that look identical to a client and are not</h2>
  * <ul>
@@ -34,9 +34,12 @@ import java.util.Random;
  *       is trivially safe. Included because a client cannot distinguish it from the other one, so a scenario that
  *       only ever produced the dangerous case would be testing a client that is luckier than a real one.</li>
  *   <li><b>Lost response</b> — the call reaches the server, the commit <em>lands</em>, and then the answer is
- *       thrown away. The client retries with the same token, and the server must recognise it and return the
- *       version it already made rather than making a second one. That is the whole exactly-once contract, and it
- *       is the case worth injecting.</li>
+ *       thrown away. The client retries carrying the same token and the same base, and what happens next is the
+ *       subject: measured, the server's token lookup is <em>not</em> what stops a second commit (the base the
+ *       retry carries is already stale, and the ordinary optimistic check refuses it) — it is what stops the
+ *       client rebasing against its own committed work on every attempt until its budget runs out. See
+ *       {@code LostAnswerTortureTest}, whose falsification established that and corrected the story this class
+ *       was first written with.</li>
  * </ul>
  *
  * <p>Only {@code commit} lies. A lost read is a client that fetches again and gets the same answer; there is no

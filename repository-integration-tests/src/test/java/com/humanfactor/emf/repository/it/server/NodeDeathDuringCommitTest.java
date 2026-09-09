@@ -287,7 +287,9 @@ class NodeDeathDuringCommitTest {
                         "the node died after statement " + dieAt + " of a commit and the retry landed the same "
                                 + "edit a second time: the branch chain now carries " + sentinelVersions(fleet)
                                 + " versions with it. Both are permanent history and no later operation removes "
-                                + "either, so the idempotency token did not do the one thing it exists for.");
+                                + "either. Both guards had to miss for that: the stale-base check, which should "
+                                + "have refused a retry carrying a base the first attempt already moved past, "
+                                + "and the token, which should have recognised the replay behind it.");
             }
         }
     }
