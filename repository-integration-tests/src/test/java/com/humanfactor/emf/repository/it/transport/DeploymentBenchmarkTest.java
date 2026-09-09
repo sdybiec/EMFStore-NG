@@ -203,8 +203,43 @@ class DeploymentBenchmarkTest {
             thread.join();
         }
         if (!failures.isEmpty()) {
-            throw new AssertionError("benchmark worker failed", failures.get(0));
+            // Say what failed in the message, not only in the cause. This benchmark fails rarely and only under a
+            // full reactor -- once in three gated runs, never in four isolated ones -- so an occurrence is a thing
+            // you get to observe, not reproduce, and "benchmark worker failed" spends it. Surefire's one-line
+            // summary is what a person reads first, and it carried nothing. Every failure is summarised rather
+            // than the first, because N threads failing the same way and one thread failing differently are
+            // different diagnoses and the count is what tells them apart.
+            StringBuilder detail = new StringBuilder("benchmark worker failed: ")
+                    .append(failures.size()).append(" of ").append(threads).append(" worker(s)");
+            synchronized (failures) {
+                for (Throwable failure : failures) {
+                    detail.append("\n  ").append(describe(failure));
+                }
+            }
+            throw new AssertionError(detail.toString(), failures.get(0));
         }
+    }
+
+    /** One line per failure: the exception chain's types and messages, which is what names a cause. */
+    private static String describe(Throwable failure) {
+        StringBuilder chain = new StringBuilder();
+        for (Throwable t = failure; t != null && chain.length() < 400; t = t.getCause()) {
+            if (chain.length() > 0) {
+                chain.append(" <- ");
+            }
+            chain.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        StackTraceElement[] trace = failure.getStackTrace();
+        for (StackTraceElement frame : trace) {
+            if (frame.getClassName().startsWith("com.humanfactor.")) {
+                chain.append("  at ").append(frame); // the first frame that is ours, which is where to look
+                break;
+            }
+        }
+        return chain.toString();
     }
 
     // ---- reporting -------------------------------------------------------------

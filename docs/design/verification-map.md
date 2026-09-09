@@ -166,6 +166,16 @@ holding working checks. **The third was not.**
 > `TortureShrinkerTest` 4/4, no skips. Bench: the whole reactor green with the gate open, 0 failures, including
 > the three it was once hiding and the two that measured the frame-compression granularity.
 >
+> **Re-run again on 2026-09-09, and the bench gate is not reliably green.** Three full-reactor runs with
+> `-Dvellum.bench=true`: two clean, and one failing `DeploymentBenchmarkTest.benchmarkBothDeployments` with
+> "benchmark worker failed". Four runs of that class in isolation — three idle, one under six busy loops on a
+> four-core box — all passed, and the failing run took 16.8s against a normal 28s, so it threw rather than timed
+> out. The cause was not captured: the assertion attached it but the message did not name it, and by the time the
+> report was wanted the next run had overwritten it. The message now summarises every worker's exception chain and
+> the first frame that is ours, because a failure this rare is observed rather than reproduced and one line is what
+> a person reads first. The row below therefore says *intermittent* rather than *healthy* — an unexplained failure
+> recorded as passing is the thing this table exists to stop.
+>
 > The **Postgres gate** was initially not runnable on that occasion — the environment had the `psql` client but
 > no server — and was recorded as *unverified rather than passing*, which is the whole reason this table exists.
 > Installing PostgreSQL 16 and pointing the gate at it closed that honestly: **5/5**.
@@ -179,7 +189,7 @@ holding working checks. **The third was not.**
 |---|---|
 | `-Dvellum.torture=true` | Healthy. 17/17 previously-skipped tests execute and pass; `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 9/9, `HessianTortureTest` 5/5, `TortureContentionTest` 5/5, `PowerCutTortureTest` 5/5 |
 | `POSTGRES_URL` + `-Ppostgres-it` | Healthy. 5/5 against a real PostgreSQL 16.13 |
-| `-Dvellum.bench=true` | **Three failures.** Fixed; see below |
+| `-Dvellum.bench=true` | **Three failures.** Fixed; see below. **Intermittent since:** 1 of 3 full-reactor runs on 2026-09-09 failed `DeploymentBenchmarkTest`, cause not captured; unreproducible in isolation |
 
 ### What the bench gate was hiding
 
