@@ -113,8 +113,14 @@ public final class ChildProcessLauncher implements LocalServerLauncher {
         try {
             Path dataDir = settings.databaseDir();
             Files.createDirectories(dataDir);
+            // WRITE_DELAY=0 is not decoration and is not H2's default. Measured by killing a committing JVM:
+            // with H2's default write delay a run that had acknowledged tens of thousands of commits recovered
+            // all but the last fraction of a second of them, and a short run reopened as an empty database.
+            // This launcher exists so a Workbench user's projects and ACL grants survive a restart; without the
+            // parameter they survive a clean shutdown and not a crash, which is the case they need it for.
             env.put("VELLUM_DB_URL",
-                    "jdbc:h2:file:" + dataDir.resolve("db").toAbsolutePath().toString().replace('\\', '/'));
+                    "jdbc:h2:file:" + dataDir.resolve("db").toAbsolutePath().toString().replace('\\', '/')
+                            + ";WRITE_DELAY=0");
             return true;
         } catch (IOException | RuntimeException durableStorageUnavailable) {
             return false; // VELLUM_DB_URL unset — the child runs in-memory; the run-record stays ephemeral to match

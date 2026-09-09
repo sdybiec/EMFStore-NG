@@ -68,6 +68,13 @@ class ChildProcessLauncherTest {
                         + "and the next session's commit is denied against a fresh, empty server");
         assertTrue(env.get("VELLUM_DB_URL").startsWith("jdbc:h2:file:"),
                 "projects AND their ACL grants have to survive a restart: " + env.get("VELLUM_DB_URL"));
+        // The half this assertion used to state and not check. A file-backed URL survives a clean shutdown on
+        // its own; surviving a CRASH needs WRITE_DELAY=0, because H2 buffers by default and a killed JVM was
+        // measured losing every acknowledged commit it had not yet flushed. "Have to survive a restart" is the
+        // stronger claim, and it was being made by a check that only proved the data went to a file at all.
+        assertTrue(env.get("VELLUM_DB_URL").contains("WRITE_DELAY=0"),
+                "the child server's database buffers writes by default, so an acknowledged commit is lost if the "
+                        + "process is killed rather than closed: " + env.get("VELLUM_DB_URL"));
         assertTrue(Files.isDirectory(workspace.resolve("vellum-local-server-data")),
                 "the database directory is provisioned before the child is told to use it");
     }

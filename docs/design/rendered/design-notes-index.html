@@ -319,6 +319,15 @@
           <div class="top"><span class="name"><a href="../production-readiness.md">Production readiness</a></span><span class="src">production-readiness.md</span></div>
           <p>A production-readiness assessment, with the tracked backlog in <code>production-readiness-checklist.md</code>.</p>
         </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../deployment-sizing-and-tuning.md">Deployment sizing and tuning</a></span><span class="src">deployment-sizing-and-tuning.md</span></div>
+          <p>The operator-facing rules the benchmark suite produced: size the pool strictly above the concurrent
+          writer count, because demand tracks writers and nothing else; watch peak-in-use rather than pool errors,
+          since there is a band with zero errors and throughput down orders of magnitude; <code>WRITE_DELAY=0</code>
+          on any file-backed H2, which is correctness and not tuning; and batching operations per commit as the one
+          large throughput lever. Holds rules, not numbers &mdash; a guard fails the build when the few values it
+          quotes stop matching their source.</p>
+        </div>
       </div>
     </section>
 
@@ -361,6 +370,14 @@
         <div class="note">
           <div class="top"><span class="name"><a href="../emfstore-test-harvest.md">EMFStore test harvest</a></span><span class="src">emfstore-test-harvest.md</span></div>
           <p>Harvesting EMFStore's client test coverage — the difficulty corpus a harness seeds from.</p>
+        </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../benchmark-harness-failure-shapes.md">How a benchmark lies</a></span><span class="src">benchmark-harness-failure-shapes.md</span></div>
+          <p>The companion to <code>testing-the-apparatus.md</code>, which catalogues how a test can be green and
+          wrong; this does the same for a measurement that is reproducible, internally consistent, and describing
+          the harness rather than the system. Eight shapes, each with the case that produced it and the wrong
+          conclusion it was reported as. Of every wrong conclusion the performance suite produced, all were the
+          harness and none was a defect in Vellum.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../offline-torture-test-harness.md">An offline multi-user torture / stress test harness</a></span><span class="src">offline-torture-test-harness.md</span> <span class="v built">built</span></div>

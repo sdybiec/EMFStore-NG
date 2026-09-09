@@ -17,7 +17,7 @@ each with its **own workspace**:
 
 > **The #1 trap:** do **not** click *Start Local Vellum* in *both* workbenches. Each Local Vellum spawns its own child
 > server with its own per-workspace H2 database (`ChildProcessLauncher` sets
-> `VELLUM_DB_URL=jdbc:h2:file:<workspace>/vellum-local-server-data/db`) — that's **two servers**, no shared project,
+> `VELLUM_DB_URL=jdbc:h2:file:<workspace>/vellum-local-server-data/db;WRITE_DELAY=0`) — that's **two servers**, no shared project,
 > no conflict. Run **one** server and connect the others to it.
 
 ## What "live" needs (SSE)
@@ -59,7 +59,7 @@ java -cp 'repository-server/target/server-dist/*' com.humanfactor.emf.repository
 # → "Vellum node up — repository :8080 [plaintext], admin :8081 [plaintext] (standalone, in-memory), live events on (SSE)"
 ```
 
-Add `VELLUM_DB_URL=jdbc:h2:file:/tmp/vellum-demo/db` if you want the projects (and ACL grants) to survive a restart.
+Add `VELLUM_DB_URL=jdbc:h2:file:/tmp/vellum-demo/db;WRITE_DELAY=0` if you want the projects (and ACL grants) to survive a restart.
 
 ### 2. Launch two workbenches with separate workspaces
 

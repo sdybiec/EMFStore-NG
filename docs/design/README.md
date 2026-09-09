@@ -294,6 +294,16 @@ same six-point structural contract (identity, type, features, containment, order
   [`../admin-control.md`](../admin-control.md)).
 - **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
   backlog in **[production-readiness-checklist.md](production-readiness-checklist.md)**.
+- **[deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md)** — *Sizing and tuning a deployment.* The
+  operator-facing rules the benchmark suite produced: size the connection pool strictly above the concurrent
+  writer count (demand tracks writers and nothing else — not pool size, fleet width, model size, package size or
+  network distance); monitor peak-in-use rather than pool errors, because there is a band with zero errors and
+  throughput down orders of magnitude; `WRITE_DELAY=0` on any file-backed H2, which is correctness and not
+  tuning; what durability, a socket and the engine each cost; why nodes buy availability rather than commit
+  capacity; and batching operations per commit as the one large throughput lever. Holds rules, not numbers — the
+  measurements stay in the benchmarks it cites, and
+  [`SizingGuideTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SizingGuideTest.java)
+  fails the build when the few values it does quote stop matching their source.
 
 ## The Vellum Workbench (Eclipse RCP)
 
@@ -318,6 +328,15 @@ The reference Tier A frontend. This family has its own sub-index:
 ## Testing
 
 - **[emfstore-test-harvest.md](emfstore-test-harvest.md)** — harvesting EMFStore's client test coverage.
+- **[benchmark-harness-failure-shapes.md](benchmark-harness-failure-shapes.md)** — *How a benchmark lies.* The
+  companion to [testing-the-apparatus.md](testing-the-apparatus.md), which catalogues the ways a test can be
+  green and wrong; this does the same for a measurement that is reproducible, internally consistent, and
+  describing the harness rather than the system. Eight shapes, each with the case that produced it and the wrong
+  conclusion it was reported as: an arm retried harder than the other, a workload too small to measure, a harness
+  budget read as a system limit, rows drawn from different configurations, one counter for two events, a label
+  contradicting its own number, a substrate too fast to show the defect, and an assertion that does not check the
+  thing the table shows. Of every wrong conclusion the performance suite produced, all were the harness and none
+  was a defect in Vellum.
 - **[offline-torture-test-harness.md](offline-torture-test-harness.md)** — *An offline multi-user torture / stress
   test harness* (built). A configurable, seed-deterministic harness that stresses the offline client and server across
   eight axes (op-type variety, interleaving, offline↔online, divergence depth, merge policy, access patterns,
