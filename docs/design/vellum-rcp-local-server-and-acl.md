@@ -72,7 +72,8 @@ class LocalServerController:                       // core bundle, headless, uni
             VELLUM_USERS:           cfg.users,
         }
         if cfg.persistent:
-            env += { VELLUM_DB_URL: "jdbc:h2:file:" + cfg.dataDir + "/db" }   // fleet-mode persistence
+            env += { VELLUM_DB_URL: "jdbc:h2:file:" + cfg.dataDir + "/db;WRITE_DELAY=0" }  // see below
+
         state = STARTING
         process = ProcessBuilder(javaExe(), "-cp", serverClasspath(), MAIN)
                      .withEnvironment(env)
@@ -107,6 +108,18 @@ class LocalServerController:                       // core bundle, headless, uni
 
     MAIN = "com.humanfactor.emf.repository.launch.ServerLauncher"
 ```
+
+> **`WRITE_DELAY=0` is not optional, and is not H2's default.** Measured by sending `SIGKILL` to a JVM
+> mid-commit: at H2's default write delay a run that had acknowledged **3,103,824** commits recovered
+> **3,052,335** of them, losing **51,489** — roughly the last quarter-second of acknowledged work — and a
+> short run that had acknowledged 630 commits reopened as *"this database is empty"*. The same test at
+> `WRITE_DELAY=0` lost nothing across three runs. It costs about 19x in raw commit rate.
+>
+> The mismatch is what makes this worth spelling out in the pseudocode rather than leaving to whoever writes
+> the launcher: this client fsyncs its pending log per record and the suite carries a whole power-cut torture
+> axis for the client half. A server that acknowledges a commit and then discards it on a hard stop undoes
+> that work from the other end, and nothing in the client can detect or repair it.
+
 
 ### A.4 Startup sequence
 

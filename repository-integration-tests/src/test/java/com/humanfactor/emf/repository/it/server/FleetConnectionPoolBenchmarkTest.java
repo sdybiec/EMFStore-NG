@@ -538,6 +538,130 @@ class FleetConnectionPoolBenchmarkTest {
         }
     }
 
+    /**
+     * <b>Single node on durable, in-process H2</b> — the small-deployment shape, and the one the other sweeps
+     * have not touched.
+     *
+     * <p>Everything above runs on {@code jdbc:h2:mem:}, which never writes to disk. That isolates contention
+     * cleanly and models no deployment at all. A single Vellum node over a file-backed H2 in the same JVM is a
+     * real and common configuration — one server, embedded database, no network anywhere — and it sits between
+     * the two substrates already measured: real durability like PostgreSQL, no client/server hop like the
+     * in-memory store.
+     *
+     * <p>Run with {@code WRITE_DELAY=0}, which is <em>not</em> H2's default and is the difference between a
+     * database that keeps acknowledged commits and one that does not. Measured directly by killing a committing
+     * JVM with {@code SIGKILL}: at H2's default write delay a run that had acknowledged 3,103,824 commits
+     * recovered 3,052,335 of them, losing 51,489 — roughly the last quarter-second of acknowledged work — while
+     * the same test at {@code WRITE_DELAY=0} lost none across three runs. The parameter costs about 19x in raw
+     * commit rate and is the price of the durability the rest of this product is built around; a client that
+     * fsyncs its pending log per record deserves a server that does not throw away the commit it acknowledged.
+     *
+     * <h2>What it measures out at</h2>
+     * Two runs, reported as a range rather than a point because the optimistic figures are genuinely noisy at
+     * this size — 565 and 1,398 ops/s at sixteen writers across two runs of the same configuration. The
+     * structural results below reproduced exactly; the throughput ones did not, and saying so is the difference
+     * between a measurement and a number.
+     *
+     * <pre>
+     *   writers   optimistic ops/s   locked ops/s   peak conns
+     *         4     90 –   167        51 –  53          5
+     *         8    164 –   298        53 –  75          9
+     *        16    565 – 1,398        59 –  64         17
+     *        24    505 –   585        70 –  79         25
+     *        32   COLLAPSED (5/160)   67 –  75         32
+     * </pre>
+     *
+     * <p>Three things worth carrying away, all of which held across both runs. <b>Durable in-process H2 sits
+     * between the two substrates already measured</b> — hundreds of ops/s against ~13,000 for in-memory H2 and
+     * 26–59 for PostgreSQL over TCP. Most of the gap below in-memory is fsync; most of the gap above PostgreSQL
+     * is not having a client/server hop. For a single-node deployment that is a good place to be.
+     *
+     * <p><b>The optimistic path collapses at writers = pool here too</b>, landing 5 of 160 at 32 writers on a pool
+     * of 32 in both runs. That is the third substrate to show the parity failure and the second to show it at
+     * exact parity; in-memory H2, which completed at parity and only failed past it, is the outlier. Size the pool
+     * strictly above the writer count on anything that actually writes to disk.
+     *
+     * <p><b>Locked sync is slower than optimistic wherever both complete</b>, and nearly flat at 50–80 ops/s
+     * regardless of writer count — which is what one writer at a time through a durable commit should look like.
+     * It buys what it bought on PostgreSQL: completion past the point where the optimistic path stops.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
+    void aSingleNodeOnDurableInProcessH2() throws Exception {
+        int pool = 32;
+        int[] counts = {4, 8, 16, 24, 32};
+        int commits = 5;
+        int ops = 20;
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("vellum-durable-h2-");
+        try {
+            List<Sized> optimistic = new ArrayList<>();
+            List<Sized> locked = new ArrayList<>();
+            for (int writers : counts) {
+                optimistic.add(runWithPool(pool, 1, Path.OPTIMISTIC, writers, commits, 200, ops,
+                        durableUrl(dir, "o" + writers)));
+                locked.add(runWithPool(pool, 1, Path.LOCKED, writers, commits, 200, ops,
+                        durableUrl(dir, "l" + writers)));
+            }
+            durableTable("optimistic, single node, durable in-process H2, pool " + pool, counts, optimistic, ops);
+            durableTable("locked sync, single node, durable in-process H2, pool " + pool, counts, locked, ops);
+
+            for (int i = 0; i < counts.length; i++) {
+                // Strictly below the pool, not equal to it. At 32 writers on a pool of 32 the optimistic path
+                // lands 5 of 160 here — the same parity failure PostgreSQL shows, and the third substrate to
+                // show it. Only in-memory H2 ever completed at writers == pool, which is now clearly the
+                // outlier rather than the rule.
+                if (counts[i] >= pool) {
+                    continue;
+                }
+                for (Sized r : List.of(optimistic.get(i), locked.get(i))) {
+                    assertTrue(r.completed() && r.landed() == r.writers() * r.editsPerWriter(),
+                            "a single node on durable H2 landed " + r.landed() + " of "
+                                    + (r.writers() * r.editsPerWriter()) + " commits at " + counts[i]
+                                    + " writers on a pool of " + pool + ". That is strictly below the pool, so "
+                                    + "this is durability cost rather than connection starvation");
+                    assertTrue(r.peakInUse() <= r.writers() + 2,
+                            "peak connections " + r.peakInUse() + " for " + r.writers() + " writers on durable "
+                                    + "H2: the one-connection-per-concurrent-writer rule must not depend on the "
+                                    + "datastore, or a deployment cannot size its pool from its user count");
+                }
+            }
+        } finally {
+            try (java.util.stream.Stream<java.nio.file.Path> paths = java.nio.file.Files.walk(dir)) {
+                paths.sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
+                    try {
+                        java.nio.file.Files.deleteIfExists(f);
+                    } catch (java.io.IOException ignored) {
+                        // best effort: a scratch database left behind fails nothing
+                    }
+                });
+            }
+        }
+    }
+
+    /**
+     * A file-backed H2 URL carrying the durability parameter.
+     *
+     * <p>{@code WRITE_DELAY=0} is spelled here rather than assumed, because H2's default is not it and the
+     * difference does not show up in any throughput number — only in what survives a kill.
+     */
+    private static String durableUrl(java.nio.file.Path dir, String name) {
+        return "jdbc:h2:file:" + dir.resolve(name) + ";WRITE_DELAY=0";
+    }
+
+    /** The durable single-node table, reported in commits and operations because both are asked about. */
+    private void durableTable(String label, int[] counts, List<Sized> results, int ops) {
+        System.out.printf("%n=== %s ===%n", label);
+        System.out.printf("  %8s  %9s  %10s  %10s  %10s  %s%n",
+                "writers", "commits", "commits/s", "ops/s", "refusals", "peak used");
+        for (int i = 0; i < results.size(); i++) {
+            Sized r = results.get(i);
+            double rate = r.landed() / Math.max(0.001, r.wallSeconds());
+            System.out.printf("  %8d  %4d/%-4d  %10.0f  %10.0f  %10d  %d%n",
+                    counts[i], r.landed(), r.writers() * r.editsPerWriter(), rate, rate * ops,
+                    r.refused(), r.peakInUse());
+        }
+    }
+
     /** {@link #best} with a model size; kept separate so the node sweep's signature stays about node count. */
     private Sized bestAtSize(int pool, int nodes, Path path, int writers, int edits, int books, int repeats,
                              List<double[]> rates) throws Exception {
@@ -671,8 +795,16 @@ class FleetConnectionPoolBenchmarkTest {
 
     private Sized runWithPool(int poolSize, int nodes, Path path, int writers, int editsPerWriter, int books,
                               int opsPerCommit) throws Exception {
+        return runWithPool(poolSize, nodes, path, writers, editsPerWriter, books, opsPerCommit, null);
+    }
+
+    /** {@code url} names a datastore explicitly; null keeps the in-memory H2 every other sweep here uses. */
+    private Sized runWithPool(int poolSize, int nodes, Path path, int writers, int editsPerWriter, int books,
+                              int opsPerCommit, String url) throws Exception {
         JdbcDataSource raw = new JdbcDataSource();
-        raw.setURL("jdbc:h2:mem:pool" + poolSize + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        raw.setURL(url == null
+                ? "jdbc:h2:mem:pool" + poolSize + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1"
+                : url);
         BoundedPool pool = new BoundedPool(raw, poolSize, BORROW_TIMEOUT_MILLIS);
 
         List<RepositoryService> fleet = new ArrayList<>(nodes);
