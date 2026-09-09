@@ -161,6 +161,37 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * on. Combined with the lock's flat connection demand, there is progressively less reason to prefer the optimistic
  * path as models get realistic.
  *
+ * <h2>Change-package size: the one axis that buys anything</h2>
+ * Every sweep above committed a single operation at a time, which is the least realistic thing about them — a
+ * client that has been offline reconnects with a batch, and the batch is the unit the protocol was designed
+ * around. Holding the <em>commit count</em> fixed and varying only the payload (pool 32, 24 writers, 4 nodes,
+ * 200 elements):
+ *
+ * <pre>
+ *   ops/commit   optimistic commits/s   ops/s    peak     locked commits/s   ops/s    peak
+ *            1   344                      344      25     441                  441       7
+ *            5   532                    2,659      25     438                2,191       5
+ *           20   391                    7,820      25     339                6,776       5
+ *          100   133                   13,269      25     133               13,273       5
+ * </pre>
+ *
+ * <p>Peak connections is flat for the fifth time — 25 optimistic, 5–7 locked, whatever the package size. That
+ * completes the picture: connection demand answers to the concurrent writer count and to nothing else this
+ * benchmark can vary.
+ *
+ * <p>The throughput result is the practical one. A hundredfold larger package costs only about 2.6× the commit
+ * rate, so <b>operations landed per second rises roughly 39× on the optimistic path and 30× under the lock</b>.
+ * Set against that, the choice of sync path is worth at most ~1.5× — and at 100 operations per commit the two are
+ * indistinguishable (133 commits/s each, 13,269 against 13,273 ops/s), because the commit body has come to
+ * dominate the contention the optimistic path was winning on.
+ *
+ * <p>So the ordering of levers, measured rather than assumed: <b>batch size first, by a wide margin; sync path a
+ * distant second, and only while packages are small.</b> A deployment tuning the second before the first is
+ * optimizing the term that stops mattering as soon as clients behave realistically.
+ *
+ * <p>(At one operation per commit the locked path reads as faster here, 441 against 344. The three-run ranges
+ * overlap heavily — 250–459 against 281–505 — so that is noise, not a reversal of the earlier sweeps.)
+ *
  * <h2>What the locked measurement is, exactly</h2>
  * Lock acquisition around the same {@code commit} call, with the same retry structure — not a full client
  * {@code sync}, which would add a {@code ProjectSpace}, a checkout and a merge, and put that cost inside numbers
@@ -397,6 +428,93 @@ class FleetConnectionPoolBenchmarkTest {
         }
     }
 
+    /**
+     * The fifth axis: how big a <b>change package</b> each commit carries, with everything else fixed.
+     *
+     * <p>Every sweep above committed exactly one operation at a time, which is the least realistic thing about
+     * them. A client that has been offline reconnects with a batch, and the batch is the unit the protocol was
+     * designed around — so the operationally interesting question is what a bigger package costs, and whether
+     * batching is a way to buy back the throughput that model size takes away.
+     *
+     * <p>The <b>number of commits is held constant</b> and only the payload varies. That is the choice that makes
+     * this measurable: holding total operations constant instead would shrink the commit count as the batch grew,
+     * so contention would fall at the same time as payload rose and the two effects would be inseparable. With
+     * commits fixed, the contention pattern is identical in every row and the only variable is package size.
+     *
+     * <p>Reported in both currencies, because they move in opposite directions and only one of them is the user's:
+     * <b>commits/s</b> is what the server is asked to do, <b>operations/s</b> is how much work actually lands.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
+    void theChangePackageSizeAgainstAFixedFleet() throws Exception {
+        int pool = 32;
+        int writers = 24;
+        int nodes = 4;
+        int commitsPerWriter = 10;
+        int books = 200;
+        int repeats = 3;
+        int[] batches = {1, 5, 20, 100};
+        List<Sized> optimistic = new ArrayList<>();
+        List<Sized> locked = new ArrayList<>();
+        List<double[]> optimisticRates = new ArrayList<>();
+        List<double[]> lockedRates = new ArrayList<>();
+        runWithPool(pool, nodes, Path.OPTIMISTIC, writers, commitsPerWriter, books, 5); // untimed warm-up
+        for (int batch : batches) {
+            optimistic.add(bestAtBatch(pool, nodes, Path.OPTIMISTIC, writers, commitsPerWriter, books, batch,
+                    repeats, optimisticRates));
+            locked.add(bestAtBatch(pool, nodes, Path.LOCKED, writers, commitsPerWriter, books, batch, repeats,
+                    lockedRates));
+        }
+        batchTable("optimistic update+commit, pool " + pool + ", " + writers + " writers, " + nodes + " nodes, "
+                + books + " elements", batches, optimistic, optimisticRates);
+        batchTable("locked sync, pool " + pool + ", " + writers + " writers, " + nodes + " nodes, " + books
+                + " elements", batches, locked, lockedRates);
+
+        for (int i = 0; i < batches.length; i++) {
+            for (Sized r : List.of(optimistic.get(i), locked.get(i))) {
+                assertTrue(r.completed() && r.poolFailures() == 0
+                                && r.landed() == r.writers() * r.editsPerWriter(),
+                        "a change package of " + batches[i] + " operation(s) could not be carried: " + r.landed()
+                                + " of " + (r.writers() * r.editsPerWriter()) + " commits landed. The commit count "
+                                + "is identical in every row of this sweep, so a failure here is the package size "
+                                + "itself and not the contention around it");
+            }
+        }
+    }
+
+    /** {@link #bestAtSize} with a batch size; the package is the variable, everything else is held. */
+    private Sized bestAtBatch(int pool, int nodes, Path path, int writers, int commits, int books, int batch,
+                              int repeats, List<double[]> rates) throws Exception {
+        List<Sized> runs = new ArrayList<>();
+        double[] observed = new double[repeats];
+        for (int i = 0; i < repeats; i++) {
+            Sized r = runWithPool(pool, nodes, path, writers, commits, books, batch);
+            runs.add(r);
+            observed[i] = r.completed() ? r.landed() / Math.max(0.001, r.wallSeconds()) : 0;
+        }
+        java.util.Arrays.sort(observed);
+        rates.add(observed);
+        runs.sort(java.util.Comparator.comparingDouble(
+                r -> r.completed() ? r.landed() / Math.max(0.001, r.wallSeconds()) : 0));
+        return runs.get(repeats / 2);
+    }
+
+    /** The change-package table, in both currencies: commits the server handles, operations the users land. */
+    private void batchTable(String label, int[] batches, List<Sized> results, List<double[]> rates) {
+        System.out.printf("%n=== %s (median of 3) ===%n", label);
+        System.out.printf("  %8s  %9s  %10s  %17s  %10s  %10s  %s%n",
+                "ops/cmt", "commits", "commits/s", "(min-max of 3)", "ops/s", "refusals", "peak used");
+        for (int i = 0; i < results.size(); i++) {
+            Sized r = results.get(i);
+            double[] seen = rates.get(i);
+            double commitsPerSec = seen[seen.length / 2];
+            System.out.printf("  %8d  %4d/%-4d  %10.0f  %17s  %10.0f  %10d  %d%n",
+                    batches[i], r.landed(), r.writers() * r.editsPerWriter(),
+                    commitsPerSec, String.format("%.0f - %.0f", seen[0], seen[seen.length - 1]),
+                    commitsPerSec * batches[i], r.refused(), r.peakInUse());
+        }
+    }
+
     /** {@link #best} with a model size; kept separate so the node sweep's signature stays about node count. */
     private Sized bestAtSize(int pool, int nodes, Path path, int writers, int edits, int books, int repeats,
                              List<double[]> rates) throws Exception {
@@ -525,6 +643,11 @@ class FleetConnectionPoolBenchmarkTest {
 
     private Sized runWithPool(int poolSize, int nodes, Path path, int writers, int editsPerWriter, int books)
             throws Exception {
+        return runWithPool(poolSize, nodes, path, writers, editsPerWriter, books, 1);
+    }
+
+    private Sized runWithPool(int poolSize, int nodes, Path path, int writers, int editsPerWriter, int books,
+                              int opsPerCommit) throws Exception {
         JdbcDataSource raw = new JdbcDataSource();
         raw.setURL("jdbc:h2:mem:pool" + poolSize + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
         BoundedPool pool = new BoundedPool(raw, poolSize, BORROW_TIMEOUT_MILLIS);
@@ -572,7 +695,8 @@ class FleetConnectionPoolBenchmarkTest {
                     ready.countDown();
                     go.await();
                     try {
-                        writeEdits(node, writer, path, editsPerWriter, landed, refused, poolFailures, gaveUp);
+                        writeEdits(node, writer, path, editsPerWriter, opsPerCommit, landed, refused,
+                                poolFailures, gaveUp);
                     } finally {
                         stillRunning.decrementAndGet();
                     }
@@ -611,7 +735,8 @@ class FleetConnectionPoolBenchmarkTest {
      * being measured behind a different queue.
      */
     private void writeEdits(RepositoryService node, int writer, Path path, int editsPerWriter,
-                            LongAdder landed, LongAdder refused, LongAdder poolFailures, LongAdder gaveUp) {
+                            int opsPerCommit, LongAdder landed, LongAdder refused, LongAdder poolFailures,
+                            LongAdder gaveUp) {
         for (int edit = 0; edit < editsPerWriter; edit++) {
             long backoff = 1;
             long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
@@ -627,10 +752,13 @@ class FleetConnectionPoolBenchmarkTest {
                         held = node.acquireLock(P, "w" + writer);
                     }
                     VersionId head = node.headOf(P, Branch.DEFAULT);
-                    ChangePackage cp = new ChangePackage(
-                            List.<AbstractOperation>of(new AttributeOperation(
-                                    BOOK, "f" + writer + "-" + edit, null, "v")),
-                            log("w" + writer));
+                    // One commit carrying opsPerCommit operations: distinct features so nothing collapses under
+                    // canonization and the package is genuinely the size it claims to be.
+                    List<AbstractOperation> ops = new ArrayList<>(opsPerCommit);
+                    for (int op = 0; op < opsPerCommit; op++) {
+                        ops.add(new AttributeOperation(BOOK, "f" + writer + "-" + edit + "-" + op, null, "v"));
+                    }
+                    ChangePackage cp = new ChangePackage(ops, log("w" + writer));
                     node.commit(P, Branch.DEFAULT, head, cp, log("w" + writer), "w" + writer, null);
                     landed.increment();
                     landedThis = true;
