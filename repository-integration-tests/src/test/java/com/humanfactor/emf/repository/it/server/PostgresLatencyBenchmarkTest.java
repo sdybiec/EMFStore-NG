@@ -128,6 +128,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 48 writers reads as "the lock is twelve times more contended" and actually contrasts contention-to-acquire with
  * lost optimistic races. Both tables now print them separately.
  *
+ * <h2>Both paths are retried under the same policy, and that had to be checked</h2>
+ * A refusal is retried, never abandoned on the first one: each commit gets a wall-clock deadline and, inside it,
+ * exponential backoff from 1&nbsp;ms to a 50&nbsp;ms cap with jitter. Abandonment happens only when the deadline
+ * expires, and is counted separately so it cannot read as success.
+ *
+ * <p>That policy is now identical on both paths. It was not: lock refusals slept and stale-base rejections spun,
+ * so the optimistic path was being retried by an aggressive client and the locked path by a polite one. Since a
+ * sleeping writer releases its pooled connection and a spinning one holds it, the difference sat directly on top
+ * of the variable these benchmarks measure — and "the locked path degrades gracefully" was partly a statement
+ * about the harness.
+ *
+ * <p><b>Re-measured under symmetric retry, the structural result is unchanged.</b> The optimistic path still
+ * falls short from 32 writers (93/96, 93/144, 93/192) and the locked path still completes through 48 before
+ * falling short at 64 (166/192), with peak connections identical. So the divergence between the paths is a
+ * property of the system, and the harness was not manufacturing it. Worth confirming rather than assuming: it is
+ * the claim these benchmarks have repeated most often.
+ *
  * <h2>Skipping honestly</h2>
  * Enabled only when {@code vellum.pg.url} names a server, so the default build skips rather than failing for a
  * missing database — but the skip is <em>visible</em>: the property is named in {@code verification-map.md} with
@@ -400,6 +417,17 @@ class PostgresLatencyBenchmarkTest {
                     backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException stale) {
                     commitRejects.increment();
+                    // Symmetric with the lock-refusal branch above, for the reason FleetConnectionPoolBenchmarkTest
+                    // records: retrying one path with a sleep and the other with a spin makes the two columns
+                    // incomparable, because a sleeping writer releases its pooled connection and a spinning one
+                    // holds it.
+                    try {
+                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    backoff = Math.min(50, backoff * 2);
                 } finally {
                     if (held != null) {
                         node.releaseLock(P, held);

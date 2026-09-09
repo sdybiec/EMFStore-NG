@@ -572,33 +572,36 @@ class FleetConnectionPoolBenchmarkTest {
      * fsyncs its pending log per record deserves a server that does not throw away the commit it acknowledged.
      *
      * <h2>What it measures out at</h2>
-     * Two runs, reported as a range rather than a point because the optimistic figures are genuinely noisy at
-     * this size — 565 and 1,398 ops/s at sixteen writers across two runs of the same configuration. The
-     * structural results below reproduced exactly; the throughput ones did not, and saying so is the difference
-     * between a measurement and a number.
+     * Measured with <b>symmetric retry</b> — both paths back off identically after a refusal. That was not always
+     * true, and the correction matters enough to state before the numbers: lock refusals used to sleep while
+     * stale-base rejections spun, so the optimistic path was retried by an aggressive client and the locked path
+     * by a polite one. A sleeping writer releases its pooled connection and a spinning one holds it, which is
+     * exactly the variable these tables are about.
      *
      * <pre>
      *   writers   optimistic ops/s   locked ops/s   peak conns
-     *         4     90 –   167        51 –  53          5
-     *         8    164 –   298        53 –  75          9
-     *        16    565 – 1,398        59 –  64         17
-     *        24    505 –   585        70 –  79         25
-     *        32   COLLAPSED (5/160)   67 –  75         32
+     *         4    55                 47              5
+     *         8   126                 62              9
+     *        16   130                 72             17
+     *        24   247                 66             25
+     *        32   COLLAPSED (5/160)   70             32
      * </pre>
      *
-     * <p>Three things worth carrying away, all of which held across both runs. <b>Durable in-process H2 sits
-     * between the two substrates already measured</b> — hundreds of ops/s against ~13,000 for in-memory H2 and
-     * 26–59 for PostgreSQL over TCP. Most of the gap below in-memory is fsync; most of the gap above PostgreSQL
-     * is not having a client/server hop. For a single-node deployment that is a good place to be.
+     * <p><b>The collapse at writers = pool survives the fix.</b> Under identical retry policy the optimistic path
+     * still lands 5 of 160 at 32 writers while the locked path lands 160 of 160, and its {@code commit-rejected}
+     * count is zero there — those writers never reach a commit to be rejected, they are stuck waiting for
+     * connections. So the graceful-degradation difference between the paths is a property of the system, not of
+     * how this harness retried them. That was worth checking rather than assuming, because it is the claim these
+     * benchmarks have been repeating.
      *
-     * <p><b>The optimistic path collapses at writers = pool here too</b>, landing 5 of 160 at 32 writers on a pool
-     * of 32 in both runs. That is the third substrate to show the parity failure and the second to show it at
-     * exact parity; in-memory H2, which completed at parity and only failed past it, is the outlier. Size the pool
-     * strictly above the writer count on anything that actually writes to disk.
+     * <p><b>The throughput gap between the paths was not.</b> Under the old asymmetric policy optimistic measured
+     * up to 1,398 ops/s against locked's 59 at sixteen writers — roughly 18x. Under symmetric retry it is 130
+     * against 72, under 2x. Most of the apparent advantage was the optimistic path being allowed to spin.
+     * Anywhere earlier work in this class quotes an optimistic-versus-locked throughput ratio from before this
+     * change, that ratio is inflated for this reason.
      *
-     * <p><b>Locked sync is slower than optimistic wherever both complete</b>, and nearly flat at 50–80 ops/s
-     * regardless of writer count — which is what one writer at a time through a durable commit should look like.
-     * It buys what it bought on PostgreSQL: completion past the point where the optimistic path stops.
+     * <p>Durable in-process H2 still sits between the substrates either side of it — hundreds of ops/s against
+     * ~13,000 for in-memory H2 and 14–25 for PostgreSQL over TCP. Most of the gap below in-memory is fsync.
      */
     @Test
     @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
@@ -1060,6 +1063,18 @@ class FleetConnectionPoolBenchmarkTest {
                     backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException staleOrLocked) {
                     commitRejects.increment(); // head moved first, or the project is locked by another writer
+                    // The SAME backoff a lock refusal gets. Until this line the two paths were retried under
+                    // different policies — lock refusals slept, stale-base rejections spun — which confounded
+                    // every locked-vs-optimistic comparison in this class: a sleeping writer releases its pooled
+                    // connection and a spinning one holds it, so "the locked path degrades gracefully" was partly
+                    // a statement about the harness. Symmetric retry is the only way the two columns compare.
+                    try {
+                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    backoff = Math.min(50, backoff * 2);
                 } catch (RuntimeException e) {
                     // A pool exhaustion surfaces here, wrapped by whichever layer borrowed the connection.
                     if (mentionsPool(e)) {
