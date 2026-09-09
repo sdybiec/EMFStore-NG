@@ -128,6 +128,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 48 writers reads as "the lock is twelve times more contended" and actually contrasts contention-to-acquire with
  * lost optimistic races. Both tables now print them separately.
  *
+ * <h2>The latency numbers, under symmetric retry</h2>
+ * <pre>
+ *   one-way   optimistic ops/s   locked ops/s   peak conns (both)
+ *    0.0 ms   48                 62             25
+ *    0.5 ms   48                 57             25
+ *    2.0 ms   45                 47             25
+ *   10.0 ms   27                 31             25
+ * </pre>
+ *
+ * <p>Re-measured after the retry policy was made symmetric, and <b>the figures did not move</b> — 48/62 against
+ * the 49/59 recorded before it. That is not a null result but a useful one, because on durable in-process H2 the
+ * same change cut optimistic throughput by a factor of ten. The difference is the ratio between what a retry
+ * costs and what a commit costs: here a commit takes hundreds of milliseconds, so adding 1–50&nbsp;ms of backoff
+ * to a retry is lost in the noise, while on in-process H2 a commit took a few milliseconds and the backoff
+ * dominated. A harness artefact is only visible where its magnitude is comparable to the thing measured, which
+ * is worth remembering before concluding that a policy change "did nothing".
+ *
+ * <p>Note also that <b>the locked path is faster here at every distance</b> (62 against 48 at zero delay), the
+ * reverse of durable in-process H2 where optimistic led. The two paths trade places by substrate, so neither is
+ * simply "the fast one".
+ *
  * <h2>Both paths are retried under the same policy, and that had to be checked</h2>
  * A refusal is retried, never abandoned on the first one: each commit gets a wall-clock deadline and, inside it,
  * exponential backoff from 1&nbsp;ms to a 50&nbsp;ms cap with jitter. Abandonment happens only when the deadline
@@ -160,7 +181,15 @@ class PostgresLatencyBenchmarkTest {
     private static final int NODES = 4;
     private static final int OPS_PER_COMMIT = 20;
     private static final long BORROW_TIMEOUT_MILLIS = 30_000;
-    private static final long WRITER_DEADLINE_MILLIS = 120_000;
+    /**
+     * How long one commit may keep retrying before its writer gives up.
+     *
+     * <p>180 s, matching {@code FleetConnectionPoolBenchmarkTest}, and for the reason recorded there: on a slow
+     * substrate under contention a single edit legitimately waits tens of seconds for its turn, and a deadline
+     * near that waiting time reports the harness rather than the system. This sweep is the slowest thing here —
+     * a real datastore with 10 ms injected on every round trip — so it needs the most headroom, not the least.
+     */
+    private static final long WRITER_DEADLINE_MILLIS = 180_000;
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /**
@@ -440,15 +469,16 @@ class PostgresLatencyBenchmarkTest {
     private void table(String label, List<Row> rows) {
         System.out.printf("%n=== %s: %d writers, %d nodes, pool %d, %d ops/commit ===%n",
                 label, WRITERS, NODES, POOL, OPS_PER_COMMIT);
-        System.out.printf("  %10s  %9s  %9s  %10s  %10s  %12s  %10s  %s%n",
-                "one-way", "completed", "commits", "commits/s", "ops/s", "round trips", "refusals", "peak used");
+        System.out.printf("  %10s  %9s  %9s  %10s  %10s  %12s  %13s  %15s  %s%n",
+                "one-way", "completed", "commits", "commits/s", "ops/s", "round trips", "lock-refused",
+                "commit-rejected", "peak used");
         for (Row r : rows) {
-            System.out.printf("  %8.1f ms  %9s  %4d/%-4d  %10.1f  %10.0f  %12d  %10d  %d%n",
+            System.out.printf("  %8.1f ms  %9s  %4d/%-4d  %10.1f  %10.0f  %12d  %13d  %15d  %d%n",
                     r.delayMicros() / 1000.0, r.completed() ? "yes" : "NO",
                     r.landed(), r.writers() * r.commitsPerWriter(),
                     r.landed() / Math.max(0.001, r.wallSeconds()),
                     r.landed() * (double) r.opsPerCommit() / Math.max(0.001, r.wallSeconds()),
-                    r.roundTrips(), r.refused(), r.peakInUse());
+                    r.roundTrips(), r.lockRefusals(), r.commitRejects(), r.peakInUse());
         }
     }
 
