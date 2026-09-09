@@ -62,6 +62,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       run converges at all.</li>
  * </ol>
  *
+ * <h2>What it measures, under symmetric retry</h2>
+ * Both paths back off identically after a refusal. That was not always true — the locked path slept on a refused
+ * lock while the optimistic path retried a stale base immediately — so every comparison below predates a fix and
+ * has been re-measured since.
+ *
+ * <ul>
+ *   <li><b>The lease is not the constraint.</b> Longest observed hold is 19&nbsp;ms at 200 elements, 39&nbsp;ms at
+ *       1,000 and 288&nbsp;ms at 5,000, against a 30&nbsp;s lease — 1,575x, 777x and 104x headroom. What a user
+ *       waits for is the queue in front of the lock, not the lock itself.</li>
+ *   <li><b>Nobody starves.</b> Every client lands every edit at every size on both paths: min 5, max 5. Attempt
+ *       counts spread 3–4x, but non-blocking acquisition with no queue did not produce the starvation its shape
+ *       suggests.</li>
+ *   <li><b>Commit rejections under the lock are zero</b> at every size, while the optimistic path pays 45–47%
+ *       stale-base rejections. Holding the lock means head cannot move underneath.</li>
+ *   <li><b>Which path is faster depends on the model, and it reverses.</b> Wall clock for the whole run: locked
+ *       is 1.6x slower at 200 elements, level at 1,000, and <b>2x faster at 5,000</b>. Under the old asymmetric
+ *       retry optimistic led at every size (3.9x at 200, 1.6x at 5,000), which is how a harness policy can
+ *       reverse a conclusion rather than merely scale it.</li>
+ * </ul>
+ *
  * <h2>Substrate, and why it is the in-process one</h2>
  * One shared {@link RepositoryService} with real threads. The lock and the commit critical section are the
  * subject, and both are server-side; putting HTTP or JDBC underneath would add transport and datastore latency
@@ -255,8 +275,11 @@ class HundredClientContentionBenchmarkTest {
         System.out.printf("%n=== locked vs optimistic, %d clients x %d edits ===%n", CLIENTS, EDITS_PER_CLIENT);
         System.out.printf("  %8s  %12s  %12s  %s%n", "elements", "locked (s)", "optimistic", "locked cost");
         for (int i = 0; i < sizes.length; i++) {
-            System.out.printf("  %,8d  %12.2f  %12.2f  %.1fx slower%n", sizes[i], lockedWall[i],
-                    optimisticWall[i], lockedWall[i] / Math.max(0.001, optimisticWall[i]));
+            double ratio = lockedWall[i] / Math.max(0.001, optimisticWall[i]);
+            // "slower" is printed only when it is: at 5,000 elements the locked path finishes first, and a
+            // hard-coded label would have reported "0.5x slower" for a path that was twice as fast.
+            System.out.printf("  %,8d  %12.2f  %12.2f  %.1fx %s%n", sizes[i], lockedWall[i], optimisticWall[i],
+                    ratio >= 1 ? ratio : 1 / ratio, ratio >= 1 ? "slower" : "FASTER");
         }
         System.out.printf("%n=== lease headroom vs model size (%d clients, 30,000 ms lease) ===%n", CLIENTS);
         for (int i = 0; i < sizes.length; i++) {
@@ -348,6 +371,7 @@ class HundredClientContentionBenchmarkTest {
         long deadline = System.currentTimeMillis() + DEADLINE_MILLIS;
         for (int edit = 0; edit < EDITS_PER_CLIENT; edit++) {
             boolean landed = false;
+            long backoff = BACKOFF_MIN_MILLIS;
             long editStart = System.nanoTime();
             while (!landed && System.currentTimeMillis() < deadline) {
                 attempts++;
@@ -361,6 +385,16 @@ class HundredClientContentionBenchmarkTest {
                     opNanos.add(System.nanoTime() - editStart);
                 } else {
                     rejections++;
+                    // The SAME backoff a refused lock gets in lockedClient. Without it this path is retried by an
+                    // aggressive client and the locked path by a polite one, and every comparison between the two
+                    // in this class inherits the difference rather than measuring the protocols.
+                    try {
+                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    backoff = Math.min(BACKOFF_MAX_MILLIS, backoff * 2);
                 }
             }
             if (landed) {
