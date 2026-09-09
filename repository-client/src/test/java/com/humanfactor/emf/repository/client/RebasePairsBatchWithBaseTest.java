@@ -22,9 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * A rebase re-expresses the pending batch against a new head, so the two stop being independent facts. Written as
  * two durable steps — replace the batch, then move the base — a power loss lands between them and leaves the
  * merged batch paired with the pre-merge base. That is not a harmless intermediate: the client resumes believing a
- * rebased batch belongs at the old base, its commit is refused for a stale base, it merges a second time, and a
- * second merge over an already-merged batch commits an operation the incoming span already applied a second time,
- * into permanent history. Traced end to end as open finding&nbsp;#5 in the torture harness design note, where the
+ * rebased batch belongs at the old base, its commit is refused for a stale base, it merges a second time, and the
+ * history that results no longer inverts to base. Traced end to end as open finding&nbsp;#5 in the torture harness design note, where the
  * adversarial power-cut soak failed 7 seeds in 30 and the plain one 3, and both went to 0 once the pair became one
  * atomic step.
  *

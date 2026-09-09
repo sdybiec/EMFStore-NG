@@ -33,8 +33,7 @@ import java.util.List;
  *       the pending batch is uncommitted by definition, so no server holds a copy.</li>
  *   <li><b>{@code rebase}</b> defaults to a rewrite followed by a header write, so a power loss between them pairs the
  *       batch the merger re-recorded against head with the base the client was on before the merge. The client then
- *       merges a second time and commits an operation the incoming span already applied twice, into permanent
- *       history, after which the accepted chain stops inverting to base.</li>
+ *       merges a second time, and the history that results no longer inverts to base.</li>
  * </ul>
  *
  * <p>The desktop store closed both with one primitive: a file it can replace indivisibly, carrying the base version

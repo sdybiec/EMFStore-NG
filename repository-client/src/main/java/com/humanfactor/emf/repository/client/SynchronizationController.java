@@ -349,9 +349,10 @@ public final class SynchronizationController {
      * <p>What that intermediate state actually is: the log holds the batch the merger re-recorded <em>against
      * head</em>, while the header still names the base the client was on <em>before</em> the merge. Recovery pairs
      * them, so the client resumes believing a rebased batch belongs at the old base. Its next commit is refused
-     * for a stale base, it merges again — and a second merge over an already-merged batch is not idempotent, so an
-     * operation the incoming span had already applied is committed a second time and lands in permanent history.
-     * The accepted chain then no longer inverts to base.
+     * for a stale base, it merges again, and the accepted chain then no longer inverts to base. (What the second
+     * merge does to produce that was inferred at first — a duplicated operation — and checking it directly showed
+     * the merge is idempotent and the duplicate legitimate, so the finding records the pairing and the fix rather
+     * than the middle of the chain.)
      *
      * <p>Reversing the two is worse, not better, and that is also measured: better than twenty seeds in thirty
      * fail, including {@code delete of unknown element}, because the mirror state pairs head with a batch recorded

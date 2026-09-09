@@ -468,8 +468,16 @@ Widening past attribute edits immediately turned up two things — the harness w
    head of `v2`, with a batch that was not the 12-op one the actor held before the sync. So the log held the batch
    the merger re-recorded **against head** while the header still named the base the client was on **before** the
    merge, and `SynchronizationController.rebaseOnto` wrote those two with no atomicity between them. The client
-   resumed believing a rebased batch belonged at the old base, was refused for a stale base, and merged again — and
-   a second merge over an already-merged batch is not idempotent.
+   resumed believing a rebased batch belonged at the old base, was refused for a stale base, and merged again.
+
+   **What happened after that was inferred, and the inference did not survive being checked.** This write-up
+   originally said a second merge over an already-merged batch is not idempotent, and pointed at the duplicated
+   `MultiRef` as the proof. Built as a direct case in `repository-core` — a batch carrying a reconciliation scrub,
+   then re-adding the edge, then deleting the element, merged against the same span — the merge *is* idempotent
+   (merging its own output returns that output unchanged), the duplicate is *legitimate* (an add sits between the
+   two removes, so both are needed), and the package reverses to head exactly. The duplicate was a symptom read as
+   a mechanism. What is established is the pairing and the fix; the step from "wrong base" to "broken history" is
+   not, and saying so is cheaper than leaving a plausible story where a measured one belongs.
 
    **Two wrong fixes, both measured.** Reversing the two writes is *worse*: better than twenty seeds in thirty fail,
    including `delete of unknown element`, because it pairs head with a batch recorded against the old base and the
@@ -497,11 +505,14 @@ Widening past attribute edits immediately turned up two things — the harness w
    forwarded `rebase` as one durable write, which is true *because* the store makes it one, so a fault model that
    assumes the fix cannot falsify it.
 
-   **What is not closed.** The merge is still not idempotent under a second pass over its own output; the fix
-   removes the way a power cut could ask for one, not the property itself. A client asked to merge twice for some
-   other reason would still duplicate a reconciliation scrub. And the browser's OPFS-backed `BridgedPendingLog`
-   inherits the honest-but-not-atomic default, so a browser client keeps this exposure until its store grows a
-   swap primitive that can carry the stamp.
+   **What is not closed.** The browser's OPFS-backed `BridgedPendingLog` inherits the honest-but-not-atomic
+   default, so a browser client keeps this exposure until its store grows a swap primitive that can carry the
+   stamp.
+
+   Merge idempotence was listed here and is withdrawn: the one constructed case reproducing the shape the
+   investigation pointed at is idempotent and reverses cleanly, so there is no evidence for the property failing.
+   It may still fail in some shape nobody has built — that is true of most properties — but an unevidenced
+   residual in a findings ledger is indistinguishable from a real one, which is worse than an empty line.
 
 
 ### The EMF driver realization (Tier B)

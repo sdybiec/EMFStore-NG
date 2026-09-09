@@ -72,9 +72,11 @@ public interface PendingLog {
      * independent: a batch the merger re-recorded against head is meaningless paired with the base the client was
      * on before. Written as {@link #rewrite} then {@link #writeHeader}, a power loss lands between them and
      * produces exactly that pairing — and it is not a theoretical state. Measured: the client resumes believing a
-     * rebased batch belongs at the old base, its commit is refused for a stale base, it merges a second time, and
-     * an operation the incoming span already applied is committed twice into permanent history, after which the
-     * accepted chain no longer inverts to base (harness open finding&nbsp;#5). Reversing the two writes is worse
+     * rebased batch belongs at the old base, its commit is refused for a stale base, and the history that results no
+     * longer inverts to base — measured as harness finding&nbsp;#5, where seven soak seeds in thirty failed and
+     * went to zero once this became one step. (The chain from the stale base to the broken history runs through a
+     * duplicated operation; how the duplicate breaks reversal was inferred and, checked directly, the inference
+     * did not hold, so the finding records the pairing and the fix rather than a story about the middle.) Reversing the two writes is worse
      * still — the client then commits pre-merge operations onto head without ever merging.
      *
      * <p>So the reshape is one operation on this seam, and an implementation whose store can swap both atomically
