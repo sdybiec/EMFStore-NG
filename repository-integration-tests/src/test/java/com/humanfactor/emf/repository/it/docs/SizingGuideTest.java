@@ -86,6 +86,54 @@ class SizingGuideTest {
     }
 
     /**
+     * Production code that builds a file-backed H2 URL includes the durability parameter.
+     *
+     * <h2>The hole this closes, which the sibling check left open</h2>
+     * {@link #everyDocumentedFileBackedH2UrlIsDurable} scans documentation, and it found the
+     * {@code ChildProcessLauncher} defect — but only <em>indirectly</em>, because a note happened to describe the
+     * URL that launcher builds. A launcher no document mentioned would have passed. The check that matters is on
+     * the code, and the doc scan is the weaker half of the pair rather than the strong one.
+     *
+     * <p>Scoped to production sources: a test or benchmark that wants a different write delay is choosing one
+     * deliberately, and several here do, for reasons that have nothing to do with durability. Drawing the line at
+     * {@code src/test} is a rule rather than an exemption list, which matters — a suppression list on a guard is
+     * how the guard becomes noise, and one was deleted from this suite earlier for exactly that.
+     *
+     * <p>Note the Workbench is covered through delegation, not separately: {@code ChildProcessServerLauncher} in
+     * the RCP app hands a data directory to {@code ChildProcessLauncher} and builds no URL of its own, so the one
+     * fix serves both. That is worth knowing before someone adds a second builder.
+     */
+    @Test
+    void everyProductionH2FileUrlBuiltInSourceIsDurable() throws IOException {
+        Path root = repoRoot();
+        List<String> lossy = new ArrayList<>();
+        for (Path src : javaSources(root)) {
+            String rel = RepoPaths.slashed(root.relativize(src));
+            if (rel.contains("/src/test/")) {
+                continue;
+            }
+            List<String> lines = Files.readAllLines(src, StandardCharsets.UTF_8);
+            for (int i = 0; i < lines.size(); i++) {
+                if (!lines.get(i).contains("\"jdbc:h2:file:")) {
+                    continue;
+                }
+                // A URL is assembled across several lines, so the parameter is looked for in a window around the
+                // literal rather than on its own line.
+                String window = String.join("\n", lines.subList(Math.max(0, i - 2), Math.min(lines.size(), i + 6)));
+                if (!window.contains("WRITE_DELAY=0")) {
+                    lossy.add(rel + ":" + (i + 1));
+                }
+            }
+        }
+        assertEquals(List.of(), lossy,
+                "production code builds a file-backed H2 URL without ;WRITE_DELAY=0. H2 buffers by default, so "
+                        + "the server this configures acknowledges commits and loses them when the process is "
+                        + "killed rather than closed — measured at tens of thousands of acknowledged commits. "
+                        + "This is the check that matters; the documentation scan beside it found the original "
+                        + "instance only because a note happened to describe the URL: " + lossy);
+    }
+
+    /**
      * The lease the guide quotes is the lease the server uses.
      *
      * <p>The one number the guide states outright, because a reader deciding whether a long sync is safe needs it
