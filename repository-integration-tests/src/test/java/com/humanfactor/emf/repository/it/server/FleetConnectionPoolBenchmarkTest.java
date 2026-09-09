@@ -135,6 +135,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * refusals stay flat at ~140, because the lock serializes writers before they can race. So widening the fleet
  * makes the optimistic path work harder for the same output while the locked path is indifferent to it.
  *
+ * <h2>Model size does not move it either</h2>
+ * Every sweep above ran against a <b>one-element</b> seed, which made the commit body almost free — convenient
+ * for isolating connection contention, and a poor model of a deployment. It also left the one thing untested that
+ * could have overturned the sizing rule: the commit body runs <em>inside</em> the connection the coordinator
+ * holds, so if a bigger model held it longer and thereby raised the number held at once, "pool ≥ writers" would be
+ * necessary but not sufficient and the threshold would drift with model size. Pool 32, 24 writers, 4 nodes:
+ *
+ * <pre>
+ *   elements   optimistic edits/s   peak conns   refusals    locked edits/s   peak conns   refusals
+ *          1   1,081               25              220        737            5              160
+ *        200     600               25              367        456            6              174
+ *      1,000     194               25              721        185            5              289
+ *      5,000      43               25              510         39            5              999
+ * </pre>
+ *
+ * <p><b>Peak connections is flat again</b> — 25 optimistic, 5–6 locked, unchanged across a 5,000-fold range of
+ * model size. Holding the connection longer does not mean holding more of them, so the sizing rule depends on the
+ * writer count alone: not on pool size, not on fleet width, and not on how big the model is. That is the useful
+ * result, because it is the one an operator can act on without knowing anything about the content.
+ *
+ * <p>What model size does cost is throughput, on both paths and by roughly the same factor: about 25× slower from
+ * 1 to 5,000 elements. Note that the optimistic path's advantage <em>narrows</em> as the model grows — 1.47× at
+ * one element, 1.10× at five thousand — because the commit body starts to dominate the contention it was winning
+ * on. Combined with the lock's flat connection demand, there is progressively less reason to prefer the optimistic
+ * path as models get realistic.
+ *
  * <h2>What the locked measurement is, exactly</h2>
  * Lock acquisition around the same {@code commit} call, with the same retry structure — not a full client
  * {@code sync}, which would add a {@code ProjectSpace}, a checkout and a merge, and put that cost inside numbers
@@ -154,6 +180,17 @@ class FleetConnectionPoolBenchmarkTest {
     private static final int WRITERS = 100;
     private static final int EDITS_PER_WRITER = 3;
     private static final long BORROW_TIMEOUT_MILLIS = 5_000;
+    /**
+     * How long a writer keeps trying before giving up, and why it is wall-clock rather than a bare attempt count.
+     *
+     * <p>The model-size sweep first ran with a flat 50-attempt cap and reported 230 of 240 edits landed under the
+     * lock at 5,000 elements — ten edits lost, with the run still reported as completed because the assertion only
+     * checked that no thread hung and no borrow timed out. Both halves of that were wrong. The lost edits were the
+     * harness giving up, not the fleet failing: at that model size a commit costs tens of milliseconds, lock
+     * contention is high, and 50 attempts of backoff is a couple of seconds against a run that needs six. A real
+     * client retries until it succeeds or its user stops caring, which is a duration, not a count.
+     */
+    private static final long WRITER_DEADLINE_MILLIS = 60_000;
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /** One pool size's result: everything needed to tell "slow" from "stopped". */
@@ -242,12 +279,13 @@ class FleetConnectionPoolBenchmarkTest {
         }
 
         Sized fewest = optimistic.get(0);
-        assertTrue(fewest.completed() && fewest.poolFailures() == 0,
+        assertTrue(fewest.completed() && fewest.poolFailures() == 0
+                        && fewest.landed() == fewest.writers() * fewest.editsPerWriter(),
                 "a pool of " + pool + " could not carry even " + counts[0] + " writers on the optimistic path, "
                         + "which would mean the commit body holds far more connections per writer than the "
                         + "nesting accounts for — read that as a defect in the commit path, not as a sizing result");
         for (Sized l : locked) {
-            assertTrue(l.completed() && l.poolFailures() == 0,
+            assertTrue(l.completed() && l.poolFailures() == 0 && l.landed() == l.writers() * l.editsPerWriter(),
                     "the locked path failed to carry " + l.writers() + " writers on a pool of " + pool + ": "
                             + l.landed() + " of " + (l.writers() * EDITS_PER_WRITER) + " edits landed. The lock "
                             + "admits one writer to the critical section at a time, so its connection demand must "
@@ -298,13 +336,98 @@ class FleetConnectionPoolBenchmarkTest {
 
         for (int i = 0; i < nodeCounts.length; i++) {
             for (Sized r : List.of(optimistic.get(i), locked.get(i))) {
-                assertTrue(r.completed() && r.poolFailures() == 0,
+                assertTrue(r.completed() && r.poolFailures() == 0 && r.landed() == r.writers() * r.editsPerWriter(),
                         "a fleet of " + nodeCounts[i] + " nodes could not carry " + writers + " writers on a pool "
                                 + "of " + pool + ": " + r.landed() + " of " + (r.writers() * r.editsPerWriter())
                                 + " edits landed. Both paths carry this load at four nodes, so a failure here "
                                 + "means node count is itself consuming pool capacity — which would make the "
                                 + "writer-count sizing rule wrong for any fleet that scales out");
             }
+        }
+    }
+
+    /**
+     * The fourth axis: fix the pool, the writers and the nodes, and vary the size of the model being edited.
+     *
+     * <p>Every sweep before this one ran against a <b>one-element</b> seed, which made the commit body almost
+     * free. That is a convenient way to isolate connection contention and a poor model of a deployment, and it
+     * leaves one thing untested that could overturn the sizing rule: a bigger model means a longer commit body,
+     * and the commit body runs <em>inside</em> the connection the coordinator is holding. If holding it longer
+     * raises the number held at once, the rule "pool ≥ writers" would be necessary but not sufficient, and the
+     * collapse threshold would move with model size — which an operator sizing a pool from a user count would
+     * never see coming.
+     *
+     * <p>Fixed at pool 32, 24 writers, 4 nodes — the working band from the previous sweeps — so model size is the
+     * only thing changing. Sizes match {@code HundredClientContentionBenchmarkTest} so the fleet's numbers can be
+     * read against the in-process ones.
+     */
+    @Test
+    @EnabledIfSystemProperty(named = "vellum.bench", matches = "true")
+    void theModelSizeAgainstAFixedFleet() throws Exception {
+        int pool = 32;
+        int writers = 24;
+        int nodes = 4;
+        int edits = 10;
+        int repeats = 3;
+        int[] sizes = {0, 200, 1_000, 5_000};
+        List<Sized> optimistic = new ArrayList<>();
+        List<Sized> locked = new ArrayList<>();
+        List<double[]> optimisticRates = new ArrayList<>();
+        List<double[]> lockedRates = new ArrayList<>();
+        runWithPool(pool, nodes, Path.OPTIMISTIC, writers, edits, 200); // untimed warm-up, as in the node sweep
+        for (int books : sizes) {
+            optimistic.add(bestAtSize(pool, nodes, Path.OPTIMISTIC, writers, edits, books, repeats, optimisticRates));
+            locked.add(bestAtSize(pool, nodes, Path.LOCKED, writers, edits, books, repeats, lockedRates));
+        }
+        sizeTable("optimistic update+commit, pool " + pool + ", " + writers + " writers, " + nodes + " nodes",
+                sizes, optimistic, optimisticRates);
+        sizeTable("locked sync, pool " + pool + ", " + writers + " writers, " + nodes + " nodes",
+                sizes, locked, lockedRates);
+
+        for (int i = 0; i < sizes.length; i++) {
+            for (Sized r : List.of(optimistic.get(i), locked.get(i))) {
+                assertTrue(r.completed() && r.poolFailures() == 0 && r.landed() == r.writers() * r.editsPerWriter(),
+                        "at a model of " + sizes[i] + " elements the fleet could not carry " + writers
+                                + " writers on a pool of " + pool + ": " + r.landed() + " of "
+                                + (r.writers() * r.editsPerWriter()) + " edits landed. This load is carried at a "
+                                + "one-element model, so a failure here means the commit body's cost changes how "
+                                + "many connections are held at once — and the pool would have to be sized "
+                                + "against the model as well as the writers, which nothing tells an operator");
+            }
+        }
+    }
+
+    /** {@link #best} with a model size; kept separate so the node sweep's signature stays about node count. */
+    private Sized bestAtSize(int pool, int nodes, Path path, int writers, int edits, int books, int repeats,
+                             List<double[]> rates) throws Exception {
+        List<Sized> runs = new ArrayList<>();
+        double[] observed = new double[repeats];
+        for (int i = 0; i < repeats; i++) {
+            Sized r = runWithPool(pool, nodes, path, writers, edits, books);
+            runs.add(r);
+            observed[i] = r.completed() ? r.landed() / Math.max(0.001, r.wallSeconds()) : 0;
+        }
+        java.util.Arrays.sort(observed);
+        rates.add(observed);
+        runs.sort(java.util.Comparator.comparingDouble(
+                r -> r.completed() ? r.landed() / Math.max(0.001, r.wallSeconds()) : 0));
+        return runs.get(repeats / 2);
+    }
+
+    /** The model-size table. Peak connections is again the column that decides whether the sizing rule holds. */
+    private void sizeTable(String label, int[] sizes, List<Sized> results, List<double[]> rates) {
+        System.out.printf("%n=== %s (median of 3) ===%n", label);
+        System.out.printf("  %9s  %9s  %9s  %10s  %17s  %10s  %s%n",
+                "elements", "completed", "landed", "edits/s", "(min-max of 3)", "refusals", "peak used");
+        for (int i = 0; i < results.size(); i++) {
+            Sized r = results.get(i);
+            double[] seen = rates.get(i);
+            System.out.printf("  %9s  %9s  %4d/%-4d  %10.0f  %17s  %10d  %d%n",
+                    sizes[i] == 0 ? "1" : String.format("%,d", sizes[i]), r.completed() ? "yes" : "NO",
+                    r.landed(), r.writers() * r.editsPerWriter(),
+                    seen[seen.length / 2],
+                    String.format("%.0f - %.0f", seen[0], seen[seen.length - 1]),
+                    r.refused(), r.peakInUse());
         }
     }
 
@@ -397,6 +520,11 @@ class FleetConnectionPoolBenchmarkTest {
 
     private Sized runWithPool(int poolSize, int nodes, Path path, int writers, int editsPerWriter)
             throws Exception {
+        return runWithPool(poolSize, nodes, path, writers, editsPerWriter, 0);
+    }
+
+    private Sized runWithPool(int poolSize, int nodes, Path path, int writers, int editsPerWriter, int books)
+            throws Exception {
         JdbcDataSource raw = new JdbcDataSource();
         raw.setURL("jdbc:h2:mem:pool" + poolSize + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
         BoundedPool pool = new BoundedPool(raw, poolSize, BORROW_TIMEOUT_MILLIS);
@@ -410,13 +538,24 @@ class FleetConnectionPoolBenchmarkTest {
                     .withCommitCoordinator(new JdbcCommitCoordinator(pool))
                     .withLockManager(new LockManager(new JdbcLockStore(pool))));
         }
-        InMemoryProject seed = new InMemoryProject();
-        seed.addElement(ModelElement.create(BOOK, "Book"));
+        // books == 0 keeps the one-element seed the pool and writer sweeps used, so their numbers stay
+        // comparable; anything larger seeds a real model, which is what makes the commit body — and therefore
+        // the time a connection is held inside the critical section — cost something.
+        com.humanfactor.emf.repository.model.Project seed;
+        if (books == 0) {
+            InMemoryProject tiny = new InMemoryProject();
+            tiny.addElement(ModelElement.create(BOOK, "Book"));
+            seed = tiny;
+        } else {
+            seed = com.humanfactor.emf.repository.it.client.GutenbergFixture.small(books).baseProject().copy();
+            seed.addElement(ModelElement.create(BOOK, "Book")); // the element every writer edits, at any size
+        }
         fleet.get(0).share(P, seed, log("seed"));
 
         LongAdder landed = new LongAdder();
         LongAdder refused = new LongAdder();
         LongAdder poolFailures = new LongAdder();
+        LongAdder gaveUp = new LongAdder();
         AtomicInteger stillRunning = new AtomicInteger(writers);
         CountDownLatch ready = new CountDownLatch(writers);
         CountDownLatch go = new CountDownLatch(1);
@@ -433,7 +572,7 @@ class FleetConnectionPoolBenchmarkTest {
                     ready.countDown();
                     go.await();
                     try {
-                        writeEdits(node, writer, path, editsPerWriter, landed, refused, poolFailures);
+                        writeEdits(node, writer, path, editsPerWriter, landed, refused, poolFailures, gaveUp);
                     } finally {
                         stillRunning.decrementAndGet();
                     }
@@ -472,10 +611,12 @@ class FleetConnectionPoolBenchmarkTest {
      * being measured behind a different queue.
      */
     private void writeEdits(RepositoryService node, int writer, Path path, int editsPerWriter,
-                            LongAdder landed, LongAdder refused, LongAdder poolFailures) {
+                            LongAdder landed, LongAdder refused, LongAdder poolFailures, LongAdder gaveUp) {
         for (int edit = 0; edit < editsPerWriter; edit++) {
             long backoff = 1;
-            for (int attempt = 0; attempt < 50; attempt++) {
+            long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
+            boolean landedThis = false;
+            while (System.currentTimeMillis() < giveUpAt) {
                 LockToken held = null;
                 try {
                     if (path == Path.LOCKED) {
@@ -492,6 +633,7 @@ class FleetConnectionPoolBenchmarkTest {
                             log("w" + writer));
                     node.commit(P, Branch.DEFAULT, head, cp, log("w" + writer), "w" + writer, null);
                     landed.increment();
+                    landedThis = true;
                     break;
                 } catch (LockUnavailableException busy) {
                     refused.increment();
@@ -516,6 +658,10 @@ class FleetConnectionPoolBenchmarkTest {
                         node.releaseLock(P, held);
                     }
                 }
+            }
+            if (!landedThis) {
+                gaveUp.increment(); // ran out of wall clock, which is a liveness failure and must not read as fine
+                return;
             }
         }
     }
