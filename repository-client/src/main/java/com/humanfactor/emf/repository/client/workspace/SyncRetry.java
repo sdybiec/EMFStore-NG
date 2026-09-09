@@ -1,0 +1,171 @@
+package com.humanfactor.emf.repository.client.workspace;
+
+import java.time.Duration;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * How a client waits before asking again after the server refuses a commit or a lock.
+ *
+ * <h2>Why this is in the SDK rather than in every adopter's code</h2>
+ * Both synchronization paths refuse work under contention, and neither refusal is a failure — each is the server
+ * saying *not now*. Handling that is a loop with three decisions in it (how long to wait, how long to keep
+ * trying, what to report when the budget runs out), every adopter has to make all three, and the benchmark suite
+ * measured what happens when they are made badly:
+ *
+ * <ul>
+ *   <li><b>No wait at all.</b> A retry loop with no delay is not a retry loop, it is a spin. With 100 clients on
+ *       one project it produced <b>98 of 100 clients landing nothing</b>: each client's retry was invalidated by
+ *       whichever peer won the race, and every client re-asked instantly. With the backoff below, every client
+ *       landed every edit. This is not a tuning difference; it is the difference between converging and not.</li>
+ *   <li><b>A budget counted in attempts.</b> An attempt cap is calibrated against how long an attempt takes,
+ *       which is a property of the datastore rather than of the client. A flat 50-attempt budget that was ample
+ *       against an in-memory store silently lost commits against a durable one, where a single commit under
+ *       contention costs tens of milliseconds. A real client retries until it succeeds or its user stops caring,
+ *       and that is a <b>duration</b>.</li>
+ *   <li><b>Retries that convoy.</b> Without jitter, clients refused at the same moment wake at the same moment
+ *       and collide again. The randomization below spreads them.</li>
+ * </ul>
+ *
+ * <p>Both findings are recorded, with the measurements, in
+ * <a href="../../../../../../../../../../docs/design/benchmark-harness-failure-shapes.md">benchmark-harness-failure-shapes.md</a>
+ * §1 and §3 — they were found as defects in the benchmark harness before being recognized as defects any adopter
+ * would reproduce.
+ *
+ * <h2>What this deliberately does not do</h2>
+ * It does not decide whether retrying is <em>safe</em>. That is the caller's question and depends on the verb: a
+ * refused optimistic commit must re-read head and re-merge before its next attempt, which
+ * {@link WorkspaceProject#push} does between calls to {@link #pause}. This type owns the waiting only.
+ */
+public final class SyncRetry {
+
+    /** Waits out a delay. Injectable so a test can prove the backoff schedule without spending it. */
+    @FunctionalInterface
+    public interface Sleeper {
+        void sleep(Duration delay) throws InterruptedException;
+    }
+
+    private static final Duration DEFAULT_DEADLINE = Duration.ofSeconds(30);
+    private static final Duration DEFAULT_MIN_BACKOFF = Duration.ofMillis(5);
+    private static final Duration DEFAULT_MAX_BACKOFF = Duration.ofMillis(500);
+
+    private final Duration deadline;
+    private final Duration minBackoff;
+    private final Duration maxBackoff;
+    private final int maxAttempts;      // 0 = bounded only by the deadline
+    private final Sleeper sleeper;
+
+    private SyncRetry(Duration deadline, Duration minBackoff, Duration maxBackoff, int maxAttempts,
+                      Sleeper sleeper) {
+        this.deadline = deadline;
+        this.minBackoff = minBackoff;
+        this.maxBackoff = maxBackoff;
+        this.maxAttempts = maxAttempts;
+        this.sleeper = sleeper;
+    }
+
+    /**
+     * Keep trying for 30 seconds, backing off from 5&nbsp;ms to 500&nbsp;ms with jitter.
+     *
+     * <p>The deadline is what a user will plausibly wait for a save, not a measured constant — it is the one
+     * value here that is a product decision rather than a finding. The backoff bounds are shaped by the
+     * measurements: a first retry fast enough to win an uncontended race, a ceiling low enough that a client
+     * which has waited its turn does not then sit idle while the project is free.
+     */
+    public static SyncRetry defaults() {
+        return new SyncRetry(DEFAULT_DEADLINE, DEFAULT_MIN_BACKOFF, DEFAULT_MAX_BACKOFF, 0, SyncRetry::sleepMillis);
+    }
+
+    /**
+     * A fixed number of immediate retries with no delay — the shape {@code push} had before this type existed.
+     *
+     * <p>Offered so the previous behaviour stays reachable for a caller that depends on it, and named so that
+     * choosing it is deliberate. It is the shape measured above at 98 clients in 100 landing nothing under
+     * contention; prefer {@link #defaults()} unless you know your project has one writer.
+     */
+    public static SyncRetry immediateAttempts(int attempts) {
+        return new SyncRetry(Duration.ofDays(1), Duration.ZERO, Duration.ZERO, attempts, SyncRetry::sleepMillis);
+    }
+
+    /** How long to keep retrying before giving up. */
+    public SyncRetry withDeadline(Duration newDeadline) {
+        return new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper);
+    }
+
+    /** The backoff bounds; the delay doubles from {@code min}, capped at {@code max}, jittered on each wait. */
+    public SyncRetry withBackoff(Duration min, Duration max) {
+        return new SyncRetry(deadline, min, max, maxAttempts, sleeper);
+    }
+
+    /** Substitutes the wait, so a test can assert the schedule rather than endure it. */
+    public SyncRetry withSleeper(Sleeper newSleeper) {
+        return new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper);
+    }
+
+    /** The real wait. Spelled out rather than {@code Thread::sleep}, whose Duration overload is not on every target. */
+    private static void sleepMillis(Duration delay) throws InterruptedException {
+        Thread.sleep(Math.max(0, delay.toMillis()));
+    }
+
+    /** A fresh attempt counter and clock for one logical operation. */
+    public Budget begin() {
+        return new Budget();
+    }
+
+    /**
+     * One operation's remaining time and attempts.
+     *
+     * <p>Stateful and single-use by design: the backoff has to grow across the attempts of <em>one</em> push,
+     * and start again for the next one. A shared, reset-able counter is how a second caller inherits the first
+     * caller's exhausted budget.
+     */
+    public final class Budget {
+
+        private final long startedAt = System.nanoTime();
+        private long nextBackoffMillis = Math.max(0, minBackoff.toMillis());
+        private int attempts;
+
+        /** Whether another attempt is allowed. Checked before attempting, not after failing. */
+        public boolean mayAttempt() {
+            if (maxAttempts > 0 && attempts >= maxAttempts) {
+                return false;
+            }
+            return elapsed().compareTo(deadline) < 0;
+        }
+
+        /** Records that an attempt is being made. */
+        public void attempted() {
+            attempts++;
+        }
+
+        /**
+         * Waits before the next attempt, growing the delay and spreading it with jitter.
+         *
+         * @return false if the wait was interrupted, in which case the caller should stop and let the interrupt
+         *         stand rather than treating it as a refusal to retry
+         */
+        public boolean pause() {
+            if (nextBackoffMillis <= 0) {
+                return true; // the immediate-attempts shape: no wait, and none to grow
+            }
+            long jittered = nextBackoffMillis + ThreadLocalRandom.current().nextLong(nextBackoffMillis + 1);
+            try {
+                sleeper.sleep(Duration.ofMillis(jittered));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            nextBackoffMillis = Math.min(Math.max(1, maxBackoff.toMillis()), nextBackoffMillis * 2);
+            return true;
+        }
+
+        /** Attempts made so far — carried into the give-up report so the reader knows what was tried. */
+        public int attempts() {
+            return attempts;
+        }
+
+        /** Wall-clock time this operation has been trying for. */
+        public Duration elapsed() {
+            return Duration.ofNanos(System.nanoTime() - startedAt);
+        }
+    }
+}

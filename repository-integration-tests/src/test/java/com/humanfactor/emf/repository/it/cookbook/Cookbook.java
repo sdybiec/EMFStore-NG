@@ -8,6 +8,8 @@ import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
@@ -96,6 +98,40 @@ final class Cookbook {
             return (String) ada.model().element(DOC).getAttribute("subtitle");
         }
         // #endregion two-user-collaboration
+    }
+
+    // ---- 2b. Saving a contended project --------------------------------------------------------------------------
+
+    /**
+     * What a save looks like when other people are editing the same project.
+     *
+     * <p>The recipe is short because the SDK now owns the loop. It is worth a recipe anyway, because the thing it
+     * replaces is the loop every adopter used to write, and the two plausible hand-rolled versions are both
+     * wrong in ways that only show up under load — a retry with no wait left 98 of 100 contending clients landing
+     * nothing, and a budget counted in attempts rather than time silently lost commits on a slow datastore.
+     */
+    static VersionId saveAContendedProject(Path root) {
+        // #region contended-save
+        try (LocalServer server = LocalServer.inMemory().start()) {
+            WorkspaceProject notes = server.openWorkspace(root)
+                    .shareProject(LocalServer.SERVER_ID, "notes", "notes", seed("draft"));
+            notes.edit(rec -> rec.setAttribute(DOC, "title", "hello, vellum"));
+
+            try {
+                // Optimistic: commit, and on a rejection update onto the moved head and retry — waiting between
+                // attempts, because every contender retrying instantly is how none of them converges.
+                return notes.push("a note", WorkspaceProject.DEFAULT_MERGE_POLICY, SyncRetry.defaults());
+
+                // Or, for a project where writers must not interleave at all:
+                //   notes.syncWhenFree("a note");     // waits for the lock instead of racing for the head
+            } catch (SyncNotConvergedException busy) {
+                // Not a failure and not data loss: the project stayed busy for the whole deadline and the edit is
+                // still pending locally. Tell the user, and the next push will carry it.
+                throw new IllegalStateException("still saving '" + busy.projectName() + "' — "
+                        + busy.attempts() + " attempts over " + busy.elapsed().toMillis() + " ms", busy);
+            }
+        }
+        // #endregion contended-save
     }
 
     // ---- 3. Resolve a conflict -----------------------------------------------------------------------------------

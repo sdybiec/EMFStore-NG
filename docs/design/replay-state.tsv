@@ -34,6 +34,7 @@ pending-log-rewrite-atomic	b3155f29d84a9b65ba114a659c1afeb08cd09267	c7247f1a8c44
 pending-log-rewrite-seam	b3155f29d84a9b65ba114a659c1afeb08cd09267	160d45e9915f4fc8
 power-cut-axis-actually-cuts	ea1186f07591971c6110e8029e06d1187c54376c	9a02783de5569ce6
 production-h2-file-url-is-durable	48296a43a33f4a93018c122d6052b5a6e76f7f6e	c0fc1b7d79088a9a
+push-waits-between-attempts	2644106badea0cedd3e1ee251888cff817babfed	591397dfe75dfa24
 rebase-pairs-batch-with-base-atomically	ae0bd4d8d3931a15e3822d2d38f13c69c77c4c22	420f97d40279b60d
 rebase-stamp-is-retired-by-a-later-header	ae0bd4d8d3931a15e3822d2d38f13c69c77c4c22	c15144210575f978
 rebase-swaps-the-log-atomically	e0fc9461c331ccca0bcfd2f936495da50890ef2e	dfbab3a512676d14

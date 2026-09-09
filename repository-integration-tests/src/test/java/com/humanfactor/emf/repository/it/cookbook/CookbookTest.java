@@ -38,6 +38,13 @@ class CookbookTest {
         assertEquals("a modern translation", Cookbook.twoUserCollaboration(a, b));
     }
 
+    @Test void saveAContendedProject(@TempDir Path root) {
+        // Executed, not merely quoted. A recipe that compiles and never runs is the shape this repository's
+        // readiness checklist calls "cited, tested, and not true" — the doc block would keep matching a method
+        // nothing proves works.
+        assertNotNull(Cookbook.saveAContendedProject(root));
+    }
+
     @Test void resolveAConflict(@TempDir Path a, @TempDir Path b) {
         assertEquals("Bob's title", Cookbook.resolveAConflict(a, b));
     }

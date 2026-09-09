@@ -64,6 +64,45 @@ try (LocalServer server = LocalServer.inMemory().start()) {
 }
 ```
 
+## 2b · Saving a project other people are editing
+
+`push` already commits-and-rebases; what it now also does is **wait between attempts**. That matters more than it
+sounds: measured with 100 clients on one project, a retry loop with no delay left **98 of them landing nothing**,
+because every contender re-asked the instant the winner landed. A budget counted in attempts rather than time has
+the same shape of problem — it is calibrated against how long an attempt takes, which is a property of the
+datastore. `SyncRetry` owns both decisions so an adopter does not have to rediscover them.
+
+Running out of budget raises `SyncNotConvergedException`, which is a *liveness* outcome and not data loss: the
+edit is still pending locally and the next push carries it.
+
+<!-- recipe: contended-save -->
+```java
+try (LocalServer server = LocalServer.inMemory().start()) {
+    WorkspaceProject notes = server.openWorkspace(root)
+            .shareProject(LocalServer.SERVER_ID, "notes", "notes", seed("draft"));
+    notes.edit(rec -> rec.setAttribute(DOC, "title", "hello, vellum"));
+
+    try {
+        // Optimistic: commit, and on a rejection update onto the moved head and retry — waiting between
+        // attempts, because every contender retrying instantly is how none of them converges.
+        return notes.push("a note", WorkspaceProject.DEFAULT_MERGE_POLICY, SyncRetry.defaults());
+
+        // Or, for a project where writers must not interleave at all:
+        //   notes.syncWhenFree("a note");     // waits for the lock instead of racing for the head
+    } catch (SyncNotConvergedException busy) {
+        // Not a failure and not data loss: the project stayed busy for the whole deadline and the edit is
+        // still pending locally. Tell the user, and the next push will carry it.
+        throw new IllegalStateException("still saving '" + busy.projectName() + "' — "
+                + busy.attempts() + " attempts over " + busy.elapsed().toMillis() + " ms", busy);
+    }
+}
+```
+
+For a project whose writers must not interleave at all, `syncWhenFree` waits for the server lock instead of
+racing for the head — the lock never blocks and has no queue, so without that wait a client simply loses to
+whoever asks next. Sizing guidance for both paths is in
+[deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md).
+
 ## 3 · Resolve a conflict
 
 When two clients edit the *same* feature, a plain `update()` under the safe default reports `CONFLICT` and changes nothing. Pick a merge policy explicitly, then push.

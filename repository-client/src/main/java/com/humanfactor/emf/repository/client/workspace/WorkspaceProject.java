@@ -39,8 +39,15 @@ public final class WorkspaceProject {
     /** The safe default: abort the merge on a hard conflict rather than silently choosing a side (design note §Considerations). */
     public static final HeadlessMergePolicy DEFAULT_MERGE_POLICY = new AbortOnHardConflictPolicy();
 
-    /** Upper bound on rebase rounds in {@link #push}, matching the sample's {@code Librarian} loop. */
-    private static final int MAX_PUSH_ATTEMPTS = 16;
+    /**
+     * The default waiting policy for both synchronization paths.
+     *
+     * <p>Replaces a bare {@code MAX_PUSH_ATTEMPTS = 16} tight loop. Measured with 100 clients on one project, a
+     * retry loop with no delay left <b>98 of them landing nothing</b> — each retry invalidated by whichever peer
+     * won the race, and every client re-asking instantly. See {@link SyncRetry} for the measurements and
+     * {@link SyncRetry#immediateAttempts} for the old shape if a caller needs it back.
+     */
+    public static final SyncRetry DEFAULT_RETRY = SyncRetry.defaults();
 
     private final WorkspaceSdk sdk;
     private final String name;
@@ -124,7 +131,21 @@ public final class WorkspaceProject {
      * </ul>
      */
     public VersionId push(String message, HeadlessMergePolicy policy) {
-        for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+        return push(message, policy, DEFAULT_RETRY);
+    }
+
+    /**
+     * {@link #push(String, HeadlessMergePolicy)} under an explicit waiting policy.
+     *
+     * <p>The retry shape is a separate decision from the merge policy and belongs to the caller: a background
+     * agent can afford a long deadline where an interactive save cannot, and a single-writer project needs
+     * neither. Between attempts this waits <em>and</em> re-reads head through {@code update}, because a refused
+     * optimistic commit is only worth retrying against the head that refused it.
+     */
+    public VersionId push(String message, HeadlessMergePolicy policy, SyncRetry retry) {
+        SyncRetry.Budget budget = retry.begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
             CommitResult r = sdk.commit(name, message);
             switch (r.status()) {
                 case COMMITTED -> { return r.newVersion(); }
@@ -136,12 +157,15 @@ public final class WorkspaceProject {
                     if (u.status() == UpdateResult.Status.CONFLICT) {
                         throw new PushConflictException(name, conflicts());
                     }
-                    // UPDATED / MERGED / UP_TO_DATE → head advanced, loop and re-commit
+                    // UPDATED / MERGED / UP_TO_DATE → head advanced. Wait before re-committing: without the
+                    // pause every contender re-asks the instant the winner lands, and none of them converges.
+                    if (!budget.pause()) {
+                        break; // interrupted — let the interrupt stand rather than spinning through it
+                    }
                 }
             }
         }
-        throw new IllegalStateException("push of '" + name + "' did not converge in "
-                + MAX_PUSH_ATTEMPTS + " rounds");
+        throw new SyncNotConvergedException("push", name, budget.attempts(), budget.elapsed());
     }
 
     /** {@link #push(String, HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */
@@ -157,6 +181,46 @@ public final class WorkspaceProject {
     /** {@link #update(HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */
     public UpdateResult update() {
         return sdk.update(name, DEFAULT_MERGE_POLICY);
+    }
+
+    /**
+     * {@link #sync(String)} with waiting, for the case the plain call leaves to the caller: the project is
+     * already locked by someone else.
+     *
+     * <h2>Why this exists</h2>
+     * The sync lock never blocks. {@code LockManager.acquire} refuses a contender immediately and throws
+     * {@link com.humanfactor.emf.repository.api.LockUnavailableException}, and there is no queue and no fairness
+     * guarantee behind it — so a client that does not wait and retry simply loses to whoever asks next. Every
+     * adopter of the locked path therefore writes this loop, and the benchmark suite measured what the plausible
+     * wrong versions cost: without backoff, 98 of 100 contending clients landed nothing; with an attempt cap
+     * instead of a deadline, commits went missing on a slow datastore for reasons that had nothing to do with the
+     * server.
+     *
+     * <p>Only lock <em>unavailability</em> is retried. A {@link SyncResult.Status#CONFLICT} is returned to the
+     * caller untouched: it means the merge policy refused the merge, which retrying cannot change and which is a
+     * decision only the caller can make.
+     *
+     * @throws SyncNotConvergedException if the project stayed locked for the whole of {@code retry}'s deadline —
+     *         the local work is untouched and the next call will carry it
+     */
+    public SyncResult syncWhenFree(String message, SyncRetry retry) {
+        SyncRetry.Budget budget = retry.begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
+            try {
+                return sdk.sync(name, message);
+            } catch (com.humanfactor.emf.repository.api.LockUnavailableException heldByAnother) {
+                if (!budget.pause()) {
+                    break; // interrupted — let the interrupt stand
+                }
+            }
+        }
+        throw new SyncNotConvergedException("sync", name, budget.attempts(), budget.elapsed());
+    }
+
+    /** {@link #syncWhenFree(String, SyncRetry)} under {@link #DEFAULT_RETRY}. */
+    public SyncResult syncWhenFree(String message) {
+        return syncWhenFree(message, DEFAULT_RETRY);
     }
 
     /** Locked update-then-commit as one server-serialized step (spec §8.4), aborting on any hard conflict. */
