@@ -1,7 +1,8 @@
 import type { WorkspaceStore } from "../workspace/store.js";
 import type { PendingLogStore, PendingLogHeader } from "../pending/store.js";
 import type { CommitReceipt } from "../endpoint.js";
-import { ConflictError, LeaseExpiredError } from "../errors.js";
+import { ConflictError, LeaseExpiredError, SyncNotConvergedError } from "../errors.js";
+import { SyncRetry } from "./sync-retry.js";
 import type { EngineHost } from "./host.js";
 import type { MergeCoreBundle, WorkspaceSession } from "./engine.js";
 import type { MergeOutput } from "../parity/runner.js";
@@ -206,6 +207,13 @@ export interface WorkspaceHostDeps {
    * than half a minute.
    */
   leaseRenewalMillis?: number;
+  /**
+   * How {@link WorkspaceHost.commitWithRebase} waits between refused attempts. Defaults to {@link SyncRetry.defaults}
+   * — a 30 s wall-clock deadline with jittered 5 ms→500 ms backoff. Injectable so a test can assert the schedule
+   * without spending it, and so a caller with a different tolerance (a background agent, a single-writer project)
+   * can say so.
+   */
+  retry?: SyncRetry;
 }
 
 const encoder = new TextEncoder();
@@ -231,12 +239,16 @@ export class WorkspaceHost {
    */
   private readonly leaseRenewalMillis: number;
 
+  /** The waiting policy for the optimistic push loop; see {@link WorkspaceHostDeps.retry}. */
+  private readonly retry: SyncRetry;
+
   constructor(private readonly deps: WorkspaceHostDeps) {
     this.branch = deps.branch ?? DEFAULT_BRANCH;
     this.author = deps.author ?? "browser";
     this.slot = deps.slot ?? deps.store.projectSlot(deps.projectId);
     this.mintToken = deps.newCommitToken ?? (() => (globalThis as { crypto: { randomUUID(): string } }).crypto.randomUUID());
     this.leaseRenewalMillis = deps.leaseRenewalMillis ?? 10_000;
+    this.retry = deps.retry ?? SyncRetry.defaults();
   }
 
   /**
@@ -613,12 +625,31 @@ export class WorkspaceHost {
    * double-apply a non-idempotent op (a bag add). This is why recovery must not use {@link WorkspaceFacade.sync}
    * (update-then-commit): that ordering re-applies the pending onto our own committed version locally, then diverges.
    *
+   * ## Waiting between attempts, and why the retry is not a spin
+   * Every attempt re-reads head and re-merges, so a loop with no delay re-asks the instant whichever peer won the
+   * race lands — and all the contenders do it together. Measured on the Java tier at 100 clients on one project,
+   * that shape left **98 of 100 landing nothing**; with the jittered backoff in {@link SyncRetry}, every client
+   * landed every edit. The budget is a **wall-clock deadline** rather than an attempt count for the same reason it
+   * is there: an attempt cap is calibrated against how long an attempt takes, which is a property of the datastore,
+   * so a count that is generous against an in-memory server silently drops commits against a durable one.
+   *
+   * ## Not every refusal wants an update
+   * A 409 tagged `locked` means another client holds the project's sync lock. The head has **not** moved, so
+   * updating is a round trip that returns `UP_TO_DATE` and changes nothing — only the wait helps. `already-exists`
+   * and `last-admin` are not contention at all and no amount of either waiting or updating resolves them, so they
+   * propagate. An untagged 409 is treated as a stale base, whose remedy is merely wasteful rather than wrong when
+   * it turns out to have been a lock.
+   *
    * @returns `phase: "commit"` once committed (or nothing-to-commit / de-duplicated), or `phase: "update"` when a
    *          reconcile aborted on a hard conflict — resolve it and call again.
+   * @throws {@link import("../errors.js").SyncNotConvergedError} if the budget ran out with every attempt refused —
+   *         nothing was committed and the pending edits are intact
    */
   async commitWithRebase(message: string, policy = "PreferLocal"): Promise<CommitRebaseOutcome> {
     const session = this.require();
-    for (let attempt = 0; attempt < 64; attempt++) {
+    const budget = this.retry.begin();
+    while (budget.mayAttempt()) {
+      budget.attempted();
       if (!session.hasPending()) {
         return { phase: "commit", commit: { status: "NOTHING_TO_COMMIT", version: session.baseVersion() } };
       }
@@ -626,13 +657,21 @@ export class WorkspaceHost {
         return { phase: "commit", commit: await this.commit(message) };
       } catch (error) {
         if (!(error instanceof ConflictError)) throw error; // a real failure (network, validation, …) — not retryable here
-        const update = await this.update(policy); // the base is stale: reconcile the server's span, then retry the commit
-        if (update.status !== "UP_TO_DATE" && update.status !== "MERGED") {
-          return { phase: "update", update }; // a hard conflict landed in the inbox — caller resolves, then calls again
+        if (error.reason === "already-exists" || error.reason === "last-admin") {
+          throw error; // not contention: neither waiting nor updating changes the answer
         }
+        if (error.reason !== "locked") {
+          // The base is stale: reconcile the server's span before the next attempt, since a refused optimistic
+          // commit is only worth retrying against the head that refused it.
+          const update = await this.update(policy);
+          if (update.status !== "UP_TO_DATE" && update.status !== "MERGED") {
+            return { phase: "update", update }; // a hard conflict landed in the inbox — caller resolves, then calls again
+          }
+        }
+        await budget.pause();
       }
     }
-    throw new Error(`commitWithRebase did not converge after 64 rebases for ${this.deps.projectId}`);
+    throw new SyncNotConvergedError("commitWithRebase", this.deps.projectId, budget.attempts, budget.elapsedMillis());
   }
 
   /**

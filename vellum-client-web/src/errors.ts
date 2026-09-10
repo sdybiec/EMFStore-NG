@@ -118,24 +118,51 @@ export class WorkspaceBusyError extends VellumError {
   }
 }
 
+/**
+ * A push kept being refused until its retry budget ran out. Nothing was committed; the edits are still pending.
+ *
+ * <p>Not a failure of the commit so much as of the *wait*: every attempt was refused because the project was busy,
+ * and the loop gave up before the contention did. The work is intact and the next push will carry it. Retry later,
+ * or give the operation a longer deadline.
+ *
+ * <p>{@link attempts} beside {@link elapsedMillis} is what separates the two ways this happens, which look identical
+ * without it: many attempts over a short span is losing repeatedly to busy peers — contention, where a longer
+ * deadline helps. Few attempts over a long span is a saturated server, where it does not.
+ */
+export class SyncNotConvergedError extends VellumError {
+  constructor(
+    readonly verb: string,
+    readonly projectId: string,
+    readonly attempts: number,
+    readonly elapsedMillis: number,
+  ) {
+    super(
+      `${verb} of '${projectId}' did not converge: ${attempts} attempt(s) over ${elapsedMillis} ms were each ` +
+        `refused because the project was busy. The work is still pending locally and the next ${verb} will carry ` +
+        "it; retry later, or give the operation a longer deadline via SyncRetry.defaults({ deadlineMillis })",
+      409,
+    );
+  }
+}
+
 // ---- crossing the worker boundary --------------------------------------------------------------------------------
 
 /**
-* The wire form of an error crossing the main↔worker RPC boundary (`RpcResponse`).
-*
-* <h2>Why this is more than `{name, message}`</h2>
-* `postMessage` structured-clones its payload, and a clone of an `Error` is not an instance of its class — the
-* prototype does not travel. So an error thrown inside the worker used to arrive on the main thread as a bare
-* {@link Error} carrying only the text, and **every `instanceof` check against it was false**. That is not a cosmetic
-* loss: the whole point of a typed refusal is that an app branches on the class rather than matching a message, and
-* the app-facing half of this SDK — `WorkspaceFacade` — is entirely on the far side of that boundary. A
-* {@link LeaseExpiredError} that arrives as an `Error` named `"LeaseExpiredError"` cannot be told from a lock someone
-* else holds without parsing prose, which is exactly what the types exist to avoid.
-*
-* <p>So the class is carried by name and rebuilt on arrival, along with the fields the subclass adds — a conflict's
-* {@link ConflictError.reason}, a lock's {@link LockUnavailableError.retryAfterSeconds}, a lost lease's
-* {@link LeaseExpiredError.heldForMillis}. Those fields are the actionable part; a message that mentions them is not.
-*/
+ * The wire form of an error crossing the main↔worker RPC boundary (`RpcResponse`).
+ *
+ * <h2>Why this is more than `{name, message}`</h2>
+ * `postMessage` structured-clones its payload, and a clone of an `Error` is not an instance of its class — the
+ * prototype does not travel. So an error thrown inside the worker used to arrive on the main thread as a bare
+ * {@link Error} carrying only the text, and **every `instanceof` check against it was false**. That is not a cosmetic
+ * loss: the whole point of a typed refusal is that an app branches on the class rather than matching a message, and
+ * the app-facing half of this SDK — `WorkspaceFacade` — is entirely on the far side of that boundary. A
+ * {@link LeaseExpiredError} that arrives as an `Error` named `"LeaseExpiredError"` cannot be told from a lock someone
+ * else holds without parsing prose, which is exactly what the types exist to avoid.
+ *
+ * <p>So the class is carried by name and rebuilt on arrival, along with the fields the subclass adds — a conflict's
+ * {@link ConflictError.reason}, a lock's {@link LockUnavailableError.retryAfterSeconds}, a lost lease's
+ * {@link LeaseExpiredError.heldForMillis}. Those fields are the actionable part; a message that mentions them is not.
+ */
 export interface WireError {
   name: string;
   message: string;
@@ -146,12 +173,12 @@ export interface WireError {
 }
 
 /**
-* One entry per {@link VellumError} subclass: how to read its extra fields, and how to rebuild it.
-*
-* <p>Kept as data rather than an `instanceof` ladder so `errors.test.ts` can assert every exported subclass has an
-* entry — a new error type that forgets to register here would otherwise degrade silently to the base class the first
-* time it crossed a worker, months after it was written.
-*/
+ * One entry per {@link VellumError} subclass: how to read its extra fields, and how to rebuild it.
+ *
+ * <p>Kept as data rather than an `instanceof` ladder so `errors.test.ts` can assert every exported subclass has an
+ * entry — a new error type that forgets to register here would otherwise degrade silently to the base class the first
+ * time it crossed a worker, months after it was written.
+ */
 const WIRE_TYPES: Record<
   string,
   { extra?: (error: VellumError) => Record<string, string | number | undefined>; revive: (w: WireError) => VellumError }
@@ -185,6 +212,21 @@ const WIRE_TYPES: Record<
     extra: (e) => ({ heldForMillis: (e as LeaseExpiredError).heldForMillis }),
     revive: (w) => new LeaseExpiredError(w.message, (w.extra?.heldForMillis as number | undefined) ?? 0, w.correlationId),
   },
+  SyncNotConvergedError: {
+    extra: (e) => ({
+      verb: (e as SyncNotConvergedError).verb,
+      projectId: (e as SyncNotConvergedError).projectId,
+      attempts: (e as SyncNotConvergedError).attempts,
+      elapsedMillis: (e as SyncNotConvergedError).elapsedMillis,
+    }),
+    revive: (w) =>
+      new SyncNotConvergedError(
+        (w.extra?.verb as string | undefined) ?? "push",
+        (w.extra?.projectId as string | undefined) ?? "",
+        (w.extra?.attempts as number | undefined) ?? 0,
+        (w.extra?.elapsedMillis as number | undefined) ?? 0,
+      ),
+  },
   NetworkError: { revive: (w) => new NetworkError(w.message) },
   WorkspaceBusyError: { revive: (w) => new WorkspaceBusyError(w.message) },
 };
@@ -193,12 +235,12 @@ const WIRE_TYPES: Record<
 export const WIRE_ERROR_NAMES: readonly string[] = Object.keys(WIRE_TYPES);
 
 /**
-* Flattens a thrown value into its {@link WireError} form, for a worker to post back.
-*
-* <p>An error that is not a {@link VellumError} — a `TypeError` from a bug, an `Error` from the engine — keeps its
-* name and message and nothing else, which is all there is to keep. It revives as a plain `Error`, so the
-* `instanceof VellumError` checks an app writes stay honest about what actually came back.
-*/
+ * Flattens a thrown value into its {@link WireError} form, for a worker to post back.
+ *
+ * <p>An error that is not a {@link VellumError} — a `TypeError` from a bug, an `Error` from the engine — keeps its
+ * name and message and nothing else, which is all there is to keep. It revives as a plain `Error`, so the
+ * `instanceof VellumError` checks an app writes stay honest about what actually came back.
+ */
 export function toWireError(error: unknown): WireError {
   if (!(error instanceof VellumError)) {
     const plain = error instanceof Error ? error : new Error(String(error));
@@ -222,12 +264,12 @@ export function toWireError(error: unknown): WireError {
 }
 
 /**
-* Rebuilds the error a {@link WireError} describes, so `instanceof` works on the main thread.
-*
-* <p>An unregistered name falls back to a plain `Error` carrying the original name and message — the behaviour this
-* whole mechanism replaced. That is the right failure: a main thread running an older bundle than its worker gets a
-* less useful error rather than a broken one.
-*/
+ * Rebuilds the error a {@link WireError} describes, so `instanceof` works on the main thread.
+ *
+ * <p>An unregistered name falls back to a plain `Error` carrying the original name and message — the behaviour this
+ * whole mechanism replaced. That is the right failure: a main thread running an older bundle than its worker gets a
+ * less useful error rather than a broken one.
+ */
 export function fromWireError(wire: WireError): Error {
   const revive = WIRE_TYPES[wire.name]?.revive;
   if (revive) {

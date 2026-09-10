@@ -173,6 +173,22 @@ mid-flight, the durable idempotency token de-dupes your own already-committed ch
 double-apply a non-idempotent operation. `sync` (update-then-commit) is the right verb when your intent is genuinely
 "catch up, then commit".
 
+**It waits between attempts, and the budget is a clock.** A refused commit means someone else's landed, so retrying
+instantly means every contender re-asks at the same moment — measured at 100 clients on one project, that shape left
+98 of them landing nothing. `commitWithRebase` backs off with jitter and gives up on a **30-second wall-clock
+deadline**, not on a number of attempts: how long an attempt takes is a property of the server's datastore, so a
+count that is generous against one is silently lossy against another. Pass your own tolerance if the default is
+wrong for you — a background sync can afford far longer than a save behind a button:
+
+```ts
+new WorkspaceHost({ …, retry: SyncRetry.defaults({ deadlineMillis: 120_000 }) });
+```
+
+When the budget runs out it throws `SyncNotConvergedError`, carrying the attempts made and the time spent. Nothing
+was committed and the edits are still pending, so the next push carries them; the two numbers together tell you which
+kind of trouble it was, since many attempts over a short span is contention (a longer deadline helps) and few over a
+long one is a saturated server (it does not).
+
 `hasPending()` and `pending()` are cheap reads: drive an "N unsynced edits" indicator straight off them.
 
 ## 3 · Resolve a conflict

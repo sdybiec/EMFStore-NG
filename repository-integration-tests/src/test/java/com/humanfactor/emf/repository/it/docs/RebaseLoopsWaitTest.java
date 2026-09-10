@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Every hand-rolled commit-with-rebase loop in the tree states its retry policy.
@@ -51,6 +52,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * <p>The marker is cheap to write and hard to write by accident, which is the point. Its real value is later: when
  * someone makes an "uncontended" loop concurrent, the note sitting above it becomes a visible lie rather than a
  * silent one.
+ *
+ * <h2>The fourth exemption, and the eighth instance</h2>
+ * The scope above says "the whole tree". It meant <b>the whole tree of {@code .java} files</b>, and that unwritten
+ * qualifier hid an eighth instance: {@code WorkspaceHost.commitWithRebase} in the browser client retried a refused
+ * commit sixty-four times with no delay between attempts — the same shape, in the tier where an adopter's app runs.
+ *
+ * <p>This is the third time the same mistake has been made in this one guard, and the shape is identical each time:
+ * a scope written from the files that had been read. Test sources were excluded by rule and hid two; a file
+ * extension was assumed and hid one more. Neither exclusion was ever stated as a decision — the first was a
+ * rationale that happened to be false, and the second was never written down at all, which is worse, because an
+ * unwritten scope cannot be argued with.
+ *
+ * <p>So the scan is now by language rather than by one language, and the needles are the ones both spell the same
+ * way: a loop containing a commit and an update, waiting via {@code .pause()} or declaring why it need not. The
+ * population floor below is the other half — a guard whose filter stops matching finds nothing, and finding
+ * nothing passes.
  */
 class RebaseLoopsWaitTest {
 
@@ -63,8 +80,15 @@ class RebaseLoopsWaitTest {
     @Test
     void everyCommitWithRebaseLoopDeclaresItsRetryPolicy() throws IOException {
         Path root = repoRoot();
+        List<Path> sources = scannedSources(root);
+        // Assert the walk found the tree before asserting anything about it: a filter that stops matching yields
+        // nothing, and a check that finds nothing passes. Per language, because that is the axis that just moved.
+        for (String extension : SCANNED_EXTENSIONS) {
+            assertTrue(sources.stream().anyMatch(p -> p.toString().endsWith(extension)),
+                    "the scan found no " + extension + " sources at all, so it is proving nothing about them");
+        }
         List<String> undeclared = new ArrayList<>();
-        for (Path src : scannedSources(root)) {
+        for (Path src : sources) {
             List<String> lines = Files.readAllLines(src, StandardCharsets.UTF_8);
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
@@ -136,16 +160,22 @@ class RebaseLoopsWaitTest {
         return String.join("\n", lines.subList(Math.max(0, from - PREAMBLE_LINES), from));
     }
 
+    /** The languages a rebase loop is written in here. Braces and the two needles are spelled the same in both. */
+    private static final List<String> SCANNED_EXTENSIONS = List.of(".java", ".ts", ".tsx");
+
     /**
-     * Every Java source in the tree, tests included.
+     * Every source in the tree in a scanned language, tests included.
      *
      * <p>This file is the one exclusion, because it carries the marker token and the {@code .commit(} /
-     * {@code .update(} needles as data — a scanner that matches itself reports on its own vocabulary.
+     * {@code .update(} needles as data — a scanner that matches itself reports on its own vocabulary. Compiled
+     * output is skipped for both languages: {@code target} and {@code node_modules} by {@link RepoPaths}, and
+     * {@code dist} here, since a bundled copy of a source is not a second place the defect can be fixed.
      */
     private static List<Path> scannedSources(Path root) throws IOException {
         try (Stream<Path> paths = Files.walk(root)) {
-            return paths.filter(p -> p.toString().endsWith(".java"))
+            return paths.filter(p -> SCANNED_EXTENSIONS.stream().anyMatch(e -> p.toString().endsWith(e)))
                     .filter(p -> !RepoPaths.isBuildOutput(p))
+                    .filter(p -> !RepoPaths.hasSegment(p, "dist"))
                     .filter(p -> !p.getFileName().toString().equals("RebaseLoopsWaitTest.java"))
                     .toList();
         }

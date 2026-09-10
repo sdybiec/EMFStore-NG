@@ -184,8 +184,11 @@ export {
   PayloadTooLargeError,
   NetworkError,
   WorkspaceBusyError,
+  SyncNotConvergedError,
   WIRE_ERROR_NAMES,
   toWireError,
   fromWireError,
 } from "./errors.js";
 export type { ConflictReason, WireError } from "./errors.js";
+export { SyncRetry, SyncBudget } from "./runtime/sync-retry.js";
+export type { Sleeper, SyncRetryOptions } from "./runtime/sync-retry.js";

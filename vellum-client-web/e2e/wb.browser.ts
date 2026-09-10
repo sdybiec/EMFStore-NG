@@ -163,20 +163,23 @@ W.wb = {
   pending: (id: string) => actors.get(id)!.ws.pending(),
   baseVersion: (id: string) => actors.get(id)!.ws.baseVersion(),
 
-  /** The optimistic-commit-with-rebase loop (as the Java `ClientActor` / Tier-WA `commitWithRebase`): on a stale-base
-   *  `ConflictError` from the live server, update under `policy` then retry, until it commits or gives up. */
+  /**
+   * The optimistic-commit-with-rebase push, over the live server.
+   *
+   * Delegates to `WorkspaceFacade.commitWithRebase` rather than hand-rolling the loop, which is what this did and
+   * is exactly the shape `RebaseLoopsWaitTest` exists to catch: sixty-four immediate retries with no wait, in a
+   * harness whose whole purpose is to run several actors at one project. It caught two further defects the SDK
+   * verb does not have — every failure was retried, not only a conflict, so a network fault or a validation error
+   * spun the loop too; and a hard conflict was retried forever instead of being reported.
+   *
+   * Unwrapped to the commit outcome because the runner asserts on `.status` / `.version`.
+   */
   async commitWithRebase(id: string, message: string, policy = "PreferLocal") {
-    const ws = actors.get(id)!.ws;
-    let lastError = "";
-    for (let attempt = 0; attempt < 64; attempt++) {
-      try {
-        return await ws.commit(message);
-      } catch (e) {
-        lastError = e instanceof Error ? e.message : String(e);
-        await ws.update(policy);
-      }
+    const out = await actors.get(id)!.ws.commitWithRebase(message, policy);
+    if (out.phase !== "commit") {
+      throw new Error(`commit-with-rebase stopped on a hard conflict: ${JSON.stringify(out.update)}`);
     }
-    throw new Error(`commit did not converge after 64 rebases (last: ${lastError})`);
+    return out.commit;
   },
 
   /** Drain an actor to the server head with no pending (bounded), mirroring the Tier-WA drain step. */

@@ -6281,3 +6281,55 @@ tell you which. The locked-sync tests were not weak — they were **in-process**
 prototype survives. The lesson is not "test the facade too" as a matter of coverage; it is that a boundary
 which serializes is a place where types stop being types, and every guarantee stated in terms of a class has
 to be re-asked on the far side of it.
+
+## The eighth instance, and the guard that could not see the tier it was in
+
+The optimistic push in the browser client — `WorkspaceHost.commitWithRebase` — retried a refused commit
+sixty-four times **with no delay between attempts**. It is the same defect that was found and closed seven
+times in the Java tree, in the tier where an adopter's application actually runs, and `RebaseLoopsWaitTest`
+could not see it because that guard walks `.java` files.
+
+The fix is the Java `SyncRetry`'s sibling, and it carries both of that type's findings rather than only the
+obvious one. Jittered exponential backoff between attempts, because a retry loop with no delay is a spin and
+every contender re-asks the instant the winner lands. And a budget counted in **wall-clock time** rather than
+attempts, because how long an attempt takes is a property of the datastore, not of the client: the cap of 64
+was ample against an in-memory server and would have been silently lossy against a durable one. Giving up now
+throws `SyncNotConvergedError` carrying attempts beside elapsed, which is what separates losing repeatedly to
+busy peers from a server that has stopped keeping up.
+
+One thing the fix could do that the Java original could not when it was written. `ConflictError.reason`
+landed earlier in this same stretch of work, so the loop can now tell a stale base from a held lock. A commit
+refused because another client holds the sync lock is **not stale** — the head has not moved, updating returns
+`UP_TO_DATE`, and it cannot release someone else's lock. Only the wait helps, so that branch waits and
+re-commits without the round trip. `already-exists` and `last-admin` are not contention at all and now
+propagate instead of consuming a budget against an answer that will not change.
+
+### The fourth exemption
+
+Then the guard, widened to scan `.ts` alongside `.java`. It failed immediately, on a file nobody was looking
+at: the Tier-WB browser torture harness had **hand-rolled its own copy** of the loop — sixty-four immediate
+retries — in a harness whose entire purpose is running several actors against one project. Reading it turned
+up two defects the SDK verb does not have: it retried on *every* exception rather than only a conflict, so a
+network fault or a validation error spun it too, and a hard conflict was retried to exhaustion instead of
+being reported. It is now four lines delegating to the facade.
+
+That is the ninth instance of this one defect, and the fourth time this guard's **scope** has been the thing
+that hid one. The pattern does not vary: test sources were excluded by a rationale that was true of one file
+and false of another; then a file extension was assumed and never written down at all. The second is worse
+than the first. A stated exemption can be argued with, and an unwritten one reads to the next person as
+coverage.
+
+So the scan is by language rather than by one language, and it now carries a **population floor** — it asserts
+it found sources of each scanned kind before asserting anything about them. That check is not decoration: a
+guard whose filter stops matching finds nothing, and finding nothing is indistinguishable from finding
+nothing wrong. Falsified both ways, each watched red: delete the browser loop's pause and the guard names
+`workspace-host.ts` by line; narrow the filter back to `.java` and the floor fails saying it proved nothing
+about `.ts`.
+
+### The rule
+
+A guard's scope is part of its claim, and the scope is the part that decays silently. The assertion was
+honest every time — every rebase loop it scanned did declare its retry policy — while the sentence a reader
+took from a green build ("every rebase loop in the tree") got quieter each time the tree grew a tier the walk
+did not reach. Which is why the floor matters more than the widening: the widening fixes today's blind spot,
+and the floor is what makes the next one loud.

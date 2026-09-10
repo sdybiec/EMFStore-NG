@@ -14,7 +14,14 @@ import {
   type WireLog,
 } from "../src/runtime/workspace-host.js";
 import { FakeBundle } from "./fake-engine.js";
-import { ConflictError, LeaseExpiredError, LockUnavailableError } from "../src/errors.js";
+import {
+  ConflictError,
+  LeaseExpiredError,
+  LockUnavailableError,
+  SyncNotConvergedError,
+  type ConflictReason,
+} from "../src/errors.js";
+import { SyncRetry } from "../src/runtime/sync-retry.js";
 
 const decoder = new TextDecoder();
 
@@ -52,6 +59,8 @@ class FakeEndpoint implements SyncEndpoint {
   }
   keys: Array<string | undefined> = [];
   failNext = 0; // reject the next N commits with a ConflictError (stale base) — the ack never records anything server-side
+  /** The `X-Vellum-Conflict` tag those rejections carry; `undefined` is a server too old to tag its 409s. */
+  failReason: ConflictReason | undefined = undefined;
   async commit(
     _projectId: string,
     branch: string,
@@ -64,7 +73,7 @@ class FakeEndpoint implements SyncEndpoint {
     this.keys.push(options?.idempotencyKey);
     if (this.failNext > 0) {
       this.failNext -= 1;
-      throw new ConflictError("stale base", 409);
+      throw new ConflictError(this.failReason ?? "stale base", 409, this.failReason);
     }
     this.committed = { base: expectedBase, body: changePackage, log };
     return { version: `v${++this.seq + 1}`, branch, sequence: this.seq };
@@ -778,5 +787,163 @@ describe("WorkspaceHost — locked sync (spec §7.3)", () => {
   /** The verb is served over the worker RPC and runs under the write lock, like every other mutation. */
   it("is a mutating host verb, so it runs under the cross-tab write lock", () => {
     expect(WORKSPACE_HOST_MUTATING_METHODS).toContain("syncLocked");
+  });
+});
+
+/**
+ * The optimistic push's waiting, which for a long time was not waiting at all.
+ *
+ * `commitWithRebase` retried a refused commit 64 times with no delay between attempts. Every attempt re-reads head
+ * and re-merges, so all the contenders re-ask the instant whichever peer won the race lands — measured on the Java
+ * tier at 100 clients on one project, that shape left 98 of 100 landing nothing. The guard that closed the same
+ * defect across seven Java call sites (`RebaseLoopsWaitTest`) scans `.java` only and could not see this one.
+ */
+describe("WorkspaceHost — the optimistic push waits between attempts", () => {
+  /** Records every delay it was asked to wait, and returns immediately, so a schedule can be asserted not endured. */
+  function recordingSleeper() {
+    const waits: number[] = [];
+    return { waits, sleep: async (ms: number) => void waits.push(ms) };
+  }
+
+  /** A clock that only advances when a wait is taken, so a deadline is reached deterministically. */
+  function fakeClock(start = 0) {
+    let millis = start;
+    return { now: () => millis, advance: (by: number) => (millis += by) };
+  }
+
+  function hostWith(endpoint: FakeEndpoint, retry: SyncRetry) {
+    return new WorkspaceHost({
+      bundle: new FakeBundle(),
+      store: new MemoryWorkspaceStore(),
+      pendingLog: new MemoryPendingLogStore(),
+      endpoint,
+      projectId: "proj",
+      retry,
+    });
+  }
+
+  /** The load-bearing claim: a refused attempt is followed by a wait, and the wait grows. */
+  it("backs off between refused attempts instead of re-asking immediately", async () => {
+    const sleeper = recordingSleeper();
+    const endpoint = new FakeEndpoint();
+    endpoint.failNext = 3;
+    const host = hostWith(endpoint, SyncRetry.defaults({ sleep: sleeper.sleep, random: () => 0 }));
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    const out = await host.commitWithRebase("push");
+
+    expect(out.phase).toBe("commit");
+    expect(sleeper.waits.length).toBe(3); // one per refusal, and not one per success
+    // With jitter pinned to zero the schedule is exactly the doubling: 5, 10, 20.
+    expect(sleeper.waits).toEqual([5, 10, 20]);
+  });
+
+  /** Jitter is what keeps clients refused at the same moment from waking at the same moment and colliding again. */
+  it("spreads the wait with jitter, up to double the backoff", async () => {
+    const sleeper = recordingSleeper();
+    const endpoint = new FakeEndpoint();
+    endpoint.failNext = 2;
+    const host = hostWith(endpoint, SyncRetry.defaults({ sleep: sleeper.sleep, random: () => 1 }));
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    await host.commitWithRebase("push");
+
+    // random() = 1 is the top of the jitter range: the delay is the backoff plus itself, not the backoff alone.
+    expect(sleeper.waits).toEqual([10, 20]);
+  });
+
+  /**
+   * A held lock is not a stale base, and the difference is a round trip per attempt.
+   *
+   * The head has not moved, so an update returns `UP_TO_DATE` and changes nothing — and it cannot release someone
+   * else's lock. Only the wait helps. This is the distinction `ConflictError.reason` exists for; before it, both
+   * refusals were one untagged 409 and this loop had to answer them identically.
+   */
+  it("waits without updating when the refusal is another client's lock", async () => {
+    const sleeper = recordingSleeper();
+    const endpoint = new FakeEndpoint();
+    endpoint.failNext = 2;
+    endpoint.failReason = "locked";
+    const host = hostWith(endpoint, SyncRetry.defaults({ sleep: sleeper.sleep, random: () => 0 }));
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    const out = await host.commitWithRebase("push");
+
+    expect(out.phase).toBe("commit");
+    expect(sleeper.waits.length).toBe(2); // it still waited — the wait is the only thing that helps
+    expect(endpoint.calls.filter((c) => c === "headOf")).toEqual([]); // …and never re-read a head that had not moved
+  });
+
+  /** An untagged 409 is a stale base: the remedy is merely wasteful, not wrong, if it turns out to have been a lock. */
+  it("still updates when the refusal carries no reason", async () => {
+    const endpoint = new FakeEndpoint();
+    endpoint.failNext = 1;
+    const host = hostWith(endpoint, SyncRetry.defaults({ sleep: async () => {}, random: () => 0 }));
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    await host.commitWithRebase("push");
+
+    expect(endpoint.calls).toContain("headOf"); // it reconciled before retrying, as a stale base requires
+  });
+
+  /** Two 409s are not contention at all, and looping on them burns a budget against an answer that will not change. */
+  it("propagates a conflict no amount of waiting or updating can resolve", async () => {
+    for (const reason of ["already-exists", "last-admin"] as const) {
+      const sleeper = recordingSleeper();
+      const endpoint = new FakeEndpoint();
+      endpoint.failNext = 99;
+      endpoint.failReason = reason;
+      const host = hostWith(endpoint, SyncRetry.defaults({ sleep: sleeper.sleep }));
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "add" }]);
+
+      const thrown = await host.commitWithRebase("push").catch((error: unknown) => error);
+
+      expect(thrown).toBeInstanceOf(ConflictError);
+      expect((thrown as ConflictError).reason).toBe(reason);
+      expect(sleeper.waits).toEqual([]); // it did not wait even once for something a wait cannot fix
+    }
+  });
+
+  /**
+   * The budget is a duration, not a count — the second finding behind the Java `SyncRetry`.
+   *
+   * An attempt cap is calibrated against how long an attempt takes, which is a property of the datastore rather than
+   * of the client: the old cap of 64 was ample against an in-memory server and would silently drop commits against a
+   * durable one. So this asserts *both* halves — the loop stops on elapsed time, and how many attempts that buys is
+   * a consequence of the deadline rather than a constant. A caller who can wait a minute gets well past 64.
+   */
+  it("bounds the loop by elapsed time, not by a number of attempts", async () => {
+    async function giveUp(deadlineMillis: number) {
+      const clock = fakeClock();
+      const endpoint = new FakeEndpoint();
+      endpoint.failNext = Number.MAX_SAFE_INTEGER; // never converges: the budget is the only thing that can end this
+      endpoint.failReason = "locked"; // a pure wait loop, so each attempt costs exactly one pause
+      const host = hostWith(
+        endpoint,
+        SyncRetry.defaults({ deadlineMillis, sleep: async (ms) => void clock.advance(ms), now: clock.now, random: () => 0 }),
+      );
+      await host.open({ elements: [] }, "v0");
+      await host.record([{ op: "add" }]);
+      const thrown = await host.commitWithRebase("push").catch((error: unknown) => error);
+      return { thrown, host };
+    }
+
+    const short = await giveUp(5_000);
+    expect(short.thrown).toBeInstanceOf(SyncNotConvergedError);
+    expect((short.thrown as SyncNotConvergedError).elapsedMillis).toBeGreaterThanOrEqual(5_000);
+    expect((short.thrown as SyncNotConvergedError).message).toMatch(/did not converge/);
+    expect(await short.host.hasPending()).toBe(true); // nothing committed, and the work intact for the next push
+
+    // The same code, a longer deadline: attempts are bought with time, so the count is not a property of the loop.
+    const patient = await giveUp(60_000);
+    expect((patient.thrown as SyncNotConvergedError).attempts).toBeGreaterThan(64); // the old cap stopped here
+    expect((patient.thrown as SyncNotConvergedError).attempts).toBeGreaterThan(
+      (short.thrown as SyncNotConvergedError).attempts,
+    );
   });
 });
