@@ -95,6 +95,45 @@
               </execution>
             </executions>
           </plugin>
+
+          <!-- The generator flattens its non-Java output — plugin.properties, icons/, and the OSGi descriptors
+               plugin.xml / META-INF/MANIFEST.MF / build.properties — into the output directory alongside the Java.
+               A plain-Maven, JDK-only jar needs none of them, and none is checked in, so a regen left four
+               untracked paths in src/main/java and a dirty working tree.
+
+               vellum-sdk-emf-sample-edit and repository-rcp/emf-codegen already strip exactly this, and this
+               module was simply missed: the containment existed one directory away for as long as the defect did.
+               Same phase as generation, declared after the codegen plugin so it runs second, pruning what a single
+               `-Pemf-regen generate-sources` just wrote. -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-clean-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>strip-stray-descriptors-from-src</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>clean</goal>
+                </goals>
+                <configuration>
+                  <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                  <filesets>
+                    <fileset>
+                      <directory>${project.basedir}/src/main/java</directory>
+                      <includes>
+                        <include>plugin.xml</include>
+                        <include>plugin.properties</include>
+                        <include>build.properties</include>
+                        <include>.api_filters</include>
+                        <include>META-INF/**</include>
+                        <include>icons/**</include>
+                      </includes>
+                    </fileset>
+                  </filesets>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
         </plugins>
       </build>
     </profile>

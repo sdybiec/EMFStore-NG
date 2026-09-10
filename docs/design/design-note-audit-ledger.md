@@ -6661,3 +6661,57 @@ version: **it should run each thing all the way through.** `compile` passed and 
 the first green phase would have confirmed the module was fine while leaving a false promise in its README and
 an uncatchable error class in its tests. The mirror path was the question asked; it was the second thing found
 that was worth more.
+
+## The scaffolding, and a containment that was already written twice
+
+The profile sweep noted `emf-regen` "works; leaves one unused import and four ungitignored EMF scaffolding files
+behind" and filed it as a papercut. It was not one, and the reason is the shape this area keeps producing:
+**the fix already existed, in two of the three modules.**
+
+The EMF generator does not only emit Java. Beside it, it flattens `plugin.xml`, `plugin.properties`,
+`build.properties`, `META-INF/` and `icons/` into the output directory — OSGi packaging descriptors a
+plain-Maven, JDK-only jar has no use for. `vellum-sdk-emf-sample-edit` and `repository-rcp/emf-codegen` each
+prune exactly that, with a `strip-stray-descriptors-from-src` clean execution bound to the same phase and
+declared after the generator so it runs second, and the *edit* module's POM even explains why.
+`vellum-sdk-emf-sample-model` never got it. So a regeneration there left four untracked paths in `src/main/java`
+and a dirty tree, and the next person either commits four files nobody wants or deletes them again without
+knowing why they appeared.
+
+Added, copied from the sibling, and all three now regenerate clean — including the third, which is not a reactor
+module at all and runs standalone (`mvn -f repository-rcp/emf-codegen/pom.xml -Pemf-regen generate-sources`).
+Running that one mattered: it is the module that proved the rule works rather than merely being declared.
+
+### The unused import was not noise
+
+The other half of the papercut was one line: regenerating added `import
+org.eclipse.emf.ecore.util.EObjectResolvingEList;` to `LibraryImpl.java`, which nothing in the file uses. Easy to
+dismiss, and dismissing it was the mistake.
+
+**A generated file that differs from its generator is a file nobody can read honestly.** With the difference
+standing, nobody can tell a regeneration from a hand-edit, and every future regen silently reintroduces it —
+which is exactly how it survived. The question is not whether the import is tidy but whether regeneration is
+*idempotent*, and it was not.
+
+So the generator's output was accepted rather than trimmed. Checked first that nothing in the tree forbids an
+unused import — no checkstyle, no PMD, no `-Werror`, and the module compiles — then run three times to confirm
+the generator emits it deterministically and the tree now matches. From here a regen produces **no diff at all**,
+which is what makes a future diff mean something.
+
+### Why this one earned a guard when the last one did not
+
+The `swt` mirror path, one entry earlier, was left unguarded on purpose: a one-off in a tree whose other build
+config is portable has no population to defend. This is the opposite case. Three modules carry an `emf-regen`
+profile, two had the strip step, one did not — a third of the population missing a rule that is written out in
+full, twice, a directory away. And the failure is silent in the way that matters most: it surfaces as a dirty
+tree after a manual, opt-in command, which is precisely what someone reverts without reading.
+
+`EmfRegenStripsItsScaffoldingTest` requires every `emf-regen` profile to declare the strip execution and to name
+each piece of scaffolding in it. Falsified three ways, each watched red: the step removed again, a single
+`<include>` dropped, and the profile scan broken so the population floor fires.
+
+### The rule
+
+A comment explaining a fix protects the file it is in. **Only a check protects the files it is not in.** Both
+sibling POMs documented this correctly and at length, and the documentation did nothing for the third module,
+because prose has no reach. The recurring question in this ledger is which artefact carries a rule across a
+boundary — and the answer keeps being the same one.
