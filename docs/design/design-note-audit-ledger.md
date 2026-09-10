@@ -6478,3 +6478,72 @@ something that fails when the claim stops being checked — a population floor, 
 row that must reproduce. The browser closure had none: its only check lived behind a flag, so the failure mode
 was not a red build but a *quiet* one, and quiet lasted 184 commits. The fix is not a better profile. It is
 that the cheap half of what the expensive build proves should run where everybody runs it.
+
+## Sweeping the other opt-in profiles, and finding mostly discipline
+
+Having found one opt-in profile dark for 184 commits, the obvious question was how many others were. Eight
+profile declarations exist across the tree, resolving to eight distinct profiles, and every one is manual —
+none activates by default. Four are named by a workflow (`web-engine-mergecore`, `tycho`, `postgres-it`,
+`ci`); four are named by none (`web-engine`, `web-engine-proto`, `swt`, `emf-regen`).
+
+Each was run rather than reasoned about. The answer is much better than the last entry would suggest, and the
+one real finding is not a profile at all.
+
+- **`web-engine-proto`** builds clean. It is a finished probe and behaves like one.
+- **`emf-regen`** works. Regenerating is idempotent except for one unused import the generator now adds and
+  four EMF plugin-scaffolding files it writes into `src/main/java` that are neither checked in nor ignored, so
+  running it leaves the tree dirty. A papercut, recorded rather than fixed.
+- **`swt`** cannot build anywhere but its author's machine — it resolves p2 artifacts from
+  `file://S:/repos/emf-maven-repo/repository`, a Windows drive path in the root POM. That is **documented**:
+  the module's README tells you to mirror them before your first `-Pswt` build. A prerequisite, not a silence.
+- **`web-engine`** fails, and its README says it will: the transpile "stops only on the normal JRE-emulation
+  cost (29 errors / 11 files)". The *shape* has drifted — it now dies resolving `repository-*` packages before
+  it reaches those errors — but the module is a superseded prototype whose successor is the one that ships.
+- **`tycho`** failed here in the best possible way. It refuses to run at all against stale installed jars,
+  with a message naming the fix: *"the RCP bundles resolve it from there, not from the reactor, so this build
+  would test the installed copy and pass."* That is the exact discipline this whole area is about, already
+  built, years of instinct ahead of the profile that went dark.
+- **`ci`** and **`postgres-it`** run.
+
+### The finding was one level down
+
+`postgres-it` runs — and every one of its five tests **skips**, because the class disables itself when
+`POSTGRES_URL` is unset. That is correct locally; the suite needs a real PostgreSQL. In CI a service container
+provides one and the step sets the variable.
+
+Nothing asserts that it still does. Delete that `env:` block, or rename the variable on one side only, and
+JUnit skips the class, Surefire reports five skipped rather than five failed, Maven exits 0, and the job is
+green having tested nothing. **A check that does not run looks exactly like a check that found nothing wrong**
+— the same sentence as the transpile outage, one level down.
+
+This job has already survived one version of it: it once provisioned a real PostgreSQL, set the variable, and
+ran no tests because it passed a property Surefire ignores, which is why `SurefirePropertyNamesTest` exists.
+`InvocationInventoryTest` asks whether a gate is *reachable*. Neither asks whether an invoked suite *executed*.
+
+`EnvGatedSuitesAreWiredTest` asks it: every self-disabling test class a workflow runs must have its enabling
+condition set in the step that runs it. Both JUnit gates count, because they skip identically. Benchmarks are
+untouched — they gate by design and no workflow invokes them, and demanding CI wire something CI is not
+supposed to run would be the wrong rule.
+
+### Two things the guard taught while being built
+
+Its first version put the population floor *before* the finding, so unwiring the only wired suite dropped the
+count to zero and the floor fired first — blaming the scan for exactly the defect the test exists to report. A
+guard that reports the wrong cause is worse than a guard that reports late. The order is now finding first,
+floor second.
+
+Then the full reactor went red on `InvocationInventoryTest`, which counts gated tests by matching the
+annotations' `named = "…"` text — and my new file's *javadoc* quoted that text three times while gating on
+nothing. The verification map's counts stopped reconciling because a file documenting the annotations read as
+a file using them. `RebaseLoopsWaitTest` solves this by excluding itself; here the cheaper half was enough,
+keeping the needle out of the prose. Worth noting that the tree caught it: a scanner-matches-its-own-vocabulary
+bug in a brand-new guard was found by an old one, in the same build.
+
+### The rule
+
+Darkness has grades, and only the worst grade is a bug. A profile that fails loudly is fine. A profile that
+cannot run outside one machine is fine *if the README says so*. A prototype that does not build is fine if its
+status says it does not. What is never fine is the state the transpile was in and the Postgres suite could
+reach: **runs, reports success, and verifies nothing.** The sweep's value was not the count of broken profiles
+— it was learning that seven of eight were defended, and finding the eighth silence somewhere the word
+"profile" never appeared.
