@@ -1458,7 +1458,14 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             // what every 409 used to become.
             case 409 -> switch (conflictKind == null ? "commit-rejected" : conflictKind) {
                 case "last-admin" -> new LastAdminException(message);
-                default -> new CommitRejectedException(message);
+                // The versions are deliberately not carried: the reason is what a client branches on, and shipping
+                // ids it cannot resolve against its own history would invite comparisons that mean nothing. A
+                // client that needs the head asks for it.
+                case "stale-base" -> new CommitRejectedException(
+                        message, CommitRejectedException.Reason.STALE_BASE, null, null);
+                case "locked" -> new CommitRejectedException(
+                        message, CommitRejectedException.Reason.LOCKED, null, null);
+                default -> new CommitRejectedException(message); // older server: Reason.UNKNOWN
             };
             case 413 -> new PayloadTooLargeException(message);
             case 422 -> new ValidationException(message);

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.client;
 
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -16,17 +17,51 @@ public final class SyncResults {
      * it was sent (ADR 0013): {@link #violations()} carries what failed, and nothing reached the server. Distinct from
      * {@code REJECTED}, which is the server's optimistic stale-base rejection.
      */
-    public record CommitResult(Status status, VersionId newVersion, List<Violation> violations) {
+    public record CommitResult(Status status, VersionId newVersion, List<Violation> violations,
+                              CommitRejectedException.Reason rejectionReason) {
         public enum Status { COMMITTED, REJECTED, NOTHING_TO_COMMIT, INVALID }
 
-        /** Normalizes {@code violations} to an immutable, non-null list. */
+        /**
+         * Normalizes {@code violations} to an immutable, non-null list, and {@code rejectionReason} to
+         * non-null exactly when the status is {@code REJECTED}.
+         *
+         * <p>A {@code REJECTED} built without a reason normalizes to {@link CommitRejectedException.Reason#UNKNOWN}
+         * rather than staying null, so a caller reading the reason never has to distinguish "not rejected" from
+         * "rejected, reason lost" by a null check — {@link #status()} already answers the first.
+         */
         public CommitResult {
             violations = violations == null ? List.of() : List.copyOf(violations);
+            if (status == Status.REJECTED) {
+                rejectionReason = rejectionReason == null ? CommitRejectedException.Reason.UNKNOWN : rejectionReason;
+            } else {
+                rejectionReason = null;
+            }
         }
 
         /** A result with no violations — every outcome except a rejected pre-commit gate. */
         public CommitResult(Status status, VersionId newVersion) {
-            this(status, newVersion, List.of());
+            this(status, newVersion, List.of(), null);
+        }
+
+        /** A result carrying violations (the pre-commit gate) and no rejection reason. */
+        public CommitResult(Status status, VersionId newVersion, List<Violation> violations) {
+            this(status, newVersion, violations, null);
+        }
+
+        /**
+         * Whether the rejection means the local project is out of date — EMFStore's
+         * {@code ESUpdateRequiredException} case. Update, then retry.
+         */
+        public boolean isStaleBase() {
+            return rejectionReason == CommitRejectedException.Reason.STALE_BASE;
+        }
+
+        /**
+         * Whether the rejection means another client holds the sync lock. Wait, then retry the commit — updating
+         * does not release someone else's lock.
+         */
+        public boolean isLockedByOther() {
+            return rejectionReason == CommitRejectedException.Reason.LOCKED;
         }
 
         public boolean isCommitted() {
@@ -50,8 +85,17 @@ public final class SyncResults {
         public VersionId orThrow() {
             return switch (status) {
                 case COMMITTED, NOTHING_TO_COMMIT -> newVersion;
-                case REJECTED -> throw new SyncOutcomeException(
-                        "commit rejected: the server head moved — update before committing");
+                // The message says which rejection it is, because the remedies differ and this text is the whole
+                // of what a caller on the throwing path gets. It used to assert "the server head moved" for every
+                // rejection, which told anyone refused by another client's lock to do the one thing that cannot
+                // help.
+                case REJECTED -> throw new SyncOutcomeException(switch (rejectionReason) {
+                    case LOCKED -> "commit rejected: another client holds the sync lock — wait and retry the "
+                            + "commit (updating will not release it)";
+                    case STALE_BASE -> "commit rejected: the server head moved — update before committing";
+                    case UNKNOWN -> "commit rejected: the server refused it and the reason did not survive the "
+                            + "transport — update, and if it is still refused, wait and retry";
+                });
                 case INVALID -> throw new SyncOutcomeException(
                         "commit invalid: " + violations, violations);
             };
@@ -61,8 +105,8 @@ public final class SyncResults {
             return new CommitResult(Status.COMMITTED, v);
         }
 
-        static CommitResult rejected() {
-            return new CommitResult(Status.REJECTED, null);
+        static CommitResult rejected(CommitRejectedException.Reason reason) {
+            return new CommitResult(Status.REJECTED, null, List.of(), reason);
         }
 
         static CommitResult nothingToCommit(VersionId base) {

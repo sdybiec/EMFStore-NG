@@ -358,7 +358,11 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
         String type = String.valueOf(error.get("type"));
         String message = String.valueOf(error.get("message"));
         return switch (type) {
-            case "commit-rejected" -> new CommitRejectedException(message);
+            case "commit-rejected" -> new CommitRejectedException(message); // older server: Reason.UNKNOWN
+            case "commit-rejected:stale-base" -> new CommitRejectedException(
+                    message, CommitRejectedException.Reason.STALE_BASE, null, null);
+            case "commit-rejected:locked" -> new CommitRejectedException(
+                    message, CommitRejectedException.Reason.LOCKED, null, null);
             case "lock-unavailable" -> new LockUnavailableException(message);
             case "validation" -> new ValidationException(message);
             case "illegal-argument" -> new IllegalArgumentException(message);

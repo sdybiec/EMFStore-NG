@@ -173,7 +173,9 @@ public final class SynchronizationController {
         } catch (CommitRejectedException rejected) {
             // A rejection never recorded the token server-side, so keep pending and the token: after an
             // update/merge the retry reuses the token safely (it commits fresh, or dedups if that ack is lost).
-            return rejected();
+            // The reason travels with the result: a stale base and a held lock are both REJECTED and want
+            // opposite responses, and this is the layer where that distinction used to be thrown away.
+            return rejected(rejected.reason());
         }
     }
 
@@ -433,8 +435,8 @@ public final class SynchronizationController {
         return new CommitResult(CommitResult.Status.COMMITTED, v);
     }
 
-    private CommitResult rejected() {
-        return new CommitResult(CommitResult.Status.REJECTED, null);
+    private CommitResult rejected(CommitRejectedException.Reason reason) {
+        return new CommitResult(CommitResult.Status.REJECTED, null, java.util.List.of(), reason);
     }
 
     private CommitResult nothingToCommit() {

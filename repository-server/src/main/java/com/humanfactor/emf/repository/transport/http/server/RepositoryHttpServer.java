@@ -856,8 +856,15 @@ public final class RepositoryHttpServer {
         if (e instanceof LastAdminException) {
             return "last-admin";
         }
-        if (e instanceof CommitRejectedException) {
-            return "commit-rejected";
+        if (e instanceof CommitRejectedException rejected) {
+            // The reason, not just the family: a stale base and a held lock are both "commit rejected" and need
+            // opposite responses from the client (update vs wait), so collapsing them here would hand the client a
+            // type it still could not act on.
+            return switch (rejected.reason()) {
+                case STALE_BASE -> "stale-base";
+                case LOCKED -> "locked";
+                case UNKNOWN -> "commit-rejected";
+            };
         }
         return null;
     }

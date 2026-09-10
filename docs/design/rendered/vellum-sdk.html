@@ -318,7 +318,7 @@
       <ul class="notes">
         <li><b>Offline-first is the differentiator.</b> <code>ProjectSpace</code> keeps a durable pending-operation log plus a <em>base</em> snapshot (never base+pending) and recovers by replay; <code>SyncEngine</code> is an outbox that drains on reconnect. A drain that loses the race for the head rebases and tries again, and requeues if contention outlasts its budget — only a conflict a retry cannot settle is handed to the user, because that is the outcome that takes the commit out of the outbox.</li>
         <li><b>Threading is the one contract that burns integrators.</b> <code>ProjectSpace</code> is single-writer, so the SDK takes an injectable serializing executor rather than assuming SWT's <code>Display</code>.</li>
-        <li><b>Transport is pluggable</b> behind <code>RepositoryEndpoint</code> — HTTP, in-process, or Hessian via a <code>ServiceLoader</code> SPI — and the typed error model (409/403/422/402 → domain exceptions) is part of the contract.</li>
+        <li><b>Transport is pluggable</b> behind <code>RepositoryEndpoint</code> — HTTP, in-process, or Hessian via a <code>ServiceLoader</code> SPI — and the typed error model (409/403/422/402 → domain exceptions) is part of the contract. A status alone is not always enough: 409 carries several outcomes, so the response tags <code>X-Vellum-Conflict</code> and the client rebuilds the specific type. The one worth knowing is that a refused commit says <em>why</em> — a stale base needs an update before retrying, a held lock needs a wait, and updating cannot release someone else's lock.</li>
       </ul>
     </section>
 

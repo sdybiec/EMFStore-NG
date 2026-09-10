@@ -48,6 +48,8 @@ rebase-stamp-is-retired-by-a-later-header	ae0bd4d8d3931a15e3822d2d38f13c69c77c4c
 rebase-swaps-the-log-atomically	e0fc9461c331ccca0bcfd2f936495da50890ef2e	dfbab3a512676d14
 recorder-stack-delegates-suspend	1a23ccadf1004dfc46778bacccc0778c63f99351	004c15e3930a5f53
 refused-durable-write-unwinds-the-edit	e9933b2866114ba289e5fb0aafcefa5e01a1c43c	b1cd4f22b947b675
+rejection-reason-crosses-the-wire	9166e17086250f4943bc25ef7c138fb612bc86a5	beba7f8dccb85532
+rejection-reason-locked-not-stale	9166e17086250f4943bc25ef7c138fb612bc86a5	10dd88f9242a9520
 retry-is-once-not-a-loop	67a97663b307acb96bff96659e5d6f33147b1e5a	d667217312a86562
 retry-when-no-response-arrived	67a97663b307acb96bff96659e5d6f33147b1e5a	ac57c8277a5d2b5d
 schema-dialect-portability	33f4ffe1a47aa643acfcc318c27341ed12f55f66	fb546ea15843014a

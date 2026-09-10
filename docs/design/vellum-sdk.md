@@ -116,9 +116,14 @@ example gallery; the architecture and the low-level path were already in place.
 - **Transport is pluggable — keep the seam.** `RepositoryEndpoint` is the neutral contract; `RepositoryHttpClient` is
   one binding, an in-process `RepositoryService` is another, Hessian resolves via a `ServiceLoader` SPI. Expose it so
   integrators can run in-process in tests and swap protocols.
-- **Typed error model.** `RepositoryHttpClient` already maps HTTP status → domain exceptions
+- **Typed error model.** `RepositoryHttpClient` maps HTTP status → domain exceptions
   (`CommitRejectedException` 409, `AccessDeniedException` 403, `ValidationException` 422, quota 402). Document these as
-  the SDK's contract.
+  the SDK's contract. A status is not always enough on its own: 409 carries more than one outcome, so the response
+  tags `X-Vellum-Conflict` (`stale-base`, `locked`, `last-admin`) and the client rebuilds the specific type and
+  `CommitRejectedException.Reason` from it — the same device `X-Quota-Scope` provides for 402. That distinction is
+  the contract, not a detail: a stale base **requires an update** before retrying, a held lock **requires a wait**
+  (updating cannot release someone else's lock), and `CommitResult.rejectionReason()` carries it to callers who
+  never see the exception.
 - **Auth / TLS / session.** `ClientSession` state machine with transparent re-auth, a `CredentialStore` SPI (in-memory
   / encrypted-file / keychain), `Tls.fromKeyStore` → `SSLContext`. All headless already.
 - **Realtime.** Remote commits over SSE (`RepositoryHttpClient.subscribeVersionEvents` → `SseCommitNotifier` →

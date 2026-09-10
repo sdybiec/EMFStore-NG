@@ -181,9 +181,12 @@ public final class WorkspaceSdk {
      * whoever asks next. Every adopter of the locked path therefore writes the same loop, and the benchmark suite
      * measured what the plausible wrong versions cost — see {@link SyncRetry}.
      *
-     * <p>Only {@link com.humanfactor.emf.repository.api.LockUnavailableException} is retried. A
-     * {@code CONFLICT} result is returned untouched: it means the merge policy declined the merge, which retrying
-     * cannot change and which only the caller can decide about.
+     * <p>Two shapes of "someone else holds it" are retried, and they are different types for the same condition:
+     * {@link com.humanfactor.emf.repository.api.LockUnavailableException} when the <em>acquisition</em> is refused,
+     * and a {@code CommitRejectedException} whose reason is {@code LOCKED} when the lock is taken between our
+     * acquiring it and our commit — a narrow race, but one that used to be indistinguishable from a stale base and
+     * so could not be retried on purpose. A {@code CONFLICT} result is returned untouched: it means the merge
+     * policy declined the merge, which retrying cannot change and which only the caller can decide about.
      *
      * @throws SyncNotConvergedException if the project stayed locked for the whole deadline. The local work is
      *         untouched and the next call carries it.
@@ -197,6 +200,13 @@ public final class WorkspaceSdk {
             } catch (com.humanfactor.emf.repository.api.LockUnavailableException heldByAnother) {
                 if (!budget.pause()) {
                     break; // interrupted — let the interrupt stand rather than retrying through it
+                }
+            } catch (com.humanfactor.emf.repository.api.CommitRejectedException refused) {
+                if (!refused.isLocked()) {
+                    throw refused; // a stale base is the caller's to handle: it needs an update, not a wait
+                }
+                if (!budget.pause()) {
+                    break;
                 }
             }
         }

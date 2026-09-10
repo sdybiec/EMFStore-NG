@@ -153,6 +153,17 @@ public final class WorkspaceProject {
                 case INVALID -> throw new IllegalStateException(
                         "commit of '" + name + "' was invalid: " + r.violations());
                 case REJECTED -> {
+                    // Not every rejection wants an update. A commit refused because another client holds the sync
+                    // lock is not stale — the head has not moved, and updating is a round trip that returns
+                    // UP_TO_DATE and changes nothing. Only the wait helps, so take it and re-commit. This is the
+                    // distinction CommitRejectedException.Reason exists for; before it, both refusals were one
+                    // REJECTED and this loop had to answer them identically.
+                    if (r.isLockedByOther()) {
+                        if (!budget.pause()) {
+                            break;
+                        }
+                        continue;
+                    }
                     UpdateResult u = sdk.update(name, policy);
                     if (u.status() == UpdateResult.Status.CONFLICT) {
                         throw new PushConflictException(name, conflicts());

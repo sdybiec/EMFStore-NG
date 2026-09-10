@@ -175,7 +175,11 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
     /** Reconstructs the server-side exception type from the error envelope. */
     private static RuntimeException mapError(String type, String message) {
         return switch (type) {
-            case "commit-rejected" -> new CommitRejectedException(message);
+            case "commit-rejected" -> new CommitRejectedException(message); // older server: Reason.UNKNOWN
+            case "commit-rejected:stale-base" -> new CommitRejectedException(
+                    message, CommitRejectedException.Reason.STALE_BASE, null, null);
+            case "commit-rejected:locked" -> new CommitRejectedException(
+                    message, CommitRejectedException.Reason.LOCKED, null, null);
             case "lock-unavailable" -> new LockUnavailableException(message);
             case "validation" -> new ValidationException(message);
             case "illegal-argument" -> new IllegalArgumentException(message);

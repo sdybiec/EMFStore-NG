@@ -197,8 +197,15 @@ public final class RepositoryStreamProtocol {
     }
 
     private static String errorType(RuntimeException e) {
-        if (e instanceof CommitRejectedException) {
-            return "commit-rejected";
+        if (e instanceof CommitRejectedException rejected) {
+            // The reason, not just the family — a stale base and a held lock need opposite responses from the
+            // client (update vs wait). "commit-rejected" stays the wire name for an unknown reason so an older
+            // client keeps matching it.
+            return switch (rejected.reason()) {
+                case STALE_BASE -> "commit-rejected:stale-base";
+                case LOCKED -> "commit-rejected:locked";
+                case UNKNOWN -> "commit-rejected";
+            };
         }
         if (e instanceof LockUnavailableException) {
             return "lock-unavailable";
