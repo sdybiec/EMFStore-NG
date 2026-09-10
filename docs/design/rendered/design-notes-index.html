@@ -285,6 +285,17 @@
           <div class="top"><span class="name"><a href="../version-format-migration.md">Version-format migration</a></span><span class="src">version-format-migration.md</span></div>
           <p>How a stored version blob's on-disk format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how <code>decode</code> dispatches and fails closed, the golden format-lock, and the two migration paths that upgrade a store without ever forcing a rewrite before a read.</p>
         </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../branching-and-tagging.md">Branching and tagging</a></span><span class="src">branching-and-tagging.md</span></div>
+          <p>A branch is a named line of versions with a mutable head and a tag is a movable label. What is not
+          small is what a second branch does to a <em>client</em>. Why the default branch is interop rather than a
+          preference &mdash; disagreeing yields a 404 on every read of a project that plainly exists, and four
+          sites kept the wrong default because <strong>every harness passes a branch explicitly, so nothing ever
+          exercised it</strong>; the per-branch storage slot, without which two open branches write one snapshot
+          and the loser&rsquo;s work is simply gone; why switching has <strong>deliberately no destructive
+          guard</strong>; and the durability story that was not one &mdash; a release tag that vanished when its
+          node bounced, and the check derived from the tree that finds that whole family.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../history-audit-projection.md">History / audit projection</a></span><span class="src">history-audit-projection.md</span></div>
           <p>A history/audit read-model projection — a first CQRS query side.</p>

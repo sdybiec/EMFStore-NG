@@ -239,6 +239,18 @@ same six-point structural contract (identity, type, features, containment, order
   format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
   fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
   lazy opt-in reencode-on-read) that upgrade a store without ever forcing a rewrite before a read.
+- **[branching-and-tagging.md](branching-and-tagging.md)** — *Branching and tagging.* A branch is a named line of
+  versions with a mutable head and a tag is a movable label; what is not small is what a second branch does to a
+  **client**. Covers why the default branch is interop rather than a preference — disagreeing produces a 404 on
+  every read of a project that plainly exists, plus an event filter that silently matches nothing, and four sites
+  kept the wrong default because **every harness passes a branch explicitly, so nothing ever exercised it**; why a
+  merge is just a commit with a second parent, authorized and budgeted as ordinary work; why history returns
+  summaries rather than versions; the per-branch storage slot, without which two open branches write one snapshot
+  and the loser's uncommitted work is simply gone; why switching branches has **deliberately no destructive
+  guard**, since parking is safe and a confirmation in front of a safe operation teaches users to dismiss
+  confirmations; tags as labels rather than governance, and the durability story that was not one — a release tag
+  that vanished when its node bounced, the third store found behind a promise like that, and the check derived
+  from the tree that finds them all; and what is absent, since branches are never deleted.
 - **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a
   first CQRS query side).
 
