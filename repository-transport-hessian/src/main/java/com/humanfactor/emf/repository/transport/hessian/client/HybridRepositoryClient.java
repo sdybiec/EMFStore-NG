@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
@@ -364,6 +365,7 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
             case "commit-rejected:locked" -> new CommitRejectedException(
                     message, CommitRejectedException.Reason.LOCKED, null, null);
             case "lock-unavailable" -> new LockUnavailableException(message);
+            case "already-exists" -> new AlreadyExistsException(message);
             case "validation" -> new ValidationException(message);
             case "illegal-argument" -> new IllegalArgumentException(message);
             default -> new TransportException("remote error: " + message);

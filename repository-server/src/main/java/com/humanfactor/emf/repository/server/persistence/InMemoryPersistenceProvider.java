@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -61,7 +62,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public void createProject(String projectId, Version root) {
         if (projects.containsKey(projectId)) {
-            throw new IllegalStateException("project already exists: " + projectId);
+            throw AlreadyExistsException.project(projectId);
         }
         Store s = new Store();
         s.versions.put(root.id(), root);

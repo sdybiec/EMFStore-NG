@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -74,8 +75,11 @@ class ProjectHistoryExportImportTest {
         assertEquals(name(originalHead, libraryId), name(target.resolve("copy", merge.id()), libraryId),
                 "resolved head state preserved");
 
-        // Importing over an existing project id is refused.
-        assertThrows(IllegalStateException.class, () -> target.importHistory("copy", bundle));
+        // Importing over an existing project id is refused — and says so as itself. This asserted
+        // IllegalStateException while that was the only thing a collision could be; the transports mapped that type
+        // wholesale to 409, which is how a datastore failure came to reach clients claiming a stale base. With the
+        // blanket rule gone, a collision needs its own type or it reads as a server fault.
+        assertThrows(AlreadyExistsException.class, () -> target.importHistory("copy", bundle));
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------

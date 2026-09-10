@@ -29,6 +29,7 @@ import com.humanfactor.emf.repository.security.Session;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
@@ -807,7 +808,8 @@ public final class RepositoryHttpServer {
                 || e instanceof MetamodelTypeQuotaExceededException) {
             return 402; // Payment Required — a commit quota (subject / window / op-type / metamodel-type) is exhausted
         }
-        if (e instanceof CommitRejectedException || e instanceof LastAdminException) {
+        if (e instanceof CommitRejectedException || e instanceof LastAdminException
+                || e instanceof AlreadyExistsException) {
             // Both are genuine 409 Conflict: the caller's request is well-formed and permitted, and the server's
             // current state refuses it. They are told apart by the X-Vellum-Conflict header, because the client
             // cannot reconstruct two types from one status — see conflictKind.
@@ -829,10 +831,10 @@ public final class RepositoryHttpServer {
         // IllegalStateException *expressly* to reach 409 (its javadoc said so), so it is now named above instead of
         // riding a rule that also swept in every datastore failure.
         //
-        // Known gap, deliberately not fixed here: the "already shared" / "already exists" IllegalStateExceptions in
-        // VersioningEngine are genuine 409-worthy state conflicts, and now report 500 over HTTP — exactly as they
-        // already did over Hessian. Giving them a domain type is a real improvement and a separate change; what is
-        // not defensible is keeping them 409 at the price of every infrastructure failure being one too.
+        // The "already shared" / "already exists" conflicts in VersioningEngine were the other type that genuinely
+        // wanted 409 and briefly lost it here. They are AlreadyExistsException now, named above — a create that
+        // collides is a caller error that will never succeed as written, which is neither a server fault (500) nor
+        // something a retry can fix.
         if (e instanceof ValidationException) {
             return 422;
         }
@@ -855,6 +857,9 @@ public final class RepositoryHttpServer {
     private static String conflictKind(RuntimeException e) {
         if (e instanceof LastAdminException) {
             return "last-admin";
+        }
+        if (e instanceof AlreadyExistsException) {
+            return "already-exists";
         }
         if (e instanceof CommitRejectedException rejected) {
             // The reason, not just the family: a stale base and a held lock are both "commit rejected" and need

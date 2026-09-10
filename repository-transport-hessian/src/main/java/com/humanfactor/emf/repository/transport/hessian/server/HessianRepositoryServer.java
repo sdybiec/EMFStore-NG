@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
@@ -160,6 +161,9 @@ public final class HessianRepositoryServer {
         }
         if (e instanceof LockUnavailableException) {
             return "lock-unavailable";
+        }
+        if (e instanceof AlreadyExistsException) {
+            return "already-exists";
         }
         if (e instanceof ValidationException) {
             return "validation";

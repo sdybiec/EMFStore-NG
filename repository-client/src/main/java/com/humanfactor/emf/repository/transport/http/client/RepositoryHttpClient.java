@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
 import com.humanfactor.emf.repository.api.LockToken;
@@ -1458,6 +1459,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             // what every 409 used to become.
             case 409 -> switch (conflictKind == null ? "commit-rejected" : conflictKind) {
                 case "last-admin" -> new LastAdminException(message);
+                case "already-exists" -> new AlreadyExistsException(message);
                 // The versions are deliberately not carried: the reason is what a client branches on, and shipping
                 // ids it cannot resolve against its own history would invite comparisons that mean nothing. A
                 // client that needs the head asks for it.

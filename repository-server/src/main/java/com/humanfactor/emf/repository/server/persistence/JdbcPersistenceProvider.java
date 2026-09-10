@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
@@ -88,7 +89,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     @Override
     public void createProject(String projectId, Version root) {
         if (hasProject(projectId)) {
-            throw new IllegalStateException("project already exists: " + projectId);
+            throw AlreadyExistsException.project(projectId);
         }
         try (Connection c = dataSource.getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO projects (id) VALUES (?)")) {

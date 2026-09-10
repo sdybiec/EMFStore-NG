@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server;
 
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
@@ -109,7 +110,7 @@ public final class VersioningEngine {
     public Version share(String projectId, Project initial, LogMessage log) {
         return write(projectId, () -> {
             if (provider.hasProject(projectId)) {
-                throw new IllegalStateException("project already shared: " + projectId);
+                throw AlreadyExistsException.project(projectId);
             }
             VersionId id = VersionId.of("v0");
             Version root = new Version(id, Branch.DEFAULT, 0, null, null,
@@ -138,7 +139,7 @@ public final class VersioningEngine {
         return write(projectId, () -> {
             provider.version(projectId, fromVersion); // validate
             if (provider.branch(projectId, newBranchName) != null) {
-                throw new IllegalStateException("branch already exists: " + newBranchName);
+                throw AlreadyExistsException.branch(projectId, newBranchName);
             }
             Branch branch = new Branch(newBranchName, fromVersion);
             provider.addBranch(projectId, branch);
@@ -201,7 +202,7 @@ public final class VersioningEngine {
     public void importHistory(String projectId, List<Version> versions, List<Branch> branches, String metamodelId) {
         write(projectId, () -> {
             if (provider.hasProject(projectId)) {
-                throw new IllegalStateException("project already exists: " + projectId);
+                throw AlreadyExistsException.project(projectId);
             }
             if (versions.isEmpty()) {
                 throw new IllegalArgumentException("cannot import an empty history into " + projectId);

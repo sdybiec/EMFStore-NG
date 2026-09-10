@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.transport.hessian.server;
 
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
@@ -209,6 +210,9 @@ public final class RepositoryStreamProtocol {
         }
         if (e instanceof LockUnavailableException) {
             return "lock-unavailable";
+        }
+        if (e instanceof AlreadyExistsException) {
+            return "already-exists";
         }
         if (e instanceof ValidationException) {
             return "validation";

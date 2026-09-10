@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.change.ChangePackage;
@@ -237,8 +238,21 @@ class RepositoryHttpTransportTest {
      * opinion about. Note the admin transport pair is untouched and still maps {@code ISE -> 409 -> ISE}, which
      * round-trips honestly because its client agrees with its server.
      */
+    /**
+     * A create that collides arrives as {@code AlreadyExistsException} — not a commit rejection, not a server fault.
+     *
+     * <h2>Why this took two goes</h2>
+     * Sharing an id twice raised a bare {@code IllegalStateException}, which the transport mapped to 409 by a
+     * blanket rule, and the client turned every 409 into {@code CommitRejectedException} — so a duplicate share
+     * reported a rejected commit. Removing the blanket rule fixed that and immediately overshot: with nothing
+     * naming it, the same collision reported <b>500</b>, which tells a caller to retry later or page someone. It is
+     * neither. It is a request that will never succeed as written, and only a type can say so.
+     *
+     * <p>Both halves are asserted for that reason. Checking only "not a CommitRejectedException" is what the first
+     * version of this test did, and it passed happily while the answer was a 500.
+     */
     @Test
-    void aServerSideIllegalStateDoesNotArriveAsACommitRejection() {
+    void aCollidingCreateArrivesAsItselfRatherThanARejectionOrAServerFault() {
         RepositoryHttpClient alice = client();
         alice.login("alice", "pw-alice");
         alice.share("dup", bookProject(), log);
@@ -246,6 +260,9 @@ class RepositoryHttpTransportTest {
         RuntimeException failure = assertThrows(RuntimeException.class,
                 () -> alice.share("dup", bookProject(), log));
 
+        assertTrue(failure instanceof AlreadyExistsException,
+                "sharing an id that is already shared is a caller error the server can name, and naming it is what "
+                        + "tells the caller to pick a different id rather than to retry. Was: " + failure);
         assertFalse(failure instanceof CommitRejectedException,
                 "a server-side IllegalStateException reached the client as CommitRejectedException. Nothing about "
                         + "this was a commit, let alone a rejected one — and the client's response to that type is "
