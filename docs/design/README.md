@@ -72,6 +72,19 @@ same six-point structural contract (identity, type, features, containment, order
   the two things commonly assumed backwards — that recording needs no command framework, and that
   `VellumCommandStack` is required of command stacks rather than of recording.
 
+- **[managing-metamodels.md](managing-metamodels.md)** — *Managing metamodels.* A versioned project is a graph of
+  ids and values — enough to merge, version and store, and not enough to render, validate or edit. So a schema
+  needs an identity, a way to travel, and a way to be found again by someone who has never seen it. Covers the
+  invariant everything rests on (**the server stores a metamodel as opaque bytes and never parses it**); why the
+  id is *derived* at share rather than declared; where an nsURI stops being enough — an EMF-free family has none,
+  and a stable nsURI is precisely the part that cannot carry a version an upgrade pipeline needs — plus the naming
+  hazard of two different things called a content type; the three ways a metamodel travels (per-project
+  attachment, server-wide catalog, self-contained export bundle) and **which to read first**, settled by a defect
+  in which share reported success while every checkout registered another project's older revision, because the
+  catalog is keyed by a namespace many projects share and only the attachment is keyed by *this* project; the
+  four client-side pieces and why the store copies a schema and its siblings rather than remembering a path; why
+  "skip when unbound" was a hole shaped like the framework's own absence; and the browser's two endpoints, whose
+  differing permissions are the design rather than an accident.
 - **[do-undo-redo.md](do-undo-redo.md)** — *Do, undo, redo.* Undo in an ordinary EMF editor is a stack operation;
   undo in an **offline-first** one is not, because the edit being undone is already in a durable pending log and
   may already have been sent. Everything here follows from that. Why the recorder demands a

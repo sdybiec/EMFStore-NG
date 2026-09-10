@@ -178,6 +178,18 @@
           <p>The selection guide the four-backend reference does not try to be. One question decides it — does your code make every edit, or does somebody else's code edit your model too — and the rest is a table and the bounded limit of each recorder, including the JSON-LD ones, which are not <code>ChangeRecorder</code>s. States the two things commonly assumed backwards: recording needs no command framework, and <code>VellumCommandStack</code> is required of command stacks rather than of recording.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../managing-metamodels.md">Managing metamodels</a></span><span class="src">managing-metamodels.md</span> <span class="v built">built</span></div>
+          <p>A versioned project is a graph of ids and values &mdash; enough to merge, version and store, not
+          enough to render, validate or edit. The invariant everything rests on (<strong>the server stores a
+          metamodel as opaque bytes and never parses it</strong>); why the id is derived at share rather than
+          declared, and where an nsURI stops being enough; the three ways a metamodel travels and
+          <strong>which to read first</strong> &mdash; settled by a defect where share reported success while
+          every checkout registered another project&rsquo;s older revision, because only the per-project
+          attachment is keyed by <em>this</em> project; why the store copies a schema and its siblings rather
+          than remembering a path; and why &ldquo;skip when unbound&rdquo; was a hole shaped like the
+          framework&rsquo;s own absence.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../do-undo-redo.md">Do, undo, redo</a></span><span class="src">do-undo-redo.md</span> <span class="v built">built</span></div>
           <p>Undo in an ordinary EMF editor is a stack operation; undo in an <strong>offline-first</strong> one is
           not, because the edit being undone already sits in a durable pending log and may already have been sent.
