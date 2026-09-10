@@ -90,6 +90,12 @@
                     <include>com/humanfactor/emf/repository/GwtIncompatible.java</include>
                   </includes>
                   <excludes>
+                    <!-- A project-MANAGEMENT surface, not a merge one: tags, grants and roles. It reaches
+                         com.humanfactor.emf.repository.security, which is not copied and must not be, and nothing
+                         browser-safe references it. It arrived here only because the api include above is a
+                         wildcard, which is why this exclude exists rather than the file being left to break the
+                         transpile — the next management endpoint added to that package will need the same line. -->
+                    <exclude>com/humanfactor/emf/repository/api/ProjectManagementEndpoint.java</exclude>
                     <!-- The audit cluster is the merge core's only MessageDigest user and is referenced by nothing
                          outside itself — an optional feature, excluded so J2CL is not asked to emulate crypto. -->
                     <exclude>com/humanfactor/emf/repository/merge/InMemoryMergeAuditLog.java</exclude>
@@ -99,11 +105,13 @@
                     <exclude>com/humanfactor/emf/repository/merge/MergeAuditLog.java</exclude>
                   </excludes>
                 </resource>
-                <!-- The browser-safe sync engine from repository-client: ProjectSpace + SynchronizationController +
-                     their client/ support types, over the portable PendingLog / RepositoryEndpoint seams. The host
-                     impls (filesystem durability, thread-based realtime) are excluded; ProjectSpace's own filesystem
-                     convenience overloads are @GwtIncompatible-stripped. The client/workspace façade (ServerConnection,
-                     credentials, directory, exchange) is NOT included — those are online/host concerns. -->
+                <!-- The browser-safe sync engine from repository-client: ProjectSpace and its client/ support
+                     types, over the portable PendingLog / RepositoryEndpoint seams. The host impls (filesystem
+                     durability, thread-based realtime and the thread-based sync loop) are excluded; ProjectSpace's
+                     own filesystem convenience overloads are @GwtIncompatible-stripped. The client/workspace façade
+                     (ServerConnection, credentials, directory, exchange) is NOT included — those are online/host
+                     concerns. The browser's own sync loop is vellum-client-web's WorkspaceHost, in TypeScript; the
+                     entrypoint here reaches ProjectSpace and never the controller. -->
                 <resource>
                   <directory>${client.src}</directory>
                   <includes>
@@ -116,6 +124,12 @@
                          RealtimeSynchronizer (thread-based realtime) is referenced by nothing browser-safe, so it is
                          excluded outright. -->
                     <exclude>com/humanfactor/emf/repository/client/RealtimeSynchronizer.java</exclude>
+                    <!-- SynchronizationController goes with it, and for the same reason. Its locked sync renews the
+                         lock lease from a shared ScheduledExecutorService — a daemon thread, which J2CL cannot
+                         emulate — so it is host-shaped in exactly the way RealtimeSynchronizer is. Nothing
+                         browser-safe references it (only javadoc links do), and the browser's sync loop is
+                         WorkspaceHost in TypeScript. It was only ever here because the include above is a wildcard. -->
+                    <exclude>com/humanfactor/emf/repository/client/SynchronizationController.java</exclude>
                   </excludes>
                 </resource>
               </resources>
