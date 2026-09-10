@@ -669,6 +669,12 @@ public final class SecuredRepositoryService {
         return delegate.acquireLock(projectId, session.username());
     }
 
+    /** Extends a lease this session still holds (spec §7.3). Gated as a WRITE, like acquiring it. */
+    public LockToken renewLock(SessionId sid, String projectId, LockToken held) {
+        guard(sid, projectId, Action.WRITE);
+        return delegate.renewLock(projectId, held);
+    }
+
     public void releaseLock(SessionId sid, String projectId, LockToken token) {
         guard(sid, projectId, Action.WRITE);
         delegate.releaseLock(projectId, token);

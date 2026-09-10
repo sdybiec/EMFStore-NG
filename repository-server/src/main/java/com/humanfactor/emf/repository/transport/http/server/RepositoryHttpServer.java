@@ -30,6 +30,7 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
+import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
@@ -1191,6 +1192,17 @@ public final class RepositoryHttpServer {
                 case "lock":
                     if (method.equals("POST")) {
                         return Json.obj("token", WireCodec.encodeLock(server.acquireLock(sid, projectId)));
+                    }
+                    break;
+                case "renewlock":
+                    if (method.equals("POST")) {
+                        LockToken renewed = server.renewLock(
+                                sid, projectId, WireCodec.decodeLock(body(ex).get("token")));
+                        // A node that cannot renew answers {"renewed": false} rather than an error: the caller's
+                        // lease simply runs as granted, which is what it did before renewal existed.
+                        return renewed == null
+                                ? Json.obj("renewed", false)
+                                : Json.obj("renewed", true, "token", WireCodec.encodeLock(renewed));
                     }
                     break;
                 case "unlock":

@@ -485,6 +485,12 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return locks.acquire(projectId, owner);
     }
 
+    /** Extends a lease this caller still holds (spec §7.3) — see {@code LockManager.renew}. */
+    @Override
+    public LockToken renewLock(String projectId, LockToken held) {
+        return locks.renew(projectId, held);
+    }
+
     public void releaseLock(String projectId, LockToken token) {
         locks.release(projectId, token);
     }

@@ -564,6 +564,21 @@ paths:
         "200": { description: The lock token. }
         "423": { $ref: '#/components/responses/Locked' }
 
+  /projects/{projectId}/renewlock:
+    post:
+      summary: Extend a sync lock lease this caller still holds
+      description: >
+        Continues an existing tenure rather than starting a new one: the request carries the token, and the lease
+        is extended only if that exact token is still the live one. A caller whose lease has already lapsed is
+        refused with 423 rather than silently handed the project back, because another client may have owned and
+        released it in the gap. Answers {"renewed": false} on a node that does not support renewal, in which case
+        the lease simply runs as it was granted.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The refreshed lock token, or renewed=false when unsupported. }
+        "423": { $ref: '#/components/responses/Locked' }
+
   /projects/{projectId}/unlock:
     post:
       summary: Release a sync lock

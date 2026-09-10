@@ -160,7 +160,7 @@ more because the bulk calls are streamed rather than dispatched.
 
 | Route | Surface | Calls |
 |---|---|---|
-| `/rpc` | `RepositoryEndpoint` | commit, headOf, getChanges, update, acquireLock, releaseLock |
+| `/rpc` | `RepositoryEndpoint` | commit, headOf, getChanges, update, acquireLock, renewLock, releaseLock |
 | `/rpc/projects` | `ProjectManagementEndpoint` | share, listProjects, deleteProject, branches, createBranch, history, commitMerge, exportHistory, importHistory, tags, tag, removeTag, listGrants, grantRole, revokeRole |
 | `/rpc/metamodels` | `MetamodelEndpoint` | metamodelOf, contentTypeOf, uploadMetamodel, downloadMetamodel, catalogNsUris, catalogMetamodel, catalogMetamodelHash, putCatalogMetamodel |
 | `/checkout` | streaming (NDJSON) | checkout, checkoutVersion |

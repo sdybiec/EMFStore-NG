@@ -69,6 +69,29 @@ public final class JdbcLockStore implements LockStore {
     }
 
     @Override
+    public LockToken renew(String projectId, long tokenId, String owner, long leaseMillis, long now) {
+        long expiresAt = now + leaseMillis;
+        // One conditional UPDATE, so the check and the extension cannot interleave across nodes: the WHERE clause
+        // carries the whole precondition. Matching the token id — not just the owner — is what makes this a
+        // continuation of one tenure rather than a fresh claim; see LockStore.renew for why that distinction is
+        // the safety property. expires_at > ? refuses to revive a lease that has already lapsed, because another
+        // client may have owned and released the project in the gap.
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE locks SET expires_at = ? WHERE project = ? AND token_id = ? AND owner = ? "
+                             + "AND expires_at > ?")) {
+            ps.setLong(1, expiresAt);
+            ps.setString(2, projectId);
+            ps.setLong(3, tokenId);
+            ps.setString(4, owner);
+            ps.setLong(5, now);
+            return ps.executeUpdate() == 1 ? new LockToken(projectId, owner, expiresAt, tokenId) : null;
+        } catch (SQLException e) {
+            throw new IllegalStateException("jdbc lock renew failed", e);
+        }
+    }
+
+    @Override
     public void release(String projectId, long tokenId) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(

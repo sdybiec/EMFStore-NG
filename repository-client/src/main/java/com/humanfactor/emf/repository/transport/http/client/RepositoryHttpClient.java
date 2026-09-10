@@ -459,6 +459,14 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     @Override
+    public LockToken renewLock(String projectId, LockToken held) {
+        Map<String, Object> answer = post("/projects/" + seg(projectId) + "/renewlock",
+                Json.obj("token", WireCodec.encodeLock(held)));
+        // false ⇒ this server predates renewal, or declines to; the lease runs as granted. Not an error.
+        return Boolean.TRUE.equals(answer.get("renewed")) ? WireCodec.decodeLock(answer.get("token")) : null;
+    }
+
+    @Override
     public void releaseLock(String projectId, LockToken token) {
         post("/projects/" + seg(projectId) + "/unlock", Json.obj("token", WireCodec.encodeLock(token)));
     }

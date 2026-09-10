@@ -113,6 +113,33 @@ public final class LockManager {
         return token;
     }
 
+    /**
+     * Extends a lease this caller still holds, so a long critical section does not lose the project mid-flight.
+     *
+     * <p>The lease exists for the holder that <em>dies</em>, and a slow holder is indistinguishable from a dead
+     * one from outside — which is why the fix is for the live holder to keep saying so, rather than for the lease
+     * to be made long enough to cover the worst imaginable sync. A renewal either continues the same tenure or
+     * fails; it never silently starts a new one over a project that changed hands in between.
+     *
+     * @throws LockUnavailableException if the lease has already been lost, carrying the current holder
+     */
+    public LockToken renew(String projectId, LockToken held, long now) {
+        LockToken renewed = store.renew(projectId, held.id(), held.owner(), leaseMillis, now);
+        if (renewed != null) {
+            return renewed;
+        }
+        LockToken holder = store.current(projectId);
+        if (holder == null) {
+            throw new LockUnavailableException(projectId, "nobody");
+        }
+        throw new LockUnavailableException(projectId, holder.owner(), Math.max(0, holder.expiresAt() - now));
+    }
+
+    /** {@link #renew(String, LockToken, long)} against the system clock. */
+    public LockToken renew(String projectId, LockToken held) {
+        return renew(projectId, held, System.currentTimeMillis());
+    }
+
     public void release(String projectId, LockToken token) {
         release(projectId, token, System.currentTimeMillis());
     }

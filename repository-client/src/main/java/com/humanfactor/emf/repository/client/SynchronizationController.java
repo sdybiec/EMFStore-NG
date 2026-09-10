@@ -1,5 +1,12 @@
 package com.humanfactor.emf.repository.client;
 
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Executors;
+import java.util.Objects;
+import java.time.Duration;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
@@ -47,6 +54,40 @@ public final class SynchronizationController {
     private final String clientId;
     private final Merger merger;
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
+
+    /**
+     * The shared timer that renews leases while a {@code sync} is inside its critical section.
+     *
+     * <p>One daemon thread for the whole process. A renewal touches only the endpoint and a token reference — never
+     * the {@link ProjectSpace}, which is single-writer — so it is safe off the calling thread, and a shared timer
+     * costs a queue entry per sync rather than a thread per sync.
+     */
+    private static final ScheduledExecutorService LEASE_KEEPER = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "vellum-lease-keeper");
+        thread.setDaemon(true); // never hold a JVM open for a lease nobody is waiting on
+        return thread;
+    });
+
+    /**
+     * How often {@code sync} renews its lock lease while it works. {@code ZERO} disables renewal.
+     *
+     * <h2>Why this is a heartbeat and not a renewal before the commit</h2>
+     * The first version of this renewed once, between the update and the commit, on the theory that the update is
+     * the slow part and the commit is what needs protecting. That is structurally unable to help, and the test
+     * that was supposed to prove it works said so: <b>by the time a slow update returns, the lease it consumed is
+     * already gone</b>, and {@code LockStore.renew} refuses to revive a lapsed lease — deliberately, since another
+     * client may have owned and released the project in the gap. A renewal that only runs when the caller regains
+     * control cannot cover the interval in which control was lost.
+     *
+     * <p>So it runs on a timer, from {@link #LEASE_KEEPER}, for as long as the section lasts. The lease is
+     * extended <em>before</em> it lapses rather than after, which is the only order that works.
+     *
+     * <p>The default is well under the 30&nbsp;s default lease and far above any measured hold (a p95 of
+     * 1&nbsp;ms), so an ordinary sync finishes long before the first renewal is due and pays only for scheduling
+     * and cancelling one task. An operator who shortens {@code vellum.sync.lock-lease} below this interval must
+     * shorten this too, or the heartbeat is slower than the thing it is keeping alive.
+     */
+    private Duration renewLeaseEvery = Duration.ofSeconds(10);
     /**
      * Told the operations about to be applied to the local model, immediately before each apply.
      *
@@ -116,6 +157,16 @@ public final class SynchronizationController {
      * names a collaborator is a claim about the code, and it decays exactly like a test does: silently, and while
      * everything still compiles.</b>
      */
+    /**
+     * Sets how often {@code sync} renews its lease while inside the critical section; see
+     * {@link #renewLeaseEvery}. {@code ZERO} or a negative duration disables renewal, leaving the lease to run
+     * exactly as granted.
+     */
+    public SynchronizationController withLeaseRenewalEvery(Duration interval) {
+        this.renewLeaseEvery = Objects.requireNonNull(interval, "interval");
+        return this;
+    }
+
     public SynchronizationController withPreCommitValidator(ModelValidator validator) {
         this.preCommitValidator = validator;
         return this;
@@ -177,6 +228,32 @@ public final class SynchronizationController {
             // opposite responses, and this is the layer where that distinction used to be thrown away.
             return rejected(rejected.reason());
         }
+    }
+
+    /**
+     * Keeps the lease alive for as long as the critical section runs, and returns the way to stop.
+     *
+     * <p>The renewed token keeps the <b>same token id</b> — both stores extend the expiry in place rather than
+     * minting a new tenure — so the caller's original token stays valid for the release at the end, and nothing
+     * has to be threaded back out of the timer.
+     *
+     * <p>A failed renewal is deliberately swallowed here. There is nothing useful to do about it from a timer: the
+     * merge in flight cannot be safely interrupted, and the loss will be reported precisely where it can be proved,
+     * when the commit is refused and {@link #settle} names it. Reacting here would only race that.
+     */
+    private Runnable keepLease(LockToken token) {
+        if (renewLeaseEvery.isZero() || renewLeaseEvery.isNegative()) {
+            return () -> { };
+        }
+        long everyMillis = renewLeaseEvery.toMillis();
+        ScheduledFuture<?> beat = LEASE_KEEPER.scheduleAtFixedRate(() -> {
+            try {
+                server.renewLock(projectSpace.projectId(), token);
+            } catch (RuntimeException lostOrUnreachable) {
+                // See above: the refused commit is where this becomes actionable, and provable.
+            }
+        }, everyMillis, everyMillis, TimeUnit.MILLISECONDS);
+        return () -> beat.cancel(false);
     }
 
     /**
@@ -407,6 +484,7 @@ public final class SynchronizationController {
     public SyncResult sync(LogMessage log) {
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
         long heldFrom = System.nanoTime();
+        Runnable stopKeeping = keepLease(token);
         try {
             UpdateResult update = update();
             if (update.isConflict()) {
@@ -414,6 +492,7 @@ public final class SynchronizationController {
             }
             return settle(doCommit(log, clientId), heldFrom, synced(projectSpace.baseVersion()));
         } finally {
+            stopKeeping.run();
             server.releaseLock(projectSpace.projectId(), token);
         }
     }
@@ -439,6 +518,7 @@ public final class SynchronizationController {
         }
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
         long heldFrom = System.nanoTime();
+        Runnable stopKeeping = keepLease(token);
         try {
             UpdateResult update = update(policy);
             if (update.isConflict()) {
@@ -449,6 +529,7 @@ public final class SynchronizationController {
                             ? SyncResult.merged(projectSpace.baseVersion())
                             : synced(projectSpace.baseVersion()));
         } finally {
+            stopKeeping.run();
             server.releaseLock(projectSpace.projectId(), token);
         }
     }

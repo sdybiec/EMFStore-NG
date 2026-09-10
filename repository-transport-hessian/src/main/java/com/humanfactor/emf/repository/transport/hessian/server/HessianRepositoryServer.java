@@ -124,6 +124,12 @@ public final class HessianRepositoryServer {
                 LockToken token = endpoint.acquireLock((String) req.get("projectId"), (String) req.get("owner"));
                 return map("token", WireCodec.encodeLock(token));
             }
+            case "renewLock": {
+                LockToken renewed = endpoint.renewLock(
+                        (String) req.get("projectId"), WireCodec.decodeLock(req.get("token")));
+                // A node that cannot renew omits the token rather than erroring; the caller carries on.
+                return renewed == null ? map() : map("token", WireCodec.encodeLock(renewed));
+            }
             case "releaseLock": {
                 endpoint.releaseLock((String) req.get("projectId"), WireCodec.decodeLock(req.get("token")));
                 return map("released", Boolean.TRUE);

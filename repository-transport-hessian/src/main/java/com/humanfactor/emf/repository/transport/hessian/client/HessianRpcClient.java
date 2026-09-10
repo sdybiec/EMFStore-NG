@@ -147,6 +147,11 @@ public final class HessianRpcClient implements RepositoryEndpoint {
     }
 
     @Override
+    public LockToken renewLock(String projectId, LockToken held) {
+        return proxy.renewLock(projectId, held);
+    }
+
+    @Override
     public void releaseLock(String projectId, LockToken token) {
         proxy.releaseLock(projectId, token);
     }

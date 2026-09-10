@@ -21,6 +21,20 @@ public interface LockStore {
      */
     LockToken tryAcquire(String projectId, String owner, long leaseMillis, long now);
 
+    /**
+     * Extends the lease of a lease this caller <b>still holds</b>, returning the refreshed token, or {@code null}
+     * if it has already been lost.
+     *
+     * <h2>Why this is not just {@code tryAcquire} with the same owner</h2>
+     * {@code tryAcquire} treats {@code free/expired/self} as claimable, so calling it to "renew" would silently
+     * <em>re-acquire</em> a lock this caller had already lost and someone else had since released. That is the one
+     * outcome a renewal must never produce: in the window where the lock was theirs, another client may have
+     * committed, so the renewer's base can be stale and its in-flight merge computed against a project it did not
+     * own. Matching on the <b>token id</b> makes the difference — a renewal either continues the same tenure or
+     * fails, and never begins a new one.
+     */
+    LockToken renew(String projectId, long tokenId, String owner, long leaseMillis, long now);
+
     /** Releases the lease only if the stored token id matches (a stale token is a no-op). */
     void release(String projectId, long tokenId);
 

@@ -82,6 +82,20 @@ public interface RepositoryEndpoint {
     /** Acquires the project's {@code sync} lock for {@code owner} (spec §7.3). */
     LockToken acquireLock(String projectId, String owner);
 
+    /**
+     * Extends a lock lease this caller still holds, so a long critical section does not lose the project.
+     *
+     * <p>Returns {@code null} when this endpoint cannot renew — the default, and truthful for a transport or a
+     * server that predates renewal: the caller's lease then runs exactly as it was granted, which is the previous
+     * behaviour rather than a silent failure. A caller must therefore read {@code null} as "no renewal here" and
+     * carry on, not as "the lease was lost".
+     *
+     * @throws LockUnavailableException if the lease has already been lost to another client
+     */
+    default LockToken renewLock(String projectId, LockToken held) {
+        return null;
+    }
+
     /** Releases a previously acquired {@code sync} lock (spec §7.3). */
     void releaseLock(String projectId, LockToken token);
 }

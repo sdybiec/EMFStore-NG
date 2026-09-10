@@ -134,6 +134,16 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
     }
 
     @Override
+    public LockToken renewLock(String projectId, LockToken held) {
+        Map<String, Object> req = request("renewLock");
+        req.put("projectId", projectId);
+        req.put("token", WireCodec.encodeLock(held));
+        Object renewed = call(req).get("token");
+        // absent ⇒ this server predates renewal; the lease runs as granted, which is not a failure
+        return renewed == null ? null : WireCodec.decodeLock(renewed);
+    }
+
+    @Override
     public void releaseLock(String projectId, LockToken token) {
         Map<String, Object> req = request("releaseLock");
         req.put("projectId", projectId);

@@ -137,6 +137,11 @@ public final class HybridRepositoryClient implements RepositoryEndpoint {
     }
 
     @Override
+    public LockToken renewLock(String projectId, LockToken held) {
+        return rpc.renewLock(projectId, held);
+    }
+
+    @Override
     public void releaseLock(String projectId, LockToken token) {
         rpc.releaseLock(projectId, token);
     }

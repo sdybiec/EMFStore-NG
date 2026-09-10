@@ -77,6 +77,7 @@ class HessianSurfaceParityTest {
      */
     private static final Map<String, String> SERVED_OVER_HESSIAN = Map.ofEntries(
             Map.entry("acl", "listGrants"),
+            Map.entry("renewlock", "renewLock"),
             Map.entry("branches", "branches"),
             Map.entry("changes", "getChanges"),
             Map.entry("checkout", "checkout"),

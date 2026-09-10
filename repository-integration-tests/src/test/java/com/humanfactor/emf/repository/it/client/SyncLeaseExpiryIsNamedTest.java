@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.it.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +28,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.version.Branch;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -117,6 +119,70 @@ class SyncLeaseExpiryIsNamedTest {
                 "the slow client's edits must survive a refused sync — they are the only copy");
     }
 
+    /**
+     * With renewal on, the same slow sync keeps the project against a competitor and commits.
+     *
+     * <h2>Why the competitor is the test, and what its first version proved without it</h2>
+     * The first version of this had no competitor: one slow client, renewal on, assert it committed. It passed —
+     * and it also passed with the renewal <b>entirely disabled</b>, which the falsification is how I found out. An
+     * expired lease that nobody else has taken is simply reclaimed by the holder's own commit, because
+     * {@code heldByOther} is false when nobody else holds it. So the fixture could not tell a renewed lease from
+     * a lapsed one, and the renewal was not load-bearing in it at all.
+     *
+     * <p>The competitor makes it load-bearing. It reaches for the project at the one moment that separates the two
+     * worlds — after the slow update, when the original lease would have lapsed but a renewed one has not:
+     *
+     * <ul>
+     *   <li><b>Renewal on:</b> the lease was extended, the competitor is refused, and this client commits.</li>
+     *   <li><b>Renewal off:</b> the lease has lapsed, the competitor takes the project, and this client's commit
+     *       is refused as {@link SyncLeaseExpiredException} — the test above's scenario, reached by deleting the
+     *       renewal.</li>
+     * </ul>
+     */
+    @Test
+    void renewalHoldsTheProjectAgainstACompetitorSoTheSlowSyncCommits() {
+        LockManager locks = new LockManager().withLeaseMillis(400);
+        RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider()).withLockManager(locks);
+        service.share(P, seed(), log("seed"));
+
+        CheckoutResult co = service.checkout(P);
+        ProjectSpace space = new ProjectSpace(P, co.project(), co.version());
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(space);
+        recorder.setAttribute(DOC, "title", "slow but insured");
+
+        RepositoryEndpoint stalling = new DelegatingEndpoint(service) {
+            @Override
+            public UpdateSpan update(String projectId, String branch, VersionId base) {
+                sleep(600); // longer than the 400 ms lease, so an un-renewed lease is gone by now
+                return super.update(projectId, branch, base);
+            }
+
+            @Override
+            public Version commit(String projectId, String branch, VersionId expectedBase,
+                    com.humanfactor.emf.repository.change.ChangePackage cp, LogMessage log, String owner,
+                    com.humanfactor.emf.repository.protocol.CommitToken token) {
+                // The renewal, if any, has already run by here. A competitor reaches for the project: it gets it
+                // only if this client's lease lapsed.
+                try {
+                    locks.acquire(P, "fast-client");
+                } catch (com.humanfactor.emf.repository.api.LockUnavailableException stillHeld) {
+                    // Refused — which is the point: the renewal kept the project.
+                }
+                return super.commit(projectId, branch, expectedBase, cp, log, owner, token);
+            }
+        };
+        SynchronizationController slow = new SynchronizationController(stalling, space, Branch.DEFAULT,
+                new FineGrainedConflictDetection(), "slow-client")
+                .withLeaseRenewalEvery(Duration.ofMillis(150)); // several beats inside the 600 ms update
+
+        assertTrue(slow.sync(log("slow-client")).isCommitted(),
+                "a slow sync that renewed its lease lost the project to a competitor anyway");
+        assertNotEquals(co.version(), service.headOf(P, Branch.DEFAULT),
+                "the head did not move, so the sync reported success without committing");
+        assertFalse(space.hasPendingOperations(), "a committed sync must clear what it sent");
+    }
+
     private static void sleep(long millis) {
         try {
             Thread.sleep(millis);
@@ -155,6 +221,15 @@ class SyncLeaseExpiryIsNamedTest {
 
         @Override public LockToken acquireLock(String projectId, String owner) {
             return delegate.acquireLock(projectId, owner);
+        }
+
+        // Forwarded explicitly, and the reason is worth keeping: RepositoryEndpoint.renewLock has a default that
+        // returns null ("this endpoint cannot renew"). Inheriting it here made the renewal a local no-op that
+        // never reached the service, so the test below lost the project and the renewal looked broken. That is the
+        // same hazard HessianRpcClientSurfaceTest guards against on the RPC stub — an inherited default runs on
+        // the near side and never crosses the seam.
+        @Override public LockToken renewLock(String projectId, LockToken held) {
+            return delegate.renewLock(projectId, held);
         }
 
         @Override public void releaseLock(String projectId, LockToken token) {

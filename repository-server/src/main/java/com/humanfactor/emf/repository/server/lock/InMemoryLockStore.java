@@ -28,6 +28,22 @@ public final class InMemoryLockStore implements LockStore {
     }
 
     @Override
+    public synchronized LockToken renew(String projectId, long tokenId, String owner, long leaseMillis, long now) {
+        LockToken current = locks.get(projectId);
+        // Same tenure or nothing: the id must match, the owner must match, and it must not already have lapsed.
+        // An expired lease is NOT renewable even by its own holder — between its expiry and this call another
+        // client could have taken the project, committed, and released, and re-extending here would hand the lock
+        // back with no sign that anything happened in between.
+        if (current == null || current.id() != tokenId || !current.owner().equals(owner)
+                || current.expiresAt() <= now) {
+            return null;
+        }
+        LockToken renewed = new LockToken(projectId, owner, now + leaseMillis, current.id());
+        locks.put(projectId, renewed);
+        return renewed;
+    }
+
+    @Override
     public synchronized void release(String projectId, long tokenId) {
         LockToken current = locks.get(projectId);
         if (current != null && current.id() == tokenId) {
