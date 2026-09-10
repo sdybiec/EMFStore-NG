@@ -78,6 +78,27 @@
          src/main/java from extlibrary.genmodel. Ordinary builds compile the committed sources and
          never invoke the plugin, so tracked files are only rewritten when a developer deliberately
          regenerates after editing the .ecore / .genmodel. -->
+    <!--
+      REGENERATING PROVES LESS THAN IT LOOKS, in two ways worth knowing before you rely on it.
+
+      1. The plugin is INCREMENTAL and says so quietly: "EMF model code is up to date (genmodel older than
+         generated sources); skipping." Once a regen has written the sources they are newer than the genmodel, so
+         every later run is a no-op. Running `-Pemf-regen generate-sources` and observing no diff is therefore NOT
+         evidence that the tree matches the generator — usually it is evidence that nothing ran. The skip is also
+         per-MODULE, not per-file: deleting one generated file and regenerating does not bring it back.
+
+      2. To actually compare the tree against the generator, delete the generated sources first and regenerate
+         from empty. Doing that (2026-09-10) produced 47 of 50 files byte-identical to what is committed.
+
+      The three that differ are the @generated NOT customizations — LibraryImpl's books-as-a-subset-of-stock,
+      WriterImpl's derived name, WriterItemProvider's label — which survive an ordinary regen only because JMerge
+      merges fresh output into the existing file, and so are stripped by a from-empty run. That is expected, and
+      it is exactly why each has a test that fails without it:
+      ExtendedLibraryModelSmokeTest.factoryCreatesTypedInstancesAndMaintainsTheOpposite,
+      ExtendedLibraryEditSmokeTest.adapterFactoryExposesContainedChildren, and
+      ExtendedLibraryEditSmokeTest.writerLabelKeepsTheGeneratedNotHandEdit. Restore with `git checkout` after such
+      a comparison; the tests are what stand behind the hand-written behaviour, not the regen.
+    -->
     <profile>
       <id>emf-regen</id>
       <build>

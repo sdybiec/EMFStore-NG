@@ -6715,3 +6715,59 @@ A comment explaining a fix protects the file it is in. **Only a check protects t
 sibling POMs documented this correctly and at length, and the documentation did nothing for the third module,
 because prose has no reach. The recurring question in this ledger is which artefact carries a rule across a
 boundary — and the answer keeps being the same one.
+
+## Asking whether one drift hid others, and finding the proof of it was vacuous
+
+The previous entry closed by claiming the generated sample sources were idempotent: "ran the generator three
+times to confirm the output is deterministic and the tree now matches it." The right next question was whether
+the one-line drift had been standing in front of anything else. Asking it showed the proof was worth less than
+the claim.
+
+The codegen plugin is **incremental**, and says so quietly: *"EMF model code is up to date (genmodel older than
+generated sources); skipping."* Once the first regen wrote the sources they were newer than the genmodel, so runs
+two and three **did not run at all**. Three regenerations producing the same diff was not evidence of a
+deterministic generator; it was evidence of a generator that had stopped generating. The skip is also
+per-module, not per-file — deleting one generated file and regenerating does not bring it back, which is how the
+behaviour surfaced.
+
+### The real comparison, and what it says
+
+The only way to compare a tree against its generator is to delete the generated sources and generate from empty.
+Doing that produced all 50 files, of which **47 are byte-identical to what is committed**. So the answer to the
+question is no: the `LibraryImpl` import was not hiding other drift, and the sample sources really are the
+generator's output.
+
+The three that differ are the `@generated NOT` customizations — `LibraryImpl`'s books-as-a-subset-of-stock,
+`WriterImpl`'s derived `name`, `WriterItemProvider`'s label — 112 lines of hand-written behaviour that survive an
+ordinary regen only because JMerge merges fresh output *into* the existing file. A from-empty run has nothing to
+merge into, so they vanish. That is expected. What matters is whether anything notices, and each was stripped in
+isolation to find out:
+
+| stripped | fails |
+|---|---|
+| `WriterImpl.getName()` | `ExtendedLibraryModelSmokeTest.factoryCreatesTypedInstancesAndMaintainsTheOpposite` |
+| `LibraryImpl` books ⊆ stock | `ExtendedLibraryEditSmokeTest.adapterFactoryExposesContainedChildren` |
+| `WriterItemProvider.getText()` | `ExtendedLibraryEditSmokeTest.writerLabelKeepsTheGeneratedNotHandEdit` |
+
+All three are held, one by a test named for the purpose. The hand-written surface that no regen-and-diff can ever
+see is the part of this module best defended, which is the right way round.
+
+### What was actually wrong
+
+Nothing in the tree. What was wrong was **a piece of evidence in this ledger**, written one entry earlier, that
+did not support its conclusion. The conclusion happens to be true — the from-empty run establishes it properly —
+but it was true by luck rather than by the check, and a reader would have taken "ran it three times" as meaning
+something it did not.
+
+So the finding is recorded where the mistake gets made: in the POM's `emf-regen` profile, saying that the plugin
+skips silently, that a clean regen diff is usually evidence nothing ran, that a real comparison needs a
+from-empty run, and that the three customizations will disappear in one and are held by three named tests.
+
+### The rule
+
+**A verification is not the thing it verifies, and a repeated verification is not a stronger one** — running a
+check three times multiplies its evidence only if it ran three times. This tree already knows the general form:
+population floors exist precisely because a scan finding nothing looks like a scan finding nothing wrong. This
+was the same error in the smallest possible space, made by the person who had just spent four entries writing
+floors for other people's checks, and caught only because someone asked what the first finding might have been
+standing in front of.
