@@ -424,6 +424,16 @@
           <p>A configurable, seed-deterministic harness that stresses the offline client and server across eight axes. <strong>All four substrate tiers are realized</strong>, running the <em>same</em> actors and scenario behind a one-interface <code>Backend</code> seam — <strong>A</strong> in-process (default engine), <strong>B</strong> EMF-driven, <strong>C</strong> HTTP/Jetty loopback, <strong>D</strong> a JDBC fleet coordinating cross-node commits only through the database — under both the logical scheduler and the real-thread barrier runner, with replay/shrink on failure. The eight-layer <code>ConvergenceOracle</code> runs on every tier (convergence, referential integrity, reference uniqueness, serial-replay, reverse-cancellation, plus INV-1, the algebra axiom <code>(o⁻¹)⁻¹ = o</code>, and detector self-agreement). Building it surfaced and fixed five latent correctness bugs at their source — no OT, no CRDT.</p>
           <div class="links"><a href="offline-torture-test-harness.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573">live ↗</a></div>
         </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-falsification-manifest.md">The falsification manifest</a></span><span class="src">the-falsification-manifest.md</span></div>
+          <p>The machinery that keeps falsification from evaporating: a tab-separated file of proven injections,
+          one row per falsification, replayable by a tool &mdash; so &ldquo;we watched this fail&rdquo; survives
+          the afternoon it was true. Why a replay reports <em>three</em> outcomes rather than two; why a row stores
+          an anchor rather than a diff (both go stale, but an anchor&rsquo;s decay is cheap to detect, so the build
+          can ask on every commit without compiling anything); what a row costs &mdash; about fifteen seconds of
+          every full replay, forever &mdash; and the test for whether it earns them; and the skip rule, the one
+          place in the apparatus where being wrong produces silence rather than a failure.</p>
+        </div>
       </div>
     </section>
 

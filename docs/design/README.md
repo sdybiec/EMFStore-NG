@@ -245,6 +245,16 @@ same six-point structural contract (identity, type, features, containment, order
   make a green legible (two-way tallies, reconciled totals, distributions, clocks and exit codes), and the
   structural properties that make a suite hard to fool. Written for developers adding or reviewing a test here.
 
+- **[the-falsification-manifest.md](the-falsification-manifest.md)** — the *machinery* under the practice above:
+  a tab-separated file of proven injections, one row per falsification, that a tool can replay so "we watched
+  this fail" survives the afternoon it was true. Covers what a row is and why the last column — the date the
+  replay last passed — is the point of the file; why a replay reports three outcomes rather than two, since a
+  test that fails for an unrelated reason looks exactly like a test that caught the defect; why a row stores an
+  anchor rather than a diff (both go stale, but an anchor's decay is cheap to detect, so the build can ask on
+  every commit without compiling anything); what a row costs — about fifteen seconds of every full replay,
+  forever — and the test for whether it earns them; and the skip rule, the one place in the apparatus where
+  being wrong produces silence rather than a failure, which is why it is checked directly rather than trusted.
+
 - **[testing-the-apparatus.md](testing-the-apparatus.md)** — the same question one layer out: the falsification
   harness, the scans that pick what to probe, the doc guards, the freshness gates and the CI commands that invoke
   them are untested code whose output is a verdict about correctness. Records the classes of wrong verdict this
