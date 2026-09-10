@@ -231,6 +231,18 @@
       <p class="kicker">Conflict detection &amp; merge</p>
       <h2>Detecting collisions, converging state</h2>
       <div class="notes">
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-conflict-inbox.md">The conflict inbox</a></span><span class="src">the-conflict-inbox.md</span></div>
+          <p>What a client hands back when an update cannot merge cleanly &mdash; the UI-free layer under the
+          Merge Wizard. Why hard and soft are not two intensities of one thing (soft conflicts are
+          <em>already merged</em> when you see them); why a decision is a connected component rather than an
+          operation pair, and the blast radius a two-button choice hides without it; the three ways to answer an
+          inbox &mdash; a blanket policy, a per-decision walk, or abort, which is a return value rather than an
+          error; <code>MergeSession</code> as the headless model a wizard merely renders, built once so a second
+          derivation cannot apply choice #2 to conflict #3; the one place an interactive policy is refused; and
+          which tiers can offer which &mdash; because <strong>an inbox of one decision cannot demonstrate a
+          per-element choice</strong>.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../customizing-conflict-detection.md">Customizing conflict detection</a></span><span class="src">customizing-conflict-detection.md</span></div>
           <p>Adapting conflict detection to domain rules via a <code>FeatureConflictPolicy</code>: a relaxed order-insensitivity rule and a stricter keyed-uniqueness rule (enforced client-side and server-side), the metamodel-derived policy, and the unified sync wiring.</p>

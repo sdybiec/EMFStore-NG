@@ -198,6 +198,18 @@ same six-point structural contract (identity, type, features, containment, order
   · *"Reservation" here* = a **conflict-detection footprint** (what state an operation claims); distinct from the
   **quota reservations** below (the fleet server's two-phase reserve→confirm/cancel accounting) — same word, two
   unrelated subsystems (`conflict` vs `quota`).
+- **[the-conflict-inbox.md](the-conflict-inbox.md)** — *The conflict inbox.* What a client hands back when an
+  update cannot merge cleanly, and the UI-free layer under the Workbench's
+  [Merge Wizard](vellum-rcp-merge-wizard.md). Why hard and soft are not two intensities of one thing — soft
+  conflicts are *already auto-merged* by the time you see them, so asking about them is asking a question with no
+  answer; why a decision is a connected component rather than an operation pair, and the blast radius a two-button
+  choice hides without it; the **three ways to answer an inbox** (a blanket policy, a per-decision walk, or abort
+  — which is a return value, not an error, because closing a merge dialog is not a failure); `MergeSession` as the
+  headless model a wizard merely renders, built once and index-stable so a second derivation cannot apply choice
+  #2 to conflict #3; the one place an interactive policy is refused, since prompting under the fleet-wide sync
+  lock would hold it across human thinking time; and which tiers can offer which — the browser surfaces the inbox
+  but can only answer it with one rule for the whole merge, and **an inbox of one decision cannot demonstrate a
+  per-element choice**.
 - **[join-merge-policy-seam.md](join-merge-policy-seam.md)** — *The `JoinMergePolicy` seam
   (CvRDT-on-selected-features).* An opt-in, per-feature convergent-merge policy that resolves selected features by a
   join (CvRDT semilattice) instead of flagging a conflict — the auto-resolution complement to the detection engines

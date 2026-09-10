@@ -7050,3 +7050,63 @@ property that made these three survive.
 because the ledger schedules it; their status sections are read against nothing, and they are where a document
 makes its most concrete and most perishable claims.
 
+
+---
+
+## An inbox of one, standing in for a per-element choice
+
+Writing up the conflict inbox meant checking which tiers can actually answer one, and the coverage matrix and the
+code disagree.
+
+[tour-scene-browser-matrix.md](tour-scene-browser-matrix.md) marks scene 14 — *interactive conflict inbox: walk
+decisions, choose per element* — as available in the browser, with the conflict parity harness as its evidence.
+The browser has no per-decision entry point. `WorkspaceFacade.resolve` takes a **policy string** and applies it to
+the whole inbox; so does the host beneath it, and so does the transpiled `WorkspaceSession.resolve(String policy)`
+at the bottom. Nothing in any browser package resolves one decision differently from its neighbour.
+
+### Why the evidence looked like evidence
+
+The cited harness does everything right except vary the one thing that matters. It drives a genuine hard
+conflict, asserts `decisionCount === 1`, reads the inbox, checks the decision carries both sides, resolves under
+`PreferIncoming`, and confirms the inbox clears. Eighteen checks, all sound.
+
+> With **one** decision, a blanket policy and a per-decision choice produce the same answer. The test passes for
+> every possible implementation — including one with no per-element capability at all.
+
+The Java scene it is claimed to mirror uses **two independent collisions and resolves them differently**, which is
+the only arrangement that distinguishes the two designs. That is not an accident of how the Java scene was
+written; it is what the scene is *for*, and its own javadoc says so — "a split a single policy cannot express".
+
+### The shape
+
+This is the same family as the two op-family findings in the browser torture tiers, and it is worth stating as
+one rule rather than three anecdotes:
+
+| The claim | The sample that supported it |
+|---|---|
+| Five soundness properties of the accepted history | Four operation families of six |
+| Cross-process convergence | One operation family of six |
+| A **per-element** conflict choice | An inbox of **one** element |
+
+In each case the assertion was true of what it ran over, and what it ran over was too narrow to separate the
+implementation under test from a weaker one. The first two were found and fixed by asserting the population; this
+one is in a document rather than a test, so nothing will find it that way.
+
+### Left standing
+
+The row was not flipped. The matrix's status column is documented as a judgement rather than something guarded,
+and the interesting part is not that one cell is wrong but that a one-element sample read as support for a claim
+about per-element behaviour. The new note carries that reasoning where someone re-examining the row will meet it.
+
+Nor was a guard added. What would have caught this is not a link check or a name check — both would pass — but a
+population floor on the *evidence*: "the exercise cited for a per-element claim must exercise more than one
+element." That is a real check and a narrow one, and it belongs to whoever next revisits the matrix rather than
+to this note.
+
+### The rule
+
+**A sample of one satisfies every hypothesis about many.** Whenever a claim is about behaviour *across* a set —
+per element, per family, per tier, per node — the evidence must contain at least two members that could have been
+treated differently, or it cannot distinguish the capability from its absence. The assertion will pass either
+way, which is what makes this invisible rather than merely weak.
+
