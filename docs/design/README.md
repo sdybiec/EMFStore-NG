@@ -304,6 +304,14 @@ same six-point structural contract (identity, type, features, containment, order
   measurements stay in the benchmarks it cites, and
   [`SizingGuideTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SizingGuideTest.java)
   fails the build when the few values it does quote stop matching their source.
+- **[errors-across-the-worker.md](errors-across-the-worker.md)** — *Errors across the worker boundary.* Every
+  workspace verb in the browser runs in a Web Worker, and `postMessage` structured-clones its payload, so an
+  error used to arrive on the main thread as a bare `Error`: every `instanceof` false, every field the class
+  carried gone. Covers why nothing caught it — the locked-path tests drive the host in-process, where the object
+  never crosses anything, while the facade an application holds is on the far side — the reassurance in
+  `WorkspaceBusyError`'s own documentation that was really an admission, what the wire form carries now
+  (including the correlation id, which is what lets a browser error report be joined to a server trace), and why
+  the mapping is a registry table rather than a chain of checks.
 - **[sync-retry-backoff.md](sync-retry-backoff.md)** — *How a Vellum client waits.* `SyncRetry`, the waiting
   policy for a refused sync, and why it belongs in the SDK rather than in every adopter's retry loop: all three
   of its decisions were made badly in the benchmark suite first, and the wrong answers read as findings about

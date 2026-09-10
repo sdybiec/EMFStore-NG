@@ -329,6 +329,17 @@
           quotes stop matching their source.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../errors-across-the-worker.md">Errors across the worker boundary</a></span><span class="src">errors-across-the-worker.md</span></div>
+          <p>Every workspace verb in the browser runs in a Web Worker, and <code>postMessage</code>
+          structured-clones its payload, so an error used to arrive on the main thread as a bare
+          <code>Error</code>: every <code>instanceof</code> false, every field the class carried gone. Why
+          nothing caught it &mdash; the locked-path tests drive the host in-process, where the object never
+          crosses anything, while the facade an application holds is on the far side &mdash; the reassurance in
+          one class&rsquo;s own documentation that was really an admission, what the wire form carries now
+          (including the correlation id that joins a browser report to a server trace), and why the mapping is a
+          registry table rather than a chain of checks.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../sync-retry-backoff.md">How a Vellum client waits</a></span><span class="src">sync-retry-backoff.md</span></div>
           <p><code>SyncRetry</code>, the waiting policy for a refused sync, and why it belongs in the SDK rather
           than in every adopter&rsquo;s retry loop: all three of its decisions were made badly in the benchmark
