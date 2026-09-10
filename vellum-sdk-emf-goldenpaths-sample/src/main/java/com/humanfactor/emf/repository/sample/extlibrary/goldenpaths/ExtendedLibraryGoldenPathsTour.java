@@ -1,7 +1,6 @@
 package com.humanfactor.emf.repository.sample.extlibrary.goldenpaths;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
@@ -75,6 +74,7 @@ import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
@@ -584,8 +584,8 @@ public final class ExtendedLibraryGoldenPathsTour {
      *   <li>Ada raises Bob to <b>WRITER</b>; the same push now commits, and Ada reads Bob's edit at head.</li>
      *   <li>Ada <b>revokes</b> Bob; a fresh checkout is refused — no READ.</li>
      *   <li>The <b>last-admin invariant</b>: Ada cannot revoke her own last ADMIN grant (the server's
-     *       {@code LastAdminException}, surfaced over the wire as a {@link CommitRejectedException}), so a project can
-     *       never be orphaned.</li>
+     *       {@link LastAdminException}, which crosses the wire as itself — a 409 tagged
+     *       {@code X-Vellum-Conflict: last-admin}), so a project can never be orphaned.</li>
      * </ul>
      *
      * <p>Access control is a kit/transport concern, not a Golden-Path handle verb: the model edits stay type-safe
@@ -625,12 +625,15 @@ public final class ExtendedLibraryGoldenPathsTour {
                     .checkout(proj, EXTLibraryPackage.eINSTANCE)), "a revoked user's checkout is refused — no READ");
 
             // Last-admin invariant: the one remaining ADMIN cannot strand the project. The server's
-            // LastAdminException surfaces over the wire as a 409 (CommitRejectedException) whose message names it.
+            // LastAdminException arrives as itself — 409 tagged X-Vellum-Conflict: last-admin. It used to arrive as
+            // CommitRejectedException, because every 409 became one, and this sample caught that and taught it as
+            // the golden path. Catching a *commit* rejection for a refused ACL change was never right; it read as
+            // right only because the type was the one the transport happened to produce.
             boolean stranded;
             try {
                 adaClient.revokeRole(proj, "ada");
                 stranded = true;
-            } catch (CommitRejectedException lastAdmin) {
+            } catch (LastAdminException lastAdmin) {
                 stranded = false;
                 require(lastAdmin.getMessage().contains("ADMIN"), "the refusal names the last-admin invariant");
             }

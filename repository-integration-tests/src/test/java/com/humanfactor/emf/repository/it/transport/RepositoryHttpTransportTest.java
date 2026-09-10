@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +38,7 @@ import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.RepositoryService;
@@ -211,6 +213,82 @@ class RepositoryHttpTransportTest {
         alice.commit("proj", Branch.DEFAULT, base, cp1, log); // advances the head
         ChangePackage cp2 = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "B")), log);
         assertThrows(CommitRejectedException.class, () -> alice.commit("proj", Branch.DEFAULT, base, cp2, log));
+    }
+
+    /**
+     * A server-side {@code IllegalStateException} must not reach the client as a {@code CommitRejectedException}.
+     *
+     * <h2>What this pins</h2>
+     * {@code statusFor} used to read {@code CommitRejectedException || IllegalStateException -> 409}, and the client
+     * maps every 409 back to {@code CommitRejectedException}. So the JDK's most generic "wrong state" type arrived
+     * wearing the name of a protocol outcome — and the two that matter are infrastructure failures:
+     * {@code JdbcLockStore} throws {@code IllegalStateException("jdbc lock acquire failed")} and
+     * {@code JdbcCommitCoordinator} throws {@code IllegalStateException("jdbc commit coordinator failed")}. A
+     * datastore outage therefore presented to a client as "your base is stale", and the client's answer to that is
+     * to update and retry — so a rebase loop would hammer a broken database until its budget expired and then
+     * report contention.
+     *
+     * <p>Sharing a project twice is the reachable stand-in: {@code VersioningEngine.share} raises the same bare
+     * {@code IllegalStateException}, over the same path, without needing a broken datastore to provoke it.
+     *
+     * <p>The assertion is deliberately negative — <em>not</em> a CommitRejectedException — rather than naming the
+     * replacement type. What matters to a caller is that a failure which is not a commit rejection does not claim to
+     * be one; pinning it to {@code TransportException} as well would freeze a 500-vs-409 decision this test has no
+     * opinion about. Note the admin transport pair is untouched and still maps {@code ISE -> 409 -> ISE}, which
+     * round-trips honestly because its client agrees with its server.
+     */
+    @Test
+    void aServerSideIllegalStateDoesNotArriveAsACommitRejection() {
+        RepositoryHttpClient alice = client();
+        alice.login("alice", "pw-alice");
+        alice.share("dup", bookProject(), log);
+
+        RuntimeException failure = assertThrows(RuntimeException.class,
+                () -> alice.share("dup", bookProject(), log));
+
+        assertFalse(failure instanceof CommitRejectedException,
+                "a server-side IllegalStateException reached the client as CommitRejectedException. Nothing about "
+                        + "this was a commit, let alone a rejected one — and the client's response to that type is "
+                        + "to update and retry, which against the datastore failures that raise the same exception "
+                        + "means retrying into an outage. Actual: " + failure);
+    }
+
+    /**
+     * 409 carries more than one outcome, and each arrives as its own type.
+     *
+     * <p>The companion to the test above. Removing {@code IllegalStateException} from the 409 rule is only half the
+     * job: {@code LastAdminException} extends it <em>expressly</em> to reach 409 (its javadoc said so), so the
+     * blanket rule was load-bearing for exactly one type and wrong for the rest. Naming it means 409 now has two
+     * senders, which a bare status cannot distinguish — hence {@code X-Vellum-Conflict}, the same device
+     * {@code X-Quota-Scope} already provides for 402.
+     *
+     * <p>Both assertions matter. A rejected commit must not become a {@code LastAdminException}, and an ACL refusal
+     * must not become a {@code CommitRejectedException} — the second is what shipped, and it told an administrator
+     * whose permission change was refused to update and retry.
+     */
+    @Test
+    void a409TellsARejectedCommitApartFromALastAdminRefusal() {
+        RepositoryHttpClient alice = client();
+        alice.login("alice", "pw-alice");
+        VersionId base = alice.share("acl", bookProject(), log);
+
+        // A stale commit is a rejected commit — and only that.
+        ChangePackage first = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "A")), log);
+        alice.commit("acl", Branch.DEFAULT, base, first, log);
+        ChangePackage stale = new ChangePackage(List.of(new AttributeOperation(book, "title", null, "B")), log);
+        RuntimeException rejected = assertThrows(RuntimeException.class,
+                () -> alice.commit("acl", Branch.DEFAULT, base, stale, log));
+        assertTrue(rejected instanceof CommitRejectedException,
+                "a stale base must still arrive as CommitRejectedException, was: " + rejected);
+
+        // The last-admin refusal shares the status and must not share the type.
+        RuntimeException lastAdmin = assertThrows(RuntimeException.class, () -> alice.revokeRole("acl", "alice"));
+        assertTrue(lastAdmin instanceof LastAdminException,
+                "a refused ACL change must arrive as LastAdminException, not as a rejected commit — a caller told "
+                        + "its commit was rejected will update and retry, which does nothing about a permission "
+                        + "rule. Was: " + lastAdmin);
+        assertFalse(lastAdmin instanceof CommitRejectedException,
+                "and it must not also be a CommitRejectedException, or catch-ordering makes the distinction moot");
     }
 
     @Test

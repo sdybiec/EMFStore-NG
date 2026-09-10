@@ -5,12 +5,12 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
 import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
-import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import java.net.URI;
@@ -82,9 +82,12 @@ class ProjectAclOverHttpTest {
         RepositoryHttpClient alice = clientFor("alice");
         alice.share("P", new InMemoryProject(), LOG);
 
-        // 409 Conflict → CommitRejectedException on the client (the last-admin invariant).
-        assertThrows(CommitRejectedException.class, () -> alice.revokeRole("P", "alice"));
-        assertThrows(CommitRejectedException.class, () -> alice.grantRole("P", "alice", Role.READER));
+        // 409 Conflict tagged X-Vellum-Conflict: last-admin → LastAdminException on the client. This asserted
+        // CommitRejectedException until the transport learned to tell its 409s apart: every 409 became a rejected
+        // commit, so an ACL refusal claimed to be one. The type a caller catches is the contract, and "your commit
+        // was rejected" tells them to update and retry, which does nothing about a permission rule.
+        assertThrows(LastAdminException.class, () -> alice.revokeRole("P", "alice"));
+        assertThrows(LastAdminException.class, () -> alice.grantRole("P", "alice", Role.READER));
 
         // With a second ADMIN the invariant is satisfied and alice may be demoted.
         alice.grantRole("P", "carol", Role.ADMIN);

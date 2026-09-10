@@ -21,6 +21,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.RateLimiter;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.security.Credentials;
@@ -109,6 +110,8 @@ public final class RepositoryHttpServer {
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
     /** Disambiguates a 402: which budget (identity/tenant) was exhausted, so the client rebuilds the right type. */
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
+    /** Which domain outcome a 409 carries, since more than one maps to that status. */
+    private static final String CONFLICT_KIND_HEADER = "X-Vellum-Conflict";
     /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
     private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
@@ -763,6 +766,10 @@ public final class RepositoryHttpServer {
             if (quotaScope != null) {
                 exchange.setResponseHeader(QUOTA_SCOPE_HEADER, quotaScope);
             }
+            String conflictKind = conflictKind(e);
+            if (conflictKind != null) {
+                exchange.setResponseHeader(CONFLICT_KIND_HEADER, conflictKind);
+            }
             respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {
             exchange.close();
@@ -800,9 +807,32 @@ public final class RepositoryHttpServer {
                 || e instanceof MetamodelTypeQuotaExceededException) {
             return 402; // Payment Required — a commit quota (subject / window / op-type / metamodel-type) is exhausted
         }
-        if (e instanceof CommitRejectedException || e instanceof IllegalStateException) {
+        if (e instanceof CommitRejectedException || e instanceof LastAdminException) {
+            // Both are genuine 409 Conflict: the caller's request is well-formed and permitted, and the server's
+            // current state refuses it. They are told apart by the X-Vellum-Conflict header, because the client
+            // cannot reconstruct two types from one status — see conflictKind.
             return 409;
         }
+        // IllegalStateException is deliberately NOT 409, and used to be. The client maps every 409 back to
+        // CommitRejectedException, so lumping the JDK's most generic "wrong state" type in here meant a server-side
+        // infrastructure failure reached the client wearing the name of a protocol outcome: JdbcLockStore throws
+        // IllegalStateException("jdbc lock acquire failed") and JdbcCommitCoordinator throws
+        // IllegalStateException("jdbc commit coordinator failed"), so a datastore outage arrived as "your base is
+        // stale" and a client's rebase loop would answer it by updating and retrying against a broken database
+        // until its budget ran out — reporting contention for an outage.
+        //
+        // Falling through to 500 is also what the Hessian transport already did (its errorType() leaves
+        // IllegalStateException at "error", which the client maps to TransportException), so this makes the two
+        // transports agree rather than inventing a third behaviour.
+        //
+        // LastAdminException is the one type that genuinely needed the old blanket rule: it extends
+        // IllegalStateException *expressly* to reach 409 (its javadoc said so), so it is now named above instead of
+        // riding a rule that also swept in every datastore failure.
+        //
+        // Known gap, deliberately not fixed here: the "already shared" / "already exists" IllegalStateExceptions in
+        // VersioningEngine are genuine 409-worthy state conflicts, and now report 500 over HTTP — exactly as they
+        // already did over Hessian. Giving them a domain type is a real improvement and a separate change; what is
+        // not defensible is keeping them 409 at the price of every infrastructure failure being one too.
         if (e instanceof ValidationException) {
             return 422;
         }
@@ -810,6 +840,26 @@ public final class RepositoryHttpServer {
             return 400;
         }
         return 500;
+    }
+
+    /**
+     * Which kind of conflict a 409 is, so the client rebuilds the right exception type.
+     *
+     * <p>409 carries more than one domain outcome, and a status alone cannot say which — the same problem
+     * {@code X-Quota-Scope} solves for 402. Without it the client has to pick one type for every 409 and be wrong
+     * about the rest, which is exactly how a {@code LastAdminException} used to arrive as a rejected commit.
+     *
+     * <p>Absent on a response from an older server, and the client treats absence as {@code commit-rejected} —
+     * its previous behaviour — so a new client keeps working against a server that predates the header.
+     */
+    private static String conflictKind(RuntimeException e) {
+        if (e instanceof LastAdminException) {
+            return "last-admin";
+        }
+        if (e instanceof CommitRejectedException) {
+            return "commit-rejected";
+        }
+        return null;
     }
 
     /** Which cumulative budget a 402 refers to, so the client rebuilds the right exception type. */
@@ -1678,7 +1728,8 @@ public final class RepositoryHttpServer {
             ex.setResponseHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
             ex.setResponseHeader("Access-Control-Allow-Headers",
                     "X-Session-Id, X-Idempotency-Key, Content-Type, X-Correlation-Id, traceparent");
-            ex.setResponseHeader("Access-Control-Expose-Headers", "X-Quota-Scope, X-Correlation-Id, Retry-After");
+            ex.setResponseHeader("Access-Control-Expose-Headers",
+                    "X-Quota-Scope, X-Vellum-Conflict, X-Correlation-Id, Retry-After");
             ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }

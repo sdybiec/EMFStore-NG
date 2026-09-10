@@ -27,6 +27,8 @@ fleet-client-follows-the-restarted-node	38ba291832ef0f89a6803e5a7310f0f2203be79b
 fleet-node-death-axis-actually-kills	38ba291832ef0f89a6803e5a7310f0f2203be79b	340786ea6314c6bb
 fleet-version-exists-before-the-head-names-it	0493438708ba50260a5848f1476ddf4dd6d4550a	2fa7266390790c57
 gate-count-reconciles	14e38341d326b86dad3f53593991e17f05be7947	2190d0e1c49899dd
+http-409-names-its-conflict	ea489646446699a756984adccf055e9e10b058e8	e0b511ce9118081a
+http-409-not-a-catchall	ea489646446699a756984adccf055e9e10b058e8	d8fcbdfdfc014d46
 line-endings-floor	791107236ddd10cccc6bd6b2198d36699c7013a6	6d54024a226fae0c
 lost-answer-axis-actually-lies	1eb6ce4d09ffcaa62216d6184b7140f40fc8a415	02a7c9903a848d3d
 nested-command-one-entry	1a23ccadf1004dfc46778bacccc0778c63f99351	a3efe15ac6a1a1d9

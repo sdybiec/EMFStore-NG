@@ -278,9 +278,9 @@ public final class EditViewHttpServer {
         if (e instanceof IllegalArgumentException) {
             return 400; // unknown view, bad command, missing field
         }
-        if (e instanceof IllegalStateException) {
-            return 409;
-        }
+        // IllegalStateException is deliberately NOT 409 — see the same note in RepositoryHttpServer.statusFor. The
+        // client turns every 409 into CommitRejectedException, so a server-side infrastructure failure would reach
+        // the view wearing the name of "the head moved", and the view's answer to that is to update and retry.
         return 500;
     }
 

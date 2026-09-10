@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.LastAdminException;
 import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
@@ -78,6 +79,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private static final String SESSION_HEADER = TransportHeaders.SESSION;
     private static final String IDEMPOTENCY_HEADER = "X-Idempotency-Key";
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
+    /** Which domain outcome a 409 carries; absent from a server that predates it. */
+    private static final String CONFLICT_KIND_HEADER = "X-Vellum-Conflict";
     /** Above this operation count a commit is streamed as NDJSON instead of one buffered body. */
     private static final int DEFAULT_STREAM_THRESHOLD = 1024;
 
@@ -662,7 +665,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
         if (resp.statusCode() / 100 != 2) {
             drain(resp);
-            throw mapError(resp.statusCode(), "version-event stream unavailable", null);
+            throw mapError(resp.statusCode(), "version-event stream unavailable", null, null);
         }
         BufferedReader in = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8));
         String first;
@@ -1082,7 +1085,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 String body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, Object> json = body.isEmpty() ? Map.of() : Json.parseObject(body);
                 throw mapError(resp.statusCode(),
-                        String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())), null);
+                        String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())), null,
+                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null));
             }
             in.transferTo(sink);
         } catch (IOException e) {
@@ -1109,7 +1113,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                      resp.body(), resp.headers().firstValue("content-encoding").orElse(null));
              BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
             if (resp.statusCode() / 100 != 2) {
-                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null);
+                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null, null);
             }
             Map<String, Object> header = Json.parseObject(reader.readLine());
             InMemoryProject project = new InMemoryProject();
@@ -1365,7 +1369,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             return json;
         }
         String quotaScope = resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null);
-        throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope);
+        String conflictKind = resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null);
+        throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope,
+                conflictKind);
     }
 
     /**
@@ -1432,7 +1438,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      * {@code X-Quota-Scope} header, may be {@code null}) disambiguates a 402 between the identity and
      * tenant budgets.
      */
-    private static RuntimeException mapError(int status, String message, String quotaScope) {
+    private static RuntimeException mapError(int status, String message, String quotaScope,
+            String conflictKind) {
         return switch (status) {
             case 401 -> new AuthenticationException(message);
             case 402 -> switch (quotaScope == null ? "identity" : quotaScope) {
@@ -1446,7 +1453,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 default -> new IdentityQuotaExceededException(message);
             };
             case 403 -> new AccessDeniedException(message);
-            case 409 -> new CommitRejectedException(message);
+            // 409 carries more than one domain outcome, told apart by X-Vellum-Conflict. Absent (an older
+            // server, or a path that does not forward the header) falls back to CommitRejectedException, which is
+            // what every 409 used to become.
+            case 409 -> switch (conflictKind == null ? "commit-rejected" : conflictKind) {
+                case "last-admin" -> new LastAdminException(message);
+                default -> new CommitRejectedException(message);
+            };
             case 413 -> new PayloadTooLargeException(message);
             case 422 -> new ValidationException(message);
             case 423 -> new LockUnavailableException(message);
