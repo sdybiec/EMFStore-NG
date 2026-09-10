@@ -204,18 +204,10 @@ public final class WorkspaceProject {
      *         the local work is untouched and the next call will carry it
      */
     public SyncResult syncWhenFree(String message, SyncRetry retry) {
-        SyncRetry.Budget budget = retry.begin();
-        while (budget.mayAttempt()) {
-            budget.attempted();
-            try {
-                return sdk.sync(name, message);
-            } catch (com.humanfactor.emf.repository.api.LockUnavailableException heldByAnother) {
-                if (!budget.pause()) {
-                    break; // interrupted — let the interrupt stand
-                }
-            }
-        }
-        throw new SyncNotConvergedException("sync", name, budget.attempts(), budget.elapsed());
+        // Delegates rather than repeating the loop. This handle binds a name and forwards; a second copy of the
+        // retry here is how the two drift, and the EMF handle already showed what that costs — it carried its own
+        // copy of push's tight loop and kept the defect after the shared one was fixed.
+        return sdk.syncWhenFree(name, message, retry);
     }
 
     /** {@link #syncWhenFree(String, SyncRetry)} under {@link #DEFAULT_RETRY}. */

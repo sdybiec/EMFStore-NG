@@ -7,6 +7,10 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
+import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -50,8 +54,6 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     /** The safe default: abort the merge on a hard conflict rather than silently choosing a side. */
     public static final HeadlessMergePolicy DEFAULT_MERGE_POLICY = new AbortOnHardConflictPolicy();
 
-    /** Upper bound on rebase rounds in {@link #push}, matching the sample's {@code Librarian} loop. */
-    private static final int MAX_PUSH_ATTEMPTS = 16;
 
     private final String projectId;
     private final XMIResource resource;
@@ -179,7 +181,27 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * conflict the policy declines to resolve throws {@link EmfPushConflictException}.
      */
     public VersionId push(String message, HeadlessMergePolicy policy) {
-        for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+        return push(message, policy, WorkspaceProject.DEFAULT_RETRY);
+    }
+
+    /**
+     * {@link #push(String, HeadlessMergePolicy)} under an explicit waiting policy.
+     *
+     * <h2>Why this handle has its own loop rather than delegating</h2>
+     * The neutral {@link WorkspaceProject#push} does the same thing, but this one has to {@code update} through
+     * {@code managed} so the recorder is suspended around the incoming apply — otherwise the span merged in
+     * echoes back as fresh local edits. The <em>loop body</em> therefore differs; the waiting <em>policy</em> is
+     * shared, which is the part that was wrong here.
+     *
+     * <p>It was wrong in exactly the way the neutral handle's was, and outlived the fix there: a fixed
+     * {@code MAX_PUSH_ATTEMPTS} of immediate retries with no delay. Measured with 100 clients on one project, a
+     * retry loop that does not wait left <b>98 of them landing nothing</b>. Two copies of a loop are two chances
+     * to have this defect and one place to fix it, which is how the second copy survived.
+     */
+    public VersionId push(String message, HeadlessMergePolicy policy, SyncRetry retry) {
+        SyncRetry.Budget budget = retry.begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
             CommitResult r = managed.commit(log(message));
             switch (r.status()) {
                 case COMMITTED -> { return r.newVersion(); }
@@ -191,11 +213,13 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                     if (u.status() == UpdateResult.Status.CONFLICT) {
                         throw new EmfPushConflictException(projectId);
                     }
+                    if (!budget.pause()) {
+                        break; // interrupted — let the interrupt stand rather than spinning through it
+                    }
                 }
             }
         }
-        throw new IllegalStateException("push of '" + projectId + "' did not converge in "
-                + MAX_PUSH_ATTEMPTS + " rounds");
+        throw new SyncNotConvergedException("push", projectId, budget.attempts(), budget.elapsed());
     }
 
     /** {@link #push(String, HeadlessMergePolicy)} under the {@link #DEFAULT_MERGE_POLICY}. */
@@ -221,6 +245,37 @@ public final class EmfWorkspaceProject implements AutoCloseable {
     /** Locked update-then-commit as one server-serialized step (abort on conflict), recorder suspended around the apply. */
     public SyncResult sync(String message) {
         return managed.sync(log(message));
+    }
+
+    /**
+     * {@link #sync(String)}, waiting while the project is locked by another client.
+     *
+     * <p>The sync lock never blocks — a contender is refused at once, with no queue and no fairness behind it — so
+     * without this a client simply loses to whoever asks next. Only lock unavailability is retried; a
+     * {@code CONFLICT} is returned untouched, because the merge policy declining a merge is not something another
+     * attempt changes.
+     *
+     * @throws SyncNotConvergedException if the project stayed locked for the whole deadline; the local work is
+     *         untouched and the next call carries it
+     */
+    public SyncResult syncWhenFree(String message, SyncRetry retry) {
+        SyncRetry.Budget budget = retry.begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
+            try {
+                return managed.sync(log(message));
+            } catch (LockUnavailableException heldByAnother) {
+                if (!budget.pause()) {
+                    break; // interrupted — let the interrupt stand
+                }
+            }
+        }
+        throw new SyncNotConvergedException("sync", projectId, budget.attempts(), budget.elapsed());
+    }
+
+    /** {@link #syncWhenFree(String, SyncRetry)} under {@link WorkspaceProject#DEFAULT_RETRY}. */
+    public SyncResult syncWhenFree(String message) {
+        return syncWhenFree(message, WorkspaceProject.DEFAULT_RETRY);
     }
 
     /**

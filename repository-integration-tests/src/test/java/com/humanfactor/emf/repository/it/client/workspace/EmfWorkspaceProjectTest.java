@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfPushConflictException;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryModelElement;
@@ -116,6 +117,41 @@ class EmfWorkspaceProjectTest {
 
         ada.close();
         bob.close();
+    }
+
+    /**
+     * The EMF handle waits between rebase rounds, like the neutral one.
+     *
+     * <h2>Why this test exists on this handle specifically</h2>
+     * {@code EmfWorkspaceProject.push} carried its <b>own</b> copy of the rebase loop — it has to, because it must
+     * update through the managed controller so the recorder is suspended around the incoming apply — and that copy
+     * kept the tight-loop defect after the neutral handle's was fixed: a fixed sixteen immediate retries with no
+     * delay, which measured at 98 of 100 contending clients landing nothing.
+     *
+     * <p>Two copies of a loop are two chances to hold a defect and one place people remember to fix, so the copy
+     * needs its own guard rather than inheriting the other's. Asserted through the injectable sleeper: the point is
+     * that the waiting is on this path, and a wall-clock assertion would be measuring the scheduler.
+     */
+    @Test void emfPushWaitsBetweenRebaseRoundsRatherThanSpinning() {
+        java.util.concurrent.atomic.AtomicInteger waits = new java.util.concurrent.atomic.AtomicInteger();
+        SyncRetry counting = SyncRetry.defaults().withSleeper(d -> waits.incrementAndGet());
+
+        EmfWorkspaceProject ada = EmfWorkspace.of(conn(), "ada", java.time.Clock.systemUTC())
+                .share(PROJECT, seed("A"), metamodel, "seed");
+        EmfWorkspaceProject bob = EmfWorkspace.of(conn(), "bob", java.time.Clock.systemUTC())
+                .checkout(PROJECT, metamodel);
+        retitle(ada, "Ada's title");
+        retitle(bob, "Bob's title");
+
+        ada.push("ada retitles");
+        // Bob is rejected against Ada's head, rebases under a policy that resolves, and re-commits — pausing in
+        // between, which is the line this test exists to keep.
+        bob.push("bob retitles", new PreferLocalPolicy(), counting);
+
+        assertTrue(waits.get() > 0,
+                "the EMF handle's push retried a rejected commit without waiting. That is the shape measured at "
+                        + "98 of 100 contending clients landing nothing, and this handle kept it after the neutral "
+                        + "WorkspaceProject.push was fixed, because it owns a separate copy of the loop");
     }
 
     @Test void defaultPushThrowsOnAHardConflictAndKeepsPending() {

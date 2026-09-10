@@ -172,6 +172,37 @@ public final class WorkspaceSdk {
         return result;
     }
 
+    /**
+     * {@link #sync(String, String)}, waiting and retrying while the project is locked by someone else.
+     *
+     * <h2>Why the façade owns this and not the caller</h2>
+     * The sync lock never blocks: {@code LockManager.acquire} refuses a contender immediately and throws, and
+     * there is no queue and no fairness guarantee behind it, so a client that does not wait simply loses to
+     * whoever asks next. Every adopter of the locked path therefore writes the same loop, and the benchmark suite
+     * measured what the plausible wrong versions cost — see {@link SyncRetry}.
+     *
+     * <p>Only {@link com.humanfactor.emf.repository.api.LockUnavailableException} is retried. A
+     * {@code CONFLICT} result is returned untouched: it means the merge policy declined the merge, which retrying
+     * cannot change and which only the caller can decide about.
+     *
+     * @throws SyncNotConvergedException if the project stayed locked for the whole deadline. The local work is
+     *         untouched and the next call carries it.
+     */
+    public SyncResult syncWhenFree(String localName, String message, SyncRetry retry) {
+        SyncRetry.Budget budget = retry.begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
+            try {
+                return sync(localName, message);
+            } catch (com.humanfactor.emf.repository.api.LockUnavailableException heldByAnother) {
+                if (!budget.pause()) {
+                    break; // interrupted — let the interrupt stand rather than retrying through it
+                }
+            }
+        }
+        throw new SyncNotConvergedException("sync", localName, budget.attempts(), budget.elapsed());
+    }
+
     /** Locked update-then-commit under {@code policy} (spec §7.3) — see {@link SynchronizationController#sync}. */
     public SyncResult sync(String localName, String message, HeadlessMergePolicy policy) {
         use(localName);
