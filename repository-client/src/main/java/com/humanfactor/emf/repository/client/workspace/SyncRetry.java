@@ -144,10 +144,32 @@ public final class SyncRetry {
          *         stand rather than treating it as a refusal to retry
          */
         public boolean pause() {
+            return pauseAtMost(null);
+        }
+
+        /**
+         * {@link #pause()}, but never sleeping longer than {@code cap}.
+         *
+         * <p>For a caller that has learned something about when waiting stops being useful — the sync lock's
+         * remaining lease is the case this exists for, since sleeping past the expiry means arriving late to the
+         * one moment the lock is certainly free. The cap only ever <em>shortens</em> a wait: it is deliberately
+         * not a floor, because the event that normally ends the wait (the holder releasing) happens long before
+         * any such deadline, and a caller that slept to the deadline would miss it by three orders of magnitude.
+         *
+         * <p>The backoff still grows on a capped pause. The cap is a fact about the world, not about how hard
+         * this caller has been trying, so letting it reset the schedule would make a contended client more
+         * aggressive precisely when it has learned it is blocked.
+         *
+         * @param cap the longest this pause may sleep, or {@code null} for no cap
+         */
+        public boolean pauseAtMost(Duration cap) {
             if (nextBackoffMillis <= 0) {
                 return true; // the immediate-attempts shape: no wait, and none to grow
             }
             long jittered = nextBackoffMillis + ThreadLocalRandom.current().nextLong(nextBackoffMillis + 1);
+            if (cap != null) {
+                jittered = Math.min(jittered, Math.max(0, cap.toMillis()));
+            }
             try {
                 sleeper.sleep(Duration.ofMillis(jittered));
             } catch (InterruptedException e) {

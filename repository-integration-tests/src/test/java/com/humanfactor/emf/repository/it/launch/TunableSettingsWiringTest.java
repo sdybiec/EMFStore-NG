@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.it.launch;
 
+import com.humanfactor.emf.repository.security.Role;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.admin.AuditEvent;
 import com.humanfactor.emf.repository.api.admin.Job;
 import com.humanfactor.emf.repository.api.admin.JobStatus;
@@ -35,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -117,6 +120,71 @@ class TunableSettingsWiringTest {
                 HttpRequest.newBuilder(URI.create("http://localhost:" + node.repositoryPort() + "/metrics"))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    // ---- vellum.sync.lock-lease (spec 7.3) ----------------------------------------------------------------
+
+    /**
+     * The sync lock's lease is the one configured — observed as the remaining lease a refusal reports.
+     *
+     * <h2>Why the refusal is the observable</h2>
+     * {@code CompositionSurfaceTest} cannot see this key wired: {@code withLeaseMillis} now exists on two classes
+     * (the {@code LockManager} and the campaign runner), so its name-based match reads either call as covering
+     * both. That is the blind spot it declares rather than hides, and the answer it prescribes is to prove the
+     * setting by its effect, here.
+     *
+     * <p>The effect is doubly useful because it is the same value a waiting client needs: the lease a refusal
+     * reports is what caps its backoff, so this covers the key reaching the manager AND the manager's number
+     * reaching a contender across the wire. Asserted as a band, not an equality — the clock advances between the
+     * grant and the refusal, so the remaining lease is always slightly under the configured one.
+     */
+    @Test
+    void aRefusedLockReportsTheConfiguredLease() throws Exception {
+        String url = freshUrl("lock-lease");
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(url, Map.of("VELLUM_USERS", "admin:secret,bob:pw", "VELLUM_SYNC_LOCK_LEASE", "5s")),
+                datasource(url))) {
+            seed(node, "locked");
+            RepositoryHttpClient admin = client(node);
+            admin.grantRole("locked", "bob", Role.WRITER);
+            admin.acquireLock("locked", "admin");
+
+            RepositoryHttpClient bob = new RepositoryHttpClient(
+                    URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+            bob.login("bob", "pw");
+            LockUnavailableException refused = assertThrows(LockUnavailableException.class,
+                    () -> bob.acquireLock("locked", "bob"));
+
+            assertTrue(refused.hasRemainingLease(),
+                    "the refusal carried no remaining lease, so a waiting client is back to a blind backoff and "
+                            + "cannot say why it gave up");
+            assertTrue(refused.remainingLeaseMillis() > 0 && refused.remainingLeaseMillis() <= 5_000,
+                    "expected a remaining lease within the configured 5s, saw " + refused.remainingLeaseMillis()
+                            + " ms: vellum.sync.lock-lease does not reach the LockManager");
+        }
+    }
+
+    /** The control: unset, a refusal reports the documented 30s default rather than the 5s above. */
+    @Test
+    void theSyncLockLeaseDefaultsTo30Seconds() throws Exception {
+        String url = freshUrl("lock-lease-default");
+        try (ServerLauncher.Node node = ServerLauncher.launch(
+                config(url, Map.of("VELLUM_USERS", "admin:secret,bob:pw")), datasource(url))) {
+            seed(node, "locked");
+            RepositoryHttpClient admin = client(node);
+            admin.grantRole("locked", "bob", Role.WRITER);
+            admin.acquireLock("locked", "admin");
+
+            RepositoryHttpClient bob = new RepositoryHttpClient(
+                    URI.create("http://localhost:" + node.repositoryPort()), HttpClient.newHttpClient());
+            bob.login("bob", "pw");
+            LockUnavailableException refused = assertThrows(LockUnavailableException.class,
+                    () -> bob.acquireLock("locked", "bob"));
+
+            assertTrue(refused.remainingLeaseMillis() > 5_000,
+                    "the unset default is not well above 5s, so the test above may be reading a value the key "
+                            + "did not set. Saw " + refused.remainingLeaseMillis() + " ms");
+        }
     }
 
     // ---- vellum.events.max-streams (PROD-14) --------------------------------------------------------------

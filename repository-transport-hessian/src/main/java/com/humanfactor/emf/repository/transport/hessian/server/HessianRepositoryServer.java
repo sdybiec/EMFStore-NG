@@ -84,7 +84,7 @@ public final class HessianRepositoryServer {
             Object result = route(String.valueOf(request.get("method")), request);
             respond(exchange, map("result", result));
         } catch (RuntimeException e) {
-            respond(exchange, map("error", error(errorType(e), String.valueOf(e.getMessage()))));
+            respond(exchange, map("error", errorFor(e)));
         } finally {
             exchange.close();
         }
@@ -146,6 +146,20 @@ public final class HessianRepositoryServer {
 
     private static Map<String, Object> error(String type, String message) {
         return map("type", type, "message", message);
+    }
+
+    /**
+     * The error envelope for {@code e}, carrying the remaining lease when it is a lock refusal.
+     *
+     * <p>An extra map key rather than a new envelope shape, so it degrades both ways: an older client ignores it,
+     * and a newer client reading an older server simply finds it absent and reports the lease as unknown.
+     */
+    private static Map<String, Object> errorFor(RuntimeException e) {
+        Map<String, Object> envelope = error(errorType(e), String.valueOf(e.getMessage()));
+        if (e instanceof LockUnavailableException refused && refused.hasRemainingLease()) {
+            envelope.put("retryAfterMillis", refused.remainingLeaseMillis());
+        }
+        return envelope;
     }
 
     private static String errorType(RuntimeException e) {

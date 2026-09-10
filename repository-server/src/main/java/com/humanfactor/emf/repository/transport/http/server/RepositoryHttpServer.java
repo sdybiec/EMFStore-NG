@@ -30,9 +30,9 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.api.quota.BranchQuotaExceededException;
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.api.quota.IdentityQuotaExceededException;
-import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.api.quota.MetamodelTypeQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.OperationTypeQuotaExceededException;
 import com.humanfactor.emf.repository.api.quota.ProjectQuotaExceededException;
@@ -770,6 +770,14 @@ public final class RepositoryHttpServer {
             String conflictKind = conflictKind(e);
             if (conflictKind != null) {
                 exchange.setResponseHeader(CONFLICT_KIND_HEADER, conflictKind);
+            }
+            if (e instanceof LockUnavailableException refused && refused.hasRemainingLease()) {
+                // Retry-After is seconds by RFC, and this value is seconds-scale (a lease), so the unit fits.
+                // Rounded UP: rounding down guarantees the client wakes before the lease expires and spends one
+                // certainly-wasted round trip discovering that. It is a ceiling on the wait either way — see
+                // LockUnavailableException for why a client must not simply sleep it out.
+                long seconds = (refused.remainingLeaseMillis() + 999) / 1000;
+                exchange.setResponseHeader("Retry-After", Long.toString(Math.max(1, seconds)));
             }
             respond(exchange, statusFor(e), Json.obj("error", String.valueOf(e.getMessage())));
         } finally {

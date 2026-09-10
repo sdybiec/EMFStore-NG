@@ -193,8 +193,18 @@ public final class RepositoryStreamProtocol {
         return m;
     }
 
+    /**
+     * The error envelope for {@code e}, carrying the remaining lease when it is a lock refusal.
+     *
+     * <p>An extra map key rather than a new envelope shape, so it degrades both ways: an older client ignores it,
+     * and a newer client reading an older server finds it absent and reports the lease as unknown.
+     */
     private static Map<String, Object> error(RuntimeException e) {
-        return map("type", errorType(e), "message", String.valueOf(e.getMessage()));
+        Map<String, Object> envelope = map("type", errorType(e), "message", String.valueOf(e.getMessage()));
+        if (e instanceof LockUnavailableException refused && refused.hasRemainingLease()) {
+            envelope.put("retryAfterMillis", refused.remainingLeaseMillis());
+        }
+        return envelope;
     }
 
     private static String errorType(RuntimeException e) {

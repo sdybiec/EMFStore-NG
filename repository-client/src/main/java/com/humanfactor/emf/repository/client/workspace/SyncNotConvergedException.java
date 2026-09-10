@@ -36,8 +36,22 @@ public class SyncNotConvergedException extends IllegalStateException {
     private final transient Duration elapsed;
 
     public SyncNotConvergedException(String verb, String projectName, int attempts, Duration elapsed) {
+        this(verb, projectName, attempts, elapsed, null);
+    }
+
+    /**
+     * With {@code detail} naming what the last refusal said — who held the lock and how long its lease had left.
+     *
+     * <p>Worth carrying because it separates the two ways this exception happens, which look identical without it:
+     * losing repeatedly to <em>busy peers</em>, and being blocked by <em>one holder that died</em> and whose lease
+     * is running out the clock. The first is contention and a longer deadline helps; the second is a stuck project
+     * and a longer deadline just waits longer for the same expiry.
+     */
+    public SyncNotConvergedException(String verb, String projectName, int attempts, Duration elapsed,
+            String detail) {
         super(verb + " of '" + projectName + "' did not converge: " + attempts + " attempt(s) over "
-                + elapsed.toMillis() + " ms were each refused because the project was busy. The work is still "
+                + elapsed.toMillis() + " ms were each refused because the project was busy"
+                + (detail == null ? "" : " (" + detail + ")") + ". The work is still "
                 + "pending locally and the next " + verb + " will carry it; retry later, or give the operation a "
                 + "longer deadline via SyncRetry.withDeadline");
         this.projectName = projectName;

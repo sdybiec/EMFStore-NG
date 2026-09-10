@@ -23,6 +23,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -193,12 +194,17 @@ public final class WorkspaceSdk {
      */
     public SyncResult syncWhenFree(String localName, String message, SyncRetry retry) {
         SyncRetry.Budget budget = retry.begin();
+        com.humanfactor.emf.repository.api.LockUnavailableException lastRefusal = null;
         while (budget.mayAttempt()) {
             budget.attempted();
             try {
                 return sync(localName, message);
             } catch (com.humanfactor.emf.repository.api.LockUnavailableException heldByAnother) {
-                if (!budget.pause()) {
+                lastRefusal = heldByAnother;
+                // Capped by the holder's remaining lease, so a retry never sleeps past the moment the lock is
+                // certainly free. NOT slept out: the lease is ~30,000x a measured hold, so waiting for it would
+                // turn a millisecond into thirty seconds on almost every refusal. See LockUnavailableException.
+                if (!budget.pauseAtMost(remainingLease(heldByAnother))) {
                     break; // interrupted — let the interrupt stand rather than retrying through it
                 }
             } catch (com.humanfactor.emf.repository.api.CommitRejectedException refused) {
@@ -210,7 +216,30 @@ public final class WorkspaceSdk {
                 }
             }
         }
-        throw new SyncNotConvergedException("sync", localName, budget.attempts(), budget.elapsed());
+        throw new SyncNotConvergedException("sync", localName, budget.attempts(), budget.elapsed(),
+                describe(lastRefusal));
+    }
+
+    /** The holder's remaining lease as a cap, or {@code null} when the refusal did not carry one. */
+    private static Duration remainingLease(com.humanfactor.emf.repository.api.LockUnavailableException refused) {
+        return refused.hasRemainingLease() ? Duration.ofMillis(refused.remainingLeaseMillis()) : null;
+    }
+
+    /**
+     * What the last refusal said, for the give-up report.
+     *
+     * <p>"held by bob, whose lease had 28s left" is diagnosable; "did not converge" is a shrug. This is the other
+     * half of what carrying the lease buys — most of its value is in what a client can <em>say</em> when it stops,
+     * not in how it sleeps.
+     */
+    private static String describe(com.humanfactor.emf.repository.api.LockUnavailableException refused) {
+        if (refused == null) {
+            return null;
+        }
+        String who = refused.holder() == null ? "another client" : refused.holder();
+        return refused.hasRemainingLease()
+                ? "last refused by " + who + ", whose lease had " + refused.remainingLeaseMillis() + " ms left"
+                : "last refused by " + who;
     }
 
     /** Locked update-then-commit under {@code policy} (spec §7.3) — see {@link SynchronizationController#sync}. */

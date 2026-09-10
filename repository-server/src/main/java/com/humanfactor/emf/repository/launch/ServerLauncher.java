@@ -300,16 +300,32 @@ public final class ServerLauncher {
                  * @param campaignMaxAttempts  tries per campaign item, 1 try + N-1 retries -- PROD-11
                  * @param reencodeOnRead       rewrite an old-format version when a read finds one -- PROD-01
                  * @param maxRequestBytes      largest body the binary RPC port decodes -- see EmbeddedServerPolicy
+                 * @param syncLockLeaseMillis  how long a granted sync lock runs before another owner may break it
+                 *                             open -- the time a project stays blocked by a client that died
+                 *                             mid-sync. See LockManager.DEFAULT_LEASE_MILLIS for the trade; it is
+                 *                             not sized to how long a sync takes (a measured p95 hold is 1 ms) but
+                 *                             to how long the slowest legitimate hold might be, since expiring
+                 *                             under a live holder breaks the mutual exclusion sync exists for.
                  */
                 public record Tunables(int drainTimeoutSeconds, int maxEventStreams,
                                        long reauthorizationIntervalMillis, long campaignLeaseMillis,
                                        int campaignMaxAttempts, boolean reencodeOnRead,
-                                       long maxRequestBytes) {
+                                       long maxRequestBytes, long syncLockLeaseMillis) {
 
                     /** Every component's own default, so an embedder that names none is unaffected. */
                     public static Tunables defaults() {
                         return new Tunables(0, 256, 20_000L, 30_000L, 3, false,
-                                EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES);
+                                EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES,
+                                LockManager.DEFAULT_LEASE_MILLIS);
+                    }
+
+                    /** The shape before the sync-lock lease got a key; it takes the documented default. */
+                    public Tunables(int drainTimeoutSeconds, int maxEventStreams,
+                                    long reauthorizationIntervalMillis, long campaignLeaseMillis,
+                                    int campaignMaxAttempts, boolean reencodeOnRead, long maxRequestBytes) {
+                        this(drainTimeoutSeconds, maxEventStreams, reauthorizationIntervalMillis,
+                                campaignLeaseMillis, campaignMaxAttempts, reencodeOnRead, maxRequestBytes,
+                                LockManager.DEFAULT_LEASE_MILLIS);
                     }
 
                     /** The shape before the RPC body ceiling got a key; it takes the documented default. */
@@ -318,7 +334,8 @@ public final class ServerLauncher {
                                     int campaignMaxAttempts, boolean reencodeOnRead) {
                         this(drainTimeoutSeconds, maxEventStreams, reauthorizationIntervalMillis,
                                 campaignLeaseMillis, campaignMaxAttempts, reencodeOnRead,
-                                EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES);
+                                EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES,
+                                LockManager.DEFAULT_LEASE_MILLIS);
                     }
                 }
 
@@ -658,7 +675,10 @@ public final class ServerLauncher {
                                     cfg.getInt(VellumConfigKeys.CAMPAIGN_MAX_ATTEMPTS, 3),
                                     cfg.getBoolean(VellumConfigKeys.STORE_REENCODE_ON_READ, false),
                                     cfg.getBytes(VellumConfigKeys.REQUEST_MAX_BYTES,
-                                            EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES))));
+                                            EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES),
+                                    cfg.getDuration(VellumConfigKeys.SYNC_LOCK_LEASE,
+                                            java.time.Duration.ofMillis(
+                                                    LockManager.DEFAULT_LEASE_MILLIS)).toMillis())));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -1144,6 +1164,12 @@ public final class ServerLauncher {
 
         VersioningEngine engine = new VersioningEngine(provider, snapshots).withMetrics(performanceMetrics);
         RepositoryService repositoryService = new RepositoryService(engine).withMetrics(performanceMetrics);
+        if (ds == null && ops.tunables().syncLockLeaseMillis() != LockManager.DEFAULT_LEASE_MILLIS) {
+            // A single node keeps its node-local lock store but still honours a configured lease. Applied only
+            // when it differs, so the default path keeps the LockManager RepositoryService built for itself.
+            repositoryService.withLockManager(
+                    new LockManager().withLeaseMillis(ops.tunables().syncLockLeaseMillis()));
+        }
         if (ds != null) {
             repositoryService.withCommitCoordinator(new JdbcCommitCoordinator(ds)); // fleet-safe commit ordering
             // ...and the two other fleet seams RepositoryService defaults to node-local implementations for.
@@ -1152,7 +1178,8 @@ public final class ServerLauncher {
             // and a commit retried onto a different node was not recognised as a duplicate (spec §14.3), so
             // exactly-once held per node and not per fleet. The `locks` and `commit_tokens` tables have been in
             // the schema since V1 with nothing writing to them.
-            repositoryService.withLockManager(new LockManager(new JdbcLockStore(ds)));
+            repositoryService.withLockManager(
+                    new LockManager(new JdbcLockStore(ds)).withLeaseMillis(ops.tunables().syncLockLeaseMillis()));
             repositoryService.withCommitTokenStore(new JdbcCommitTokenStore(ds));
             // ...and tags, which were the same defect a third time and outlasted the other two. A tag is state
             // an author creates deliberately and expects to find later: `vellum tag v1.0`, the history browser's

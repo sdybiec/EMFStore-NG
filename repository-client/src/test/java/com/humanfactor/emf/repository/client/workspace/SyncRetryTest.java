@@ -119,6 +119,63 @@ class SyncRetryTest {
                 + "old behaviour rather than a slower version of the new one");
     }
 
+    /**
+     * A cap shortens a wait and never lengthens one.
+     *
+     * <h2>The mistake this exists to prevent</h2>
+     * The cap was proposed as "sleep until the holder's lease frees the lock", which reads as sleeping <em>for</em>
+     * the remaining lease. That would be catastrophic and the numbers say why: a sync lock is held for a measured
+     * p95 of 1&nbsp;ms against a 30&nbsp;s lease, so the lease is about 30,000&times; the wait that actually ends
+     * a refusal. Sleeping it out would turn a millisecond into thirty seconds on essentially every refusal.
+     *
+     * <p>So the contract is a ceiling in one direction only: {@code min(backoff, cap)}. A large cap must leave the
+     * schedule untouched — that is the common case, where the holder is alive and about to release — and a small
+     * one must clamp, so a retry lands at the expiry rather than past it.
+     */
+    @Test
+    void aCapShortensAWaitAndNeverLengthensOne() {
+        Recording generous = new Recording();
+        SyncRetry.Budget roomy = SyncRetry.defaults()
+                .withBackoff(Duration.ofMillis(10), Duration.ofMillis(10))
+                .withSleeper(generous).begin();
+        roomy.pauseAtMost(Duration.ofSeconds(30));
+        assertTrue(generous.waits.get(0) <= 20,
+                "a cap far above the backoff must not extend the wait toward it — sleeping out a 30 s lease to "
+                        + "wait for a 1 ms hold is the whole mistake this parameter must not make. Slept "
+                        + generous.waits.get(0) + " ms");
+
+        Recording tight = new Recording();
+        SyncRetry.Budget clamped = SyncRetry.defaults()
+                .withBackoff(Duration.ofMillis(500), Duration.ofMillis(500))
+                .withSleeper(tight).begin();
+        clamped.pauseAtMost(Duration.ofMillis(40));
+        assertTrue(tight.waits.get(0) <= 40,
+                "a cap below the backoff must clamp it, or the retry lands after the moment it was waiting for: "
+                        + tight.waits.get(0));
+    }
+
+    /**
+     * The backoff still grows across a capped pause.
+     *
+     * <p>The cap is a fact about the world — when the holder's lease ends — not a statement about how hard this
+     * caller has been trying. Letting it reset or hold back the schedule would make a client that has learned it
+     * is blocked retry <em>more</em> aggressively than one that has not.
+     */
+    @Test
+    void aCappedPauseStillAdvancesTheSchedule() {
+        Recording sleeper = new Recording();
+        SyncRetry.Budget budget = SyncRetry.defaults()
+                .withBackoff(Duration.ofMillis(10), Duration.ofMillis(1_000))
+                .withSleeper(sleeper).begin();
+        budget.pauseAtMost(Duration.ofMillis(1)); // clamped hard
+        budget.pauseAtMost(Duration.ofMillis(1)); // clamped hard again
+        budget.pause();                           // uncapped: must reflect two doublings, not the floor
+
+        assertTrue(sleeper.waits.get(2) >= 40,
+                "the schedule did not advance while pauses were being capped, so a blocked client would keep "
+                        + "asking at its floor interval: " + sleeper.waits);
+    }
+
     /** An interrupt stops the loop rather than being swallowed into another retry. */
     @Test
     void anInterruptedWaitStopsTheCallerAndKeepsTheFlag() {

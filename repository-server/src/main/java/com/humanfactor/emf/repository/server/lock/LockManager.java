@@ -19,9 +19,35 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class LockManager {
 
-    private static final long DEFAULT_LEASE_MILLIS = 30_000;
+    /**
+     * How long a granted lease runs before another owner may break it open.
+     *
+     * <h2>What this number is protecting, and what it costs</h2>
+     * It is <b>not</b> sized to how long a sync takes. Measured across 100 clients on one project, a lock is held
+     * for a p50 of 0.22&nbsp;ms and a p95 of 1&nbsp;ms, with the worst single hold observed at 43&nbsp;ms on a
+     * larger model — so 30&nbsp;s is roughly 30,000&times; the typical hold. The lease exists for the case where
+     * the holder <em>never</em> releases: its process died mid-sync. Until it expires, that project is locked.
+     *
+     * <p>So the number trades two failures against each other, and neither is the common path:
+     *
+     * <ul>
+     *   <li><b>Too long</b> and a dead client blocks the project for that long. This is what 30&nbsp;s costs.</li>
+     *   <li><b>Too short</b> and a <em>live</em> holder's lease expires mid-sync, a contender breaks it open, and
+     *       the mutual exclusion that {@code sync} exists to provide is gone. The repository is not corrupted —
+     *       the commit coordinator and the stale-base check still hold, and the original holder's commit is then
+     *       refused rather than lost — but the atomic update-then-commit the caller asked for did not happen.</li>
+     * </ul>
+     *
+     * <p>The default stays 30&nbsp;s because the safe direction is the expensive one, and the bound that matters
+     * is the <em>slowest legitimate</em> hold on the slowest substrate, which is not the median and is not
+     * something this repository has production data for. It is now configurable
+     * ({@link #withLeaseMillis}) rather than hard-coded, which is the actual defect: an operator running a fast
+     * in-process store who wants dead-client recovery in two seconds could not previously ask for it at all.
+     */
+    public static final long DEFAULT_LEASE_MILLIS = 30_000;
 
     private final LockStore store;
+    private long leaseMillis = DEFAULT_LEASE_MILLIS;
     private PerformanceMetrics metrics; // optional (spec §13.3)
     private final Map<Long, Long> acquiredAt = new ConcurrentHashMap<>(); // token id → grant time, for hold-time
 
@@ -40,8 +66,25 @@ public final class LockManager {
         return this;
     }
 
+    /**
+     * Sets how long granted leases run. See {@link #DEFAULT_LEASE_MILLIS} for what the number trades — shortening
+     * it speeds recovery from a dead holder and risks breaking a live one open.
+     */
+    public LockManager withLeaseMillis(long newLeaseMillis) {
+        if (newLeaseMillis < 1) {
+            throw new IllegalArgumentException("lease must be positive: " + newLeaseMillis);
+        }
+        this.leaseMillis = newLeaseMillis;
+        return this;
+    }
+
+    /** The lease this manager grants, in milliseconds. */
+    public long leaseMillis() {
+        return leaseMillis;
+    }
+
     public LockToken acquire(String projectId, String owner) {
-        return acquire(projectId, owner, DEFAULT_LEASE_MILLIS, System.currentTimeMillis());
+        return acquire(projectId, owner, leaseMillis, System.currentTimeMillis());
     }
 
     public LockToken acquire(String projectId, String owner, long leaseMillis, long now) {
@@ -50,8 +93,15 @@ public final class LockManager {
         LockToken token = store.tryAcquire(projectId, owner, leaseMillis, now);
         if (token == null) {
             if (metrics != null) metrics.recordLockRejected(); // live lease held by another (lock contention)
+            // The holder's token is read either way; carry what it says rather than formatting one field of it
+            // into a message and dropping the rest. The remaining lease is what lets a waiting client bound its
+            // backoff and say something useful when it gives up — see LockUnavailableException on why it is a
+            // ceiling and not a delay.
             LockToken holder = store.current(projectId);
-            throw new LockUnavailableException(projectId, holder == null ? "unknown" : holder.owner());
+            if (holder == null) {
+                throw new LockUnavailableException(projectId, "unknown");
+            }
+            throw new LockUnavailableException(projectId, holder.owner(), Math.max(0, holder.expiresAt() - now));
         }
         if (metrics != null) {
             metrics.recordLockGranted();

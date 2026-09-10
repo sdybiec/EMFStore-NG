@@ -114,6 +114,7 @@ public final class VellumConfigKeys {
     public static final String CAMPAIGN_LEASE = "vellum.campaign.lease";
     public static final String CAMPAIGN_MAX_ATTEMPTS = "vellum.campaign.max-attempts";
     public static final String STORE_REENCODE_ON_READ = "vellum.store.reencode-on-read";
+    public static final String SYNC_LOCK_LEASE = "vellum.sync.lock-lease";
 
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
@@ -259,6 +260,15 @@ public final class VellumConfigKeys {
                     "How many times a campaign tries one item before recording it as failed and moving on "
                             + "(PROD-11) -- 1 try plus N-1 retries. A campaign never abandons the run for one "
                             + "bad item; this bounds how long it dwells on it."),
+            ConfigKey.optional(SYNC_LOCK_LEASE, "30s",
+                    "How long a granted `sync` lock (spec 7.3) stays valid before another client may break it "
+                            + "open. This is NOT sized to how long a sync takes -- a lock is held for a measured "
+                            + "p95 of 1ms, so the default is around 30,000x the typical hold. It is sized to the "
+                            + "case where the holder never releases because its process died: until the lease "
+                            + "expires, that project is locked. Lowering it speeds recovery from a dead client "
+                            + "and risks expiring under a LIVE one, which lets a contender break in and defeats "
+                            + "the mutual exclusion sync exists to provide -- so set it above the slowest "
+                            + "legitimate hold on your slowest substrate, not near the median."),
             ConfigKey.optional(STORE_REENCODE_ON_READ, "false",
                     "Rewrite a version in the current blob format when a read finds it in an older one "
                             + "(PROD-01) -- lazy, traffic-driven format migration, so warm history converges "

@@ -666,7 +666,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
         if (resp.statusCode() / 100 != 2) {
             drain(resp);
-            throw mapError(resp.statusCode(), "version-event stream unavailable", null, null);
+            throw mapError(resp.statusCode(), "version-event stream unavailable", null, null,
+                    LockUnavailableException.UNKNOWN_LEASE);
         }
         BufferedReader in = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8));
         String first;
@@ -1087,7 +1088,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 Map<String, Object> json = body.isEmpty() ? Map.of() : Json.parseObject(body);
                 throw mapError(resp.statusCode(),
                         String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())), null,
-                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null));
+                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null), retryAfterMillis(resp));
             }
             in.transferTo(sink);
         } catch (IOException e) {
@@ -1114,7 +1115,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                      resp.body(), resp.headers().firstValue("content-encoding").orElse(null));
              BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
             if (resp.statusCode() / 100 != 2) {
-                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null, null);
+                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null, null,
+                        LockUnavailableException.UNKNOWN_LEASE);
             }
             Map<String, Object> header = Json.parseObject(reader.readLine());
             InMemoryProject project = new InMemoryProject();
@@ -1372,7 +1374,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         String quotaScope = resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null);
         String conflictKind = resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null);
         throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope,
-                conflictKind);
+                conflictKind, retryAfterMillis(resp));
     }
 
     /**
@@ -1439,8 +1441,25 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      * {@code X-Quota-Scope} header, may be {@code null}) disambiguates a 402 between the identity and
      * tenant budgets.
      */
+    /**
+     * {@code Retry-After} as milliseconds, or {@link LockUnavailableException#UNKNOWN_LEASE} when absent or
+     * unparseable. Only the delta-seconds form is read — the HTTP-date form would need the two clocks to agree,
+     * which is the reason this value travels as a duration at all.
+     */
+    private static long retryAfterMillis(HttpResponse<?> resp) {
+        String header = resp.headers().firstValue("Retry-After").orElse(null);
+        if (header == null) {
+            return LockUnavailableException.UNKNOWN_LEASE;
+        }
+        try {
+            return Long.parseLong(header.trim()) * 1000L;
+        } catch (NumberFormatException notDeltaSeconds) {
+            return LockUnavailableException.UNKNOWN_LEASE;
+        }
+    }
+
     private static RuntimeException mapError(int status, String message, String quotaScope,
-            String conflictKind) {
+            String conflictKind, long retryAfterMillis) {
         return switch (status) {
             case 401 -> new AuthenticationException(message);
             case 402 -> switch (quotaScope == null ? "identity" : quotaScope) {
@@ -1471,7 +1490,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             };
             case 413 -> new PayloadTooLargeException(message);
             case 422 -> new ValidationException(message);
-            case 423 -> new LockUnavailableException(message);
+            case 423 -> new LockUnavailableException(message, retryAfterMillis);
             case 429 -> new RateLimitedException(message);
             case 503 -> new NodeDrainingException();
             case 400, 404 -> new IllegalArgumentException(message);

@@ -44,8 +44,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * {@code RepositoryHttpServer.withMetrics} invisible here too, even though the launcher calls neither. The
  * approximation only ever errs one way — it can call a gap wired, never call a wired thing a gap — so this
  * guard has false negatives and no false positives. {@link #ambiguousBuilderNamesArePinned} keeps the set of
- * names where that can happen visible, so the blind spot grows loudly instead of quietly. It is seven names
+ * names where that can happen visible, so the blind spot grows loudly instead of quietly. It is eight names
  * today — the first guess was one, which is why it is measured rather than asserted.
+ *
+ * <p>{@code withLeaseMillis} is the eighth, and it arrived the way this guard is meant to catch: the sync lock's
+ * lease became configurable on {@code LockManager}, and the campaign runner already had a builder of that name
+ * for an unrelated lease. Neither call site is wrong and the collision is only a name, but from now on calling
+ * either one makes both read as wired here — so the sync-lock lease is proven by observing its effect, in
+ * {@code TunableSettingsWiringTest}, rather than by this file seeing the call.
  *
  * <p>{@code withGracefulStopSeconds} is the seventh and the instructive one, because it was created on purpose.
  * The node drain lives on {@code RepositoryHttpServer} <em>and</em> on {@code JettyHttpServer}, and the launcher
@@ -132,8 +138,8 @@ class CompositionSurfaceTest {
      * call a gap wired. Pinned so that adding a same-named builder to a second class is a visible event.
      */
     private static final Set<String> AMBIGUOUS_NAMES = new TreeSet<>(List.of(
-            "withAllowedOrigins", "withGracefulStopSeconds", "withHealth", "withLegalHolds", "withMetrics",
-            "withNotifications", "withTracer"));
+            "withAllowedOrigins", "withGracefulStopSeconds", "withHealth", "withLeaseMillis", "withLegalHolds",
+            "withMetrics", "withNotifications", "withTracer"));
 
     @Test
     void ambiguousBuilderNamesArePinned() throws IOException {

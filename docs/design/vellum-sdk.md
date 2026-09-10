@@ -123,7 +123,12 @@ example gallery; the architecture and the low-level path were already in place.
   `CommitRejectedException.Reason` from it — the same device `X-Quota-Scope` provides for 402. That distinction is
   the contract, not a detail: a stale base **requires an update** before retrying, a held lock **requires a wait**
   (updating cannot release someone else's lock), and `CommitResult.rejectionReason()` carries it to callers who
-  never see the exception.
+  never see the exception. A lock refusal likewise carries the holder's **remaining lease** (`Retry-After` on the
+  423; a `retryAfterMillis` key over Hessian). It is a **ceiling, not a delay**: a lock is held for a measured p95
+  of 1 ms against a 30 s lease, so sleeping the lease out would be ~30,000x worse than backing off. `syncWhenFree`
+  uses it to cap a backoff — never to extend one — and to say who blocked it when it gives up. The lease itself is
+  now `vellum.sync.lock-lease`, sized to the slowest legitimate hold rather than the median: shortening it speeds
+  recovery from a client that died mid-sync and risks expiring under a live one.
 - **Auth / TLS / session.** `ClientSession` state machine with transparent re-auth, a `CredentialStore` SPI (in-memory
   / encrypted-file / keychain), `Tls.fromKeyStore` → `SSLContext`. All headless already.
 - **Realtime.** Remote commits over SSE (`RepositoryHttpClient.subscribeVersionEvents` → `SseCommitNotifier` →
