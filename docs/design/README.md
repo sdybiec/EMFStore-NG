@@ -415,6 +415,17 @@ The reference Tier A frontend. This family has its own sub-index:
   that keep the faults honest (a fault a substrate cannot inject is a no-op that the tally reports, and a new axis
   at probability zero draws nothing so old seeds still replay); and how to get from a soak failure to something
   debuggable — take the seed, shrink at a fixed seed, read *which* layer fired, check the tally.
+- **[the-browser-torture-tiers.md](the-browser-torture-tiers.md)** — the built tiers behind the SPA design note
+  below: what each can see that no other can, and what the apparatus still does not do. The fact the whole
+  exercise turns on (the SPA's engine **is** the Java engine, transpiled and parity-proven, so the job is
+  torturing what wraps it — async stores, the worker boundary, Web Locks, the transport, multi-tab); WA in Node
+  as the only *deterministic* tier and therefore the one a WB or WC failure gets shrunk back into; WB in real
+  Chromium for cross-tab shared-store recovery and a writer-lock identity with no Java analog; WC in a browser
+  *process* per user, which is what makes presence stageable as a real process death. Also the two mid-commit
+  crash scenarios and why one mechanism cannot cover both; semantic-not-byte equality and why the narrow fix beat
+  the one-line one; and two anti-vacuity findings that generalise — a suite whose five soundness claims were all
+  true and all about two thirds of the operation set, and a scenario-count floor that must not read the same flag
+  the defect corrupts.
 - **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
   note + **Tier-WA spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).

@@ -1,0 +1,199 @@
+# The browser torture tiers
+
+*For anyone deciding what the browser client's correctness evidence actually covers, and for anyone adding to
+it.*
+
+[The SPA torture design note](spa-offline-torture-test-harness.md) chose the shape: four tiers, W0 through WC,
+and a build order. This is the companion for the tiers that now exist — what each one can see that no other can,
+what the whole apparatus still does not do, and two findings from building it that generalise well past the
+browser.
+
+---
+
+## 1. The fact the whole exercise turns on
+
+The SPA's merge, conflict and algebra engine **is** the Java engine. `Merger`, `ProjectSpace` and
+`SynchronizationController` are transpiled by J2CL, and a parity gate proves the transpiled engine reproduces the
+server-validated Java merger **byte-for-byte** across golden fixtures, through every runtime layer.
+
+So "apply the torture tests to the SPA" is not re-deriving merge correctness in a browser. That would mostly
+re-test J2CL fidelity, which the parity gate already covers. It is torturing everything **wrapped around** the
+shared engine, which is exactly what the Java harness cannot reach:
+
+- async persistence — IndexedDB snapshots and an OPFS pending log, in place of in-memory and file stores;
+- the Web Worker RPC boundary and Web Locks — one writer per workspace, across tabs;
+- the host orchestration, including the crash-recovery reopen that replays the pending log onto the snapshot;
+- the `fetch` transport;
+- crash and recovery realised as worker termination and tab reload, and **multi-tab contention** — the browser's
+  real "concurrency on one machine".
+
+> Every tier below exists because of one line in that list. A tier that does not reach a new item on it is not
+> earning its runtime.
+
+## 2. Three tiers, and what each alone can see
+
+| Tier | Substrate | Sees what nothing else does | In CI |
+|---|---|---|---|
+| **WA** | Node. N host actors over in-memory stores and a fake endpoint, driving the **real transpiled engine** | The deep oracles, deterministically — and therefore shrinking | `transpiled-engine`, 59 scenarios, 36 s |
+| **WB** | Real Chromium: OPFS, IndexedDB, Workers, Web Locks, one live server, users as isolated **contexts** | Cross-tab shared-store recovery, and the writer-lock identity that has no Java analog | `browser-e2e`, ~8 s |
+| **WC** | A **separate Chromium process** per user against one live server | Genuine OS-level concurrency and process isolation; attachments; presence staged as a real process death | `browser-e2e`, ~6 s |
+
+The split is not a fidelity ladder with WA at the bottom. WA is the only tier where a failure is *deterministic*,
+and that is what makes it the most useful of the three when something goes wrong (§5). WB and WC are the only
+tiers where a failure can be about the browser at all.
+
+WC's uniqueness is worth stating precisely, because "more browsers" undersells it. WB's users are contexts inside
+one Chromium — shared process, shared event loop, partitioned storage. WC's are separate OS processes sharing
+nothing but the server. **Presence is the property that needs the difference**: each peer holds its own WebSocket
+in its own process, so a peer leaving can be staged as a real process death rather than a polite close.
+
+## 3. What WA runs, and why it is not "the easy tier"
+
+Nineteen seeded scenarios by default — clean convergence, deep divergence, high contention, adversarial, crash,
+adversarial-plus-crash — and forty more under `--soak`, for 59.
+
+```sh
+mvn -q -Pweb-engine-mergecore -pl vellum-engine-mergecore package -DskipTests   # once
+node vellum-client-web/torture/wa-harness.mjs --soak
+node vellum-client-web/torture/wa-harness.mjs --selftest-shrink
+```
+
+Determinism is engineered rather than hoped for: a `mulberry32` PRNG, never `Math.random` or `Date`, fixed
+element ids, and the transpiled engine preserving Java's map ordering. A given seed produces identical output
+across runs.
+
+Its server is not a stub that says yes. It has a linear version chain, real optimistic-commit semantics, and a
+`commit` that rejects **both** a stale base *and* a change package that would dangle a reference or duplicate a
+target at head. That second rejection makes the referential-integrity guarantee hold **at every commit**, not
+only at the converged head — and it means a rejection is a statement about the *client*: a well-behaved client
+never produces one.
+
+The oracle mirrors the Java one layer for layer — convergence to the serial-replay head, referential integrity,
+reference uniqueness, serial replay, reverse cancellation, INV-1, the algebra axiom, detector self-agreement —
+and the last four drive the transpiled bundle **directly** over the real operations the run produced, through
+`applyOps` / `reverseOps` / `conflictSeverity`. So those checks run the same operation algebra and conflict
+detector the server validates, transpiled to JS.
+
+### Two mid-commit crash scenarios, and why they are two
+
+The server accepts the commit and the ack is lost — a tab reload, a worker death, a dropped connection mid-RPC.
+On reopen the durable pending still sits at the old base while the head has already advanced by that very commit.
+Recovery must be exactly-once, and **how** it gets there depends on the operation:
+
+- **An idempotent op** (an attribute set) is handled by the algebra: reconciling recognises the pending is already
+  in head and converges without re-committing. Building this found a real engine gap — the merge's rerecord left
+  a single-valued no-op in the merged pending, which re-committed as a redundant empty version. Fixed by
+  extending the normaliser's no-op elision, in the shared merge core, so desktop and CLI gained it too.
+- **A non-idempotent op** — a bag (non-unique) multi-valued add — cannot be deduped by the algebra at all, because
+  re-applying it legitimately appends again; that is correct for two *different* actors. Exactly-once here comes
+  only from the durable commit token, and recovery must **commit first rather than update first**, so the token
+  dedups before any local re-merge could double-apply.
+
+One mechanism cannot cover both cases, which is the whole reason there are two scenarios rather than one with a
+parameter.
+
+## 4. Semantic equality, and the discipline of not over-fixing
+
+Convergence is asserted as **semantic value equality**, not byte equality. The wire model's feature-keyed maps are
+unordered, so key *insertion* order is legitimately apply-order-dependent: an actor that applied ops in one
+interleaving and a serial replay that applied them in version order can serialise the same element's references
+as `{link,refs}` versus `{refs,link}`. Identical models, different bytes. The first oracle compared bytes and
+reported those as divergences.
+
+The fix sorts object keys recursively and treats the element list as an identity set — **while preserving
+value-array order**, because a multi-valued attribute or reference *list* is indexed, its converged order is a
+merge guarantee, and these checks are among the few things that would notice two replicas settling on different
+orders.
+
+> The tempting one-line fix — canonicalise everything — would have discarded a real result and never said so. On
+> the cross-process scenario both replicas hold the same non-obvious list order; sorting would have made that
+> unobservable. **The fix for a too-strict oracle has to be as narrow as the thing that was wrong with it.**
+
+That definition now lives in one shared module for WB and WC. It had to: both tiers previously answered the same
+question with a local `JSON.stringify`, and the two had already drifted — one compared two attributes, the other
+whole elements, and neither canonicalised anything. One definition means a weakness found in one tier cannot
+survive in the other.
+
+There is a corollary worth carrying about the wire format itself: the merge-algebra parity gate *does* compare
+bytes, and only holds because its fixtures do not exercise cross-order feature insertion. That is a latent
+brittleness as that corpus grows.
+
+## 5. Reading a failure — and why WA is where you take it
+
+WA captures a run as its spec plus its generated steps, and a captured plan **replays without consuming any
+randomness** — the intents are already fixed in the steps, and the oracle is pure. So replaying a plan is a
+stable pass/fail predicate, and a classic delta-debugger (`ddmin`) removes steps while the run still fails,
+converging on a minimal reproducer that is itself a runnable regression fixture.
+
+That is the architectural payoff of having a deterministic tier at all: **a non-deterministic failure in WB or WC
+is shrunk by capturing its seed and plan and replaying it in WA.** The tier that cannot see browser bugs is the
+tier where you go to understand one.
+
+`--selftest-shrink` holds the shrinker to that claim without waiting for a real regression. It plants a known
+fault — a reference edit pointing at a non-existent element, which the rejecting server must refuse — sweeps
+seeds in a fixed order for the first failing plan, shrinks it, and asserts the minimal plan still fails, is far
+smaller, and is deterministic across two shrinks. A ~70-step plan reduces to a **single** orphan-reference edit.
+
+> A debugging aid with no passing self-test is a claim, not a tool — and this one is only ever reached when
+> something has already gone wrong.
+
+## 6. Two anti-vacuity findings that generalise
+
+Both are about a suite that was passing, truthfully, while covering less than its summary line implied.
+
+### The claims were true, and they were about two thirds of the operations
+
+WA ran for its whole life emitting **four operation families of six**. The feature-map family was never generated
+at all; the multi-attribute family appeared only inside one hand-written scenario. Meanwhile the summary line
+claimed the accepted history was serial-replay-, reverse-cancellation-, INV-1-, algebra- and detector-sound,
+without qualification.
+
+> All five claims were true. All five were about two thirds of the operation set.
+
+The suite now asserts which families actually reached the oracles — **across the suite**, not per scenario, and
+the distinction is deliberate. Which families a single seeded run emits is a property of that interleaving; two
+of the nineteen fixed seeds genuinely do not reach every family, and raising the generator's probabilities until
+they happened to would be fitting the workload to the seed list rather than verifying anything. The suite-wide
+union is deterministic given fixed seeds, so it is a real assertion rather than a softened one, and the
+per-scenario counts print beside it so a future narrowing stays visible.
+
+The same defect had a second instance one tier up: WC's cross-process scenario passed for months while exercising
+one family in six through the browser stack, so cross-process convergence was *proven* for scalar attribute
+writes and *assumed* for everything a real editor does. Each family's clause was then falsified by dropping its
+operation and confirming that check, and only that check, went red.
+
+### A floor must not read the flag the defect corrupts
+
+The family assertion catches an empty run, but it cannot see a run that quietly stopped soaking: the nineteen
+base scenarios cover all six families on their own, so a `--soak` whose forty extra specs failed to be added
+would report `19/19 scenarios converged ✓` and exit zero. Nobody reads the count on an unattended run.
+
+So there is a floor — and it is keyed on the **command line**, not on the parsed flag:
+
+> A floor written as `soak ? 59 : 19` reads the same flag the defect corrupts, and moves down with it. That is
+> how the equivalent guard in Tier WB failed its first falsification. **Compare what was asked for against what
+> was built.**
+
+## 7. What this apparatus does not do
+
+**The differential the design note recommended is not built.** Its own corollary was that the strongest browser
+oracle runs the *same seeded workload* through the Java Tier-A harness and through the browser substrate and
+asserts both reach a byte-identical converged state — because the engine is transpile-identical and the server is
+the same, so any divergence is a browser-substrate bug by construction. What exists instead is a browser-side
+harness that re-derives the same eight properties independently. That is genuinely weaker: it can tell you the
+browser tier is self-consistent, and it cannot tell you the browser tier agrees with the JVM one on a workload
+neither was written around.
+
+**W0 remains a corpus, not a sweep.** Feeding Java-torture-generated fixtures through the transpiled bundle was
+the cheapest tier in the plan and is still the least developed.
+
+**And two documents in this tree still say WB and WC are deferred.** The torture module's own README closes with
+"deliberately deferred: the real-browser tiers WB and WC", and the design note's prototype-status section
+describes WA as a ~300-line prototype running eight default scenarios. WA is 981 lines running 19 and 59; WB and
+WC are built, and both run in CI on every pull request.
+
+Recorded here rather than corrected in place, for the same reason as the two before it: this is the **third**
+instance in as many notes of a claim about *what does not exist yet* outliving the thing it denied. A benchmark
+index diagram omitted five classes; a package's javadoc listed five built realizations as follow-on work; two
+documents here call two shipped, CI-gated tiers deferred. Nothing in this repository can check a claim of
+absence, because there is nothing on the other side of it to disagree.

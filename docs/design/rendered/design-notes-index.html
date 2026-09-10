@@ -425,6 +425,17 @@
           <div class="links"><a href="offline-torture-test-harness.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573">live ↗</a></div>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-browser-torture-tiers.md">The browser torture tiers</a></span><span class="src">the-browser-torture-tiers.md</span></div>
+          <p>The SPA&rsquo;s engine <em>is</em> the Java engine, transpiled and parity-proven &mdash; so torturing
+          the browser means torturing what wraps it: async stores, the worker boundary, Web Locks, the transport,
+          multi-tab. Three built tiers and what each alone can see: WA in Node, the only <em>deterministic</em>
+          one and therefore where a WB or WC failure gets shrunk back to; WB in real Chromium for cross-tab
+          shared-store recovery; WC in a browser <em>process</em> per user, which is what makes presence stageable
+          as a real process death. Plus two anti-vacuity findings that generalise &mdash; a suite whose five
+          soundness claims were all true and all about two thirds of the operation set, and a floor that must not
+          read the same flag the defect corrupts.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../the-torture-harness.md">Using the torture harness</a></span><span class="src">the-torture-harness.md</span></div>
           <p>The companion to the design note above: not how the harness was chosen, but how to run it and read
           what it says. A run is a <code>ScenarioSpec</code> and a seed, and <strong>a pure function of that

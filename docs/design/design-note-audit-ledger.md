@@ -6990,3 +6990,63 @@ that can disagree — a type that must exist, a number that must match, a citati
 built yet" has nothing to check it against, so it stays true-looking forever, and it stays true-looking
 *specifically* in the moment it becomes false.
 
+
+---
+
+## Two shipped, CI-gated tiers that two documents still call deferred
+
+Writing up the browser torture tiers meant reading them, and two documents describe an apparatus that has been
+overtaken.
+
+`vellum-client-web/torture/README.md` closes with a section headed *"Deliberately deferred (the design note's
+build order): the real-browser tiers **WB** (OPFS / IndexedDB / worker) and **WC** (multi-browser)."* Both are
+built — `e2e/run-wb.mjs` (540 lines), `e2e/wb.browser.ts`, `e2e/run-wc.mjs` (373 lines) — and both run in
+`browser-e2e` on every pull request, at roughly 8 s and 6 s.
+
+The design note's **Prototype status** section is stale in the same direction and on three separate counts:
+
+| It says | Actually |
+|---|---|
+| "~300 lines of self-contained Node ESM" | 981 |
+| "8 default scenarios" | 19 |
+| "a `--soak` (30 seeds × 5 actors × 8 rounds)" | 40 soak specs, 59 total, at 5 × 8 × 5 |
+| implicitly, that WA is the tier that exists | WA, WB and WC all exist and all run in CI |
+
+The numbers are the ordinary kind of drift this ledger was opened for. The last row is not: it is the third
+instance in three consecutive notes of the same shape.
+
+### The shape, now that there are three of it
+
+| Where | The claim that outlived its subject |
+|---|---|
+| `docs/diagrams/benchmark-index.svg` | A picture of the suite omitting five classes, two of them the largest |
+| `it/torture/package-info.java` | Five built realizations listed as *deliberately stubbed follow-on work* |
+| the SPA torture README and design note | Two shipped, CI-gated tiers described as deferred |
+
+All three are claims about **absence**, and absence is the one thing this tree cannot check. Every other
+documented claim has something on the other side that can disagree: a type that must resolve, a number that must
+match, a citation that must exist. "Not built yet" has nothing to contradict it, and it reads exactly the same on
+the day it stops being true.
+
+There is a second common factor worth naming, because it suggests where to look for the fourth instance. In each
+case the stale text is the *status* paragraph — the part written last, when the thing was newest, and never
+revisited because the substantive sections around it were the ones under review. A note's argument gets audited;
+its "current state as of writing" does not, and it is the sentence a reader trusts most.
+
+### Left standing
+
+None of the three corrected in place. The evidence is worth more than the tidy text, and correcting them one at
+a time would have produced three commits each erasing a data point in a pattern that only became visible at
+three. The new note names the drift in its own closing section, so a reader reaching either stale document from
+the index has already been told.
+
+What this does argue for is not a guard. It is a habit: **a status section should carry the date it was last
+checked, or not exist.** An undated status claim is indistinguishable from a current one, which is precisely the
+property that made these three survive.
+
+### The rule
+
+**The paragraph a reader trusts most is the one nothing audits.** Design notes here are read against the code
+because the ledger schedules it; their status sections are read against nothing, and they are where a document
+makes its most concrete and most perishable claims.
+
