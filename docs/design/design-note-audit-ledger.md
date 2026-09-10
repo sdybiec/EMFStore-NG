@@ -6826,3 +6826,61 @@ The previous rule was that a repeated verification is not a stronger one. This i
 verification's weakest link is usually not the comparison, it is the lookup in front of it.** All three checks
 here compare correctly and provably; what varied was whether they could find the thing to compare, and whether
 not finding it was treated as an answer.
+
+## The soak caught a flake, in the test that exists because of a flake
+
+A daily mail: *flake-hunt: All jobs have failed.* The job had not broken — it had **worked**, on two consecutive
+nights, and reported the finding the only way a workflow can.
+
+It did not find what it was built for. The Hessian framing failure that motivated it has still never recurred.
+What failed was `ClosedConnectionRetryTest.aRequestWhoseConnectionDiesBeforeAnyResponseIsSentAgain` — run 5 of 12
+on one night, run 2 of 12 on the next — a test whose whole subject is surviving a connection that dies.
+
+### One missing header
+
+The surefire report from the artifact gave the whole answer, which is the argument for uploading it. The client
+had retried, and *the retry had also got EOF*:
+
+    TransportException: ... (retried once after the connection closed with no response)
+      Caused by: IOException: HTTP/1.1 header parser received no bytes
+
+The fake server in that test closes the connection after every answer — deliberately, to model the staleness the
+real defect came from — while advertising HTTP/1.1's default of keep-alive. So the client pooled a socket the
+server had already finished with. Whether it noticed the FIN before reusing it is scheduling: unloaded it always
+did, and the second request reached the server, was dropped, and the retry became request three. Under load it
+sometimes did not, and the stale socket's EOF consumed the client's single retry **before the deliberately
+dropped request had been sent at all**. Two no-response events, one retry, and a red build.
+
+The class javadoc had said, in as many words, that the race was not reproducible on demand but its observable
+was, and that the fixture "states the behaviour rather than gambling on the timing". That was true of the
+assertion and false of the fixture around it. The server now says `Connection: close`, which is only the truth
+about what it is about to do.
+
+### Measured, because forty repetitions had already said the wrong thing
+
+Running the test alone forty times found nothing — the same answer the original author got, and the reason this
+took a soak to surface. So the scenario was driven in a loop against the real client with the header as a toggle:
+
+| | unloaded | under CPU contention |
+|---|---|---|
+| without `Connection: close` | 300/300 pass | **8 of 1200 fail** |
+| with it | 300/300 pass | 0 of 1200 |
+
+The unloaded column is the finding as much as the loaded one. A test that passes three hundred times in a row in
+isolation and fails one run in three of a full reactor is not lightly flaky; it is *load-conditional*, and no
+amount of repeating it the easy way will say so.
+
+### What was deliberately not changed
+
+A client whose one retry is spent on a stale pooled connection has none left for a genuine transient. That reads
+like a defect and is not one here: in production the stale connection **is** the transient, and one retry clears
+it. It took a fixture manufacturing two consecutive faults to make it fail. Widening the retry budget on the
+strength of a fixture artefact would trade a real guarantee — the sibling test pinning that a dead server is
+reported rather than retried forever — for an imagined one. Recorded in the class instead.
+
+### The rule
+
+**A red nightly is a product, not a fault.** This job reproduced nothing for weeks, which is exactly what it
+looks like the day before it hands you a defect nobody was hunting. The instinct it tests is the one that says a
+recurring failure mail is noise to be silenced; the correct reading was that a machine had been patiently doing
+the one thing no developer's laptop could, and had found something on the second night it ran.

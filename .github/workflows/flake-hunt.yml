@@ -40,6 +40,17 @@
 # The plugin is now vendored into third-party/m2 (see its README), so a clean runner builds the full reactor and
 # the soak samples what the failure was actually seen in. `module` still narrows it on demand — useful for
 # bisecting once something does reproduce.
+#
+# WHAT IT HAS CAUGHT SO FAR, which is not what it was built for. Not the Hessian framing failure above: that has
+# still never recurred. On two consecutive nights it failed instead on
+# `ClosedConnectionRetryTest.aRequestWhoseConnectionDiesBeforeAnyResponseIsSentAgain` — run 5 of 12, then run 2
+# of 12 — and the cause was a missing `Connection: close` in that test's own fake server, which left the client
+# pooling a socket the server had already closed. Unloaded it is invisible (300 of 300 pass either way); under
+# contention it cost 8 of 1200. See that class's javadoc for the measurement.
+#
+# Worth recording because it is the argument for keeping this job. A nightly soak that reproduces nothing for
+# weeks looks like waste right up to the point where it hands you a defect nobody was looking for, in a test
+# whose own subject is flakiness. The red mail it sends is the product, not a fault in it.
 
 name: flake-hunt
 on:

@@ -45,6 +45,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * client has to survive: a request whose response head never begins. The server below produces that outright, by
  * closing one connection without answering, so the test states the behaviour rather than gambling on the timing
  * that provokes it.
+ *
+ * <h2>The paragraph above was true of the assertion and false of the fixture</h2>
+ * This test then became a flake itself, and the nightly {@code flake-hunt} soak caught it on two consecutive
+ * nights — failing run 5 of 12 and run 2 of 12, in a test nobody was hunting.
+ *
+ * <p>The cause was one missing header. {@link RudeServer} closed the connection after every answer while
+ * advertising HTTP/1.1's default of keep-alive, so the client pooled a socket the server had already finished
+ * with. Whether it noticed the FIN before reusing it is exactly the scheduling question this class says it does
+ * not depend on: unloaded it always noticed, so the second request reached the server, was dropped, and the retry
+ * became request three. Under load it sometimes did not, and then the stale socket's EOF consumed the client's
+ * single retry <em>before the dropped request was ever sent</em> — two no-response events, one retry, and a
+ * failure with the shape of the defect rather than the defect.
+ *
+ * <p>Measured rather than argued, by driving this scenario in a loop against the real client: <b>unloaded, 300 of
+ * 300 passed either way</b> — which is why forty repetitions in isolation found nothing — and <b>under CPU
+ * contention, 8 of 1200 failed without the header and 0 of 1200 with it.</b>
+ *
+ * <p>So the server now says {@code Connection: close}, which is merely the truth about what it is about to do.
+ * The request count is deterministic again and the behaviour under test is untouched.
+ *
+ * <p>One observation left standing rather than acted on: a client whose single retry is spent on a stale pooled
+ * connection has none left for a genuine transient. In production that is not the same trap, because there the
+ * stale connection <em>is</em> the transient and one retry clears it; it took a fixture that manufactured two
+ * consecutive faults to turn it into a failure. Changing the retry budget on the strength of a fixture artefact
+ * would trade a real guarantee — {@link #aServerThatNeverAnswersStillFailsRatherThanRetryingForever} — for an
+ * imagined one.
  */
 class ClosedConnectionRetryTest {
 
@@ -85,8 +111,20 @@ class ClosedConnectionRetryTest {
         private void acceptLoop() {
             while (!socket.isClosed()) {
                 try (Socket connection = socket.accept()) {
-                    // One request per connection: the client is free to pool, and closing after each answer is
-                    // exactly the server behaviour that makes a pooled connection go stale in the first place.
+                    // One request per connection, and the answer SAYS SO with `Connection: close`.
+                    //
+                    // It did not, and that omission was a flake this soak caught twice: the server closed after
+                    // every answer while advertising HTTP/1.1's default of keep-alive, so the client pooled a
+                    // connection the server had already finished with. Whether it noticed the FIN before reusing
+                    // it is pure scheduling — unloaded it usually did, under a full reactor it sometimes did not
+                    // — and when it did not, the stale socket produced an EOF that consumed the client's single
+                    // retry before the deliberately-dropped request had even been sent. Two no-response events,
+                    // one retry, and a test that failed for a reason it was not about.
+                    //
+                    // Which is precisely the nondeterminism the class javadoc says it replaced with an exact
+                    // observable. The observable is exact; the fixture around it was not. Telling the truth about
+                    // the close costs one header and makes the request count deterministic, and the behaviour
+                    // under test — a response head that never begins is retried once — is untouched.
                     if (!readRequest(connection.getInputStream())) {
                         continue;
                     }
@@ -95,7 +133,8 @@ class ClosedConnectionRetryTest {
                         continue; // the fault: close with no status line, no headers, nothing
                     }
                     OutputStream out = connection.getOutputStream();
-                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
+                    out.write(("HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                            + "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
                             .getBytes(StandardCharsets.UTF_8));
                     out.flush();
                 } catch (IOException closed) {
