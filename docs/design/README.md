@@ -377,6 +377,18 @@ The reference Tier A frontend. This family has its own sub-index:
   contradicting its own number, a substrate too fast to show the defect, and an assertion that does not check the
   thing the table shows. Of every wrong conclusion the performance suite produced, all were the harness and none
   was a defect in Vellum.
+- **[the-performance-harness.md](the-performance-harness.md)** — *The performance harness.* The companion the two
+  notes above did not cover: not the rules the benchmarks produced, nor the ways they lied, but **the suite
+  itself**. The twenty-four classes and what each area measures; the three gates (`-Dvellum.bench=true` at ~6m30s,
+  `-Dvellum.pg.url` for a real PostgreSQL, and one benchmark deliberately behind neither) plus the
+  `-Dvellum.bench.large` dataset opt-in that announces when it skipped; why there is no benchmark framework, only
+  a shared fixture with a synthetic-for-curves / real-for-costs split and three injectors; the assertion rule
+  (**where a benchmark has a mechanism-specific counter, the counter is the assertion** — a dead cache once passed
+  a timing assertion at 1.3× faster) and its sharper form, assert the headline quantity; the reporting contract
+  that makes a trend distinguishable from noise in the output rather than only to whoever ran it twice; the
+  substrate ladder up to a real database, which withdrew a published conclusion; and what the harness does **not**
+  do — nothing is written anywhere, so there is no regression detection, the gate never runs in CI, and the suite's
+  own index diagram has drifted five classes without anything noticing.
 - **[offline-torture-test-harness.md](offline-torture-test-harness.md)** — *An offline multi-user torture / stress
   test harness* (built). A configurable, seed-deterministic harness that stresses the offline client and server across
   eight axes (op-type variety, interleaving, offline↔online, divergence depth, merge policy, access patterns,

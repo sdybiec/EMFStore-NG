@@ -6884,3 +6884,57 @@ reported rather than retried forever — for an imagined one. Recorded in the cl
 looks like the day before it hands you a defect nobody was hunting. The instinct it tests is the one that says a
 recurring failure mail is noise to be silenced; the correct reading was that a machine had been patiently doing
 the one thing no developer's laptop could, and had found something on the second night it ran.
+
+---
+
+## Writing down the benchmark harness, and finding the picture of it had drifted
+
+Documenting the performance suite meant counting it, and the count did not match the drawing. The suite's index
+diagram, `docs/diagrams/benchmark-index.svg`, depicts fifteen benchmarks fed from the shared fixture. There are
+twenty JUnit benchmark classes. The five it omits are `PayloadSizeBenchmarkTest`,
+`FrameCompressionGranularityBenchmarkTest`, `PostgresLatencyBenchmarkTest`, and — the two that matter most —
+`FleetConnectionPoolBenchmarkTest` and `HundredClientContentionBenchmarkTest`, which are the **largest classes in
+the suite** and the source of most of the sizing guide's rules.
+
+### Why nothing caught it
+
+`SizingGuideTest.everyBenchmarkAndGateTheGuideCitesStillExists` already fails the build when a benchmark the
+sizing guide *cites* stops existing. That is a check in the right family aimed at the wrong artefact: it verifies
+that every name in a prose page resolves to a class, and says nothing about a class that exists and is absent
+from a picture. The two failures are opposites — a dangling citation and a missing member — and only one of them
+has a guard.
+
+### The counts nobody could reconcile on sight
+
+Three different true numbers describe this suite, and they were being used interchangeably:
+
+| Number | What it counts |
+|---|---|
+| 24 | benchmark classes in the tree, including four `main` programs in the sample |
+| 20 | JUnit benchmark classes |
+| 18 | classes behind `-Dvellum.bench=true` (16 at class level, 2 at method level) |
+| 27 | *test methods* behind that gate — the figure `verification-map.md` quotes |
+
+The map's 27 is correct and was verified rather than trusted: 31 `@Test` methods across the benchmark classes,
+less the ungated commit-ceiling benchmark, less the ungated lease-exclusion check that lives inside a benchmark
+class, less the two behind the PostgreSQL gate. The one place a reader would go wrong is assuming the column
+counts classes; it counts tests, and the note now says which is which at every point it gives a number.
+
+### Two things left as they are
+
+The diagram was **not** silently redrawn. A picture that has drifted is evidence about how this repository fails,
+and correcting it in the same commit that discovered it would have left no trace of the shape. It is recorded in
+the new note instead, in the section about what the harness does not do.
+
+And no guard was added for it. A check that every benchmark class appears in an SVG would be a checkable claim,
+but the honest cost is that it pins a hand-drawn diagram's contents to a naming convention, and this tree already
+has one guard failing for the wrong reason when prose and pattern collide. The finding is written down where
+someone redrawing the diagram will read it.
+
+### The rule
+
+**A guard aimed at one artefact says nothing about its mirror image.** The citation guard and the membership
+guard look like the same check from a distance: both are about a name and a class agreeing. One catches a
+reference to something that is gone; the other would catch something present that nothing references. This
+repository has the first and not the second, and the gap is exactly wide enough for a diagram to fall through.
+
