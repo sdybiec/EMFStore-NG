@@ -6938,3 +6938,55 @@ guard look like the same check from a distance: both are about a name and a clas
 reference to something that is gone; the other would catch something present that nothing references. This
 repository has the first and not the second, and the gap is exactly wide enough for a diagram to fall through.
 
+
+---
+
+## Writing down the torture harness, and finding its own package had stopped describing it
+
+Documenting the harness for the people who read its failures meant reading the package it lives in, and the
+package still describes a prototype. `it/torture/package-info.java` opens by calling itself "a Tier-A skeleton",
+and lists under **Deliberately stubbed** five things it says are follow-on work:
+
+| Said to be follow-on work | Actually |
+|---|---|
+| the EMF driver | Tier B, built, with its own convergence tests |
+| crash/restart via `enableDurability` | one of four fault axes, alongside power cut |
+| the richer operation-type generator | built, with an adversarial cross-element mode |
+| real-thread contention | `BarrierRunner`, the only runner that can produce a lost-update interleaving |
+| the serial-replay reference oracle | one of the eight `ConvergenceOracle` layers |
+
+The design note beside it is correct and has been kept correct through every realization. The javadoc four
+directories away from it has not moved since the spine landed.
+
+### Why this one is worse than it looks
+
+A stale design note is read by someone who came looking for a design note, and this repository has a ledger
+precisely because that drift is expected. A stale `package-info` is read by someone who just opened the package
+to work in it, and it is the first thing they see. Nothing guards it: no test cites it, no link checker resolves
+it, and its claims are about *absence* — "this is not built yet" — which is the one kind of claim that cannot
+fail a build. A missing feature that is documented as missing looks exactly like a feature that is documented as
+missing and is present.
+
+It is also the second instance of the same shape in three notes. The benchmark suite's index diagram omits five
+classes; this package's javadoc omits five realizations. In both cases a *citation* guard exists — the sizing
+guide's benchmark references are checked — and in both cases the thing that drifted was a claim about
+membership, which no citation guard can see.
+
+### Left standing, and why
+
+Not corrected in this commit. Rewriting the paragraph would take about two minutes and would leave no trace of
+the shape, and the shape is what the new note is for: it now has a section naming the stale claim, so the next
+person to open that package has one document telling them the other is out of date. A correction that erases its
+own evidence is worth less than the evidence.
+
+No guard was added either. A check that a `package-info` does not claim something absent that is present would
+have to parse English, and the honest version of it — "every file listed as stubbed must not resolve to a type"
+— pins prose to a pattern, which this tree has already had fire for the wrong reason once.
+
+### The rule
+
+**A claim of absence cannot fail.** Every other kind of documented claim has something on the other side of it
+that can disagree — a type that must exist, a number that must match, a citation that must resolve. "This is not
+built yet" has nothing to check it against, so it stays true-looking forever, and it stays true-looking
+*specifically* in the moment it becomes false.
+

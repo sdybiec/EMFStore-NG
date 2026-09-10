@@ -425,6 +425,18 @@
           <div class="links"><a href="offline-torture-test-harness.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573">live ↗</a></div>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-torture-harness.md">Using the torture harness</a></span><span class="src">the-torture-harness.md</span></div>
+          <p>The companion to the design note above: not how the harness was chosen, but how to run it and read
+          what it says. A run is a <code>ScenarioSpec</code> and a seed, and <strong>a pure function of that
+          seed</strong>. Why two runners exist that cannot find the same bugs; the eight oracle layers read as a
+          stack, since convergence says the clients agree and serial replay says they agree on the right thing;
+          the <code>Backend</code> seam over four substrates, plus the EMF driver as a differential axis rather
+          than a substrate; the four fault kinds including the lost answer no other axis produces; the two
+          refusals that keep faults honest &mdash; a fault a substrate cannot inject is a reported no-op, and a
+          new axis at zero draws nothing so old seeds still replay; and the route from a soak failure to
+          something debuggable.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../the-performance-harness.md">The performance harness</a></span><span class="src">the-performance-harness.md</span></div>
           <p>Not the rules the benchmarks produced, nor the ways they lied &mdash; the suite itself. Twenty-four
           classes; three gates plus a dataset opt-in that announces when it skipped; why there is no benchmark

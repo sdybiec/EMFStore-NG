@@ -403,6 +403,18 @@ The reference Tier A frontend. This family has its own sub-index:
   correctness bugs (delete-vs-reference integrity, value-vs-index fidelity, merge-commit invertibility, reference
   uniqueness, and a torn in-process read) — each at its source, with no OT and no CRDT.
   · [rendered one-page version](rendered/offline-torture-test-harness.html) · [live ↗](https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573)
+- **[the-torture-harness.md](the-torture-harness.md)** — *Using* the harness above, as opposed to the design note's
+  record of how it was chosen: what a run consists of (a `ScenarioSpec` and a seed — and **a run is a pure function
+  of that seed**, which is what makes a failure something you can hand to someone else); why there are two runners
+  that cannot find the same bugs, since the deterministic scheduler runs one step at a time and therefore *cannot*
+  produce a lost-update interleaving while the barrier runner can but may not replay; the eight oracle layers read
+  as a stack rather than a list, because convergence alone says the clients agree and serial replay is what says
+  they agree on the right thing; the `Backend` seam over four substrates plus the EMF driver, which is a
+  differential axis rather than a substrate; the four fault kinds and why they are not four settings of one knob —
+  including the lost answer, the one no other axis produces and the one a retry is the fix for; the two refusals
+  that keep the faults honest (a fault a substrate cannot inject is a no-op that the tally reports, and a new axis
+  at probability zero draws nothing so old seeds still replay); and how to get from a soak failure to something
+  debuggable — take the seed, shrink at a fixed seed, read *which* layer fired, check the tally.
 - **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
   note + **Tier-WA spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).
