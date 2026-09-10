@@ -40,9 +40,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * attempts — is one line of policy that a future simplification could quietly remove, and the failure it prevents
  * appears only under concurrency, which is exactly the kind of regression that reaches a release.
  *
- * <p>The contrast case is deliberate and is the anti-vacuity control: the same load through
- * {@link SyncRetry#immediateAttempts}, the shape {@code push} used to have, must do measurably worse. If both
- * shapes pass identically then this test is not exercising contention and proves nothing about the fix.
+ * <p>The anti-vacuity control is {@link #theBackoffIsOnThePathAtThisWidth}, which requires that {@code push}
+ * actually pauses at this width — otherwise the convergence assertion would pass with the waiting removed. It is
+ * <em>not</em> an A/B comparison against the old shape; that was tried first and cannot work at a width an
+ * ungated test can afford, for the reasons recorded on that method.
  */
 class ContendedPushConvergenceTest {
 
