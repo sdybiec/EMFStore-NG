@@ -304,6 +304,14 @@ same six-point structural contract (identity, type, features, containment, order
   measurements stay in the benchmarks it cites, and
   [`SizingGuideTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SizingGuideTest.java)
   fails the build when the few values it does quote stop matching their source.
+- **[sync-retry-backoff.md](sync-retry-backoff.md)** — *How a Vellum client waits.* `SyncRetry`, the waiting
+  policy for a refused sync, and why it belongs in the SDK rather than in every adopter's retry loop: all three
+  of its decisions were made badly in the benchmark suite first, and the wrong answers read as findings about
+  the system rather than about the harness. Holds the measurements — a no-wait loop reporting 98 of 100 clients
+  starved after burning 200 attempts in 220 ms, an attempt cap losing ten edits silently on a slower datastore,
+  a deadline set below honest waiting reporting a system limit that was its own — plus why a holder's remaining
+  lease is a ceiling and never a delay, what the give-up report's two numbers distinguish, and how to pick a
+  deadline for an interactive save against a background agent.
 - **[browser-locked-sync.md](browser-locked-sync.md)** — *Locked sync in the browser.* `WorkspaceHost.syncLocked`
   and the gap it closes: the facade's ordinary `sync` runs update and commit as two separate worker RPC calls, so
   a peer can land a commit between them and the pair is not atomic even locally. Covers when to reach for it

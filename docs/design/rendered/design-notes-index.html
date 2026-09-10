@@ -329,6 +329,16 @@
           quotes stop matching their source.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../sync-retry-backoff.md">How a Vellum client waits</a></span><span class="src">sync-retry-backoff.md</span></div>
+          <p><code>SyncRetry</code>, the waiting policy for a refused sync, and why it belongs in the SDK rather
+          than in every adopter&rsquo;s retry loop: all three of its decisions were made badly in the benchmark
+          suite first, and the wrong answers read as findings about the system rather than about the harness.
+          Holds the measurements &mdash; a no-wait loop reporting 98 of 100 clients starved after burning 200
+          attempts in 220&nbsp;ms, an attempt cap losing ten edits silently on a slower datastore, a deadline set
+          below honest waiting reporting a system limit that was its own &mdash; plus why a holder&rsquo;s
+          remaining lease is a ceiling and never a delay.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../browser-locked-sync.md">Locked sync in the browser</a></span><span class="src">browser-locked-sync.md</span></div>
           <p><code>WorkspaceHost.syncLocked</code> and the gap it closes: the facade&rsquo;s ordinary
           <code>sync</code> runs update and commit as two separate worker RPC calls, so a peer can land a commit
