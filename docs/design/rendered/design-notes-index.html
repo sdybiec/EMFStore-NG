@@ -425,6 +425,16 @@
           <div class="links"><a href="offline-torture-test-harness.html">rendered ↗</a> <span class="sep">·</span> <a href="https://claude.ai/code/artifact/9f9b6f47-06c4-4bb4-8818-a0dd98327573">live ↗</a></div>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-merge-parity-gates.md">The merge parity gates</a></span><span class="src">the-merge-parity-gates.md</span></div>
+          <p>Vellum ships one merge engine and runs it in two languages, and a transpile-level divergence is
+          invisible to every Java test and every browser unit suite. Why the gate has <strong>two sides</strong>
+          and either alone proves nothing; why the same 19 fixtures are replayed through five progressively deeper
+          runtime layers, so <em>which</em> one diverged is answerable; the two guards on the corpus itself, since
+          every runner prints <code>N/N</code> and zero-of-zero reads as a tick; the freshness rule, after a tier
+          ran green against a bundle two rebuilds out of date; why this gate compares bytes where the torture
+          oracles compare values; and the diagonal nobody covers.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../the-browser-torture-tiers.md">The browser torture tiers</a></span><span class="src">the-browser-torture-tiers.md</span></div>
           <p>The SPA&rsquo;s engine <em>is</em> the Java engine, transpiled and parity-proven &mdash; so torturing
           the browser means torturing what wraps it: async stores, the worker boundary, Web Locks, the transport,

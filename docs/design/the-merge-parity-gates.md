@@ -1,0 +1,158 @@
+# The merge parity gates
+
+*For anyone changing the merge engine, the wire codec, or the browser runtime around them.*
+
+Vellum ships one merge engine and runs it in two languages. The Java `Merger` is the one the server validates;
+the browser runs a J2CL transpile of that same code. Everything below exists to answer one question:
+
+> Is the engine users actually run in a browser the engine the reactor proved correct?
+
+Nothing else in the tree can answer it. A transpile-level divergence is invisible to every Java test — which
+never sees the transpiled output — and to every browser unit suite, which runs against a hand-written fake.
+
+---
+
+## 1. Two sides, and why either alone proves nothing
+
+The gate is a loop with a corpus in the middle, and both halves are load-bearing.
+
+**The generator side is Java.** `MergeParityFixturesTest` runs the real, server-validated `Merger` over curated
+scenarios and serialises each — base project, local ops, incoming ops, merged result — through the same
+`WireCodec` the wire uses. A second generator, `HarvestParityFixturesTest`, contributes harder scenarios reusing
+the topology the harvested EMFStore merge tests exercise. The corpus is **directory-as-truth**: several
+generators contribute independently into `vellum-client-web/parity/merge/`, and a fixture is a file rather than a
+row in a registry.
+
+Crucially, that Java test does not only *write* the fixtures. It **fails when the merger's output drifts from the
+committed bytes**, and regenerates only when asked:
+
+```sh
+mvn test -Dtest=MergeParityFixturesTest -Dvellum.parity.write=true
+```
+
+**The JS side replays them** against the real transpiled bundle and requires exact agreement.
+
+Take either half away and the whole thing stops meaning anything. Without the generator-side assertion, a change
+to the Java merger would silently rewrite the expectations the browser is measured against — the corpus would
+track the code instead of pinning it. Without the JS side, the goldens would prove only that Java agrees with
+itself.
+
+> The corpus is not a set of expected outputs. It is a **contract between two compilers**, and each side has to be
+> held to it separately.
+
+## 2. Five runners, because "the engine works" is not the claim
+
+The claim is that the engine works *where it actually runs*, and in the browser it runs behind several layers of
+machinery that could each break it. So the same 19 fixtures are replayed five times, each through more of the
+stack:
+
+| Runner | Drives the engine | Adds |
+|---|---|---|
+| `run-parity.mjs` | As a direct call — `mergeJson` | The transpile itself |
+| `run-parity-worker.mjs` | Through the Worker RPC boundary, under the per-workspace write lock | Serialisation across the boundary; asserts every merge held the lock |
+| `run-parity-session.mjs` | Through the stateful session — `record` → `applyIncoming`, not one-shot merge | That the sync-loop verbs reach the same result, and that the base advances on merge and stays put on abort |
+| `run-parity-store.mjs` | Through the offline client loop over async stores, then **reopens a fresh host over the same durable stores** | Store-flush ordering, and the crash-reload recovery contract |
+| `run-parity-conflicts.mjs` | Through `conflicts` / `resolve` on a genuine hard conflict | The inbox verbs the browser facade exposes |
+
+They are separate CI steps rather than one, each with `if: !cancelled()`, because *which* layer diverged is the
+question a red run has to answer. All five still fail the job.
+
+The chain is the interesting part. A defect that shows up in the first runner is a transpile defect. One that
+shows up only in the third is in the sync loop. One that shows up only after the store runner's reopen is in
+recovery. The corpus never changes; the amount of machinery between it and the answer does.
+
+## 3. Two guards on the corpus itself
+
+Every runner prints `N/N fixtures agree`. That is exactly the output shape that makes a shrunken corpus
+invisible: nineteen of nineteen and zero of zero both read as a tick.
+
+So the shared loader refuses to hand over a corpus that has stopped being one. `loadFixtures()` throws unless the
+corpus has **at least 19 fixtures** *and* still **spans all six operation families** — attribute, single
+reference, multi-reference, multi-attribute, feature map, create/delete.
+
+> A parity gate over a shrunken corpus reports a green that means nothing.
+
+Both checks live in `load-bundle.mjs`, the one choke point all four fixture-driven runners share. That placement
+is the design: a sixth runner gets the guard by loading fixtures, which is the only way to forget it that also
+stops working.
+
+## 4. Freshness — the gate that stops a green describing code that is not in the tree
+
+These harnesses consume a **prebuilt** artifact. A stale bundle means the parity corpus is agreeing with an
+engine nobody is shipping, which is the most expensive way for this gate to be wrong: it fails at exactly the
+job it exists for, and reports success.
+
+So the loader refuses to continue when the bundle is older than its sources, and the sources it watches are the
+three roots the transpile pom names **plus the pom itself** — because that pom's rewrite rules change what the
+transpiler sees without any source file changing.
+
+The placement has a history worth keeping:
+
+> The check started next to the browser e2e harness. That left the Node torture tier and all five parity
+> harnesses with no check at all — and it was not hypothetical: **Tier WA ran green against a bundle two rebuilds
+> out of date** while the browser tiers refused to start, because WA loads the engine directly and never went
+> near that harness.
+
+Moving the rule beside the loader every consumer calls is what fixed it. An escape hatch exists for deliberately
+running against an old build, and it downgrades the refusal to a warning rather than removing it; it is not
+something to reach for to make a red go away.
+
+## 5. Byte equality here, semantic equality there
+
+The parity gate compares **bytes**. The torture oracles compare **values**. Both are right, and the difference is
+not sloppiness on either side.
+
+A golden fixture is a claim about a serialisation produced by a specific codec from a specific merge, so byte
+equality is the strongest available statement and the transpile is exactly the thing that might change it. A
+converged replica, by contrast, legitimately differs byte-wise from another replica that applied the same
+operations in a different order, because unordered feature-map key insertion order is apply-order-dependent —
+so comparing bytes there reports correct merges as divergences.
+
+There is a latent brittleness in that split, and it is worth writing down before it bites:
+
+> The parity corpus compares bytes and holds **only because its fixtures do not exercise cross-order feature
+> insertion.** A fixture that did would make the byte comparison fail on a correct engine. As the corpus grows,
+> that is the failure to expect first.
+
+## 6. The mirror, and the diagonal nobody covers
+
+Each runner *mirrors* the browser runtime rather than importing it — the loopback, host, client, lock and store
+code is reimplemented in the harness, deliberately, so the gates run from a fresh checkout with no TypeScript
+build. The comparison logic in the first runner makes the same trade.
+
+That buys a real property. It also creates one nobody has closed. Lay out what runs against what:
+
+| | Real transpiled engine | Faithful fake engine |
+|---|---|---|
+| **Real TypeScript runtime** | Tiers WB / WC — real Chromium, but a handful of scenarios | The client-web unit suite — fine-grained, no real engine |
+| **Mirrored TypeScript runtime** | **The parity gates** — 19 fixtures, byte-exact | — |
+
+Each cell is a real proof. The diagonal is what is missing: **no gate runs the 19-fixture corpus through the real
+TypeScript runtime and the real engine at once.** The parity harnesses buy byte-exactness at the cost of a
+mirror; the browser tiers buy the real runtime at the cost of fixture granularity; the unit suite buys detail at
+the cost of the engine.
+
+This is a gap and not a defect — every claim any of them makes is true — but it is the shape a future divergence
+would hide in. If the mirrored runtime drifts from the shipped one, the parity gates keep passing against a
+runtime nobody runs, and the tier that would notice is the one that only exercises a few scenarios.
+
+## 7. Running them
+
+```sh
+# The one artifact all five consume. Freshness fails, not skips, if this is behind its sources.
+mvn -B -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+
+node vellum-engine-mergecore/parity/run-parity.mjs
+node vellum-engine-mergecore/parity/run-parity-worker.mjs
+node vellum-engine-mergecore/parity/run-parity-session.mjs
+node vellum-engine-mergecore/parity/run-parity-store.mjs
+node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
+```
+
+All five run in the `transpiled-engine` workflow on every pull request, alongside the Tier-WA torture harness
+they share a substrate with. The whole set is about two seconds; the workflow is separate from the browser e2e
+one because the prerequisites barely overlap, so it runs in parallel and costs no wall clock.
+
+**Adding a fixture** means adding a scenario to one of the Java generators and regenerating with
+`-Dvellum.parity.write=true` — not hand-writing JSON. A hand-written golden is an expectation someone believed,
+where every other one is an output the validated merger produced.

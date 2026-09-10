@@ -415,6 +415,18 @@ The reference Tier A frontend. This family has its own sub-index:
   that keep the faults honest (a fault a substrate cannot inject is a no-op that the tally reports, and a new axis
   at probability zero draws nothing so old seeds still replay); and how to get from a soak failure to something
   debuggable — take the seed, shrink at a fixed seed, read *which* layer fired, check the tally.
+- **[the-merge-parity-gates.md](the-merge-parity-gates.md)** — the gates that answer the one question nothing else
+  in the tree can: *is the engine users run in a browser the engine the reactor proved correct?* A transpile-level
+  divergence is invisible to every Java test, which never sees the transpiled output, and to every browser unit
+  suite, which runs against a fake. Covers why the gate has **two sides** and either alone proves nothing — the
+  Java generator fails when the merger drifts from the committed bytes, so the corpus pins the code instead of
+  tracking it, and the JS side pins the transpile to the corpus; why the same 19 fixtures are replayed through
+  five progressively deeper runtime layers, so *which* one diverged is answerable; the two guards on the corpus
+  itself, since every runner prints `N/N` and zero-of-zero reads as a tick; the freshness rule and why it moved to
+  the loader every consumer calls (a tier once ran green against a bundle two rebuilds out of date); why this gate
+  compares bytes where the torture oracles compare values, and the brittleness that split will produce first; and
+  the diagonal nobody covers — no gate runs the corpus through the real TypeScript runtime and the real engine at
+  once.
 - **[the-browser-torture-tiers.md](the-browser-torture-tiers.md)** — the built tiers behind the SPA design note
   below: what each can see that no other can, and what the apparatus still does not do. The fact the whole
   exercise turns on (the SPA's engine **is** the Java engine, transpiled and parity-proven, so the job is
