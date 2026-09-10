@@ -102,13 +102,7 @@ class ClientRouteParityTest {
      */
     private static final Map<String, Map<String, String>> KNOWN_GAPS = Map.of(
             "Java client", Map.of(),
-            "browser client", Map.of(
-                    "renewlock",
-                    "lock-lease renewal (spec §7.3): a sync that outlives its lease loses the project and its "
-                            + "merge work. The browser tier syncs in a worker over links slower than the Java "
-                            + "client's, so it is MORE exposed to this, not less — which is why this is recorded "
-                            + "as a debt rather than declared not applicable. The server route, the Java client "
-                            + "and both Hessian bindings have it; @vellum/client does not yet."));
+            "browser client", Map.of());
 
     private record Client(String label, List<Path> sources, int minimumReached) { }
 

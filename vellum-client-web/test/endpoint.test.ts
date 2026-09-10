@@ -213,6 +213,31 @@ describe("RepositoryEndpoint", () => {
     expect(release.last().body).toEqual({ token: { id: "lock-1", owner: "alice" } });
   });
 
+  /**
+   * Renewal completes the lock trio on this client, and its three answers are three different things.
+   *
+   * A refreshed token means the tenure continues. `null` means this server cannot renew, so the lease runs as it
+   * was granted — the behaviour before renewal existed, and explicitly *not* a loss. A 423 means the lease is
+   * already gone, which is the one case a caller must react to: the project changed hands, so whatever was
+   * computed under that lock has to be redone rather than resent.
+   */
+  it("renews a lock lease, and tells a refusal apart from a server that cannot renew", async () => {
+    const renewed = mockFetch({ json: { renewed: true, token: { id: "lock-1", owner: "alice" } } });
+    const token = await endpoint(renewed).renewLock("p", { id: "lock-1", owner: "alice" });
+    expect(renewed.last().method).toBe("POST");
+    expect(renewed.last().url).toBe(`${BASE}/projects/p/renewlock`);
+    expect(renewed.last().body).toEqual({ token: { id: "lock-1", owner: "alice" } });
+    expect(token).toEqual({ id: "lock-1", owner: "alice" });
+
+    // A server that does not support renewal answers renewed=false. Not an error, and not a lost lease.
+    const unsupported = mockFetch({ json: { renewed: false } });
+    expect(await endpoint(unsupported).renewLock("p", { id: "lock-1" })).toBeNull();
+
+    // A lease already lost is refused, exactly as an acquire against a held project is.
+    const lost = mockFetch({ status: 423, json: { error: "lock held" } });
+    await expect(endpoint(lost).renewLock("p", { id: "lock-1" })).rejects.toBeInstanceOf(LockUnavailableError);
+  });
+
   it("maps a stale-base commit (409) to ConflictError", async () => {
     const mf = mockFetch({ status: 409, json: { error: "base is stale" } });
     await expect(endpoint(mf).commit("p", "main", "v4", {}, {})).rejects.toBeInstanceOf(ConflictError);

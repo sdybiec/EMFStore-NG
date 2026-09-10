@@ -335,6 +335,31 @@ export class RepositoryEndpoint {
     return resp.token;
   }
 
+  /**
+   * Extends a lock lease this caller still holds (`POST /projects/{id}/renewlock`).
+   *
+   * The lease exists for the holder that *dies*, and from outside a slow holder looks the same — so a long
+   * critical section keeps saying it is alive rather than hoping the lease is generous enough. This matters more
+   * here than in the Java client, not less: a browser syncs in a worker over links that are typically slower.
+   *
+   * Continues an existing tenure rather than starting a new one. The server matches on the token, so a lease that
+   * has *already* lapsed is refused with a {@link import("./errors.js").LockUnavailableError} rather than being
+   * handed back — in that window another client may have taken the project, committed, and released it, which
+   * would leave this caller's base stale and its in-flight merge computed against a project it no longer owned.
+   *
+   * Returns `null` when the server does not support renewal, in which case the lease simply runs as it was
+   * granted. That is the behaviour before renewal existed, so a caller treats `null` as "no renewal here" and
+   * carries on — never as "the lease was lost".
+   */
+  async renewLock(projectId: string, token: WireLockToken): Promise<WireLockToken | null> {
+    const resp = await this.transport.request<{ renewed?: boolean; token?: WireLockToken }>(
+      "POST",
+      `/projects/${seg(projectId)}/renewlock`,
+      { body: { token } },
+    );
+    return resp.renewed === true && resp.token !== undefined ? resp.token : null;
+  }
+
   /** Releases a previously acquired `sync` lock (`POST /projects/{id}/unlock`). */
   async releaseLock(projectId: string, token: WireLockToken): Promise<void> {
     await this.transport.request("POST", `/projects/${seg(projectId)}/unlock`, { body: { token } });
