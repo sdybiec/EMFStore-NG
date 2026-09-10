@@ -7,6 +7,8 @@ import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.FineGrainedConflictDetection;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
@@ -278,16 +280,37 @@ public final class ExtendedLibraryTour {
             addBookTo(library, resource, bookId, title, pages, resource.getEObject(authorId));
         }
 
-        /** Optimistic commit; on REJECTED, rebase onto head (PreferLocal) with the recorder suspended, then retry. */
+        /**
+         * Optimistic commit; on REJECTED, rebase onto head (PreferLocal) with the recorder suspended, then retry —
+         * <b>waiting between rounds</b>.
+         *
+         * <h2>Prefer the SDK verb over this loop</h2>
+         * {@code WorkspaceProject.push} and {@code EmfWorkspaceProject.push} do all of this for you, including the
+         * waiting, and a new application should call one of those rather than copy this method. It remains here
+         * because this tour works one layer down, at {@link SynchronizationController}, and an adopter who has a
+         * reason to be at that layer still needs to see the loop written correctly.
+         *
+         * <p>Which is why the {@code pause} matters and is not tidying. This method used to retry sixteen times
+         * with no delay, and that shape was measured with 100 clients on one project leaving <b>98 of them landing
+         * nothing</b> — each contender's retry invalidated by whichever peer won the race, and every contender
+         * re-asking instantly. A sample is the most-copied code in a product, so a loop written the wrong way here
+         * propagates into applications long after the SDK itself was fixed. This was in fact the third copy of that
+         * loop in the tree: the two in the SDK were corrected first and this one outlived them.
+         */
         void syncWithRebase() {
-            for (int attempt = 0; attempt < 16; attempt++) {
+            SyncRetry.Budget budget = SyncRetry.defaults().begin();
+            while (budget.mayAttempt()) {
+                budget.attempted();
                 CommitResult r = controller.commit(log(name, "round commit"));
                 if (r.status() == CommitResult.Status.COMMITTED || r.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
                     return;
                 }
                 suspendedUpdate(() -> controller.update(new PreferLocalPolicy()));
+                if (!budget.pause()) {
+                    break; // interrupted — let the interrupt stand rather than spinning through it
+                }
             }
-            throw new IllegalStateException(name + " did not converge its commit");
+            throw new SyncNotConvergedException("sync", name, budget.attempts(), budget.elapsed());
         }
 
         /** Pull forward to the current head (pending already empty), recorder suspended so applied ops don't echo. */
