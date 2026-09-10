@@ -32,10 +32,11 @@ import java.util.function.BiConsumer;
  *
  * <p>SWT-free and headless-testable: the network commit is the injected {@link Pusher} seam, the drain runs on an
  * injected {@link Executor} (a synchronous one in tests), and every transition fires listeners so the UI can refresh.
- * A push that fails to reach the server ({@link PushOutcome#FAILED}) stays queued and is retried on the next
- * reconnect; a rejected or conflicting push ({@link PushOutcome#CONFLICT}) leaves the queue and marks the project
- * conflicted for the user to resolve (Merge Wizard), so the engine never loops on a commit that cannot proceed
- * unattended.
+ * A push that does not land ({@link PushOutcome#FAILED}) stays queued and is retried on the next reconnect; a
+ * genuinely conflicting push ({@link PushOutcome#CONFLICT}) leaves the queue and marks the project conflicted for
+ * the user to resolve (Merge Wizard), so the engine never loops on a commit that cannot proceed unattended. The
+ * split is by <em>what should happen next</em>, not by what went wrong, and the {@link Pusher} owes it that
+ * distinction: anything it reports as CONFLICT is taken out of the outbox.
  */
 public final class SyncEngine implements AutoCloseable {
 
@@ -45,9 +46,21 @@ public final class SyncEngine implements AutoCloseable {
         PUSHED,
         /** Nothing pending to push. */
         NOTHING_TO_PUSH,
-        /** The server rejected it or an incoming change conflicts — needs a manual update/merge. */
+        /**
+         * An incoming change genuinely conflicts with ours — needs a human (a manual update/merge).
+         *
+         * <p>Reserved for outcomes a retry cannot improve. Losing a race to another client is <em>not</em> one of
+         * them and must not be reported here: this outcome takes the push out of the outbox, so using it for
+         * contention discards a queued commit the user still expects to land.
+         */
         CONFLICT,
-        /** The push could not reach the server — keep it queued and retry on the next reconnect. */
+        /**
+         * The push did not land this time — keep it queued and retry on the next reconnect or heartbeat.
+         *
+         * <p>Covers both being unable to reach the server and losing a race for the head repeatedly enough to
+         * exhaust the drain's rebase budget. The two differ in cause but not in what should happen next: the local
+         * work is intact and still the user's, and time is the only thing it needs.
+         */
         FAILED
     }
 

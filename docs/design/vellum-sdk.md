@@ -237,7 +237,11 @@ the RCP:
   (`markConflicted`/`clearConflicted`, with a `none()` default), plus the `AutoUpdateReactions`.
 - **`OutboxPusher`** (`clientkit.sync`) is the relocated `SyncEngine.Pusher` — the rejected-commit
   resolve-then-recommit — over a `ProjectSource` (current client + project lookup + author), the `ConflictResolution`,
-  and the `UiExecutor`.
+  and the `UiExecutor`. The resolve-then-recommit **repeats under a `SyncRetry` budget** while the head keeps moving,
+  because a re-commit is rejected when another client landed in the window between our update and our commit — a lost
+  race, not a merge conflict. Only outcomes a retry cannot improve are reported as `CONFLICT`, since the engine takes
+  those out of the outbox; sustained contention reports `FAILED`, which keeps the push queued. The backoff is spent
+  outside the `UiExecutor`, so a GUI host's writer loop is not held across it.
 - The RCP `AutoUpdateService`/`SyncEngineService` are now thin adapters: they implement the seams from
   `WorkbenchContext` + `VellumPreferences` + `ConflictPolicyService` + `SyncEngine`, bind the SWT `UiExecutor`, follow
   the session/workspace, and delegate. `WorkbenchConflictResolution` binds the shared `ConflictResolution` seam once
