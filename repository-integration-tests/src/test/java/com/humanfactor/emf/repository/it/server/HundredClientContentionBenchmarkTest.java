@@ -25,6 +25,9 @@ import com.humanfactor.emf.repository.version.Branch;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -108,6 +111,31 @@ class HundredClientContentionBenchmarkTest {
     /** Backoff bounds for a refused lock: exponential from 1 ms, capped, with jitter so retries do not convoy. */
     private static final long BACKOFF_MIN_MILLIS = 1;
     private static final long BACKOFF_MAX_MILLIS = 50;
+
+    /**
+     * The retry policy both client shapes run, taken from the SDK rather than re-implemented here.
+     *
+     * <p>This class is where the 98-in-100 measurement was made, and {@code SyncRetry} is the type that exists
+     * because of it — so the harness running its own copy of the schedule was the one arrangement guaranteed to
+     * stop these numbers from ever contradicting the SDK. Both {@link #lockedClient} and {@link #optimisticClient}
+     * take their budget from here, which is also what now makes the two paths symmetric structurally instead of by
+     * two hand-maintained blocks agreeing.
+     */
+    private static final SyncRetry CLIENT_RETRY = SyncRetry.defaults()
+            .withBackoff(Duration.ofMillis(BACKOFF_MIN_MILLIS), Duration.ofMillis(BACKOFF_MAX_MILLIS));
+
+    /**
+     * One edit's budget: the backoff restarts, but the client's overall deadline keeps running down.
+     *
+     * <p>The two bounds are deliberately scoped differently and always were. {@link #DEADLINE_MILLIS} covers the
+     * client's whole run — five edits — so a client cannot mask a starved edit by being given a fresh minute for
+     * each one. The backoff, by contrast, restarts per edit, because a fresh edit has not yet been refused and
+     * should not inherit the ceiling the previous one climbed to.
+     */
+    private static SyncRetry.Budget budgetFor(long clientDeadlineMillis) {
+        long remaining = Math.max(0, clientDeadlineMillis - System.currentTimeMillis());
+        return CLIENT_RETRY.withDeadline(Duration.ofMillis(remaining)).begin();
+    }
 
     /** What one client achieved, so fairness can be read as a spread rather than an average. */
     /**
@@ -313,10 +341,11 @@ class HundredClientContentionBenchmarkTest {
         long deadline = System.currentTimeMillis() + DEADLINE_MILLIS;
         for (int edit = 0; edit < EDITS_PER_CLIENT; edit++) {
             boolean landed = false;
-            long backoff = BACKOFF_MIN_MILLIS;
+            SyncRetry.Budget budget = budgetFor(deadline);
             long editStart = System.nanoTime();
-            while (!landed && System.currentTimeMillis() < deadline) {
+            while (!landed && budget.mayAttempt()) {
                 attempts++;
+                budget.attempted();
                 if (!space.hasPendingOperations()) {
                     recorder.setAttribute(targets.get(index % targets.size()), "f" + index + "-" + edit, "v" + edit);
                 }
@@ -333,13 +362,9 @@ class HundredClientContentionBenchmarkTest {
                     }
                 } catch (LockUnavailableException busy) {
                     rejections++;
-                    try {
-                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                    if (!budget.pause()) {
                         break;
                     }
-                    backoff = Math.min(BACKOFF_MAX_MILLIS, backoff * 2);
                 }
             }
             if (landed) {
@@ -371,10 +396,11 @@ class HundredClientContentionBenchmarkTest {
         long deadline = System.currentTimeMillis() + DEADLINE_MILLIS;
         for (int edit = 0; edit < EDITS_PER_CLIENT; edit++) {
             boolean landed = false;
-            long backoff = BACKOFF_MIN_MILLIS;
+            SyncRetry.Budget budget = budgetFor(deadline);
             long editStart = System.nanoTime();
-            while (!landed && System.currentTimeMillis() < deadline) {
+            while (!landed && budget.mayAttempt()) {
                 attempts++;
+                budget.attempted();
                 if (!space.hasPendingOperations()) {
                     recorder.setAttribute(targets.get(index % targets.size()), "f" + index + "-" + edit, "v" + edit);
                 }
@@ -385,16 +411,13 @@ class HundredClientContentionBenchmarkTest {
                     opNanos.add(System.nanoTime() - editStart);
                 } else {
                     rejections++;
-                    // The SAME backoff a refused lock gets in lockedClient. Without it this path is retried by an
-                    // aggressive client and the locked path by a polite one, and every comparison between the two
-                    // in this class inherits the difference rather than measuring the protocols.
-                    try {
-                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                    // The SAME policy a refused lock gets in lockedClient — literally the same SyncRetry, not a
+                    // second copy of its schedule. Without it this path is retried by an aggressive client and the
+                    // locked path by a polite one, and every comparison between the two in this class inherits the
+                    // difference rather than measuring the protocols.
+                    if (!budget.pause()) {
                         break;
                     }
-                    backoff = Math.min(BACKOFF_MAX_MILLIS, backoff * 2);
                 }
             }
             if (landed) {

@@ -14,7 +14,10 @@ import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Random;
 
@@ -41,6 +44,24 @@ final class ClientActor {
 
     private static final HeadlessMergePolicy REBASE_POLICY = new PreferLocalPolicy();
     private static final int MAX_ATTEMPTS = 16;
+
+    /**
+     * The waiting policy for {@link #trySync}, which is the only sync on this actor that races anyone.
+     *
+     * <p>{@link #sync} deliberately does not use it. Both of that method's callers — {@code TortureHarness}, which
+     * is single-threaded throughout, and {@code BarrierRunner}'s final drain, which runs after the pool is joined —
+     * are uncontended by construction, so head cannot move underneath the loop and a rejection is answered by one
+     * rebase. A backoff there would buy nothing and cost a real delay on every scheduled seed.
+     *
+     * <p>{@code trySync} is the opposite case: {@code BarrierRunner} lines every actor up on a barrier expressly so
+     * their commits collide, which is the shape measured leaving 98 of 100 contenders landing nothing when the
+     * retry does not wait. The bounds are tighter than {@link SyncRetry#defaults} because this is a best-effort
+     * round — losing it is contention, not failure, and the pending carries forward to the next round or the final
+     * drain. What the wait buys is that a round produces commits rather than only rebase churn.
+     */
+    private static final SyncRetry CONTENDED_ROUND = SyncRetry.defaults()
+            .withDeadline(Duration.ofSeconds(5))
+            .withBackoff(Duration.ofMillis(1), Duration.ofMillis(25));
 
     /**
      * The arming window for a power cut, in durable writes into the sync.
@@ -312,8 +333,17 @@ final class ClientActor {
      * batch and its idempotency token both survive the throw — {@code doCommit} only clears them once the server
      * confirms — so the retry either commits fresh or is de-duplicated against the version the lost answer was
      * announcing. Treating it as a failure here would test nothing except that an exception propagates.
+     *
+     * <p><b>This loop does not back off, and that is deliberate.</b> Every caller is uncontended: {@code
+     * TortureHarness} is single-threaded end to end, and {@code BarrierRunner} calls this only in its final drain,
+     * after the thread pool has been joined. Head therefore cannot move underneath the loop, so a rejection is
+     * answered by exactly one rebase and the next attempt lands. See {@link #CONTENDED_ROUND} for the loop on this
+     * class that does race, and {@link #trySync}, which uses it.
      */
     CommitResult.Status sync(LogMessage log) {
+        // RETRY-POLICY: none, because this loop cannot race. TortureHarness is single-threaded end to end and
+        // BarrierRunner calls this only in its final drain, after the pool is joined — so head cannot move under
+        // the loop and one rebase settles a rejection. The cap is a stuck-detector; trySync is the contended twin.
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             CommitResult result;
             try {
@@ -341,14 +371,23 @@ final class ClientActor {
 
     /**
      * Best-effort optimistic commit for a <b>contended</b> round (real-thread {@link BarrierRunner}): the same
-     * commit-then-rebase loop as {@link #sync}, but it does <em>not</em> throw when the attempt budget is spent — under
-     * many actors racing the same base, losing every attempt this round is contention, not a bug. The pending simply
-     * carries forward and lands in a later round or the single-threaded final drain (which uses {@link #sync}, where
-     * convergence <em>is</em> required). Confined to this actor's own thread, so the {@code commits}/{@code rebases}
-     * tallies stay single-writer.
+     * commit-then-rebase loop as {@link #sync}, but bounded by {@link #CONTENDED_ROUND} and it does <em>not</em>
+     * throw when the budget is spent — under many actors racing the same base, losing every attempt this round is
+     * contention, not a bug. The pending simply carries forward and lands in a later round or the single-threaded
+     * final drain (which uses {@link #sync}, where convergence <em>is</em> required). Confined to this actor's own
+     * thread, so the {@code commits}/{@code rebases} tallies stay single-writer.
+     *
+     * <p>This is the one loop on this actor that waits, and it waits because it is the one that races. It spun for
+     * a long time: a fixed sixteen immediate attempts against N actors released from a barrier together, which is
+     * the shape that produced the 98-in-100 measurement. Nothing failed as a result — the final drain converges
+     * everything regardless — which is exactly why it survived so long. What it cost was the meaning of the tally:
+     * a contended round reported mostly rebases and few commits, so the harness under-exercised the commit path it
+     * exists to contend on.
      */
     CommitResult.Status trySync(LogMessage log) {
-        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        SyncRetry.Budget budget = CONTENDED_ROUND.begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
             CommitResult result;
             try {
                 result = controller.commit(log);
@@ -356,18 +395,17 @@ final class ClientActor {
                 lostAnswers++;
                 continue; // see sync(): retrying is the client behaviour the token exists to make safe
             }
-            switch (result.status()) {
-                case COMMITTED -> {
-                    commits++;
-                    return CommitResult.Status.COMMITTED;
-                }
-                case NOTHING_TO_COMMIT -> {
-                    return CommitResult.Status.NOTHING_TO_COMMIT;
-                }
-                case REJECTED -> {
-                    controller.update(REBASE_POLICY);
-                    rebases++;
-                }
+            if (result.status() == CommitResult.Status.COMMITTED) {
+                commits++;
+                return CommitResult.Status.COMMITTED;
+            }
+            if (result.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
+                return CommitResult.Status.NOTHING_TO_COMMIT;
+            }
+            controller.update(REBASE_POLICY); // base moved: rebase pending onto head, then wait and retry
+            rebases++;
+            if (!budget.pause()) {
+                break; // interrupted: let the shutdown stand rather than turning it into another attempt
             }
         }
         return CommitResult.Status.REJECTED; // lost the race this round — carry pending forward, no failure

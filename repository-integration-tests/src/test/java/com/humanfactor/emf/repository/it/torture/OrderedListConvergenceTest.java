@@ -145,7 +145,24 @@ class OrderedListConvergenceTest {
         c.space.record(op);
     }
 
+    /**
+     * Commit, rebasing onto head on rejection.
+     *
+     * <p><b>No backoff, deliberately.</b> This scenario is a single-threaded simulation of concurrency: the clients
+     * are interleaved by {@code shuffle} on one thread, so head cannot move while this loop is running and a
+     * rejection is answered by exactly one rebase. A wait here would buy nothing and would multiply across
+     * 5,000 seeds &times; 3 round-counts &times; 2 client-counts, turning a fast deterministic search into an
+     * overnight one. Contrast {@code ClientActor.trySync}, which is driven by real threads off a barrier and does
+     * wait.
+     *
+     * <p>The attempt cap is a stuck-detector, not a retry budget — hence the throw. It previously fell out of the
+     * loop and returned normally, which silently left this client's edit uncommitted; the divergence assertion
+     * downstream then failed with a confusing report about mismatched lists rather than the true cause, which is
+     * that the commit never landed.
+     */
     private void syncWithRebase(Client c, long clock) {
+        // RETRY-POLICY: none, because the clients are interleaved on one thread by shuffle(), so head cannot move
+        // under this loop. A backoff would buy nothing and would multiply across 30,000 scenarios.
         for (int attempt = 0; attempt < 16; attempt++) {
             CommitResult r = c.controller.commit(log(c.name, clock));
             if (r.status() == CommitResult.Status.COMMITTED || r.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
@@ -153,6 +170,9 @@ class OrderedListConvergenceTest {
             }
             c.controller.update(new PreferLocalPolicy());
         }
+        throw new IllegalStateException(c.name + " did not converge in 16 rebases on a single-threaded scenario, "
+                + "where head cannot move underneath it — so this is a rebase that fails to make progress, not "
+                + "contention. Ops: " + c.log);
     }
 
     private void drain(Client c) {

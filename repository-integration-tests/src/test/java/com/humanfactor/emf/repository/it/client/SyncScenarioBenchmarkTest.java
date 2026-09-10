@@ -129,6 +129,18 @@ class SyncScenarioBenchmarkTest {
 
     // ---- 2. contended commit (optimistic reject + retry) -----------------------
 
+    /**
+     * The stuck-detector on the contended-commit retry — not a retry budget, and this loop deliberately does not
+     * back off.
+     *
+     * <p>Same reasoning as the constant of this name in {@code EndToEndScenarioBenchmarkTest}, and recorded in both
+     * places because the two are read separately: the fleet benchmarks measure how well-behaved clients fare under
+     * contention, where a spinning client changes the answer by holding resources; this one measures the raw cost
+     * of a stale-base rejection and rebase, where the retry is the instrument rather than the subject and a
+     * backoff would mostly measure the sleep. A handful of threads on disjoint elements is what keeps that honest.
+     */
+    private static final int SPIN_GUARD = 10_000;
+
     private void contendedCommit() {
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
         RepositoryEndpoint endpoint = serialized(service); // one-lock server: reads+writes atomic per project
@@ -140,6 +152,8 @@ class SyncScenarioBenchmarkTest {
 
         AtomicInteger commits = new AtomicInteger();
         AtomicInteger retries = new AtomicInteger();
+        AtomicInteger conflicted = new AtomicInteger();
+        AtomicInteger exhausted = new AtomicInteger();
         long wall = runThreads(concThreads, t -> {
             ProjectSpace ps = new ProjectSpace("c", project.copy(), base);
             SynchronizationController ctrl = new SynchronizationController(endpoint, ps, Branch.DEFAULT,
@@ -149,14 +163,21 @@ class SyncScenarioBenchmarkTest {
             recorder.install(ps);
             for (int i = 0; i < concCommits; i++) {
                 recorder.setAttribute(mine, "f", "v" + i); // overwrite one feature → constant-size element
+                // RETRY-POLICY: immediate, deliberately — see SPIN_GUARD. Measuring the raw cost of a stale-base
+                // rejection and rebase, where the retry is the instrument rather than the subject, so a backoff
+                // would mostly measure the sleep. Safe at this width: few threads, disjoint elements.
                 CommitResult result = ctrl.commit(log);
                 int guard = 0;
-                while (result.status() == CommitResult.Status.REJECTED && guard++ < 10_000) {
+                while (result.status() == CommitResult.Status.REJECTED && guard++ < SPIN_GUARD) {
                     if (ctrl.update().isConflict()) {
+                        conflicted.incrementAndGet();
                         break; // disjoint edits should never conflict; bail rather than spin
                     }
                     retries.incrementAndGet();
                     result = ctrl.commit(log);
+                }
+                if (guard >= SPIN_GUARD) {
+                    exhausted.incrementAndGet();
                 }
                 if (result.status() == CommitResult.Status.COMMITTED) {
                     commits.incrementAndGet();
@@ -169,7 +190,10 @@ class SyncScenarioBenchmarkTest {
         System.out.printf("  %,d commits in %.2fs  (%,.0f commits/s;  %,d retries, %.2f per commit)%n",
                 commits.get(), seconds, commits.get() / seconds, retries.get(),
                 retries.get() / (double) Math.max(1, commits.get()));
-        assertEquals(concThreads * concCommits, commits.get(), "every commit should eventually succeed");
+        assertEquals(concThreads * concCommits, commits.get(),
+                "every commit should eventually succeed. " + exhausted.get() + " spun out the " + SPIN_GUARD
+                        + "-attempt guard and " + conflicted.get() + " bailed on a hard conflict — the two mean "
+                        + "opposite things, and a bare count of commits cannot tell them apart");
     }
 
     // ---- 3. secured-commit overhead --------------------------------------------

@@ -22,6 +22,9 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -213,7 +216,8 @@ class FleetConnectionPoolBenchmarkTest {
     private static final int EDITS_PER_WRITER = 3;
     private static final long BORROW_TIMEOUT_MILLIS = 5_000;
     /**
-     * How long a writer keeps trying before giving up, and why it is wall-clock rather than a bare attempt count.
+     * How long one edit may keep retrying before its writer gives up, and why it is wall-clock rather than a bare
+     * attempt count.
      *
      * <p>The model-size sweep first ran with a flat 50-attempt cap and reported 230 of 240 edits landed under the
      * lock at 5,000 elements — ten edits lost, with the run still reported as completed because the assertion only
@@ -221,9 +225,6 @@ class FleetConnectionPoolBenchmarkTest {
      * harness giving up, not the fleet failing: at that model size a commit costs tens of milliseconds, lock
      * contention is high, and 50 attempts of backoff is a couple of seconds against a run that needs six. A real
      * client retries until it succeeds or its user stops caring, which is a duration, not a count.
-     */
-    /**
-     * How long one edit may keep retrying before its writer gives up.
      *
      * <p>Raised from 60 s to 180 s when server-mode H2 was measured: at 24 writers the locked path there runs at
      * roughly 1.5 commits/s across the fleet, so a writer waiting its turn behind 23 others legitimately waits
@@ -236,6 +237,24 @@ class FleetConnectionPoolBenchmarkTest {
      * wedged run takes to be reported as wedged.
      */
     private static final long WRITER_DEADLINE_MILLIS = 180_000;
+
+    /**
+     * The writers' retry policy — the SDK's, not a private one.
+     *
+     * <p>This harness hand-rolled the jitter, the doubling and the cap for a long time, in two copied blocks per
+     * writer loop and six across the benchmark suite. That was how the asymmetry above got in: two blocks that
+     * were supposed to be identical, kept in step by hand, and they drifted. {@code SyncRetry} exists now because
+     * this harness is where the shape was learned, so the harness should be running the thing it taught rather
+     * than a private copy of it — if the SDK's schedule is wrong, these numbers should be the ones that say so.
+     *
+     * <p>The bounds are the ones the sweeps were measured under (1&nbsp;ms floor, 50&nbsp;ms ceiling), which is
+     * deliberately tighter than {@link SyncRetry#defaults} — a benchmark wants the retry to cost as little as the
+     * measurement can bear, so what it reports is the fleet's limit rather than the client's politeness.
+     */
+    private static final SyncRetry WRITER_RETRY = SyncRetry.defaults()
+            .withDeadline(Duration.ofMillis(WRITER_DEADLINE_MILLIS))
+            .withBackoff(Duration.ofMillis(1), Duration.ofMillis(50));
+
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /** One pool size's result: everything needed to tell "slow" from "stopped". */
@@ -1056,10 +1075,10 @@ class FleetConnectionPoolBenchmarkTest {
                             int opsPerCommit, LongAdder landed, LongAdder lockRefusals,
                             LongAdder commitRejects, LongAdder poolFailures, LongAdder gaveUp) {
         for (int edit = 0; edit < editsPerWriter; edit++) {
-            long backoff = 1;
-            long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
+            SyncRetry.Budget budget = WRITER_RETRY.begin();
             boolean landedThis = false;
-            while (System.currentTimeMillis() < giveUpAt) {
+            while (budget.mayAttempt()) {
+                budget.attempted();
                 LockToken held = null;
                 try {
                     if (path == Path.LOCKED) {
@@ -1083,27 +1102,21 @@ class FleetConnectionPoolBenchmarkTest {
                     break;
                 } catch (LockUnavailableException busy) {
                     lockRefusals.increment();
-                    try {
-                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                    if (!budget.pause()) {
                         return;
                     }
-                    backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException staleOrLocked) {
                     commitRejects.increment(); // head moved first, or the project is locked by another writer
-                    // The SAME backoff a lock refusal gets. Until this line the two paths were retried under
-                    // different policies — lock refusals slept, stale-base rejections spun — which confounded
-                    // every locked-vs-optimistic comparison in this class: a sleeping writer releases its pooled
-                    // connection and a spinning one holds it, so "the locked path degrades gracefully" was partly
-                    // a statement about the harness. Symmetric retry is the only way the two columns compare.
-                    try {
-                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                    // The SAME budget a lock refusal gets — one object, so the two paths cannot drift apart.
+                    // Until they were made symmetric the two were retried under different policies — lock
+                    // refusals slept, stale-base rejections spun — which confounded every locked-vs-optimistic
+                    // comparison in this class: a sleeping writer releases its pooled connection and a spinning
+                    // one holds it, so "the locked path degrades gracefully" was partly a statement about the
+                    // harness. Sharing one Budget is what now makes that symmetry structural rather than a
+                    // property of two blocks of copied code staying in step.
+                    if (!budget.pause()) {
                         return;
                     }
-                    backoff = Math.min(50, backoff * 2);
                 } catch (RuntimeException e) {
                     // A pool exhaustion surfaces here, wrapped by whichever layer borrowed the connection.
                     if (mentionsPool(e)) {

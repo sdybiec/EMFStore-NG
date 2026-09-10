@@ -21,6 +21,8 @@ import com.humanfactor.emf.repository.client.ClientEditSessionSdkFactory;
 import com.humanfactor.emf.repository.editsession.server.EditSessionHost;
 import com.humanfactor.emf.repository.editsession.server.EditSession;
 import com.humanfactor.emf.repository.editsession.EditSessionUnavailableException;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+import java.time.Duration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,18 @@ class EditSessionHostTest {
 
     private static final ModelElementId BOOK = ModelElementId.fromString("b0");
     private static final LogMessage LOG = new LogMessage("alice", Instant.EPOCH, "edit");
+
+    /**
+     * The retry policy for the concurrent-commit test, whose sessions are released from a barrier together.
+     *
+     * <p>It used to be fifty immediate attempts with no wait, which is the shape measured leaving 98 of 100
+     * contending clients landing nothing. At four sessions on an in-memory server it happened to converge anyway,
+     * so the test stayed green — but a green test running the shape the SDK exists to prevent is a demonstration
+     * pointed the wrong way, and this file is read as an example of driving {@code EditSession} concurrently.
+     */
+    private static final SyncRetry CONTENDED = SyncRetry.defaults()
+            .withDeadline(Duration.ofSeconds(10))
+            .withBackoff(Duration.ofMillis(1), Duration.ofMillis(25));
 
     private SecuredRepositoryService server;
     private AclAuthorizationStrategy acl;
@@ -124,12 +138,17 @@ class EditSessionHostTest {
             EditSession session = host.open(key, alice, "lib");
             barrier.await(); // line all sessions up so their commits actually contend
             session.editor().setAttribute(BOOK, feature, value);
-            for (int attempt = 0; attempt < 50; attempt++) {
+            SyncRetry.Budget budget = CONTENDED.begin();
+            while (budget.mayAttempt()) {
+                budget.attempted();
                 try {
                     session.commit(LOG);
                     return true;
                 } catch (CommitRejectedException stale) {
                     session.update(); // the head moved — rebase this session's edit and retry
+                    if (!budget.pause()) {
+                        return false;
+                    }
                 }
             }
             return false;

@@ -216,6 +216,23 @@ class EndToEndScenarioBenchmarkTest {
 
     // ---- scenario 4: two-client contention ------------------------------------
 
+    /**
+     * The stuck-detector on the contended-commit retry — not a retry budget, and this loop does not back off.
+     *
+     * <p>That is the opposite of the choice {@code FleetConnectionPoolBenchmarkTest} and
+     * {@code HundredClientContentionBenchmarkTest} make, so it is worth saying why rather than leaving the two to
+     * look like an inconsistency. Those benchmarks ask <em>how a fleet of well-behaved clients fares under
+     * contention</em>, and a client that spins is not well-behaved: it holds its pooled connection while it does,
+     * which changes the answer. This scenario asks a different question — the raw cost of a stale-base rejection
+     * and rebase on a serialized in-memory endpoint — and there the retry is the instrument, not the subject.
+     * Backing off here would mean the reported commits/s was largely measuring the sleep.
+     *
+     * <p>What makes that safe is width: a handful of threads on disjoint elements, so a rejection is answered by
+     * one rebase and the retry lands. The spin does not converge into a stampede at this size, and the guard
+     * exists to say so loudly if that assumption ever stops holding.
+     */
+    private static final int SPIN_GUARD = 10_000;
+
     private void twoClientContention(GutenbergFixture fx) {
         int threads = Math.max(2, Math.min(threadsKnob, fx.bookCount()));
         PerformanceMetrics metrics = new PerformanceMetrics();
@@ -225,6 +242,8 @@ class EndToEndScenarioBenchmarkTest {
 
         AtomicInteger commits = new AtomicInteger();
         AtomicInteger retries = new AtomicInteger();
+        AtomicInteger conflicted = new AtomicInteger();
+        AtomicInteger exhausted = new AtomicInteger();
         long wall = runThreads(threads, t -> {
             ProjectSpace ps = new ProjectSpace("k", fx.copy(), base);
             SynchronizationController ctrl = new SynchronizationController(endpoint, ps, Branch.DEFAULT,
@@ -234,14 +253,22 @@ class EndToEndScenarioBenchmarkTest {
             recorder.install(ps);
             for (int i = 0; i < commitsPerThread; i++) {
                 recorder.setAttribute(mine, "title", "t" + t + "-v" + i); // overwrite one feature (constant size)
+                // RETRY-POLICY: immediate, deliberately — see SPIN_GUARD. This scenario measures the raw cost of a
+                // stale-base rejection and rebase, so the retry is the instrument, not the subject; a backoff here
+                // would make the reported commits/s largely a measurement of the sleep. Safe only because the width
+                // is a handful of threads on disjoint elements, which SPIN_GUARD exists to notice the end of.
                 CommitResult result = ctrl.commit(log);
                 int guard = 0;
-                while (result.status() == CommitResult.Status.REJECTED && guard++ < 10_000) {
+                while (result.status() == CommitResult.Status.REJECTED && guard++ < SPIN_GUARD) {
                     if (ctrl.update().isConflict()) {
+                        conflicted.incrementAndGet();
                         break; // disjoint edits should never hard-conflict; bail rather than spin
                     }
                     retries.incrementAndGet();
                     result = ctrl.commit(log);
+                }
+                if (guard >= SPIN_GUARD) {
+                    exhausted.incrementAndGet();
                 }
                 if (result.status() == CommitResult.Status.COMMITTED) {
                     commits.incrementAndGet();
@@ -254,7 +281,12 @@ class EndToEndScenarioBenchmarkTest {
         System.out.printf("    %,d commits in %.2fs  (%,.0f commits/s;  %,d retries, %.2f/commit;  reject-ratio %.3f)%n",
                 commits.get(), seconds, commits.get() / seconds, retries.get(),
                 retries.get() / (double) Math.max(1, commits.get()), metrics.staleBaseRejectionRatio());
-        assertEquals(threads * commitsPerThread, commits.get(), "every commit should eventually succeed");
+        assertEquals(threads * commitsPerThread, commits.get(),
+                "every commit should eventually succeed. " + exhausted.get() + " spun out the " + SPIN_GUARD
+                        + "-attempt guard and " + conflicted.get() + " bailed on a hard conflict — the two mean "
+                        + "opposite things (the first is a commit path that stopped making progress, the second is "
+                        + "a merge that should be impossible on disjoint elements), and a bare count of commits "
+                        + "cannot tell them apart");
     }
 
     // ---- helpers --------------------------------------------------------------

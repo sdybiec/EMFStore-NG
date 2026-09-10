@@ -27,6 +27,9 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -190,6 +193,18 @@ class PostgresLatencyBenchmarkTest {
      * a real datastore with 10 ms injected on every round trip — so it needs the most headroom, not the least.
      */
     private static final long WRITER_DEADLINE_MILLIS = 180_000;
+
+    /**
+     * The writers' retry policy — the SDK's {@code SyncRetry}, on the same bounds these sweeps were measured under.
+     *
+     * <p>1&nbsp;ms floor to a 50&nbsp;ms ceiling. On this substrate that cost is genuinely negligible and the
+     * class javadoc says why: a commit here takes hundreds of milliseconds, so tens of milliseconds of backoff
+     * disappears into the noise, where on in-process H2 the same backoff was a large fraction of the commit.
+     */
+    private static final SyncRetry WRITER_RETRY = SyncRetry.defaults()
+            .withDeadline(Duration.ofMillis(WRITER_DEADLINE_MILLIS))
+            .withBackoff(Duration.ofMillis(1), Duration.ofMillis(50));
+
     private static final ModelElementId BOOK = ModelElementId.fromString("book");
 
     /**
@@ -418,9 +433,9 @@ class PostgresLatencyBenchmarkTest {
     private void write(RepositoryService node, int writer, boolean locked, int commitsPerWriter,
                        int opsPerCommit, LongAdder landed, LongAdder lockRefusals, LongAdder commitRejects) {
         for (int commit = 0; commit < commitsPerWriter; commit++) {
-            long backoff = 1;
-            long giveUpAt = System.currentTimeMillis() + WRITER_DEADLINE_MILLIS;
-            while (System.currentTimeMillis() < giveUpAt) {
+            SyncRetry.Budget budget = WRITER_RETRY.begin();
+            while (budget.mayAttempt()) {
+                budget.attempted();
                 LockToken held = null;
                 try {
                     if (locked) {
@@ -437,26 +452,19 @@ class PostgresLatencyBenchmarkTest {
                     break;
                 } catch (LockUnavailableException busy) {
                     lockRefusals.increment();
-                    try {
-                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                    if (!budget.pause()) {
                         return;
                     }
-                    backoff = Math.min(50, backoff * 2);
                 } catch (CommitRejectedException stale) {
                     commitRejects.increment();
-                    // Symmetric with the lock-refusal branch above, for the reason FleetConnectionPoolBenchmarkTest
-                    // records: retrying one path with a sleep and the other with a spin makes the two columns
-                    // incomparable, because a sleeping writer releases its pooled connection and a spinning one
-                    // holds it.
-                    try {
-                        Thread.sleep(backoff + java.util.concurrent.ThreadLocalRandom.current().nextLong(backoff + 1));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
+                    // The same Budget the lock-refusal branch above uses, for the reason
+                    // FleetConnectionPoolBenchmarkTest records: retrying one path with a sleep and the other with
+                    // a spin makes the two columns incomparable, because a sleeping writer releases its pooled
+                    // connection and a spinning one holds it. Sharing the object rather than duplicating the
+                    // schedule is what keeps that true without anyone having to notice.
+                    if (!budget.pause()) {
                         return;
                     }
-                    backoff = Math.min(50, backoff * 2);
                 } finally {
                     if (held != null) {
                         node.releaseLock(P, held);

@@ -13,47 +13,58 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Every hand-rolled commit-with-rebase loop in the tree waits between rounds.
+ * Every hand-rolled commit-with-rebase loop in the tree states its retry policy.
  *
  * <h2>Why the class needed closing rather than the instances</h2>
  * The optimistic retry loop — commit, and on a rejection update onto the moved head and try again — was written
- * <b>three times</b> in this repository, and all three had the same defect: a fixed number of immediate retries
- * with no delay. Measured with 100 clients on one project, that shape left <b>98 of them landing nothing</b>,
- * because every contender re-asked the instant the winner landed.
+ * <b>seven times</b> in this repository, and most had the same defect: a fixed number of immediate retries with no
+ * delay. Measured with 100 clients on one project, that shape left <b>98 of them landing nothing</b>, because every
+ * contender re-asked the instant the winner landed.
  *
- * <p>They were found one at a time, and each time by reading a file for another reason:
+ * <p>They were found in three separate passes, and every pass believed it was the last:
  *
  * <ol>
  *   <li>{@code WorkspaceProject.push} — found by asking what the benchmark harness had hand-rolled that adopters
  *       would have to hand-roll too.</li>
- *   <li>{@code EmfWorkspaceProject.push} — found only when the next task happened to open that file. It kept the
- *       defect after the first was fixed, because it owns a separate copy of the loop (it must update through the
- *       managed controller so the recorder is suspended around the apply).</li>
- *   <li>{@code ExtendedLibraryTour.Librarian.syncWithRebase} — found by this scan. The worst of the three to
- *       leave: a sample is the most-copied code in a product, and the SDK javadoc cites this very method as the
- *       loop that {@code push} was promoted from, so the SDK was fixed while the thing people copy was not.</li>
+ *   <li>{@code EmfWorkspaceProject.push} — found only when the next task happened to open that file.</li>
+ *   <li>{@code ExtendedLibraryTour.Librarian.syncWithRebase} — found by the first version of this scan. The worst
+ *       of the three to leave: a sample is the most-copied code in a product.</li>
+ *   <li>{@code ClientActor.trySync} and {@code EditSessionHostTest}'s concurrent commit — found only when someone
+ *       asked whether the test harness had been refactored too, because the first version of this guard
+ *       <b>excluded test sources by rule</b> and therefore could not see them.</li>
  * </ol>
  *
- * <p>Three instances found by three unrelated readings is the signature of a defect class that needs a scan
- * rather than a fix. This is the scan.
+ * <h2>The exemption that hid the last two</h2>
+ * That exclusion was written with a rationale — <i>"a benchmark deliberately drives its own retry policy in order
+ * to measure one"</i> — which is true of {@code FleetConnectionPoolBenchmarkTest} and false of
+ * {@code OrderedListConvergenceTest}. It was a generalization from the files that had been read to the files that
+ * had not, and writing it into the guard as a rule made it worse than an oversight: the exemption <em>documented</em>
+ * that everything beneath it had been considered and cleared, when nothing beneath it had been looked at.
  *
- * <h2>What it looks for, and what it deliberately allows</h2>
- * A loop that contains both a {@code commit} and an {@code update} call is a rebase loop. It must mention
- * {@code SyncRetry}, which is where the waiting lives. That is a coarse test on purpose: it does not attempt to
- * verify the <em>schedule</em> — {@code SyncRetryTest} and the falsification rows do that — only that the loop
- * has a waiting policy at all, which is the property all three defects lacked.
+ * <p>So the scope is now the whole tree, and the question changed with it. Asking "does this loop wait?" cannot be
+ * answered statically, because the honest answer depends on whether the loop can race — and several here genuinely
+ * cannot ({@code OrderedListConvergenceTest} interleaves its clients on one thread, so head cannot move underneath
+ * the loop, and a backoff there would multiply across 30,000 scenarios to buy nothing). What a guard <em>can</em>
+ * require is that the question was asked. Every rebase loop must either use {@code SyncRetry}, or carry a
+ * {@code RETRY-POLICY:} note saying why it does not.
  *
- * <p>Test sources are excluded. A benchmark deliberately drives its own retry policy in order to measure one, and
- * several here do; the line is drawn at {@code src/test} as a rule rather than an exemption list, because a
- * suppression list on a guard is how the guard becomes noise.
+ * <p>The marker is cheap to write and hard to write by accident, which is the point. Its real value is later: when
+ * someone makes an "uncontended" loop concurrent, the note sitting above it becomes a visible lie rather than a
+ * silent one.
  */
 class RebaseLoopsWaitTest {
 
+    /** The token that makes a non-{@code SyncRetry} rebase loop's policy explicit. */
+    private static final String MARKER = "RETRY-POLICY:";
+
+    /** How far above a loop to look for its note, so a javadoc on the enclosing method counts. */
+    private static final int PREAMBLE_LINES = 14;
+
     @Test
-    void everyCommitWithRebaseLoopHasAWaitingPolicy() throws IOException {
+    void everyCommitWithRebaseLoopDeclaresItsRetryPolicy() throws IOException {
         Path root = repoRoot();
-        List<String> spinning = new ArrayList<>();
-        for (Path src : productionSources(root)) {
+        List<String> undeclared = new ArrayList<>();
+        for (Path src : scannedSources(root)) {
             List<String> lines = Files.readAllLines(src, StandardCharsets.UTF_8);
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
@@ -63,22 +74,30 @@ class RebaseLoopsWaitTest {
                 String body = loopBody(lines, i);
                 boolean commits = body.contains(".commit(");
                 boolean updates = body.contains(".update(");
-                // The waiting call itself, not a mention of the type. An earlier version accepted any body
-                // containing "budget.", and the injection used to falsify this guard left a budget.attempts() in
-                // the throw line — so the guard passed a loop whose pause had been deleted. A guard is only worth
-                // what its falsification proves, and that one proved nothing.
-                boolean waits = body.contains(".pause()") || body.contains("SyncRetry.");
-                if (commits && updates && !waits) {
-                    spinning.add(RepoPaths.slashed(root.relativize(src)) + ":" + (i + 1));
+                if (!commits || !updates) {
+                    continue;
+                }
+                // The waiting call itself — nothing else counts, and this is the second time that has had to be
+                // narrowed. The first version accepted any body containing "budget.", and the injection used to
+                // falsify it left a budget.attempts() in the throw line, so the guard passed a loop whose pause
+                // had been deleted. The replacement accepted "SyncRetry." too, which is the identical hole one
+                // step along: "SyncRetry.Budget budget = ..." satisfies it while the loop still never waits.
+                // Any exemption broader than the call is an exemption for code that declares an intention to wait
+                // and then does not.
+                boolean waits = body.contains(".pause()");
+                boolean declared = body.contains(MARKER) || preamble(lines, i).contains(MARKER);
+                if (!waits && !declared) {
+                    undeclared.add(RepoPaths.slashed(root.relativize(src)) + ":" + (i + 1));
                 }
             }
         }
-        assertEquals(List.of(), spinning,
-                "a commit-with-rebase loop retries without a waiting policy. That exact shape — a fixed number of "
-                        + "immediate retries — was measured leaving 98 of 100 contending clients landing nothing, "
-                        + "and it was written three separate times in this tree before this scan existed. Use "
-                        + "SyncRetry, or call WorkspaceProject.push / EmfWorkspaceProject.push, which own the loop "
-                        + "for you: " + spinning);
+        assertEquals(List.of(), undeclared,
+                "a commit-with-rebase loop neither uses SyncRetry nor declares why it does not. That exact shape — "
+                        + "a fixed number of immediate retries — was measured leaving 98 of 100 contending clients "
+                        + "landing nothing, and it was written seven times in this tree. Either call "
+                        + "WorkspaceProject.push / EmfWorkspaceProject.push (which own the loop for you), drive it "
+                        + "with SyncRetry, or write a '" + MARKER + " ...' note on the loop explaining why it "
+                        + "cannot race: " + undeclared);
     }
 
     /**
@@ -112,11 +131,22 @@ class RebaseLoopsWaitTest {
         return body.toString();
     }
 
-    private static List<Path> productionSources(Path root) throws IOException {
+    /** The lines just above a loop, where a javadoc or comment explaining it would sit. */
+    private static String preamble(List<String> lines, int from) {
+        return String.join("\n", lines.subList(Math.max(0, from - PREAMBLE_LINES), from));
+    }
+
+    /**
+     * Every Java source in the tree, tests included.
+     *
+     * <p>This file is the one exclusion, because it carries the marker token and the {@code .commit(} /
+     * {@code .update(} needles as data — a scanner that matches itself reports on its own vocabulary.
+     */
+    private static List<Path> scannedSources(Path root) throws IOException {
         try (Stream<Path> paths = Files.walk(root)) {
             return paths.filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> !RepoPaths.isBuildOutput(p))
-                    .filter(p -> !RepoPaths.slashed(root.relativize(p)).contains("/src/test/"))
+                    .filter(p -> !p.getFileName().toString().equals("RebaseLoopsWaitTest.java"))
                     .toList();
         }
     }

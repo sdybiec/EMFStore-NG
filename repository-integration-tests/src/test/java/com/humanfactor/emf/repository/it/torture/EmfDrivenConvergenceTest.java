@@ -111,7 +111,19 @@ class EmfDrivenConvergenceTest {
             resource.getContents().add(n);
         }
 
+        /**
+         * Commit, rebasing onto head on rejection.
+         *
+         * <p><b>No backoff, deliberately.</b> Despite the name of the test that drives it, the "concurrency" here
+         * is logical rather than parallel: the clients diverge, then sync one after another on the calling thread
+         * ({@code a.syncWithRebase(); b.syncWithRebase();}). Head cannot move while this loop runs, so a rejection
+         * is answered by one rebase and the retry lands. The attempt cap is a stuck-detector, not a retry budget,
+         * which is why exhausting it throws. See {@code ClientActor.trySync} for the loop in this package that is
+         * genuinely raced and does wait.
+         */
         void syncWithRebase() {
+            // RETRY-POLICY: none. The "concurrency" this test drives is logical, not parallel — the clients
+            // diverge, then sync one after another on the calling thread — so head cannot move under this loop.
             for (int attempt = 0; attempt < 16; attempt++) {
                 CommitResult r = controller.commit(LOG);
                 if (r.status() == CommitResult.Status.COMMITTED
