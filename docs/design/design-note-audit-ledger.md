@@ -6771,3 +6771,58 @@ population floors exist precisely because a scan finding nothing looks like a sc
 was the same error in the smallest possible space, made by the person who had just spent four entries writing
 floors for other people's checks, and caught only because someone asked what the first finding might have been
 standing in front of.
+
+## Looking for the same skip elsewhere, and finding it in the build that runs every time
+
+The previous entry found that the EMF codegen plugin skips silently, which made "regenerate and diff" no
+evidence at all. The question that followed — where else does a generated artifact's currency rest on a check
+that can quietly not run — turned up three things, and the important one was not in the generators.
+
+### The generators are fine, and one earlier claim needed the same correction
+
+Five trees hold generated sources: the two sample modules and the three RCP `org.eclipse.emf.examples.library*`
+bundles. Two entries ago I reported the RCP harness "leaves the tree clean" — the same *shape* of claim that had
+just turned out vacuous, so it had to be re-checked. It holds: that harness does **not** skip, ran twice without
+one, and a from-empty regeneration of all 54 files reproduced the tree.
+
+Five of those 54 differ, four of them exactly their `@generated NOT` members — one marker removed per marker the
+file carries, which is what a from-empty run should do. The fifth had no marker at all:
+`EXTLibraryModelWizard` differed by **two lines of formatting**, a brace the generator puts on its own line.
+Nothing depended on it, and that is the point — it was the only difference in five trees that nothing explained,
+and it made "does the tree match its generator" a question with a footnote. Converged to the generator's output,
+so the answer is now yes, without one.
+
+### The real find
+
+`ConfigTest#theCommittedReferenceMatchesTheGeneratedTable` is the drift pin for `docs/config-reference.md`. It
+re-derives the table in-process from `VellumConfigKeys.SCHEMA.toMarkdown()` and asserts the doc contains it, so
+the derivation cannot go stale. But it located the doc as a fixed `"../docs/config-reference.md"` from one
+module, and **skipped when that path missed** — with a stated rationale about unusual build layouts.
+
+Move the doc and the test reports `Skipped: 1`, `BUILD SUCCESS`. Verified rather than reasoned about. Unlike the
+codegen plugin, this runs in `mvn verify` on every build, which makes it the most load-bearing instance of the
+pattern found so far: the check that keeps a generated document honest could stop running because the document
+moved.
+
+The skip was compensating for the fragile part, not for a real invocation mode. So the locator now walks up to
+the repository root, and a doc it cannot find is a **failure** naming where it looked. Falsified both ways: the
+doc removed fails rather than skips, and a mangled table row is still caught.
+
+### Two skips that were left alone, and why
+
+`ContainerBuildTest` skips when no module has been packaged, and says so in the message: *"Reported as a skip
+rather than a pass: nothing was verified here."* `DeadApiScanLedgerExclusionTest` skips when the Python scan is
+not in the checkout or does not finish, with a comment above it noting that a tool failing to launch must not
+read as "no candidates". Both are **decisions, recorded** — they cover real invocation modes (`mvn test` without
+`package`; a checkout without the tool), and the reasoning is written where the reader meets it.
+
+That distinction is the whole of it. A skip is not a defect; a skip standing in for a fragility is. Converting
+every assumption to an assertion would have made the build fail for people running `mvn test`, which is not what
+any of this is for.
+
+### The rule
+
+The previous rule was that a repeated verification is not a stronger one. This is its companion: **a
+verification's weakest link is usually not the comparison, it is the lookup in front of it.** All three checks
+here compare correctly and provably; what varied was whether they could find the thing to compare, and whether
+not finding it was treated as an answer.

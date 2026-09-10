@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The layered configuration facade (PROD-06): precedence across sources, typed fail-fast accessors, secrets
@@ -161,12 +160,36 @@ class ConfigTest {
      */
     @Test
     void theCommittedReferenceMatchesTheGeneratedTable() throws IOException {
-        Path doc = Path.of(System.getProperty("user.dir"), "..", "docs", "config-reference.md").normalize();
-        assumeTrue(Files.exists(doc), "config-reference.md not found at " + doc + " (build layout); skipping drift pin");
+        Path doc = configReference();
+        assertTrue(Files.exists(doc),
+                "docs/config-reference.md was not found (looked from " + System.getProperty("user.dir") + "). This "
+                        + "used to skip here, on the grounds that an unusual build layout should not fail the "
+                        + "build — which meant a missing, moved or renamed doc turned the drift pin off silently "
+                        + "and left a green build behind it. A pin that cannot find what it pins is not a passing "
+                        + "pin, so it fails and says where it looked");
         String committed = Files.readString(doc, StandardCharsets.UTF_8).replace("\r\n", "\n");
         String generated = VellumConfigKeys.SCHEMA.toMarkdown();
         assertTrue(committed.contains(generated),
                 "docs/config-reference.md has drifted from the schema — regenerate its key table from "
                         + "VellumConfigKeys.SCHEMA.toMarkdown()");
+    }
+
+    /**
+     * The reference doc, found by walking up to the repository root rather than counting {@code ".."} from one
+     * module.
+     *
+     * <p>The fixed relative path was the reason the skip existed: it is correct only while this module sits exactly
+     * one level below the root, so any other layout made the doc "not reachable" and the pin quietly stood down.
+     * Walking up removes the fragility the skip was compensating for, which is what lets the check above fail
+     * honestly when the doc is genuinely gone.
+     */
+    private static Path configReference() {
+        Path dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
+        while (dir != null && !Files.exists(dir.resolve("docs").resolve("config-reference.md"))) {
+            dir = dir.getParent();
+        }
+        return dir == null
+                ? Path.of(System.getProperty("user.dir"), "..", "docs", "config-reference.md").normalize()
+                : dir.resolve("docs").resolve("config-reference.md");
     }
 }
