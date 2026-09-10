@@ -5,15 +5,30 @@
 the reason Option C was chosen over a hand-written TypeScript port. The transpiled engine is hosted in a Web Worker and
 wired to the browser seam implementations shipped in [`vellum-client-web`](../vellum-client-web).
 
-> **Status: language wall cleared; remaining work is the ordinary bounded J2CL port.** This module is **not** in the
-> default reactor and does **not** build in a plain `mvn` run; it is opt-in via the root `web-engine` profile. The first
-> `mvn -Pweb-engine` run hit a `-source 8` language wall on the Vertispan `0.22.0` plugin; the fix was to adopt the
-> actively-maintained **KIE `org.kie.j2cl.tools:j2cl-maven-plugin` 0.23.8** (transpiler `v20260527-1`), whose frontend
-> **accepts Java 17 with no source change** — see [First transpile — findings](#first-transpile--findings) and the exit-(a)
-> resolution below. With it, `repository-core` produces **zero** language-level errors; the transpile now stops only on
-> the normal JRE-emulation cost (29 errors / 11 files — mostly classes that should be excluded, plus ~5 one-line
-> emulation gaps). What is real and verified today is everything the transpile depends on: the `Path`-free seams (phases
-> 2.1/2.2) and the browser seam implementations (2.3/2.4/2.5) in `vellum-client-web`.
+> **Status: superseded by [`vellum-engine-mergecore`](../vellum-engine-mergecore), and it does not build.** This
+> module is **not** in the default reactor, is named by no CI workflow, and is kept as the record of ADR 0015 phase 2
+> rather than as something that runs. The engine the browser actually ships is `vellum-engine-mergecore`, which
+> transpiles a hand-picked source closure instead of depending on the reactor's jars, and which the five parity
+> harnesses and the Tier-WA torture harness exercise on every push.
+>
+> **Where it stops today**, measured from a cold cache on 2026-09-10 with
+> `mvn -Pweb-engine -pl vellum-engine-web -am package`: **8 errors in 2 files, and none of them are ours.** The
+> transpile fails inside `com.google.elemental2:elemental2-core:1.2.1` — `AsyncGenerator.java` and
+> `AsyncIterator.java` cannot see `elemental2.promise` — and stops there, so **no Vellum source is ever evaluated**.
+> Bumping elemental2 to `1.3.2` does not help (13 errors in 3 files, same cause). There is no KIE fork of elemental2
+> on Maven Central to match the KIE plugin against.
+>
+> **This corrects a stale claim.** The paragraph here used to say the transpile "stops only on the normal
+> JRE-emulation cost (29 errors / 11 files — mostly classes that should be excluded, plus ~5 one-line emulation
+> gaps)". That was true when it was written and describes a state the build no longer reaches: the failure has moved
+> from *our* JRE-emulation gaps to a *third-party* artifact that will not transpile at all. The number was left
+> uncorrected because nothing ran this profile — it is in no workflow, and `mvn verify` does not build it. The
+> earlier finding it records is still worth reading: the `-source 8` language wall on the Vertispan `0.22.0` plugin
+> was real, and adopting **KIE `org.kie.j2cl.tools:j2cl-maven-plugin` 0.23.8** (transpiler `v20260527-1`) cleared it
+> with no source change — that is why `vellum-engine-mergecore` uses that plugin and works.
+>
+> What is real and verified today is everything the transpile depends on: the `Path`-free seams (phases 2.1/2.2) and
+> the browser seam implementations (2.3/2.4/2.5) in `vellum-client-web`.
 
 ## What gets transpiled
 

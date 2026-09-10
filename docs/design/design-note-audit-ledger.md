@@ -6547,3 +6547,62 @@ status says it does not. What is never fine is the state the transpile was in an
 reach: **runs, reports success, and verifies nothing.** The sweep's value was not the count of broken profiles
 — it was learning that seven of eight were defended, and finding the eighth silence somewhere the word
 "profile" never appeared.
+
+## Correcting a number nobody could have noticed was wrong
+
+The profile sweep reported that `vellum-engine-web`'s documented failure had drifted. Going to fix it started by
+finding that half of what I had reported was my own invocation.
+
+I ran `mvn -Pweb-engine -pl vellum-engine-web package`. The README documents
+`mvn -Pweb-engine -pl vellum-engine-web -am package` — **with `-am`** — and without it the sibling modules resolve
+from the local repository instead of the reactor, so the first errors I reported ("package
+`com.humanfactor.emf.repository.client` does not exist") were an artefact of the command, not the module. Running
+it as documented gave a different failure. Worth recording as a method note: **a sweep that runs each thing its
+own documented way finds what is wrong with the thing; a sweep that runs everything the same way finds what is
+wrong with the sweep.**
+
+### The marker that hid the real failure
+
+Run it correctly and it failed with `Build failed, check log for failures` and **no diagnostics at all** — no
+error lines, nothing under `-X`. That is the permanent `failure` marker: the j2cl plugin keys each cache entry by
+a hash of its inputs, writes a zero-byte `success` or `failure` beside the results, and on `failure` refuses
+forever without recomputing. My earlier wrong-command run had poisoned the cache, and every run after it was
+answering from that poison.
+
+`vellum-engine-mergecore` has an antrun step that sweeps those markers before each transpile, written after the
+same trap was sprung there, with a comment saying an interrupted build "leaves a repository that cannot build
+again until someone deletes a file they have no way to know about." `vellum-engine-web` never got it. So the
+containment existed, in the module next door, and the module without it was undiagnosable by construction. It is
+ported now, and the effect was observed rather than assumed: a cache carrying three `failure` markers went from
+zero diagnostics to the real error census in one run.
+
+### What the module actually does
+
+From a cold cache: **8 errors in 2 files, and none of them are ours.** The transpile dies inside
+`com.google.elemental2:elemental2-core:1.2.1` — `AsyncGenerator` and `AsyncIterator` cannot see
+`elemental2.promise` — and stops there, so no Vellum source is ever evaluated. Bumping elemental2 to 1.3.2 makes
+it worse (13 errors, 3 files, same cause) and was reverted rather than left as unexplained churn; there is no KIE
+fork of elemental2 on Central to match the KIE plugin against.
+
+The README said the transpile "stops only on the normal JRE-emulation cost (29 errors / 11 files — mostly classes
+that should be excluded, plus ~5 one-line emulation gaps)". That was true when written. It is now wrong in the
+way that matters most: it describes the failure as **ours and nearly finished**, when it is **a third party's and
+never reached**. A reader deciding whether to pick this work up would have been told the remaining job was five
+one-line emulation gaps.
+
+### Why the fix is the record, not the build
+
+The module is superseded. `vellum-engine-mergecore` transpiles a hand-picked source closure instead of depending
+on the reactor's jars, it builds in 11.5 seconds, and the parity and torture harnesses drive it on every push.
+Making the older prototype transpile means fixing a third-party artifact's compatibility with a plugin fork — an
+unbounded job, on a module in no workflow, whose successor already ships. So the README now says what is true:
+superseded, does not build, stops here, and the earlier finding it records — that the KIE plugin cleared the
+`-source 8` language wall — is still the reason its successor works.
+
+### The rule
+
+A recorded failure is a claim like any other, and it decays like any other — except that nothing checks it,
+because a number in a README about a profile nobody runs is exactly as green as a number that is right. The
+transpile outage was a check that ran and verified nothing; this is a *finding* that was written down and then
+quietly stopped being the finding. Both are the same failure of the same kind: **the artefact stayed, and the
+thing it described moved.**

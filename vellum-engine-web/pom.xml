@@ -81,6 +81,46 @@
 
   <build>
     <plugins>
+      <!--
+        Delete every `failure` marker in the j2cl build cache before the transpile runs.
+
+        Ported from vellum-engine-mergecore, where it was written after the same trap was sprung there. A
+        `failure` entry is PERMANENT: the plugin keys each cache entry by a hash of its inputs and writes a
+        `success` or `failure` file beside the results; on `failure` it refuses with a bare `Build failed, check
+        log for failures` and never recomputes. The marker is zero bytes and the entry's `results` is empty, so
+        there is no diagnostic to find, even under -X.
+
+        Without this, any interrupted run — an OOM, a kill, a cancelled CI job, or simply the first genuine
+        failure — leaves the module unbuildable until someone deletes a file they have no way to know about.
+        That is not hypothetical here: this module's real failure was invisible behind exactly such a marker,
+        and reading it took two builds and a `find` for a zero-byte file. Sweeping the markers makes failure
+        retryable and diagnosable, which is worth having whatever wrote them.
+
+        Only `failure` entries are swept. A `success` marker and its results are untouched, so the incremental
+        cache still works; the step is a no-op when the cache directory does not exist, which is every fresh
+        clone.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>sweep-poisoned-j2cl-cache</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <delete includeemptydirs="true" quiet="true">
+                  <fileset dir="${project.build.directory}/gwt3BuildCache" includes="**/failure" erroronmissingdir="false"/>
+                </delete>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
       <plugin>
         <groupId>${j2cl.maven.plugin.group}</groupId>
         <artifactId>j2cl-maven-plugin</artifactId>
