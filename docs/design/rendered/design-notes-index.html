@@ -328,6 +328,15 @@
           large throughput lever. Holds rules, not numbers &mdash; a guard fails the build when the few values it
           quotes stop matching their source.</p>
         </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../lease-renewal.md">Lease renewal on the sync lock</a></span><span class="src">lease-renewal.md</span></div>
+          <p>Why a lock a live client is still using can expire underneath it, and what both clients now do about
+          it. The argument for a heartbeat rather than one extension at the end &mdash; by the end the lease is
+          gone, and a lapsed lease is deliberately not renewable; the three conditions the server requires before
+          it will extend a tenure; why the token id survives a renewal so a caller&rsquo;s release still works; the
+          two metrics whose rise together is the signal; and the pairing between the lease and the clients&rsquo;
+          renewal interval that an operator can break by shortening one alone.</p>
+        </div>
       </div>
     </section>
 

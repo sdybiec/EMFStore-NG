@@ -138,17 +138,28 @@ They differ in ways that matter more:
 
 ## 8. The sync lock's lease
 
-The `sync` lock is leased for **30 seconds**, and there is no renewal or heartbeat: a sync that outlives its lease
-loses the project to the next caller and is refused at commit, having done its merge work for nothing.
+The `sync` lock is leased for **30 seconds** (`vellum.sync.lock-lease`). A sync that outlives its lease loses the
+project to the next caller and is refused at commit, having done its merge work for nothing.
 
-**Measured, this is not the constraint.** The longest observed *hold* was well under a second even at 5,000
+**A live holder now renews.** Both clients heartbeat the lease every 10 seconds for as long as the critical
+section runs, so an honest-but-slow sync keeps the project instead of losing it at an arbitrary wall-clock
+boundary. Renewal continues a tenure and cannot resurrect one: the server requires the same token id, the same
+owner, and a lease that has not already lapsed. That is why it is a heartbeat rather than a single extension at
+the end — by then the lease is gone and the server refuses to revive it. See
+[the lease-renewal note](lease-renewal.md) for the mechanism and the operational picture.
+
+**Measured, the lease is not the constraint.** The longest observed *hold* was well under a second even at 5,000
 elements with 100 clients contending — hundreds of times inside the lease. What a user waits for is the queue in
-front of the lock, not the lock itself.
+front of the lock, not the lock itself. Renewal is therefore insurance against a tail, not a routine cost: an
+ordinary sync finishes long before the first heartbeat is due and pays only for scheduling and cancelling one
+timer.
 
 Two things to know anyway: acquisition **never blocks** (a contender is refused immediately and must back off,
-so there is no queue and no fairness guarantee), and a client that re-acquires can extend its hold indefinitely,
-so an enabled rate limiter is what bounds a misbehaving client. The failure mode when a lease does expire is safe
-— the slow client is refused, never two writers.
+so there is no queue and no fairness guarantee), and a client that re-acquires — or now that renews — can extend
+its hold indefinitely, so an enabled rate limiter is what bounds a misbehaving client. The failure mode when a
+lease does expire is safe — the slow client is refused, never two writers — and it is named rather than guessed
+at: inside its own lock a client *is* the owner, so a `LOCKED` refusal there has exactly one cause, and it
+surfaces as `SyncLeaseExpiredException` (browser: `LeaseExpiredError`) carrying how long the section ran.
 
 *Measured by* `HundredClientContentionBenchmarkTest`.
 

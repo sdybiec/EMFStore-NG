@@ -304,6 +304,13 @@ same six-point structural contract (identity, type, features, containment, order
   measurements stay in the benchmarks it cites, and
   [`SizingGuideTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SizingGuideTest.java)
   fails the build when the few values it does quote stop matching their source.
+- **[lease-renewal.md](lease-renewal.md)** — *Lease renewal on the sync lock.* Why a lock a live client is still
+  using can expire underneath it, and what both clients now do about it. Covers the argument for a heartbeat
+  rather than one extension at the end (by the end the lease is gone, and a lapsed lease is deliberately not
+  renewable), the three conditions the server requires before it will extend a tenure, why the token id is
+  preserved so a caller's release still works, the two metrics whose rise together is the signal, and the pairing
+  between `vellum.sync.lock-lease` and the clients' renewal interval that an operator can break by shortening
+  one alone. Written for both the developer integrating a client and the team running the server.
 
 ## The Vellum Workbench (Eclipse RCP)
 
