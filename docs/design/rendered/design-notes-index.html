@@ -329,6 +329,16 @@
           quotes stop matching their source.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../browser-locked-sync.md">Locked sync in the browser</a></span><span class="src">browser-locked-sync.md</span></div>
+          <p><code>WorkspaceHost.syncLocked</code> and the gap it closes: the facade&rsquo;s ordinary
+          <code>sync</code> runs update and commit as two separate worker RPC calls, so a peer can land a commit
+          between them and the pair is not atomic even locally. When to reach for it rather than
+          <code>commitWithRebase</code>, which stays the default because committing first is what makes crash
+          recovery exactly-once; the three differently-scoped locks the browser tier holds and which of them a
+          server can see; the worker-boundary fix that makes <code>instanceof</code> work on an error thrown in
+          the worker; and the backoff the optimistic loop grew.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../lease-renewal.md">Lease renewal on the sync lock</a></span><span class="src">lease-renewal.md</span></div>
           <p>Why a lock a live client is still using can expire underneath it, and what both clients now do about
           it. The argument for a heartbeat rather than one extension at the end &mdash; by the end the lease is

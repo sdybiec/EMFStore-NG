@@ -304,6 +304,13 @@ same six-point structural contract (identity, type, features, containment, order
   measurements stay in the benchmarks it cites, and
   [`SizingGuideTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/SizingGuideTest.java)
   fails the build when the few values it does quote stop matching their source.
+- **[browser-locked-sync.md](browser-locked-sync.md)** — *Locked sync in the browser.* `WorkspaceHost.syncLocked`
+  and the gap it closes: the facade's ordinary `sync` runs update and commit as two separate worker RPC calls, so
+  a peer can land a commit between them and the pair is not atomic even locally. Covers when to reach for it
+  rather than `commitWithRebase` (which stays the default, because committing first is what makes crash recovery
+  exactly-once), the three differently-scoped locks the browser tier holds and which of them a server can see,
+  the worker-boundary fix that makes `instanceof` work on an error thrown in the worker, and the backoff the
+  optimistic loop grew. Written for the application developer and the operator behind them.
 - **[lease-renewal.md](lease-renewal.md)** — *Lease renewal on the sync lock.* Why a lock a live client is still
   using can expire underneath it, and what both clients now do about it. Covers the argument for a heartbeat
   rather than one extension at the end (by the end the lease is gone, and a lapsed lease is deliberately not
