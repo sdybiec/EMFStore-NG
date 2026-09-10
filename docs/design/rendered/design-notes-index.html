@@ -346,6 +346,18 @@
       <p class="kicker">Operations &amp; readiness</p>
       <h2>Running it in production</h2>
       <div class="notes">
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../what-access-control-protects.md">What access control protects &mdash; and what it cannot</a></span><span class="src">what-access-control-protects.md</span></div>
+          <p>The design half of the operator&rsquo;s auth document. Why the vocabulary is three cumulative levels
+          with no negative grants or per-verb exceptions &mdash; an unreadable permission system is one nobody can
+          audit &mdash; and the consequence an offline-first platform cannot avoid: <strong>enforcement
+          granularity is not transport granularity</strong>, so a <code>READ</code> grant permits a checkout and a
+          checkout hands over the whole project, permanently. Also the two grant invariants and the transport rule
+          the second taught (<strong>name the type, do not map a category</strong>); the three correct enforcement
+          patterns in the secured facade and the fourth case nothing distinguishes them from; and why
+          model-level permissions are proposed rather than built &mdash; <strong>widen the subject, not the
+          vocabulary</strong>.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../admin-operator-ui.md">Admin operator UI</a></span><span class="src">admin-operator-ui.md</span></div>
           <p>The operator UI over the admin control surface.</p>

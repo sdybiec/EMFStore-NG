@@ -336,6 +336,19 @@ same six-point structural contract (identity, type, features, containment, order
 
 ## Operations & readiness
 
+- **[what-access-control-protects.md](what-access-control-protects.md)** — *What access control protects — and what
+  it cannot.* The design half of [authentication-and-access-control.md](../authentication-and-access-control.md),
+  which covers the providers, recipes and postures. Here: why the vocabulary is deliberately three cumulative
+  levels with no negative grants or per-verb exceptions, since an unreadable permission system is one nobody can
+  audit; and the consequence an offline-first platform cannot avoid — **enforcement granularity is not transport
+  granularity**, so a `READ` grant permits a checkout and a checkout hands over the whole project, permanently.
+  Revocation stops the next checkout, not a copy already made; if a subset must not reach someone's laptop it
+  belongs in a different project, because the unit of authorization is also the unit of distribution. Also the two
+  grant invariants (the sharer owns what they share; a project always keeps one admin) and the transport rule the
+  second taught — **name the type, do not map a category**, after a blanket status mapping made datastore failures
+  reach clients as stale-base rejections; the three correct enforcement patterns in the secured facade and the
+  fourth case nothing distinguishes them from; why model-level permissions are proposed rather than built, and the
+  shape worth copying — **widen the subject, not the vocabulary**; and why the operator tier is kept separate.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
