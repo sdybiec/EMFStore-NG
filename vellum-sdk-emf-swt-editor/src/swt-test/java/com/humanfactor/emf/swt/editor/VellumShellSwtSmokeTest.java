@@ -60,6 +60,16 @@ class VellumShellSwtSmokeTest {
             display = Display.getDefault();
         } catch (SWTError noDisplay) {
             Assumptions.abort("no SWT display available (run under xvfb): " + noDisplay.getMessage());
+        } catch (LinkageError noNativeSwt) {
+            // A missing *display* is an SWTError. A missing SWT NATIVE LIBRARY is not: it surfaces as
+            // UnsatisfiedLinkError inside Display's static initializer — so ExceptionInInitializerError on the
+            // first touch and NoClassDefFoundError on every one after, both LinkageErrors and neither an SWTError.
+            // Catching only SWTError made this class ERROR rather than skip on any box without the GTK/Cocoa
+            // natives, which is most containers, while the README promised `-Pswt test` stayed green headless.
+            // Kept distinct from the branch above because the two need different fixes: install a display, or
+            // install the platform's SWT fragment.
+            Assumptions.abort("SWT native library unavailable on this platform (the OS-specific SWT fragment is "
+                    + "missing or cannot load here): " + noNativeSwt);
         }
         shell = new Shell(display);
         shell.setLayout(new FillLayout());

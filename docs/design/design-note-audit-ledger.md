@@ -6606,3 +6606,58 @@ because a number in a README about a profile nobody runs is exactly as green as 
 transpile outage was a check that ran and verified nothing; this is a *finding* that was written down and then
 quietly stopped being the finding. Both are the same failure of the same kind: **the artefact stayed, and the
 thing it described moved.**
+
+## A repository that pointed nowhere, and the second thing it was hiding
+
+The profile sweep recorded that `swt` "cannot build anywhere but its author's machine", on the strength of a
+root-POM entry resolving p2 artifacts from `file://S:/repos/emf-maven-repo/repository`. Checking that path
+properly showed the claim was wrong, and the entry was worse than machine-specific.
+
+**The claim was wrong.** The module's README documents a one-time setup — `mirror/install-emf-ui.sh`, which
+downloads the two p2-only EMF UI bundles from the Eclipse site and installs them into the local repository with
+curated POMs. Running it takes seconds, and `mvn -Pswt compile` then succeeds here. I had reported a
+prerequisite as an impossibility, for the same reason as the `-am` error one entry earlier: I ran the profile
+without doing what its README says to do first.
+
+**The entry was three faults at once.** Dead: `-Pswt compile` was verified to succeed with the whole
+`<repositories>` block removed, because the artifacts come from the script, not the mirror. Machine-specific: an
+absolute path to one Windows drive, in the POM every build in the tree reads, when Maven provides
+`~/.m2/settings.xml` for exactly this and it costs nobody else anything. And **malformed**: `file://S:/…` parses
+as authority `S:` with path `/repos/…` — it names a *host* called `S:` and drops the drive letter entirely. The
+correct spelling is `file:///S:/…`. It resolved nowhere on any operating system, including its author's.
+
+It was not inert while it sat there. Maven consults declared repositories on every cache miss, so a contributor
+who had not yet run the setup script was told the artifact was missing *"in emf-p2-mirror
+(file://S:/repos/emf-maven-repo/repository)"* — pointed at a drive they do not have, instead of at the one
+script in the module that needs it. **A dead entry that misdirects the exact person who trips over it is worse
+than no entry at all**, and that is what makes this a defect rather than untidiness.
+
+Removed, with the reasoning left in the POM where the block used to be. The rest of the tree turned out to be
+clean on this: `.mvn/maven.config` reaches the vendored plugin repository through
+`${maven.multiModuleProjectDirectory}`, and the root POM already documents why a `file://` `<pluginRepository>`
+was rejected in favour of a repo-relative tail. The discipline was there; one entry predated it. That is also
+why no guard was added — a one-off in a tree whose other build config is portable does not have a population to
+defend, and a guard with no population is a row that costs seconds forever to prove nothing.
+
+### What running one more phase found
+
+`-Pswt compile` passes. `-Pswt test` did not: thirteen errors, in a module whose README promises the opposite —
+*"without one it `Assume`s out (skips) so `-Pswt test` stays green on a headless box."*
+
+The skip guard caught `SWTError`, which is what a missing **display** throws. A missing SWT **native library**
+is not that: it surfaces as `UnsatisfiedLinkError` inside `Display`'s static initializer, so
+`ExceptionInInitializerError` on the first touch and `NoClassDefFoundError` on every one after — both
+`LinkageError`s, neither an `SWTError`. On any container without the GTK natives, which is most of them, the
+class errored instead of skipping.
+
+Both branches are now caught and, deliberately, kept apart: they need different fixes — install a display, or
+install the platform's SWT fragment — and an abort message that conflated them would send a reader to the wrong
+one. `-Pswt test` is green headless now: five real tests run, thirteen skip saying why.
+
+### The rule
+
+Two entries ago the lesson was that a sweep should run each thing its own documented way. This is the sharper
+version: **it should run each thing all the way through.** `compile` passed and `test` did not, and stopping at
+the first green phase would have confirmed the module was fine while leaving a false promise in its README and
+an uncatchable error class in its tests. The mirror path was the question asked; it was the second thing found
+that was worth more.

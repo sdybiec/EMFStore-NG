@@ -40,7 +40,10 @@ pending log, that undo canonizes it away, and that `TimeTravel` round-trips.
 **Tests.** `VellumEmfEditingSessionSmokeTest` (headless, default) covers the integration core. `VellumModelEditorViewSwtSmokeTest`
 (`src/swt-test/java`, `-Pswt` only) is a **live SWT** test: it builds the tree + property table on a real `Shell`,
 selects an element, and edits through the command stack. Run it under a display — `xvfb-run mvn -Pswt test`; without one
-it `Assume`s out (skips) so `-Pswt test` stays green on a headless box.
+it `Assume`s out (skips) so `-Pswt test` stays green on a headless box. Two separate reasons make it skip, and the
+abort message says which: no display (an `SWTError`), or no loadable SWT native library for this platform (a
+`LinkageError` out of `Display`'s static initializer). The second used to be uncaught, so on a container without the
+GTK natives the class **errored** instead of skipping and this paragraph was not true; it is now.
 
 ### One-time setup: mirror the p2-only EMF UI bundles
 

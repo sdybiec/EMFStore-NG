@@ -60,8 +60,10 @@
 
       The view uses org.eclipse.emf.edit.ui — AdapterFactoryContentProvider/LabelProvider (ItemProvider icons),
       ExtendedPropertySheetPage (cell editors), and UndoAction/RedoAction. emf.edit.ui and its sibling emf.common.ui are
-      p2-only (not on Maven Central); mirror them from the Eclipse p2 site into the local repo with the emf-p2-mirror
-      tooling in the EMF-Model-Evolution project (or `mvn install:install-file` the p2 jars with a curated POM). This
+      p2-only (not on Maven Central). Run `mirror/install-emf-ui.sh` once — it downloads the two p2 jars from the
+      Eclipse site and installs them into your local repository with the curated POMs beside it, which is all this
+      profile needs. (That is the same p2-to-Maven mechanism as the emf-p2-mirror tooling in the EMF-Model-Evolution
+      project, reduced to these two artifacts.) This
       module pins emf.edit.ui 2.17.0 / emf.common.ui 2.18.0 (EMF 2.20 release), which pair with the emf.edit 2.16.0 the
       reactor already uses; edit.ui's remaining requirements — org.eclipse.ui.workbench / .ui.views / core.runtime —
       resolve from Maven Central, as do JFace and the SWT fragment.

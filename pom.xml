@@ -64,23 +64,28 @@
     <maven-clean-plugin.version>3.2.0</maven-clean-plugin.version>
   </properties>
 
-	<repositories>
-		<repository>
-			<id>emf-p2-mirror</id>
-			<name>Local EMF p2 mirror (Central-shaped)</name>
-			<url>
-				file://S:/repos/emf-maven-repo/repository</url>
-			<releases>
-				<enabled>true</enabled>
-				<updatePolicy>never</updatePolicy>
-			</releases>
-			<snapshots>
-				<enabled>false</enabled>
-			</snapshots>
-		</repository>
-	</repositories>
 
   <!--
+    NO <repositories> HERE, DELIBERATELY. There used to be one: an `emf-p2-mirror` pointing at
+    `file://S:/repos/emf-maven-repo/repository`, for the two p2-only EMF UI bundles the opt-in `swt` profile needs.
+    It was three things at once — dead, machine-specific, and malformed:
+
+      - DEAD. Those bundles are installed into the local repository by `vellum-sdk-emf-swt-editor/mirror/
+        install-emf-ui.sh`, which is what that module's README has always documented. `mvn -Pswt compile` was
+        verified to succeed with the entry removed.
+      - MACHINE-SPECIFIC. An absolute path to one Windows drive, in a POM every build in the tree reads. A
+        repository that exists on one machine belongs in that machine's ~/.m2/settings.xml, which is the mechanism
+        Maven provides for exactly this and which costs nobody else anything.
+      - MALFORMED. `file://S:/...` parses as authority `S:` with path `/repos/...` — it names a HOST called `S:`
+        and drops the drive letter. The correct spelling is `file:///S:/...`, so it resolved nowhere on any
+        operating system, including its author's.
+
+    It was not harmless while it sat here. Maven consults declared repositories on every cache miss, so a
+    contributor who had not yet run the setup script was told the artifact was missing "in emf-p2-mirror
+    (file://S:/repos/emf-maven-repo/repository)" — pointed at a drive they do not have instead of at the one-line
+    script in the module that needs it. A dead entry that misdirects the exact person who trips over it is worse
+    than no entry at all.
+
     THE VENDORED BUILD PLUGIN lives in third-party/m2 and is wired in by .mvn/maven.config, not here.
 
     WHY IT EXISTS. `vellum-sdk-emf-sample-editor` runs emf-codegen-maven-plugin in generate-sources on every
