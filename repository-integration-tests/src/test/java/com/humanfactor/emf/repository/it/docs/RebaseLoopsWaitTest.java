@@ -65,9 +65,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * unwritten scope cannot be argued with.
  *
  * <p>So the scan is now by language rather than by one language, and the needles are the ones both spell the same
- * way: a loop containing a commit and an update, waiting via {@code .pause()} or declaring why it need not. The
- * population floor below is the other half — a guard whose filter stops matching finds nothing, and finding
+ * way: a loop containing a commit and a re-read of head, waiting via {@code .pause()} or declaring why it need not.
+ * The population floor below is the other half — a guard whose filter stops matching finds nothing, and finding
  * nothing passes.
+ *
+ * <h2>The fifth exemption, which was the needle</h2>
+ * Sweeping the tiers the widened scan reached turned up a tenth instance it <em>still</em> could not see:
+ * {@code FleetThroughputBenchmarkTest} retries a refused commit in a {@code while (true)} with no wait, and
+ * reconciles by calling {@code headOf} rather than {@code update}. The needle was as much a scope as the file
+ * extension had been, and had been chosen the same way — from the loops that had been read.
+ *
+ * <p>Both spellings now count. Widening it costs six more markers on loops that are not retry loops at all — a
+ * crash-point walker, an invariant test where a refusal <em>is</em> the recorded outcome — and that cost is
+ * accepted rather than engineered around. The alternative was a rule that reads the {@code catch} body for a
+ * {@code return}, which is a guard whose own correctness needs a guard. What the marker asserts is now one of
+ * two things, and both are worth a reader's eye:
+ *
+ * <ul>
+ *   <li><b>this loop cannot race</b> — nothing can move head underneath it; or</li>
+ *   <li><b>this is not a retry loop</b> — it commits once per iteration over a list of scenarios.</li>
+ * </ul>
+ *
+ * <p>A third answer exists and is legitimate: <b>the loop measures contention and a backoff would change what it
+ * measures</b>. That is the benchmarks, and it is the reason the exemption in the heading above was written as a
+ * rule in the first place. It is fine as a note on a loop; it was never fine as a rule over a directory.
  */
 class RebaseLoopsWaitTest {
 
@@ -97,8 +118,10 @@ class RebaseLoopsWaitTest {
                 }
                 String body = loopBody(lines, i);
                 boolean commits = body.contains(".commit(");
-                boolean updates = body.contains(".update(");
-                if (!commits || !updates) {
+                // Reconciling is either verb: a loop that re-reads head by hand is rebasing just as much as one
+                // that calls update, and reading only the second spelling is what hid FleetThroughputBenchmarkTest.
+                boolean reconciles = body.contains(".update(") || body.contains("headOf(");
+                if (!commits || !reconciles) {
                     continue;
                 }
                 // The waiting call itself — nothing else counts, and this is the second time that has had to be
@@ -161,7 +184,8 @@ class RebaseLoopsWaitTest {
     }
 
     /** The languages a rebase loop is written in here. Braces and the two needles are spelled the same in both. */
-    private static final List<String> SCANNED_EXTENSIONS = List.of(".java", ".ts", ".tsx");
+    private static final List<String> SCANNED_EXTENSIONS =
+            List.of(".java", ".ts", ".tsx", ".mjs", ".js", ".svelte", ".vue");
 
     /**
      * Every source in the tree in a scanned language, tests included.

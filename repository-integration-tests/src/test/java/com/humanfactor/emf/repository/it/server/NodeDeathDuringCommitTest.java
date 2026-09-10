@@ -129,6 +129,9 @@ class NodeDeathDuringCommitTest {
      */
     @Test
     void aNodeDyingAnywhereInACommitLeavesTheRepositoryUsableByTheSurvivor() {
+        // RETRY-POLICY: not a retry loop. It walks fault-injection points, one commit per iteration against a
+        // fresh fleet; the caught exception is the injected death, not a refusal, and the next iteration is a
+        // different experiment rather than another attempt at this one.
         for (int dieAt = 1; dieAt <= 60; dieAt++) {
             try (Fleet fleet = Fleet.open()) {
                 fleet.survivor().share(P, seedProject(), LOG);
@@ -211,6 +214,7 @@ class NodeDeathDuringCommitTest {
     @Test
     void someDeathPointLeavesAVersionWrittenThatTheHeadDoesNotPointAt() {
         boolean foundTornCommit = false;
+        // RETRY-POLICY: not a retry loop — a search over death points for one that tears a commit. See above.
         for (int dieAt = 1; dieAt <= 60 && !foundTornCommit; dieAt++) {
             try (Fleet fleet = Fleet.open()) {
                 fleet.survivor().share(P, seedProject(), LOG);
@@ -259,6 +263,8 @@ class NodeDeathDuringCommitTest {
      */
     @Test
     void aRetryAfterANodeDiesMidCommitLandsTheEditAtMostOnce() {
+        // RETRY-POLICY: not a retry loop. The retry this names is the *client's*, made once inside each iteration
+        // under one token; the loop itself walks death points, a fresh fleet per iteration.
         for (int dieAt = 1; dieAt <= 60; dieAt++) {
             try (Fleet fleet = Fleet.open()) {
                 fleet.survivor().share(P, seedProject(), LOG);

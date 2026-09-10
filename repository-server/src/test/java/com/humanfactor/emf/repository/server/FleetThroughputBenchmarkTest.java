@@ -127,6 +127,11 @@ class FleetThroughputBenchmarkTest {
             RepositoryService node = nodes.get(t % nodes.size());
             String mine = "e" + t; // disjoint element → pure stale-base contention, never a hard conflict
             VersionId base = node.headOf("hot", Branch.DEFAULT);
+            // RETRY-POLICY: none, deliberately, and this is the one place in the tree where that is the point. The
+            // number being measured is the per-project serialization ceiling and the retry tax that climbs with
+            // fleet size; a backoff here would measure the backoff schedule instead. It is also the load generator
+            // that produced the finding SyncRetry exists for — 100 clients spinning on one project — so it has to
+            // keep spinning. Nothing is lost: the loop is unbounded, so every commit still lands.
             for (int i = 0; i < commitsPerThread; i++) {
                 ChangePackage cp = ops(mine, i);
                 while (true) {

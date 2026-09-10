@@ -106,6 +106,8 @@ const bundle = loadMergeCoreBundle();
 const fixtures = loadFixtures();
 
 let failures = 0;
+// RETRY-POLICY: not a retry loop — one golden fixture per iteration against a fake endpoint that always accepts.
+// Nothing is re-attempted, and there is no second client to be refused by.
 for (const fx of fixtures) {
   const store = memWorkspaceStore();
   const log = memPendingLog();

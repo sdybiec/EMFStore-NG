@@ -6333,3 +6333,66 @@ honest every time — every rebase loop it scanned did declare its retry policy 
 took from a green build ("every rebase loop in the tree") got quieter each time the tree grew a tier the walk
 did not reach. Which is why the floor matters more than the widening: the widening fixes today's blind spot,
 and the floor is what makes the next one loud.
+
+## Sweeping the rest of the tree, and finding the needle was a scope too
+
+The widened guard had just caught a ninth instance of the no-wait retry loop. The obvious next question was
+whether the widening had gone far enough, so the sweep was run deliberately rather than waiting for the next
+task to open the right file — which is how three of the previous instances were found.
+
+Two sweeps, both by the guard's own rule rather than by eye. The first applied it to every file type the guard
+does **not** read — `.mjs`, `.js`, `.svelte`, `.vue`, `.md`, `.py`, `.sh` — and the second dropped the verb
+names entirely, asking instead for the *behaviour*: a loop that reacts to a refusal, talks to the server, and
+never waits.
+
+### What the sweeps found, at their true size
+
+The file-type sweep found three loops, and **none of them was a defect**. Two are in the Tier-WA torture
+harness and one in the merge-core parity harness, and all three are legitimate — for two different reasons
+that are worth separating. The parity loop is not a retry loop at all: one golden fixture per iteration
+against a fake endpoint that always accepts. The WA loops genuinely cannot race, because that harness runs one
+actor's step at a time on one thread against an in-memory server. They also have a second, independent reason
+that the Java cases did not: the harness's contract is that a failure reproduces from its seed — *"a seeded
+PRNG; no `Math.random` / `Date`"* — and `SyncRetry` jitters with `Math.random` and bounds itself with a wall
+clock. Adopting it there would make a failing seed stop reproducing.
+
+The behavioural sweep produced sixteen candidates. Fifteen were false positives of a kind worth naming,
+because they are what a looser needle buys: crash-point walkers, where the caught exception is an injected
+fault and the next iteration is a different experiment; invariant tests, where a refusal *is* the recorded
+outcome and retrying would destroy the measurement; and a contract-check list, where the catch records which
+check failed. An early version of the sweep also flagged a dozen loops on `Array.push`, which is the same
+lesson in miniature: a needle chosen for what it matches is not the same as a needle chosen for what it means.
+
+### The tenth instance, and the fifth exemption
+
+One candidate was real, and the guard could not see it for a reason that had nothing to do with file
+extensions. `FleetThroughputBenchmarkTest` retries a refused commit in a `while (true)` with no wait — and
+reconciles by calling `headOf` rather than `update`. The guard's needles were `.commit(` **and** `.update(`.
+
+So the needle was a scope, chosen the same way the file extension had been: from the loops that had been read.
+That is the fifth time this one guard's scope has been the thing that hid an instance, and the first time the
+scope was not a directory or a file type but a *vocabulary*.
+
+Both spellings now count. The widening costs six markers on loops that are not retry loops, and that cost was
+accepted rather than engineered around. The tempting alternative — read the `catch` body for a `return`, and
+suppress the loop if it terminates — is a guard whose own correctness would need a guard, and the false
+positives it would remove are ones a reader can dismiss in a second.
+
+The benchmark itself keeps its spin, with a note saying why. It is measuring the per-project serialization
+ceiling and the retry tax that climbs with fleet size; a backoff there would measure the backoff schedule
+instead. It is also the load generator that produced the finding `SyncRetry` exists for. That is a third
+legitimate answer alongside "cannot race" and "not a retry loop", and it is exactly the reasoning that was
+once written into the guard as a **rule over a directory** and hid two instances. It is fine as a note on a
+loop; it was never fine as a rule over a directory.
+
+### The rule
+
+A guard has three scopes, not one: which files it reads, what it looks for in them, and what it accepts as an
+answer. All three decay, and only the first is obvious. This one had its directory scope corrected twice, its
+file-type scope once, and its vocabulary scope not at all until someone went looking — and the vocabulary was
+the one no population floor could have caught, because the walk was finding the file the whole time and
+reading past the loop inside it.
+
+Which is the argument for sweeping on the *behaviour* at least once, even knowing it returns mostly noise.
+Fifteen false positives cost an afternoon of reading. The one true positive had been sitting in a benchmark
+for as long as the benchmark had existed, in a tree with a dedicated guard for exactly that defect.

@@ -224,7 +224,17 @@ function workspaceHost({ bundle, store, pendingLog, endpoint, projectId, author,
   };
 }
 
-/** The optimistic-commit-with-rebase loop the Java `ClientActor` runs: on a stale-base reject, update then retry. */
+/**
+ * The optimistic-commit-with-rebase loop the Java `ClientActor` runs: on a stale-base reject, update then retry.
+ *
+ * RETRY-POLICY: none, and it must stay that way. Two independent reasons, either sufficient:
+ *
+ * 1. It cannot race. The scheduler below runs one actor's step at a time on one thread against an in-memory
+ *    server, so nothing can move head between this commit and its retry. There is no contention to back off from.
+ * 2. Backoff would break determinism, which is this harness's whole contract — "a seeded PRNG; no `Math.random` /
+ *    `Date`", so a failure reproduces from its seed. `SyncRetry` jitters with `Math.random` and bounds itself with
+ *    a wall clock; adopting it here would make a failing seed stop reproducing.
+ */
 async function commitWithRebase(host) {
   for (let attempt = 0; attempt < 128; attempt++) {
     if (!host.hasPending()) return;
@@ -684,6 +694,8 @@ async function commitCrashScenario(bundle) {
   // Crash: rebuild the host over the SAME durable stores and reopen (recovers the pending at the old base). Then drain.
   actor.host = build();
   await actor.host.open();
+  // RETRY-POLICY: none — the single-actor recovery drain, on the same single-threaded seeded harness as above.
+  // One actor exists at this point, so there is nothing to lose a race to.
   for (let i = 0; i < 16; i++) {
     await actor.host.update("PreferLocal"); // pulls the server's already-committed version (our own lost commit)
     if (actor.host.hasPending()) {

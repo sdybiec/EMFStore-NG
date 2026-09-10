@@ -84,6 +84,9 @@ class ConcurrencyInvariantTest {
             ExecutorService pool = Executors.newFixedThreadPool(THREADS);
             try {
             VersionId head = cluster.any().share(proj, bookProject(), log).id();
+            // RETRY-POLICY: not a retry loop. Each round fires THREADS commits at one base and asks how many were
+            // granted; a refusal is the recorded outcome, not something to try again. Retrying would destroy the
+            // invariant being measured — the losers are the evidence.
             for (int r = 0; r < ROUNDS; r++) {
                 VersionId base = head;
                 CyclicBarrier barrier = new CyclicBarrier(THREADS);
@@ -130,6 +133,8 @@ class ConcurrencyInvariantTest {
             ExecutorService pool = Executors.newFixedThreadPool(THREADS);
             try {
             cluster.any().share(proj, bookProject(), log);
+            // RETRY-POLICY: not a retry loop. One idempotency token per iteration, raced by THREADS commits that
+            // must all dedupe to the same version. Nothing here is re-attempted after a refusal.
             for (int k = 0; k < tokens; k++) {
                 int round = k;
                 VersionId base = cluster.any().headOf(proj, Branch.DEFAULT);
