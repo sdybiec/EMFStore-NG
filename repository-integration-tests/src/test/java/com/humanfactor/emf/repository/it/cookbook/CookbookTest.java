@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.it.cookbook;
 
+import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
+import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.cli.LocalServer;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EPackage;
@@ -43,6 +46,42 @@ class CookbookTest {
         // readiness checklist calls "cited, tested, and not true" — the doc block would keep matching a method
         // nothing proves works.
         assertNotNull(Cookbook.saveAContendedProject(root));
+    }
+
+    /**
+     * Both reachable refusal reasons are classified, and each gets a different answer.
+     *
+     * <h2>Why both, and what the first attempt at this test got wrong</h2>
+     * It first drove only the lock case, by having a second client {@code syncWhenFree} before committing — and it
+     * reported {@code STALE_BASE}. That was the code being right: {@code sync} releases in a {@code finally}, so a
+     * well-behaved holder is gone by the time the next commit lands, leaving only a moved head. A {@code LOCKED}
+     * refusal needs the lock genuinely held <em>across</em> the commit, which is what the second half sets up.
+     *
+     * <p>So the two are asserted separately and must differ. Asserting only that "a refusal happened" would pass
+     * with every branch of the recipe collapsed into one, which is exactly the conflation the reason exists to end.
+     */
+    @Test void diagnoseARefusedCommit(@TempDir Path a, @TempDir Path b) {
+        try (LocalServer server = LocalServer.inMemory().start()) {
+            WorkspaceProject holder = server.openWorkspace(a)
+                    .shareProject(LocalServer.SERVER_ID, "notes", "notes", Cookbook.seed("draft"));
+            WorkspaceProject mine = server.openWorkspace(b)
+                    .checkoutProject(LocalServer.SERVER_ID, "notes", "notes");
+
+            // A moved head: the holder finished and released, so all that is left is that I am behind.
+            holder.edit(rec -> rec.setAttribute(Cookbook.DOC, "body", "holder"));
+            holder.push("holder's turn");
+            mine.edit(rec -> rec.setAttribute(Cookbook.DOC, "title", "my edit"));
+            assertEquals("merged the latest changes; saving again", Cookbook.diagnoseARefusedCommit(mine));
+
+            // A held lock: someone is still inside the section, which needs waiting rather than merging.
+            LockToken held = server.service().acquireLock("notes", "holder");
+            try {
+                assertEquals("someone else is saving right now; waiting for them to finish",
+                        Cookbook.diagnoseARefusedCommit(mine));
+            } finally {
+                server.service().releaseLock("notes", held);
+            }
+        }
     }
 
     @Test void resolveAConflict(@TempDir Path a, @TempDir Path b) {

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.launch;
 
+import com.humanfactor.emf.repository.api.CommitRejectedException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
@@ -160,6 +161,46 @@ class PerformanceMetricsWiringTest {
                             + metric(scrape, "vellum_lock_acquires_rejected_total")
                             + ": RepositoryService.withMetrics is not handing its instance to the LockManager, "
                             + "so lock contention reads as zero forever");
+        }
+    }
+
+    /**
+     * A commit refused because another client holds the lock reaches the scrape.
+     *
+     * <h2>Why this counter had to exist before anything else could be built on it</h2>
+     * A locked-path commit is refused for one of three reasons, and only the stale-base one had a meter — the
+     * other two were a WARN line. That is backwards: a stale base under a lock is the <em>rarest</em> of the
+     * three, while "someone committed without taking the lock" and "my own lease expired mid-sync" are the two
+     * that bite in production, and an operator could not graph either.
+     *
+     * <p>Driven here the first way: {@code bob} holds the lock and {@code admin} commits without taking it, which
+     * is legal — a lock is honoured while held but never required — and is exactly the optimistic-meets-locked
+     * collision the counter is meant to surface.
+     */
+    @Test
+    void aCommitRefusedByAnothersLockReachesTheScrape() throws Exception {
+        String url = "jdbc:h2:mem:perfmetrics-locked-commit;DB_CLOSE_DELAY=-1";
+        JdbcDataSource ds = datasource(url);
+        try (ServerLauncher.Node node = ServerLauncher.launch(config(url, Map.of()), ds)) {
+            RepositoryHttpClient admin = client(node, "admin");
+            RepositoryHttpClient bob = client(node, "bob");
+            VersionId base = seed(admin, "held");
+            new JdbcAclStore(ds).put("held", "bob", Role.WRITER);
+
+            bob.acquireLock("held", "bob");
+            ChangePackage cp = new ChangePackage(
+                    List.of(new AttributeOperation(BOOK, "title", null, "while-locked")), LOG);
+            assertThrows(CommitRejectedException.class,
+                    () -> admin.commit("held", Branch.DEFAULT, base, cp, LOG),
+                    "a commit while another client holds the lock must be refused, or this test is measuring "
+                            + "nothing");
+
+            String scrape = scrape(node);
+            assertTrue(metric(scrape, "vellum_commit_locked_rejections_total") >= 1,
+                    "a commit was refused by another client's lock and vellum_commit_locked_rejections_total is "
+                            + metric(scrape, "vellum_commit_locked_rejections_total")
+                            + ": the refusal is still only a log line, so the locked-path rejection an operator "
+                            + "most needs to see stays invisible");
         }
     }
 

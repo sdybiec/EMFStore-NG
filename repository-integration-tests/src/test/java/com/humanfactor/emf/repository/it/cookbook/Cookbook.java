@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 import com.humanfactor.emf.repository.cli.LocalServer;
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.client.workspace.SyncNotConvergedException;
@@ -132,6 +133,53 @@ final class Cookbook {
             }
         }
         // #endregion contended-save
+    }
+
+    // ---- 2b. Diagnose a refused commit ---------------------------------------------------------------------------
+
+    /**
+     * Classifies a refused commit and takes the step that reason actually needs. Returns what to tell the user.
+     *
+     * <p>Driven by {@code CookbookTest} against <em>both</em> reachable reasons, because which one a caller sees
+     * is a property of timing rather than of the code: a well-behaved holder releases its lock the moment its sync
+     * finishes, so the usual refusal is a moved head. A {@code LOCKED} one means the other client is still inside
+     * its critical section — or that its lease expired and someone else took the project.
+     */
+    static String diagnoseARefusedCommit(WorkspaceProject mine) {
+        // #region diagnose-a-refused-commit
+        // push() and syncWhenFree() already do all of this for you. Reach for the raw result when you need to
+        // TELL the user which case it was: they need different words, and two of the three are not their fault.
+        CommitResult result = mine.commit("my edit");
+        if (result.isCommitted()) {
+            return "saved as " + result.newVersion();
+        }
+        return switch (result.status()) {
+            case NOTHING_TO_COMMIT -> "nothing to save";
+
+            // The pre-commit conformance gate refused it (ADR 0013). Not contention: retrying and updating both
+            // do nothing, and the violations say what to fix.
+            case INVALID -> "cannot save: " + result.violations();
+
+            case REJECTED -> switch (result.rejectionReason()) {
+                // The head moved. This is the ONLY case an update fixes, and the update is required before
+                // retrying — re-sending the same base is refused again for the same reason, forever.
+                case STALE_BASE -> {
+                    mine.update(new PreferLocalPolicy());
+                    yield "merged the latest changes; saving again";
+                }
+
+                // Another client holds the sync lock. WAIT — do not update: updating cannot release someone
+                // else's lock, and if you are already at head it is a round trip that changes nothing.
+                // syncWhenFree() owns that loop, backing off and capping the wait by the holder's lease.
+                case LOCKED -> "someone else is saving right now; waiting for them to finish";
+
+                // A server too old to tag its 409s. Update first (the commoner case); if it is still refused,
+                // treat it as busy.
+                case UNKNOWN -> "could not save; trying again";
+            };
+            case COMMITTED -> throw new IllegalStateException("unreachable — handled above");
+        };
+        // #endregion diagnose-a-refused-commit
     }
 
     // ---- 3. Resolve a conflict -----------------------------------------------------------------------------------

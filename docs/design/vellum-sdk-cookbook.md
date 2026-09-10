@@ -103,6 +103,62 @@ racing for the head — the lock never blocks and has no queue, so without that 
 whoever asks next. Sizing guidance for both paths is in
 [deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md).
 
+## 2b · Diagnose a refused commit
+
+`push` and `syncWhenFree` handle every case below for you. Reach for the raw `CommitResult` when your application
+needs to **tell the user which one happened** — the three refusals need different words, and two of them are not
+the user's fault.
+
+The reason matters because the remedies are opposites. A **stale base** *requires* an update before retrying:
+re-sending the same base is refused again for the same reason, forever. A **locked** refusal requires *waiting*:
+updating cannot release another client's lock, and if you are already at head it is a round trip that changes
+nothing. An **invalid** commit is neither — the conformance gate refused it before anything was sent, and the
+violations say what to fix.
+
+Which of the first two you see is a matter of timing rather than of your code. A well-behaved holder releases its
+lock the instant its `sync` finishes, so the usual refusal is a moved head; a `LOCKED` one means the other client
+is still inside its critical section, or that its lease expired and someone else took the project. Handle both.
+
+<!-- recipe: diagnose-a-refused-commit -->
+```java
+// push() and syncWhenFree() already do all of this for you. Reach for the raw result when you need to
+// TELL the user which case it was: they need different words, and two of the three are not their fault.
+CommitResult result = mine.commit("my edit");
+if (result.isCommitted()) {
+    return "saved as " + result.newVersion();
+}
+return switch (result.status()) {
+    case NOTHING_TO_COMMIT -> "nothing to save";
+
+    // The pre-commit conformance gate refused it (ADR 0013). Not contention: retrying and updating both
+    // do nothing, and the violations say what to fix.
+    case INVALID -> "cannot save: " + result.violations();
+
+    case REJECTED -> switch (result.rejectionReason()) {
+        // The head moved. This is the ONLY case an update fixes, and the update is required before
+        // retrying — re-sending the same base is refused again for the same reason, forever.
+        case STALE_BASE -> {
+            mine.update(new PreferLocalPolicy());
+            yield "merged the latest changes; saving again";
+        }
+
+        // Another client holds the sync lock. WAIT — do not update: updating cannot release someone
+        // else's lock, and if you are already at head it is a round trip that changes nothing.
+        // syncWhenFree() owns that loop, backing off and capping the wait by the holder's lease.
+        case LOCKED -> "someone else is saving right now; waiting for them to finish";
+
+        // A server too old to tag its 409s. Update first (the commoner case); if it is still refused,
+        // treat it as busy.
+        case UNKNOWN -> "could not save; trying again";
+    };
+    case COMMITTED -> throw new IllegalStateException("unreachable — handled above");
+};
+```
+
+On the locked path a refusal is a signal rather than noise, and worth watching: the server exports
+`vellum_commit_locked_rejections_total` beside `vellum_lock_stale_breaks_total`, and the two rising together
+point at a lease shorter than the work rather than at ordinary contention.
+
 ## 3 · Resolve a conflict
 
 When two clients edit the *same* feature, a plain `update()` under the safe default reports `CONFLICT` and changes nothing. Pick a merge policy explicitly, then push.

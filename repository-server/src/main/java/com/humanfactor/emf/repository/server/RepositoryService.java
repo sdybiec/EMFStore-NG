@@ -363,6 +363,10 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     }
                     if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
                         LOG.warn("commit rejected project={} branch={} reason=locked", projectId, branchName);
+                        // Counted, not just logged. The stale-base refusal below has had a counter since §13.3
+                        // and this one had none, so of the three ways a locked-path commit is refused, the two
+                        // that matter most in production were invisible to an operator's dashboard.
+                        if (metrics != null) metrics.recordLockedCommitRejection();
                         throw CommitRejectedException.locked(projectId);
                     }
                     Branch branch = engine.requireBranch(projectId, branchName);

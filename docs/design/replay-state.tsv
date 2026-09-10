@@ -23,6 +23,7 @@ command-start-signal	1a23ccadf1004dfc46778bacccc0778c63f99351	1604ebc26fbdfd47
 commit-clears-only-what-it-sent	b5b331cc6dcea78bb18b079d3905fc6cd07dddfb	9d4330bf0e8d1b79
 commit-token-bounds-the-retry-loop	1eb6ce4d09ffcaa62216d6184b7140f40fc8a415	4e4d7f49933c982f
 confirmed-commit-trims-before-advancing	b5b331cc6dcea78bb18b079d3905fc6cd07dddfb	f9cb3a01939b7de2
+cookbook-refusal-recipe-matches-the-doc	f13ca49b8c3e0c523e84482919fad22175c774be	69295915f101603a
 emf-push-waits-between-rounds	9b271c9c6ee99affb631ebc04bb311e1fc1a7fab	b88f5a3220219250
 failed-command-partial-edit	1a23ccadf1004dfc46778bacccc0778c63f99351	f28da6da82c1f85e
 fleet-client-follows-the-restarted-node	38ba291832ef0f89a6803e5a7310f0f2203be79b	48fb0a47281a41a6
@@ -31,9 +32,11 @@ fleet-version-exists-before-the-head-names-it	0493438708ba50260a5848f1476ddf4dd6
 gate-count-reconciles	14e38341d326b86dad3f53593991e17f05be7947	2190d0e1c49899dd
 http-409-names-its-conflict	ea489646446699a756984adccf055e9e10b058e8	e0b511ce9118081a
 http-409-not-a-catchall	25df0831da551516d268f48d980fa61b927e6959	714e14b01c3b9ad9
+lease-expiry-does-not-rename-other-refusals	f13ca49b8c3e0c523e84482919fad22175c774be	2afa64029a168f2d
 line-endings-floor	791107236ddd10cccc6bd6b2198d36699c7013a6	6d54024a226fae0c
 lock-cap-shortens-never-lengthens	d57e1f085b400394e093c8e66714068476986f1f	0055e4c9100dce79
 lock-refusal-carries-its-lease	d57e1f085b400394e093c8e66714068476986f1f	5ea7e996cb7692b3
+locked-commit-refusal-is-counted	f13ca49b8c3e0c523e84482919fad22175c774be	0cf1b69c0886d34a
 lost-answer-axis-actually-lies	1eb6ce4d09ffcaa62216d6184b7140f40fc8a415	02a7c9903a848d3d
 nested-command-one-entry	1a23ccadf1004dfc46778bacccc0778c63f99351	a3efe15ac6a1a1d9
 node-death-injector-actually-kills	0493438708ba50260a5848f1476ddf4dd6d4550a	12fc08c953caa094
@@ -57,5 +60,6 @@ rejection-reason-locked-not-stale	9166e17086250f4943bc25ef7c138fb612bc86a5	10dd8
 retry-is-once-not-a-loop	67a97663b307acb96bff96659e5d6f33147b1e5a	d667217312a86562
 retry-when-no-response-arrived	67a97663b307acb96bff96659e5d6f33147b1e5a	ac57c8277a5d2b5d
 schema-dialect-portability	33f4ffe1a47aa643acfcc318c27341ed12f55f66	fb546ea15843014a
+sync-honours-its-commits-result	f13ca49b8c3e0c523e84482919fad22175c774be	1477e2e0d8dde52d
 sync-lock-lease-is-configurable	d57e1f085b400394e093c8e66714068476986f1f	e7eafd169252be4b
 undo-kept-entry-not-popped	c817f51a061936a41296c74e9a7683d556dc8393	9fa29936d480ede3

@@ -38,6 +38,7 @@ public final class PerformanceMetrics {
     private final LongAccumulator peakReplayDepth = new LongAccumulator(Math::max, 0);
     private final LongAdder commits = new LongAdder();
     private final LongAdder staleBaseRejections = new LongAdder();
+    private final LongAdder lockedCommitRejections = new LongAdder();
 
     private final Histogram lockHoldSeconds = new Histogram(); // default Prometheus seconds buckets
     private final LongAdder lockAcquiresGranted = new LongAdder();
@@ -57,6 +58,29 @@ public final class PerformanceMetrics {
     public void recordCommit() { commits.increment(); }
 
     public void recordStaleBaseRejection() { staleBaseRejections.increment(); }
+
+    /**
+     * A commit was refused because another client held the sync lock (spec §7.3).
+     *
+     * <h2>Why this counter is not redundant with the acquire-side one</h2>
+     * {@link #recordLockRejected()} counts a refused <em>acquisition</em> — a client asked for the lock and was
+     * told no, which is ordinary contention and is what a backoff exists for. This counts something else and
+     * rarer: a <em>commit</em> that arrived while someone else held the project. There are only two ways to be
+     * here, and both are worth a look:
+     *
+     * <ul>
+     *   <li>The committer never took the lock. A lock is not required to commit, only honoured while held, so
+     *       this is a client on the optimistic path colliding with one on the locked path.</li>
+     *   <li>The committer's own lease expired mid-sync and another client reclaimed the project. The slow client
+     *       then finishes its merge and is refused — safely, but having done the work for nothing.</li>
+     * </ul>
+     *
+     * <p>Until this existed the refusal was a WARN line and nothing else, so the one of the three locked-path
+     * rejection causes that bites hardest in production was the one an operator could not graph. Read it next to
+     * {@link #lockStaleBreaks()}: stale breaks rising alongside it is the second case, and points at a lease
+     * shorter than the work rather than at contention.
+     */
+    public void recordLockedCommitRejection() { lockedCommitRejections.increment(); }
 
     /** A {@code sync} lock was released after being held for {@code millis} — the hold-time signal. */
     public void recordLockHoldMillis(long millis) { lockHoldSeconds.observe(millis / 1000.0); }
@@ -86,6 +110,9 @@ public final class PerformanceMetrics {
     public long commits() { return commits.sum(); }
 
     public long staleBaseRejections() { return staleBaseRejections.sum(); }
+
+    /** Commits refused because another client held the sync lock — see {@link #recordLockedCommitRejection}. */
+    public long lockedCommitRejections() { return lockedCommitRejections.sum(); }
 
     /** Fraction of commit attempts rejected for a stale base — the optimistic-contention signal (0 if none). */
     public double staleBaseRejectionRatio() {
@@ -125,6 +152,10 @@ public final class PerformanceMetrics {
         exporter.counter("vellum_lock_acquires_rejected_total",
                 "Sync-lock acquisitions refused because a live lease was held (lock contention)",
                 lockAcquiresRejected());
+        exporter.counter("vellum_commit_locked_rejections_total",
+                "Commits refused because another client held the sync lock — either a committer that never took "
+                        + "the lock, or one whose own lease expired mid-sync (read with lock_stale_breaks)",
+                lockedCommitRejections());
         exporter.counter("vellum_lock_stale_breaks_total",
                 "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
 

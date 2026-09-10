@@ -179,6 +179,42 @@ public final class SynchronizationController {
         }
     }
 
+    /**
+     * Turns the locked commit's own result into the sync's, and names a refusal that could only be a lost lease.
+     *
+     * <h2>The bug this replaced</h2>
+     * {@code sync} used to call {@code doCommit} and <b>discard what it returned</b>, then report
+     * {@code SYNCED} unconditionally. That reads as safe — holding the lock and having just updated, the commit
+     * "cannot" be refused — and it is exactly the reasoning the lease breaks. When a slow sync outlived its lease
+     * the server refused the commit, {@code doCommit} caught the refusal and returned {@code REJECTED}, and this
+     * method threw the answer away and told the caller {@code SYNCED} with the head unmoved and the work still
+     * pending. A caller checking {@code isCommitted()} was told its work had landed when nothing had.
+     *
+     * <h2>Why a LOCKED refusal here is provably a lost lease</h2>
+     * A {@code LOCKED} refusal generally cannot say whether a caller collided with a peer or lost its own lease.
+     * Inside this block it can: the caller holds the lock, and the server's {@code heldByOther} check is false for
+     * the owner, so being told the project is locked proves this client's lease expired and someone reclaimed it.
+     * No clocks are compared — the lease is an absolute server-side stamp and the client's clock need not agree
+     * with it, so the elapsed time reported is measured monotonically here and is only ever evidence, never the
+     * test.
+     *
+     * <p>Every other refusal is passed to {@link CommitResult#orThrow()}, which names its own reason. A stale base
+     * is the notable one: under a held lock it means someone committed while nobody held it — legal, since a lock
+     * is honoured while held but never required — and that is the caller's to resolve with an update.
+     */
+    private SyncResult settle(CommitResult result, long heldFrom, SyncResult onCommitted) {
+        if (result.isCommitted() || result.status() == CommitResult.Status.NOTHING_TO_COMMIT) {
+            return onCommitted;
+        }
+        if (result.rejectionReason() == CommitRejectedException.Reason.LOCKED) {
+            throw new SyncLeaseExpiredException(projectSpace.projectId(),
+                    java.time.Duration.ofNanos(System.nanoTime() - heldFrom),
+                    CommitRejectedException.locked(projectSpace.projectId()));
+        }
+        result.orThrow(); // stale base, an unreported reason, or a failed conformance gate — each names itself
+        throw new IllegalStateException("unreachable: orThrow must throw for a non-committed result");
+    }
+
     /** Pulls remote change packages and integrates them (spec §7.2). */
     public UpdateResult update() {
         requireBase();
@@ -370,13 +406,13 @@ public final class SynchronizationController {
     /** Locked update + commit in one step (spec §7.3), aborting on any hard conflict (no merge policy). */
     public SyncResult sync(LogMessage log) {
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
+        long heldFrom = System.nanoTime();
         try {
             UpdateResult update = update();
             if (update.isConflict()) {
                 return syncConflict(update.version());
             }
-            doCommit(log, clientId);
-            return synced(projectSpace.baseVersion());
+            return settle(doCommit(log, clientId), heldFrom, synced(projectSpace.baseVersion()));
         } finally {
             server.releaseLock(projectSpace.projectId(), token);
         }
@@ -402,15 +438,16 @@ public final class SynchronizationController {
                             + "resolve interactively via update/resolve, then sync to commit");
         }
         LockToken token = server.acquireLock(projectSpace.projectId(), clientId);
+        long heldFrom = System.nanoTime();
         try {
             UpdateResult update = update(policy);
             if (update.isConflict()) {
                 return syncConflict(update.version());
             }
-            doCommit(log, clientId);
-            return update.status() == UpdateResult.Status.MERGED
-                    ? SyncResult.merged(projectSpace.baseVersion())
-                    : synced(projectSpace.baseVersion());
+            return settle(doCommit(log, clientId), heldFrom,
+                    update.status() == UpdateResult.Status.MERGED
+                            ? SyncResult.merged(projectSpace.baseVersion())
+                            : synced(projectSpace.baseVersion()));
         } finally {
             server.releaseLock(projectSpace.projectId(), token);
         }
