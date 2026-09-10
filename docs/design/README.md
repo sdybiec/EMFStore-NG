@@ -72,6 +72,17 @@ same six-point structural contract (identity, type, features, containment, order
   the two things commonly assumed backwards — that recording needs no command framework, and that
   `VellumCommandStack` is required of command stacks rather than of recording.
 
+- **[do-undo-redo.md](do-undo-redo.md)** — *Do, undo, redo.* Undo in an ordinary EMF editor is a stack operation;
+  undo in an **offline-first** one is not, because the edit being undone is already in a durable pending log and
+  may already have been sent. Everything here follows from that. Why the recorder demands a
+  `VellumCommandStack` rather than listening to any stack — the three things listening gets wrong are *wrong*
+  groupings, not coarser ones, and none is detectable from the after-state; why that is refused rather than
+  degraded, since nothing at runtime can tell an editor that happens to stay flat from one mis-grouping right
+  now; the **three outcomes** of an undo (pop, compensate, compensate-and-discard-history) and the ledger that
+  distinguishes them; the value-equality hazard that makes pre-divergence entries permanently non-poppable — an
+  inverse is a very likely value-match for an earlier entry, so the danger is an *accepted* pop that removes the
+  wrong operation; how the label now says which of the three is about to happen, and why it neither disables the
+  action nor changes the behaviour; and what an editor's author does to adopt it.
 - **[vellum-sdk.md](vellum-sdk.md)** — *A headless, offline, metamodel-agnostic client API* (ADR 0011). The living
   status doc for extracting the existing client tiers into one embeddable SDK — the `WorkspaceSdk` façade, the
   de-static/inject/relocate refactor of the UI-coupled services, the `MetamodelBinding` bundle, and the `vellum-sdk`
