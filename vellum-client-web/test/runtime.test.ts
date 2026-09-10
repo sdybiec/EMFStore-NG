@@ -3,6 +3,8 @@ import { loopback } from "../src/runtime/protocol.js";
 import { serveEngine, type EngineHost } from "../src/runtime/host.js";
 import { WorkspaceClient } from "../src/runtime/client.js";
 import { withWorkspaceWriteLock, workspaceWriteLockName, type LockManagerLike } from "../src/runtime/locks.js";
+import * as errors from "../src/errors.js";
+import { ConflictError, fromWireError, LeaseExpiredError, VellumError, WIRE_ERROR_NAMES } from "../src/errors.js";
 
 /** A fake LockManager that serializes callbacks per lock name (the property a real Web Lock provides). */
 class SerializingLocks implements LockManagerLike {
@@ -59,6 +61,88 @@ describe("engine runtime RPC", () => {
       name: "ConflictError",
       message: "base is stale",
     });
+  });
+
+  /**
+   * The class survives the boundary, and so do the fields that make it actionable.
+   *
+   * The app-facing half of this SDK sits on the main thread and every workspace verb runs in the worker, so an error
+   * that arrives as a bare `Error` named `"LeaseExpiredError"` cannot be branched on — `instanceof` is false, and the
+   * only thing left is parsing prose. A structured clone loses the prototype, which is why the class is carried by
+   * name and rebuilt here rather than posted as-is.
+   */
+  it("rebuilds a worker-side error as its own class, with the fields that class adds", async () => {
+    const client = connect({
+      commit: () => {
+        throw new LeaseExpiredError("outlived its turn", 41_200, "corr-9");
+      },
+    });
+
+    const thrown = await client.commit("p", "main", "v4").catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(LeaseExpiredError);
+    expect(thrown).toBeInstanceOf(VellumError); // the hierarchy, not just the leaf
+    expect((thrown as LeaseExpiredError).heldForMillis).toBe(41_200); // the number that sizes the lease
+    expect((thrown as LeaseExpiredError).correlationId).toBe("corr-9");
+  });
+
+  /** A conflict's `reason` is the whole point of the type: three of its values have opposite remedies. */
+  it("carries a conflict's reason across, so a lock is not read as a stale base", async () => {
+    const client = connect({
+      commit: () => {
+        throw new ConflictError("held by another client's sync", 409, "locked");
+      },
+    });
+
+    const thrown = await client.commit("p", "main", "v4").catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(ConflictError);
+    expect((thrown as ConflictError).reason).toBe("locked");
+  });
+
+  /**
+   * What is not a Vellum error must not be dressed as one.
+   *
+   * A bug in the worker is a `TypeError`, and reviving it into the nearest {@link VellumError} would make every
+   * `instanceof VellumError` check an app writes a lie — a crash would read as a server refusal.
+   */
+  it("leaves a non-Vellum failure a plain Error, keeping its name", async () => {
+    const client = connect({
+      commit: () => {
+        throw new TypeError("cannot read properties of undefined");
+      },
+    });
+
+    const thrown = await client.commit("p", "main", "v4").catch((error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(VellumError);
+    expect((thrown as Error).name).toBe("TypeError");
+  });
+
+  /**
+   * Every exported error class is registered, so a new one cannot degrade silently.
+   *
+   * An unregistered class still crosses — as a plain `Error` with the right name — which is exactly why this needs
+   * asserting: the failure is invisible at the call site and only shows up as an `instanceof` that quietly never
+   * matches, in an app, months later.
+   */
+  it("registers every exported error class for the crossing", () => {
+    const exported = Object.entries(errors)
+      .filter(([, value]) => typeof value === "function" && (value === VellumError || value.prototype instanceof VellumError))
+      .map(([name]) => name);
+
+    expect(exported.length).toBeGreaterThan(10); // the filter actually found the classes
+    expect([...WIRE_ERROR_NAMES].sort()).toEqual(exported.sort());
+  });
+
+  /** Each registered class round-trips to itself, rather than collapsing to the base or to a sibling. */
+  it("round-trips each registered class to its own type", () => {
+    for (const name of WIRE_ERROR_NAMES) {
+      const revived = fromWireError({ name, message: `a ${name}` });
+      expect(revived.name).toBe(name);
+      expect(revived.constructor.name).toBe(name);
+    }
   });
 
   it("rejects a call to an unknown engine method", async () => {

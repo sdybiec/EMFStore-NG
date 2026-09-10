@@ -6218,3 +6218,66 @@ but **"which production files has the manifest never touched"**, which is a `cut
 found four files, and inside them three uncovered branches on a live authorization and load-shedding path.
 
 The manifest stands at 122 rows, all reproducing.
+
+## The locked sync in the browser, and the seam that was throwing the types away
+
+The Java tier's locked path had just been finished — a lease renewed by heartbeat, a `LOCKED` refusal inside
+one's own lock proved to be a lost lease and named as such, one refusal shape for both the thrown and the
+returned form. The browser tier had none of it: `WorkspaceFacade.sync` ran update-then-commit as two separate
+worker calls, so another client could land a commit between them and nothing would notice.
+
+Building `WorkspaceHost.syncLocked` was the ordinary half. It brackets both steps in the server's `sync` lock,
+renews the lease on a timer for as long as the section runs, releases in a `finally`, and turns a `locked`
+409 raised *inside its own lock* into a `LeaseExpiredError` — the same proof as the Java side, that inside the
+lock this client is the owner and the server's `heldByOther` check is false for the owner.
+
+Four injections, each watched red: disable the heartbeat, and the lost-lease test goes green because the lease
+is never lost — which is why the test asserts `renewals > 0` as its own anti-vacuity control. Drop the
+`reason === "locked"` guard and the refusal arrives as a generic conflict. Delete the `finally` release and
+three tests fall, one of them the aborted-update case that is the whole reason the release is in a `finally`.
+Move the acquire to after the update, and the call-order assertion catches it — the assertion exists because
+"holds the lock across both steps" is not observable from the outcome, only from the order.
+
+### What the cookbook recipe found
+
+Then the recipe. The Java tier has one that classifies a refused commit and takes the step that reason
+actually needs, and the browser deserved its sibling. Written, wired to a scripted server that can refuse an
+acquire and can let this client's own lease lapse, run — and two of its three branches failed.
+
+Not the recipe. **The worker RPC seam.**
+
+An error crossing from the worker arrived on the main thread as `new Error(message)` with `name` copied onto
+it. Every `instanceof` check against it was false, and every field the class added — a conflict's `reason`, a
+lock's remaining lease, a lost lease's elapsed milliseconds — was gone. `postMessage` structured-clones its
+payload and a clone of an `Error` carries no prototype, so the seam had done the only thing it could with
+`{name, message}`; what was missing was that anything more had ever been asked of it.
+
+This is worth stating at its true size, because the tests did not miss it by accident. Every locked-sync test
+drives `WorkspaceHost` **directly**, in-process, where the error object never crosses anything and
+`instanceof` works. `WorkspaceFacade` — the only surface an application actually holds — is on the far side of
+the boundary. The tests were green, the types were right, and the two facts were about different objects.
+
+The blast radius was wider than the new code. `WorkspaceBusyError`'s own javadoc claimed it "survives the
+worker boundary by `name`" — true, and an admission written as a reassurance: the single-writer recipe catches
+it with `instanceof`, and the workspace is opened *in* the worker, so that recipe's guard could never have
+matched in production. It had never been driven across the seam either.
+
+The fix carries the class by name and rebuilds it on arrival, with the fields the subclass adds, from a table
+with one entry per class. The table is data rather than an `instanceof` ladder for one reason: a test can then
+assert that every exported `VellumError` subclass has an entry. An unregistered class still crosses — as a
+plain `Error` with the right name, which is exactly the old behaviour — so the failure mode of forgetting is
+invisible at the throw site and shows up as an `instanceof` that quietly never matches, in someone's app,
+months later. That is the shape that needs a guard, not the crossing itself.
+
+Two things stayed deliberately unchanged. A non-Vellum failure — a `TypeError` from a bug — revives as a plain
+`Error`, because reviving it into the nearest `VellumError` would make `instanceof VellumError` a lie and turn
+a crash into what reads as a server refusal. And an unknown name falls back rather than throwing, so a main
+thread running an older bundle than its worker gets a less useful error instead of a broken one.
+
+### The rule
+
+A typed error is only as good as the narrowest seam it crosses, and a test that never crosses that seam cannot
+tell you which. The locked-sync tests were not weak — they were **in-process**, and in-process is where a
+prototype survives. The lesson is not "test the facade too" as a matter of coverage; it is that a boundary
+which serializes is a place where types stop being types, and every guarantee stated in terms of a class has
+to be re-asked on the far side of it.

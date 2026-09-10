@@ -6,6 +6,7 @@ import type {
   PreviewOutcome,
   WorkspaceUsage,
   CommitStatus,
+  LockedSyncOutcome,
 } from "./workspace-host.js";
 import type { BranchInfo } from "../branches.js";
 import { WorkspaceDirectory } from "../workspace/directory.js";
@@ -171,6 +172,23 @@ export class WorkspaceFacade {
    * commit the local edits. On a conflict/abort it stops after the update (nothing is committed) so the caller can
    * resolve; see {@link SyncOutcome}.
    */
+  /**
+   * **Update-then-commit inside the server's `sync` lock** (spec §7.3) — {@link sync}'s pessimistic counterpart.
+   *
+   * The difference is not a detail: {@link sync} runs its two steps unlocked, as two separate worker calls, so
+   * another client can land a commit between them and nothing notices. This holds the server's lock across both, and
+   * the server refuses every other writer's commit while it is held. One worker call, so the whole section is atomic.
+   *
+   * Reach for it when writers must not interleave at all; prefer {@link commitWithRebase} for "push my edits", which
+   * needs no lock and is the exactly-once-safe recovery path. Contended projects serialize under this, by design.
+   *
+   * @throws {@link import("../errors.js").LeaseExpiredError} when the sync outlived its lock lease and another client
+   *         took the project. Nothing was committed and the edits are intact, but the merge must be redone.
+   */
+  syncLocked(message: string, policy = "PreferLocal"): Promise<LockedSyncOutcome> {
+    return this.rpc.call<LockedSyncOutcome>("syncLocked", message, policy);
+  }
+
   async sync(message: string, policy = "PreferLocal"): Promise<SyncOutcome> {
     const update = await this.update(policy);
     if (!reconciled(update)) {

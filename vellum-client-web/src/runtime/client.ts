@@ -1,10 +1,12 @@
 import type { MessageEndpoint, RpcRequest, RpcResponse } from "./protocol.js";
+import { fromWireError } from "../errors.js";
 
 /**
  * The main-thread proxy to the engine running in the Web Worker (ADR 0015 phase 2). Turns each {@link call} into a
  * correlated {@link RpcRequest}, tracks the pending promise, and resolves/rejects it when the matching
  * {@link RpcResponse} arrives — so worker-hosted operations look like ordinary async calls. An error raised in the
- * worker is rethrown here as a real `Error` with the original name and message.
+ * worker is rethrown here as its own class, rebuilt from the wire by {@link fromWireError}: `instanceof` works across
+ * the boundary, which it cannot for a structured clone.
  *
  * <p>Sketch: this is the generic RPC surface. Typed convenience verbs mirroring `WorkspaceSdk`
  * (`login`, `checkout`, `commit`, `update`, …) are thin wrappers over {@link call} added as the engine surface lands;
@@ -59,9 +61,9 @@ export class WorkspaceClient {
     if (response.ok) {
       waiter.resolve(response.result);
     } else {
-      const error = new Error(response.error.message);
-      error.name = response.error.name;
-      waiter.reject(error);
+      // Rebuild the class, not just the text: an app branches on `instanceof LeaseExpiredError`, and a structured
+      // clone of an Error arrives with Object's prototype, matching nothing.
+      waiter.reject(fromWireError(response.error));
     }
   }
 }

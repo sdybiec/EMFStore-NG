@@ -14,7 +14,7 @@ import {
   type WireLog,
 } from "../src/runtime/workspace-host.js";
 import { FakeBundle } from "./fake-engine.js";
-import { ConflictError } from "../src/errors.js";
+import { ConflictError, LeaseExpiredError, LockUnavailableError } from "../src/errors.js";
 
 const decoder = new TextDecoder();
 
@@ -25,7 +25,7 @@ class FakeEndpoint implements SyncEndpoint {
   committed: { base: string; body: ChangePackageBody; log: WireLog } | null = null;
   checkoutState: { project: unknown; version: string } = { project: { elements: ["srv"] }, version: "v0" };
   checkouts = 0;
-  private seq = 0;
+  protected seq = 0;
   calls: string[] = []; // records method-call order, to assert commit-first reconcile
 
   async headOf(): Promise<string> {
@@ -68,6 +68,73 @@ class FakeEndpoint implements SyncEndpoint {
     }
     this.committed = { base: expectedBase, body: changePackage, log };
     return { version: `v${++this.seq + 1}`, branch, sequence: this.seq };
+  }
+}
+
+/**
+ * A {@link FakeEndpoint} that also serves the server's `sync` lock, so the locked path can be driven.
+ *
+ * Separate from the base fake on purpose: the lock verbs are optional on {@link SyncEndpoint}, and a test that an
+ * endpoint *without* them is refused rather than silently unlocked needs one that genuinely lacks them.
+ */
+class LockingEndpoint extends FakeEndpoint {
+  heldBy: string | null = null;
+  renewals = 0;
+  /** After this many renewals, the lease is treated as lost — a competitor took the project. */
+  loseLeaseAfterRenewals = Number.POSITIVE_INFINITY;
+  /** How long the read-latest step takes, so a slow section can be driven rather than waited for. */
+  stallMillis = 0;
+  private lost = false;
+
+  /**
+   * The update's read-latest round trip is the slow step in a real locked sync, so that is where the stall belongs.
+   *
+   * `headOf` rather than `getChanges`, because the host skips the span fetch entirely when it is already at head —
+   * a stall there would silently never run, and the test would pass for the wrong reason.
+   */
+  override async headOf(): Promise<string> {
+    if (this.stallMillis > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.stallMillis));
+    }
+    return super.headOf();
+  }
+
+  async acquireLock(): Promise<unknown> {
+    this.calls.push("acquireLock");
+    this.heldBy = "me";
+    return { id: "lock-1" };
+  }
+
+  async renewLock(): Promise<unknown> {
+    this.calls.push("renewLock");
+    this.renewals += 1;
+    if (this.renewals >= this.loseLeaseAfterRenewals) {
+      this.lost = true;
+      this.heldBy = "someone-else";
+      throw new LockUnavailableError("lease lost", 423);
+    }
+    return { id: "lock-1" };
+  }
+
+  async releaseLock(): Promise<void> {
+    this.calls.push("releaseLock");
+    this.heldBy = null;
+  }
+
+  /** Once the lease is lost, the server refuses this client's commit as LOCKED — the case the diagnosis names. */
+  override async commit(
+    projectId: string,
+    branch: string,
+    expectedBase: string,
+    changePackage: ChangePackageBody,
+    log: WireLog,
+    options?: { idempotencyKey?: string },
+  ): Promise<{ version: string; branch: string; sequence: number }> {
+    if (this.lost) {
+      this.calls.push("commit");
+      throw new ConflictError("project is locked by another client's sync", 409, "locked");
+    }
+    return super.commit(projectId, branch, expectedBase, changePackage, log, options);
   }
 }
 
@@ -626,5 +693,90 @@ describe("WorkspaceHost over the worker runtime", () => {
     // A single logical mutation — the whole rebase runs inside ONE write-lock acquisition (not one per inner verb).
     expect(locks.log.filter((e) => e === "acquire:vellum:writer:proj")).toHaveLength(1);
     expect(await client.call("hasPending")).toBe(false);
+  });
+});
+
+describe("WorkspaceHost — locked sync (spec §7.3)", () => {
+  /**
+   * The lock brackets **both** steps, which is the whole difference from the unlocked `sync`.
+   *
+   * `WorkspaceFacade.sync` runs update-then-commit as two separate worker calls, so another client can land a commit
+   * between them and nothing notices. Asserting the call *order* is what pins that this one does not: acquire before
+   * the update, release after the commit, with nothing outside the bracket.
+   */
+  it("holds the server lock across the update and the commit, and releases it after", async () => {
+    const endpoint = new LockingEndpoint();
+    const { host } = makeHost(new MemoryWorkspaceStore(), new MemoryPendingLogStore(), endpoint);
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    const out = await host.syncLocked("locked save");
+
+    expect(out.phase).toBe("commit");
+    expect(endpoint.calls[0]).toBe("acquireLock");
+    expect(endpoint.calls[endpoint.calls.length - 1]).toBe("releaseLock");
+    expect(endpoint.calls).toContain("commit");
+    expect(endpoint.heldBy).toBeNull(); // released, not leaked — a leaked lease blocks the project until it expires
+  });
+
+  /** The lock is released even when the update aborts on a hard conflict, and nothing is committed. */
+  it("releases the lock when a hard conflict stops it before the commit", async () => {
+    const endpoint = new LockingEndpoint();
+    endpoint.head = "v9";
+    endpoint.incoming = [{ op: "conflict" }];
+    const { host } = makeHost(new MemoryWorkspaceStore(), new MemoryPendingLogStore(), endpoint);
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "conflict" }]); // the FakeBundle reports a conflict for a matching incoming op
+
+    const out = await host.syncLocked("locked save", "AbortOnHardConflict");
+
+    expect(out.phase).toBe("update");
+    expect(endpoint.calls).not.toContain("commit");
+    expect(endpoint.heldBy).toBeNull(),
+      "a lock held past an aborted update blocks the project for the whole lease, for nothing";
+  });
+
+  /**
+   * A sync that outlives its lease says so, rather than passing on "the project is locked".
+   *
+   * Inside the lock this client *is* the owner, so a LOCKED refusal has exactly one cause. The distinction matters
+   * because the two need different work: an ordinary lock refusal means wait, and this means the merge was computed
+   * against a project this client no longer owned and has to be redone.
+   */
+  it("names a lost lease instead of reporting a generic lock", async () => {
+    const endpoint = new LockingEndpoint();
+    endpoint.loseLeaseAfterRenewals = 1; // the first heartbeat finds the project gone
+    endpoint.stallMillis = 60; // a section slow enough that a heartbeat lands inside it, as a real one would
+    const host = new WorkspaceHost({
+      bundle: new FakeBundle(),
+      store: new MemoryWorkspaceStore(),
+      pendingLog: new MemoryPendingLogStore(),
+      endpoint,
+      projectId: "proj",
+      leaseRenewalMillis: 5,
+    });
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    const lost = await host.syncLocked("locked save").catch((error: unknown) => error);
+
+    expect(lost).toBeInstanceOf(LeaseExpiredError);
+    expect((lost as LeaseExpiredError).heldForMillis).toBeGreaterThan(0);
+    expect(endpoint.renewals).toBeGreaterThan(0); // vacuous otherwise: no heartbeat, no lease to lose
+    expect(endpoint.calls).toContain("releaseLock"); // released even on the failure path
+  });
+
+  /** An endpoint that cannot take the lock is refused outright, not silently run unlocked. */
+  it("refuses to run unlocked against an endpoint with no lock verbs", async () => {
+    const { host } = makeHost(); // the plain FakeEndpoint has no acquireLock
+    await host.open({ elements: [] }, "v0");
+    await host.record([{ op: "add" }]);
+
+    await expect(host.syncLocked("locked save")).rejects.toThrow(/needs an endpoint that can take the server/);
+  });
+
+  /** The verb is served over the worker RPC and runs under the write lock, like every other mutation. */
+  it("is a mutating host verb, so it runs under the cross-tab write lock", () => {
+    expect(WORKSPACE_HOST_MUTATING_METHODS).toContain("syncLocked");
   });
 });

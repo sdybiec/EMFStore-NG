@@ -1,6 +1,7 @@
 import {
   AuthError,
   ConflictError,
+  type ConflictReason,
   ForbiddenError,
   LockUnavailableError,
   NetworkError,
@@ -352,14 +353,20 @@ function toError(response: Response, parsed: unknown): VellumError {
       return new ForbiddenError(message, status, correlationId);
     case 404:
       return new NotFoundError(message, status, correlationId);
-    case 409:
-      return new ConflictError(message, status, correlationId);
+    case 409: {
+      // The status carries several outcomes with opposite remedies; the header says which. See ConflictError.
+      const reason = response.headers.get("X-Vellum-Conflict") ?? undefined;
+      return new ConflictError(message, status, reason as ConflictReason | undefined, correlationId);
+    }
     case 413:
       return new PayloadTooLargeError(message, status, correlationId);
     case 422:
       return new ValidationError(message, status, correlationId);
-    case 423:
-      return new LockUnavailableError(message, status, correlationId);
+    case 423: {
+      // The holder's remaining lease, as a ceiling on a wait — never as the wait. See LockUnavailableError.
+      const lease = Number(response.headers.get("Retry-After"));
+      return new LockUnavailableError(message, status, Number.isFinite(lease) ? lease : undefined, correlationId);
+    }
     case 429:
     case 503: {
       const header = response.headers.get("Retry-After");

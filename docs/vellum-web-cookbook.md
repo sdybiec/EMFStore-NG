@@ -709,6 +709,69 @@ Four things to know before building UI on this:
 There is no separate conflict path for branches: a cross-branch clash is the same attribute conflict as any other, so
 recipe 3 resolves it unchanged.
 
+## 15 · Save under the project lock
+
+Every other push in this document is optimistic: commit first, reconcile if the base turned out stale, and never
+stop anyone else. `syncLocked` is the opposite trade — it holds the project's server-side lock across *both* the
+update and the commit, so no other writer can land anything in between. Reach for it when interleaving is not
+merely awkward but wrong, and understand what it costs: a contended project serializes, and the lock is a **lease**.
+
+<!-- recipe: locked-save -->
+```ts
+// Reach for this only when writers must not interleave AT ALL. `commitWithRebase` is the default push: it commits
+// first, so an uncertain commit is safe to retry, and it never blocks anyone. `syncLocked` serializes the project
+// — every other client's commit is refused for as long as this section runs — and holds a *lease*, so the section
+// itself can fail in a way the optimistic path cannot.
+try {
+  const out = await ws.syncLocked("locked save");
+  return out.phase === "commit"
+    ? `saved as ${out.commit.version}`
+    : "a hard conflict needs resolving before this can save — see recipe 3";
+} catch (error) {
+  // OUR OWN lease ran out. A holder that dies must not block the project forever, and from the server's side a
+  // slow holder looks exactly like a dead one — so a section that outlives its lease loses the project and its
+  // commit is refused after all the merge work. Nothing was committed and the pending edits are intact, but the
+  // merge was computed against a project we no longer owned: REDO the sync, do not resend it. Recurrence is a
+  // sizing problem — the section is too wide, or the lease too short — not a reason to retry harder.
+  if (error instanceof LeaseExpiredError) {
+    return `this save ran ${error.heldForMillis} ms and outlived its turn; starting it again`;
+  }
+
+  // SOMEONE ELSE holds the lock. Wait — do not update: updating cannot release another client's lock, and if we
+  // are already at head it is a round trip that changes nothing. `retryAfterSeconds` is the holder's remaining
+  // lease: a CEILING on the wait, not a delay to sleep out. A lock is held for about a millisecond in practice
+  // against a 30-second lease, so backing off and retrying beats waiting it out by four orders of magnitude.
+  if (error instanceof LockUnavailableError) {
+    return "someone else is saving right now; waiting for them to finish";
+  }
+
+  // Anything else is not contention — an outage, or a bug. Let it propagate: reporting a server that has stopped
+  // answering as "someone else is saving" sends a retry loop at a database that cannot serve it.
+  throw error;
+}
+```
+
+The lease is what makes this different from every other recipe here, and it is worth stating plainly. The server
+cannot tell a slow holder from a dead one, and a dead holder must not block the project forever — so the lock
+expires on its own. `syncLocked` renews it on a timer for as long as the section runs, which is why the failure
+below is rare rather than routine; but a section that outruns even that loses the project, and its commit is
+refused **after** all the merge work is done.
+
+Three consequences for an app:
+
+- **A lost lease means redo, not resend.** The update, the merge and the change package were all computed against a
+  project this client no longer owned. Nothing was committed and the pending edits are intact — the next
+  `syncLocked` will carry them — but re-sending the same package would be re-sending a merge against the wrong base.
+- **Keep the section narrow.** Anything that waits for a human inside the lock will eventually outrun the lease. An
+  interactive merge is the classic version; do the reconciling *outside*, then take the lock to land it.
+- **Recurrence is a number, not a mystery.** `LeaseExpiredError.heldForMillis` is how long the section actually ran.
+  Compare it against the server's `vellum.sync.lock-lease` (30 seconds by default): if the honest sync is longer,
+  raise the lease; if it is not, the section is doing something that does not belong inside it.
+
+`commitWithRebase` remains the verb to reach for by default — it is the one whose crash recovery is exactly-once,
+since the durable idempotency token de-duplicates an already-committed change that a lost acknowledgement would
+otherwise repeat.
+
 ## Shipping it
 
 Not a recipe, because there is no runnable snippet — this is build configuration, and the parts that *can* be executed

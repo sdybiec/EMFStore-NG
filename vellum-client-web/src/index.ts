@@ -180,7 +180,12 @@ export {
   UnavailableError,
   ValidationError,
   LockUnavailableError,
+  LeaseExpiredError,
   PayloadTooLargeError,
   NetworkError,
   WorkspaceBusyError,
+  WIRE_ERROR_NAMES,
+  toWireError,
+  fromWireError,
 } from "./errors.js";
+export type { ConflictReason, WireError } from "./errors.js";

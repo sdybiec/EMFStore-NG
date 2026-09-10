@@ -1,9 +1,11 @@
 /**
  * The message protocol between the main thread and the Web Worker that hosts the offline engine (ADR 0015 phase 2).
  * A minimal Promise-based RPC: the main thread posts a {@link RpcRequest} (a correlated method call), the worker runs it
- * against the engine and posts back an {@link RpcResponse}. Errors cross the boundary as `{name, message}` and are
- * rethrown on the main thread, so a caller sees a rejected promise, not a silent postMessage.
+ * against the engine and posts back an {@link RpcResponse}. Errors cross the boundary as a
+ * {@link import("../errors.js").WireError} — the class by name plus the fields that class adds — and are rebuilt on
+ * the main thread, so a caller sees a rejected promise carrying a real typed error, not a silent postMessage.
  */
+import type { WireError } from "../errors.js";
 
 /** A method call sent to the worker. `id` correlates the reply; `method`/`args` name the engine call. */
 export interface RpcRequest {
@@ -15,7 +17,7 @@ export interface RpcRequest {
 /** The worker's reply to one {@link RpcRequest}. */
 export type RpcResponse =
   | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; error: { name: string; message: string } };
+  | { id: number; ok: false; error: WireError };
 
 /**
  * The narrow slice of a `Worker` / worker global / `MessagePort` the RPC needs: post a message, and be handed each

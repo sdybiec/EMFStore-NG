@@ -1,5 +1,6 @@
 import type { MessageEndpoint, RpcRequest, RpcResponse } from "./protocol.js";
 import { withWorkspaceWriteLock, type LockManagerLike } from "./locks.js";
+import { toWireError } from "../errors.js";
 
 /**
  * The engine surface the worker host dispatches to — the transpiled `VellumEngine`'s `WorkspaceSdk`-shaped verbs, as a
@@ -52,11 +53,14 @@ export function serveEngine(endpoint: MessageEndpoint, engine: EngineHost, optio
       const e = error instanceof Error ? error : new Error(String(error));
       // Append the cause chain so a wrapped failure (e.g. a transport NetworkError over a fetch TypeError) stays
       // diagnosable after crossing the worker boundary, where the Error object itself cannot travel.
-      const cause = e instanceof Error && "cause" in e && e.cause ? ` (cause: ${String((e as { cause: unknown }).cause)})` : "";
+      const cause = "cause" in e && e.cause ? ` (cause: ${String((e as { cause: unknown }).cause)})` : "";
+      // toWireError carries the CLASS and the fields it adds, not just the text: an app on the main thread branches
+      // on `instanceof`, and a structured clone of an Error is not an instance of anything.
+      const wire = toWireError(e);
       endpoint.postMessage({
         id: request.id,
         ok: false,
-        error: { name: e.name || "Error", message: (e.message || String(error)) + cause },
+        error: { ...wire, message: (wire.message || String(error)) + cause },
       } satisfies RpcResponse);
     }
   };

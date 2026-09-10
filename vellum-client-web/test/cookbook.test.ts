@@ -11,12 +11,13 @@ import {
   manageLocalState,
   openLocalWorkspace,
   openOrDeferToTheOtherTab,
+  saveUnderTheProjectLock,
   shedUnderPressure,
   staySignedIn,
   trackConnectivity,
 } from "../cookbook/cookbook.js";
 import { VellumClient } from "../src/client.js";
-import { NetworkError, WorkspaceBusyError } from "../src/errors.js";
+import { ConflictError, LockUnavailableError, NetworkError, WorkspaceBusyError } from "../src/errors.js";
 import type { Connectivity } from "../src/net/connectivity.js";
 import type { StorageLike } from "../src/auth/session.js";
 import type { WorkspaceFacade } from "../src/runtime/facade.js";
@@ -87,6 +88,55 @@ class ScriptedServer implements SyncEndpoint {
   ): Promise<{ version: string; branch: string; sequence: number }> {
     this.head = `v${++this.seq}`;
     return { version: this.head, branch, sequence: this.seq };
+  }
+}
+
+/**
+ * A {@link ScriptedServer} that also serves the project's `sync` lock, for the locked-save recipe.
+ *
+ * Scriptable in the two ways that recipe's refusals arrive: `refuseAcquire` makes the lock look held by someone
+ * else, and `loseLeaseAfterRenewals` makes this client's own lease lapse mid-section — which the server then reports
+ * as a locked commit, exactly as the real one does.
+ */
+class LockingScriptedServer extends ScriptedServer {
+  refuseAcquire = false;
+  /** After this many heartbeats the lease is gone and a competitor holds the project. */
+  loseLeaseAfterRenewals = Number.POSITIVE_INFINITY;
+  /** A section slow enough for a heartbeat to land inside it, as a real one would be. */
+  stallMillis = 0;
+  private renewals = 0;
+  private lost = false;
+
+  override async headOf(): Promise<string> {
+    if (this.stallMillis > 0) await new Promise((resolve) => setTimeout(resolve, this.stallMillis));
+    return super.headOf();
+  }
+
+  async acquireLock(): Promise<unknown> {
+    if (this.refuseAcquire) throw new LockUnavailableError("held by another client", 423, 27);
+    return { id: "lock-1" };
+  }
+
+  async renewLock(): Promise<unknown> {
+    this.renewals += 1;
+    if (this.renewals >= this.loseLeaseAfterRenewals) {
+      this.lost = true;
+      throw new LockUnavailableError("lease lost", 423);
+    }
+    return { id: "lock-1" };
+  }
+
+  async releaseLock(): Promise<void> {}
+
+  override async commit(
+    projectId: string,
+    branch: string,
+    expectedBase: string,
+    body: ChangePackageBody,
+    log: WireLog,
+  ): Promise<{ version: string; branch: string; sequence: number }> {
+    if (this.lost) throw new ConflictError("project is locked by another client's sync", 409, "locked");
+    return super.commit(projectId, branch, expectedBase, body, log);
   }
 }
 
@@ -297,6 +347,49 @@ describe("cookbook recipes", () => {
     expect(out.created).toBe("second-edition");
     expect(out.status.startsWith("UP_TO_DATE")).toBe(true); // nothing on the branch yet, so nothing to merge
     expect(server.branchNames()).toContain("second-edition");
+  });
+
+  it("15 · locked save — serializes the push and reports the version", async () => {
+    const { ws } = openLocalWorkspace(new LockingScriptedServer(), "doc");
+    await ws.checkout();
+    await ws.edit([{ op: "setAttribute", element: "doc", feature: "title", value: "mine" }]);
+
+    expect(await saveUnderTheProjectLock(ws)).toMatch(/^saved as v/);
+  });
+
+  /**
+   * The refusal the optimistic path cannot produce, and the reason the recipe separates them.
+   *
+   * A lost lease and a lock someone else holds are the same 409 on the wire, and reading one as the other sends the
+   * app down the wrong road: this one needs the whole sync redone, that one needs a wait.
+   */
+  it("15 · locked save — names a lease this client outran, not a lock someone else holds", async () => {
+    const server = new LockingScriptedServer();
+    server.loseLeaseAfterRenewals = 1;
+    server.stallMillis = 60;
+    const { ws } = openLocalWorkspace(server, "doc", { leaseRenewalMillis: 5 });
+    await ws.checkout();
+    await ws.edit([{ op: "setAttribute", element: "doc", feature: "title", value: "mine" }]);
+
+    expect(await saveUnderTheProjectLock(ws)).toMatch(/outlived its turn; starting it again$/);
+  });
+
+  it("15 · locked save — reports another client's lock as a wait, and lets an outage through", async () => {
+    const server = new LockingScriptedServer();
+    server.refuseAcquire = true;
+    const { ws } = openLocalWorkspace(server, "doc");
+    await ws.checkout();
+
+    expect(await saveUnderTheProjectLock(ws)).toMatch(/someone else is saving/);
+
+    // …and what is not contention must not be dressed as it: a 500 propagates rather than becoming a "wait".
+    const outage = new LockingScriptedServer();
+    outage.acquireLock = async () => {
+      throw new NetworkError("server error 500: jdbc commit coordinator failed");
+    };
+    const down = openLocalWorkspace(outage, "doc");
+    await down.ws.checkout();
+    await expect(saveUnderTheProjectLock(down.ws)).rejects.toThrow(/jdbc commit coordinator failed/);
   });
 
   it("13 · attach a file offline — caches, then uploads before it commits", async () => {

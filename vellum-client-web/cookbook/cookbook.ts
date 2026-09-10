@@ -19,7 +19,7 @@
  */
 import { VellumClient } from "../src/client.js";
 import type { FetchLike } from "../src/transport.js";
-import { WorkspaceBusyError } from "../src/errors.js";
+import { LeaseExpiredError, LockUnavailableError, WorkspaceBusyError } from "../src/errors.js";
 import { rememberSession, restoreSession, WebStorageSessionStore, type StorageLike } from "../src/auth/session.js";
 import { ConnectivityMonitor, readinessProbe, type Connectivity } from "../src/net/connectivity.js";
 import { WorkspaceAdmin } from "../src/admin/workspace-admin.js";
@@ -332,6 +332,51 @@ export async function branchAndMerge(
   return { created: branch.name, status: `${outcome.status}:${all.length}` };
 }
 
+// ---- recipe 15 · save under the project lock -------------------------------------------------------------------
+
+/**
+ * The serialized push, and — the part worth documenting — how its three refusals differ.
+ *
+ * <p>Driven by `cookbook.test.ts` down all three branches, because which one a caller meets is a property of timing
+ * rather than of the code: the happy path, a lease this client outran, and a lock another client holds. They need
+ * different words and different work, and two of the three are not the user's fault.
+ */
+export async function saveUnderTheProjectLock(ws: WorkspaceFacade): Promise<string> {
+  // #region locked-save
+  // Reach for this only when writers must not interleave AT ALL. `commitWithRebase` is the default push: it commits
+  // first, so an uncertain commit is safe to retry, and it never blocks anyone. `syncLocked` serializes the project
+  // — every other client's commit is refused for as long as this section runs — and holds a *lease*, so the section
+  // itself can fail in a way the optimistic path cannot.
+  try {
+    const out = await ws.syncLocked("locked save");
+    return out.phase === "commit"
+      ? `saved as ${out.commit.version}`
+      : "a hard conflict needs resolving before this can save — see recipe 3";
+  } catch (error) {
+    // OUR OWN lease ran out. A holder that dies must not block the project forever, and from the server's side a
+    // slow holder looks exactly like a dead one — so a section that outlives its lease loses the project and its
+    // commit is refused after all the merge work. Nothing was committed and the pending edits are intact, but the
+    // merge was computed against a project we no longer owned: REDO the sync, do not resend it. Recurrence is a
+    // sizing problem — the section is too wide, or the lease too short — not a reason to retry harder.
+    if (error instanceof LeaseExpiredError) {
+      return `this save ran ${error.heldForMillis} ms and outlived its turn; starting it again`;
+    }
+
+    // SOMEONE ELSE holds the lock. Wait — do not update: updating cannot release another client's lock, and if we
+    // are already at head it is a round trip that changes nothing. `retryAfterSeconds` is the holder's remaining
+    // lease: a CEILING on the wait, not a delay to sleep out. A lock is held for about a millisecond in practice
+    // against a 30-second lease, so backing off and retrying beats waiting it out by four orders of magnitude.
+    if (error instanceof LockUnavailableError) {
+      return "someone else is saving right now; waiting for them to finish";
+    }
+
+    // Anything else is not contention — an outage, or a bug. Let it propagate: reporting a server that has stopped
+    // answering as "someone else is saving" sends a retry loop at a database that cannot serve it.
+    throw error;
+  }
+  // #endregion locked-save
+}
+
 // ---- fixtures (deliberately outside every quoted region) --------------------------------------------------------
 
 /**
@@ -342,7 +387,7 @@ export async function branchAndMerge(
 export function openLocalWorkspace(
   endpoint: SyncEndpoint,
   projectId = "doc",
-  options: { materializeElements?: boolean } = {},
+  options: { materializeElements?: boolean; leaseRenewalMillis?: number } = {},
 ): { ws: WorkspaceFacade; store: WorkspaceStore; registry: WorkspaceRegistry } {
   const store = new MemoryWorkspaceStore();
   const host = new WorkspaceHost({
@@ -353,6 +398,9 @@ export function openLocalWorkspace(
     pendingLog: new MemoryPendingLogStore(),
     endpoint,
     projectId,
+    // Only the locked-save recipe sets this: its lease has to lapse inside a test-sized section, and the production
+    // default is ten seconds.
+    ...(options.leaseRenewalMillis === undefined ? {} : { leaseRenewalMillis: options.leaseRenewalMillis }),
   });
   const [appSide, engineSide] = loopback();
   serveEngine(engineSide, createWorkspaceHostEngine(host));

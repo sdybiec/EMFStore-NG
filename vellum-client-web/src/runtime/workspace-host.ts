@@ -1,7 +1,7 @@
 import type { WorkspaceStore } from "../workspace/store.js";
 import type { PendingLogStore, PendingLogHeader } from "../pending/store.js";
 import type { CommitReceipt } from "../endpoint.js";
-import { ConflictError } from "../errors.js";
+import { ConflictError, LeaseExpiredError } from "../errors.js";
 import type { EngineHost } from "./host.js";
 import type { MergeCoreBundle, WorkspaceSession } from "./engine.js";
 import type { MergeOutput } from "../parity/runner.js";
@@ -81,6 +81,20 @@ export interface SyncEndpoint {
   branches?(projectId: string): Promise<BranchInfo[]>;
   /** A branch's first-parent version chain, root first — what {@link mergeBase} intersects. Optional. */
   history?(projectId: string, branch: string): Promise<VersionLink[]>;
+
+  /**
+   * Takes the project's server-side `sync` lock (spec §7.3). Optional: only {@link WorkspaceHost.syncLocked} needs it,
+   * and this interface is a public extension point, so an endpoint written before the route existed must keep working.
+   */
+  acquireLock?(projectId: string, owner?: string): Promise<unknown>;
+  /**
+   * Extends a lease this caller still holds; `null` means the server cannot renew, so the lease runs as granted.
+   * Optional for the same reason, and an endpoint may implement the lock without it — a sync then simply runs on the
+   * lease it was granted, which is what happened before renewal existed.
+   */
+  renewLock?(projectId: string, token: unknown): Promise<unknown>;
+  /** Releases a held lock. Optional; required alongside {@link acquireLock}. */
+  releaseLock?(projectId: string, token: unknown): Promise<void>;
 }
 
 /**
@@ -94,6 +108,14 @@ export type MergeBranchOutcome =
   | { status: "UP_TO_DATE"; version: string; from: string; mergedFrom: string }
   | { status: "ABORTED"; version: string; from: string; mergedFrom: string; decisionCount: number; conflicts: unknown }
   | { status: "MERGED"; version: string; from: string; mergedFrom: string; decisionCount: number };
+
+/**
+ * The result of a {@link WorkspaceHost.syncLocked}: the same two phases as an unlocked sync, but the update and the
+ * commit happened inside one server-side lock, so nothing could interleave between them.
+ */
+export type LockedSyncOutcome =
+  | { phase: "update"; update: UpdateOutcome }
+  | { phase: "commit"; update: UpdateOutcome; commit: CommitOutcome };
 
 /** The result of an {@link WorkspaceHost.update}. */
 export type UpdateOutcome =
@@ -178,6 +200,12 @@ export interface WorkspaceHostDeps {
   slot?: string;
   /** Commit-log author identity; defaults to `"browser"`. */
   author?: string;
+  /**
+   * How often a locked sync renews its lock lease, in milliseconds; `0` disables the heartbeat. Defaults to 10 s,
+   * comfortably inside the server's 30 s default lease. Injectable so a test can drive an expiry in a second rather
+   * than half a minute.
+   */
+  leaseRenewalMillis?: number;
 }
 
 const encoder = new TextEncoder();
@@ -193,11 +221,22 @@ export class WorkspaceHost {
    *  created write-ahead on the first commit attempt, reused across retries + restarts, cleared on a confirmed commit. */
   private commitToken: string | null = null;
 
+  /**
+   * How often a locked sync renews its lease, in milliseconds; `0` disables the heartbeat.
+   *
+   * Well under the server's 30 s default lease and far above any measured hold (a p95 of 1 ms), so an ordinary sync
+   * finishes long before the first renewal is due and pays only for scheduling and clearing one timer. An operator who
+   * shortens `vellum.sync.lock-lease` below this must shorten this too, or the heartbeat is slower than the thing it
+   * keeps alive.
+   */
+  private readonly leaseRenewalMillis: number;
+
   constructor(private readonly deps: WorkspaceHostDeps) {
     this.branch = deps.branch ?? DEFAULT_BRANCH;
     this.author = deps.author ?? "browser";
     this.slot = deps.slot ?? deps.store.projectSlot(deps.projectId);
     this.mintToken = deps.newCommitToken ?? (() => (globalThis as { crypto: { randomUUID(): string } }).crypto.randomUUID());
+    this.leaseRenewalMillis = deps.leaseRenewalMillis ?? 10_000;
   }
 
   /**
@@ -597,6 +636,85 @@ export class WorkspaceHost {
   }
 
   /**
+   * **Update-then-commit inside the server's `sync` lock** (spec §7.3) — the pessimistic counterpart to
+   * {@link commitWithRebase}.
+   *
+   * The lock is held across the whole read-latest / merge / commit, so no other writer can interleave: the server
+   * refuses every other client's commit while it is held. That is the difference from {@link WorkspaceFacade.sync},
+   * which does the same two steps *unlocked* — and, being two separate worker calls, is not even atomic locally.
+   *
+   * ## When to reach for this, and when not to
+   * Prefer {@link commitWithRebase} for "push my edits": it commits first, which is what makes crash recovery
+   * exactly-once, since the durable idempotency token de-duplicates our own already-committed change before an update
+   * could re-merge and double-apply a non-idempotent op. Use this when writers must not interleave at all — the cost
+   * is that a contended project serializes, and the risk is the lease below.
+   *
+   * ## The lease, and why the heartbeat is not optional
+   * The lock is a *lease*, because a holder that dies must not block the project forever — and from the server's side
+   * a slow holder is indistinguishable from a dead one. So a sync that outlives its lease loses the project, and its
+   * commit is then refused after all the merge work is done. The remedy is for a live holder to keep saying so: this
+   * renews on a timer for as long as the section lasts. Renewing only at the end cannot work, because by then the
+   * lease the slow step consumed is already gone and the server refuses to revive a lapsed one.
+   *
+   * @throws {@link import("../errors.js").LeaseExpiredError} if the lease was lost mid-sync — nothing was committed
+   *         and the pending edits are intact, but the merge must be redone rather than resent
+   */
+  async syncLocked(message: string, policy = "PreferLocal"): Promise<LockedSyncOutcome> {
+    const endpoint = this.deps.endpoint;
+    if (!endpoint.acquireLock || !endpoint.releaseLock) {
+      throw new Error(
+        "syncLocked needs an endpoint that can take the server's sync lock; this one cannot. Use commitWithRebase " +
+          "for the optimistic path, which needs no lock.",
+      );
+    }
+    const heldFrom = Date.now();
+    const token = await endpoint.acquireLock(this.deps.projectId);
+    const stopHeartbeat = this.keepLease(token);
+    try {
+      const update = await this.update(policy);
+      if (update.status !== "UP_TO_DATE" && update.status !== "MERGED") {
+        return { phase: "update", update }; // a hard conflict — nothing committed, and the lock released below
+      }
+      return { phase: "commit", update, commit: await this.commit(message) };
+    } catch (error) {
+      // Inside the lock this client IS the owner, so the server's heldByOther check is false for it: being told the
+      // project is locked here has exactly one cause, and it is worth saying rather than passing on as "locked".
+      if (error instanceof ConflictError && error.reason === "locked") {
+        throw new LeaseExpiredError(
+          `sync of '${this.deps.projectId}' ran for ${Date.now() - heldFrom} ms and outlived its lock lease: ` +
+            "another client reclaimed the project, so the commit was refused. Nothing was committed and the local " +
+            "edits are intact — redo the sync rather than resending it.",
+          Date.now() - heldFrom,
+        );
+      }
+      throw error;
+    } finally {
+      stopHeartbeat();
+      await endpoint.releaseLock(this.deps.projectId, token);
+    }
+  }
+
+  /**
+   * Renews the lease on a timer for as long as the caller holds it; returns the way to stop.
+   *
+   * A failed renewal is deliberately swallowed. There is nothing useful to do about it from a timer — the merge in
+   * flight cannot be safely abandoned — and the loss is reported where it can be *proved*, when the commit is refused.
+   * An endpoint without {@link SyncEndpoint.renewLock} gets no heartbeat and runs on the lease it was granted.
+   */
+  private keepLease(token: unknown): () => void {
+    const renew = this.deps.endpoint.renewLock;
+    if (!renew || this.leaseRenewalMillis <= 0) {
+      return () => {};
+    }
+    const timer = setInterval(() => {
+      void renew.call(this.deps.endpoint, this.deps.projectId, token).catch(() => {
+        // See above: the refused commit is where this becomes actionable, and provable.
+      });
+    }, this.leaseRenewalMillis);
+    return () => clearInterval(timer);
+  }
+
+  /**
    * The durable idempotency token for the current pending batch, minting + write-ahead-persisting one on first use so it
    * is durable before the commit RPC (spec §14.3). Reused across retries and restarts; {@link commit} clears it on a
    * confirmed commit, so the next batch gets a fresh token.
@@ -703,7 +821,7 @@ export class WorkspaceHost {
 }
 
 /** The host verbs that mutate the workspace / touch the server and must run under the write lock (see {@link createWorkspaceHostEngine}). */
-export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "revert", "clearStuckCommit", "forget", "createBranch", "mergeFrom"];
+export const WORKSPACE_HOST_MUTATING_METHODS: readonly string[] = ["open", "share", "checkout", "checkoutVersion", "record", "update", "resolve", "commit", "commitWithRebase", "syncLocked", "revert", "clearStuckCommit", "forget", "createBranch", "mergeFrom"];
 
 /**
  * Builds the worker {@link EngineHost} over a {@link WorkspaceHost}: the high-level SDK verb table `serveEngine`
@@ -731,6 +849,8 @@ export function createWorkspaceHostEngine(host: WorkspaceHost): EngineHost {
     commit: (message: unknown): Promise<CommitOutcome> => host.commit(String(message)),
     commitWithRebase: (message: unknown, policy?: unknown): Promise<CommitRebaseOutcome> =>
       host.commitWithRebase(String(message), policy === undefined ? undefined : String(policy)),
+    syncLocked: (message: unknown, policy?: unknown): Promise<LockedSyncOutcome> =>
+      host.syncLocked(String(message), policy === undefined ? undefined : String(policy)),
     project: (): unknown => host.project(),
     pending: (): unknown => host.pending(),
     baseVersion: (): string => host.baseVersion(),
