@@ -6396,3 +6396,85 @@ reading past the loop inside it.
 Which is the argument for sweeping on the *behaviour* at least once, even knowing it returns mostly noise.
 Fifteen false positives cost an afternoon of reading. The one true positive had been sitting in a benchmark
 for as long as the benchmark had existed, in a tree with a dedicated guard for exactly that defect.
+
+## Running the tier that had stopped running
+
+The previous entry ended by admitting the two JavaScript harnesses had been syntax-checked and not executed,
+because the J2CL bundle they load could not be built offline. Building it turned out to be the finding.
+
+The transpile had not succeeded since **2026-09-02, 184 commits back**. Three workflows build that bundle as
+their first step — `transpiled-engine`, `browser-e2e`, `starter-template` — so all three had been failing at
+it, and everything behind them had stopped: five parity harnesses, the Tier-WA torture soak and its shrinker
+self-test, the WB/WC browser exercises, the starter template's verify. That is the tier which decides whether
+the transpiled engine still agrees with the Java one, and it had been dark the whole time while
+`mvn verify` stayed green.
+
+### Two causes, one hazard
+
+The profile copies a hand-picked closure of `repository-core` and `repository-client` into `target/browser-src`
+and hands it to J2CL. One of the picks is a **wildcard**, `api/*.java`, so a type added to that package joins
+the browser build without anyone choosing it.
+
+`ProjectManagementEndpoint` was added there and imports `repository.security.Role`, which is deliberately not
+copied. That was the first failure, and it was not mine.
+
+The second was. `SynchronizationController` grew a lease heartbeat on a shared `ScheduledExecutorService`
+earlier in this same stretch of work — a daemon thread, which J2CL cannot emulate. It reached the browser
+closure through the identical wildcard. Nothing browser-safe references it, the entrypoint reaches
+`ProjectSpace` and never the controller, and the browser's own sync loop is `WorkspaceHost` in TypeScript. It
+is host-shaped in exactly the way `RealtimeSynchronizer` is — already excluded for that reason — so it now
+sits beside it. The POM's prose still described the controller as part of the browser-safe closure; that was
+corrected rather than preserved.
+
+Worth stating plainly: **a defect I introduced sat undetected because a tier was already dark for someone
+else's reason.** The two are independent, and the second was invisible only because the first had already
+stopped the build. That is what a dark tier costs — not one missed defect but every defect after it.
+
+### The guard, and where it goes
+
+The build *does* catch both. That is how they were found. But only under `-Pweb-engine-mergecore`: a profile
+`mvn verify` does not run, needing the J2CL toolchain, a network fetch, and twenty minutes. A check nobody
+runs locally reports days late through a red workflow, in a repository where a green `mvn verify` is what a
+contributor believes.
+
+So `BrowserSourceClosureTest` asks the same two questions in milliseconds with no toolchain: every Vellum
+import in a copied source resolves inside the copied set, and no copied source reaches a JDK type J2CL cannot
+emulate without carrying `@GwtIncompatible`. It cannot prove the transpile succeeds — J2CL has its own reasons
+to refuse — and it does not try. It proves the two things that actually broke it, in the commit that would
+break them.
+
+`java.io` is deliberately absent from the host-only needle. `Serializable` is emulated and the streams are
+not, so a blanket entry reports a dozen perfectly fine records — and a guard whose first finding is noise
+teaches its reader to skim the real one. Both checks carry floors: the POM parse, the resolved population per
+source root, and — for the host-only rule — that at least three copied files were found reaching a host type
+*with* the marker, since a needle that has drifted otherwise returns a clean bill over nothing.
+
+### What the tier said once it ran
+
+All five parity gates agree with the Java goldens (19/19, 19/19 behind the worker RPC boundary under the write
+lock, 19/19 through the stateful session loop, 19/19 over the async store loop including reload, 18/18 on
+conflict/resolve). Tier WA converges 19/19 and 59/59 on the soak. The shrinker self-test minimises a planted
+fault from 71 steps to 1, deterministically. Nothing had rotted behind the outage — which is the good news,
+and is also exactly why nobody noticed.
+
+### Two ways to hang a build, and one of them is mine
+
+The first rebuild deadlocked: every worker thread parked, thirteen seconds of CPU across fourteen minutes. The
+earlier failed run's shutdown hook had half-deleted a JRE entry in the j2cl disk cache, and a task then waited
+forever on a cache entry that would never become ready. The POM already documents that an interrupted build
+leaves a permanent zero-byte `failure` marker and sweeps those before each run; this is a *different*
+corruption, and it is worse in one specific way — it hangs instead of failing, so there is no error to search
+for. Recorded, not fixed.
+
+The second deadlock was mine and simpler: I started `mvn clean verify` at the repository root while the
+transpile was running, and `clean` deletes `vellum-engine-mergecore/target`, which is where the j2cl disk
+cache lives. It wiped the cache out from under the running build. Once nothing was competing, the bundle
+transpiled in **11.5 seconds**.
+
+### The rule
+
+An opt-in profile is a tier with no floor under it. Every other verification claim in this tree is defended by
+something that fails when the claim stops being checked — a population floor, an anchor that must resolve, a
+row that must reproduce. The browser closure had none: its only check lived behind a flag, so the failure mode
+was not a red build but a *quiet* one, and quiet lasted 184 commits. The fix is not a better profile. It is
+that the cheap half of what the expensive build proves should run where everybody runs it.
