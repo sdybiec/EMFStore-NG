@@ -271,6 +271,20 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
+- **[the-forcing-filesystem.md](the-forcing-filesystem.md)** — *The forcing filesystem.* Making a database
+  durable from underneath, after the measurement that H2 issues no `fsync` while committing. A `FilePath` layer
+  sees bytes at offsets, not transactions, so **the only policy expressible at that seam is fsync after every
+  write** — and the tempting inference that this trivially solves durability is wrong: forcing makes every
+  intermediate state durable, *including the bad ones*, so it replaces a small number of recoverable states
+  with many durable ones. The real precondition is that **the layer above can recover from every prefix of its
+  own writes**, which is what the 61-position sweep actually verifies — not the filesystem, which is three
+  lines, but MVStore's crash-consistency, which turns out to have been sound all along and merely unflushed.
+  Also: the client's own `DurablePendingLog` named both policies (sync-each at ~1 ms, group-commit with a
+  bounded loss window) years earlier, so **the asymmetry is that the client half asked this question and the
+  server half never did**; the cost converted (~3.2 fsyncs ≈ 3 ms per commit, against PostgreSQL's one WAL sync
+  for the same guarantee) and why group commit is not available at this seam; what shipping one costs — a
+  JVM-wide static registry, a second mandatory URL token wanting the same guard `WRITE_DELAY=0` has; and what
+  it still does not buy, since a model that proves loss cannot certify its absence.
 - **[resolving-a-version.md](resolving-a-version.md)** — *Resolving a version.* How a stored version becomes a
   project state, and the design layer under the [snapshot-cache operator guide](../snapshot-cache.md). Separates
   the **two costs inside one `resolve`** — the walk back to the nearest snapshot, and the replay forward — which

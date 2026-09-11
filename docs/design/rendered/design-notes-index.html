@@ -319,6 +319,19 @@
           is portable across the engines it was measured on</strong>.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-forcing-filesystem.md">The forcing filesystem</a></span><span class="src">the-forcing-filesystem.md</span> <span class="v built">built</span></div>
+          <p>Making a database durable from underneath, after the measurement that H2 issues no
+          <code>fsync</code> while committing. A <code>FilePath</code> layer sees bytes at offsets, not
+          transactions, so <strong>the only policy expressible at that seam is fsync after every write</strong>
+          &mdash; and the tempting inference that this trivially solves durability is wrong: forcing makes every
+          intermediate state durable, <em>including the bad ones</em>. The real precondition is that
+          <strong>the layer above can recover from every prefix of its own writes</strong>, which is what the
+          61-position sweep actually verifies &mdash; not the filesystem, which is three lines, but MVStore's
+          crash-consistency, sound all along and merely unflushed. Plus the asymmetry that the client's own
+          pending log named both fsync policies years earlier while the server half never asked; the cost
+          converted; why group commit is unavailable at this seam; and what shipping one costs.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../resolving-a-version.md">Resolving a version</a></span><span class="src">resolving-a-version.md</span> <span class="v built">built</span></div>
           <p>How a stored version becomes a project state, beneath the snapshot-cache operator guide. The
           <strong>two costs inside one <code>resolve</code></strong> &mdash; the walk back to the nearest
