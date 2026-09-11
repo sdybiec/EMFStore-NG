@@ -34,6 +34,38 @@ public final class MergeCoreBundle {
   private MergeCoreBundle() {
   }
 
+  /**
+   * The <b>state digest</b> of a project, computed in the browser by the same code the server runs.
+   *
+   * <p>This is the entry point §4 of {@code docs/design/the-browser-digest.md} was waiting on. Until
+   * {@link com.humanfactor.emf.repository.drift.Sha256} existed, {@code ProjectDigest} could not be in the
+   * browser closure at all — it used {@code java.security.MessageDigest}, which J2CL does not emulate — so a
+   * digest whose entire purpose is to be compared across this boundary could only be computed on one side of it.
+   *
+   * <p>Exposed as a primitive over the wire JSON rather than folded into {@link #mergeJson}, because the two are
+   * answering different questions and a caller needs the digest without a merge: after a checkout, and after an
+   * update, which are the two points the drift feature verifies at.
+   *
+   * @param projectJson a project in WireCodec JSON
+   * @return {@code sha256:} followed by 64 lowercase hex characters — byte-identical to what the JVM returns
+   */
+  public static String digestJson(String projectJson) {
+    return com.humanfactor.emf.repository.drift.ProjectDigest.of(
+        WireCodec.decodeProject(Json.parse(projectJson)));
+  }
+
+  /**
+   * The canonical text the digest is taken over — the input, exposed so a mismatch is debuggable.
+   *
+   * <p>A digest that differs and cannot be explained is worse than no digest, because the first thing anyone
+   * needs is <em>which</em> part of the model the two sides disagree about. The JVM exposes the same thing for
+   * the same reason.
+   */
+  public static String canonicalFormJson(String projectJson) {
+    return com.humanfactor.emf.repository.drift.ProjectDigest.canonicalForm(
+        WireCodec.decodeProject(Json.parse(projectJson)));
+  }
+
   /** The stronger of two conflict severities — a pure merge-core primitive, callable from JS. */
   public static String maxSeverity(String a, String b) {
     Severity max = Severity.max(Severity.valueOf(a), Severity.valueOf(b));
@@ -66,7 +98,12 @@ public final class MergeCoreBundle {
         "status", result.status().name(),
         "decisionCount", result.decisions().size(),
         "mergedProject", WireCodec.encodeProject(workspace),
-        "mergedPending", WireCodec.encodeOps(result.mergedPending())));
+        "mergedPending", WireCodec.encodeOps(result.mergedPending()),
+        // The state digest travels with the result because the generator puts it in `expected`, and the gate's
+        // text stage compares this string against that object verbatim. Leaving it out would have made every
+        // fixture diverge in text the moment the goldens gained the field — which is exactly what happened, and
+        // is the text stage doing its job on its own author.
+        "mergedDigest", com.humanfactor.emf.repository.drift.ProjectDigest.of(workspace)));
   }
 
   /**

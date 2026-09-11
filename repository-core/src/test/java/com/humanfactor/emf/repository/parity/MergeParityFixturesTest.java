@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferIncomingPolicy;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -517,7 +518,11 @@ class MergeParityFixturesTest {
                 "status", result.status().name(),
                 "decisionCount", result.decisions().size(),
                 "mergedProject", WireCodec.encodeProject(workspace),
-                "mergedPending", WireCodec.encodeOps(result.mergedPending())));
+                "mergedPending", WireCodec.encodeOps(result.mergedPending()),
+                // The state digest of the merged project, so the browser's hash is measured against the JVM's
+                // rather than merely existing. Added once ProjectDigest could run in the browser at all; before
+                // that the transpiled engine had no SHA-256 and this field would have had nothing to compare to.
+                "mergedDigest", ProjectDigest.of(workspace)));
     }
 
     // ---- the gate: the fixtures are deterministic, round-trip, and match the committed goldens ----------------------

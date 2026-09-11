@@ -190,6 +190,47 @@ function assertTextParity(rows) {
   throw new Error(`merge text-parity gate failed for ${surprises.length} fixture(s):\n${lines.join("\n")}`);
 }
 
+/**
+ * Stage three: does the transpiled engine compute the same **state digest** as the JVM?
+ *
+ * <p>This is the obligation `docs/design/the-browser-digest.md` §4 states in one sentence — *the transpiled
+ * engine must produce the identical digest, or the browser tier cannot verify* — and it could not even be asked
+ * until two things were true. The canonical form had to be portable, which it was not (three value kinds
+ * rendered differently in the two runtimes), and the browser needed a SHA-256 at all, which it did not have
+ * because J2CL does not emulate `java.security`.
+ *
+ * <p>It is a weaker check than it looks, and saying so is the point: these fixtures are constructed so both
+ * engines produce the *same bytes*, so a digest over them agrees for the same reason the bytes agree and
+ * **never exercises canonicalisation**. What it does prove is that the hash itself is identical across the
+ * transpile — which is exactly what was missing. Rule 1 needs cross-order fixtures, which are §7's work.
+ */
+function runDigestParity(digests, fixtures) {
+  const rows = [];
+  for (const fixture of fixtures) {
+    const want = fixture.expected.mergedDigest;
+    if (typeof want !== "string" || !want.startsWith("sha256:")) {
+      throw new Error(
+        `fixture ${fixture.name} carries no mergedDigest — regenerate the corpus `
+          + "(mvn test -Dtest=MergeParityFixturesTest -Dvellum.parity.write=true). A missing golden here would "
+          + "otherwise make this stage compare undefined to undefined and report a tick.",
+      );
+    }
+    const got = digests.get(fixture.name);
+    rows.push({ name: fixture.name, ok: got === want, want, got });
+  }
+  return rows;
+}
+
+function assertDigestParity(rows) {
+  const failed = rows.filter((r) => !r.ok);
+  if (failed.length > 0) {
+    const detail = failed
+      .map((r) => `  ${r.name}\n      java: ${r.want}\n      j2cl: ${r.got}`)
+      .join("\n");
+    throw new Error(`state-digest parity failed for ${failed.length}/${rows.length} fixtures:\n${detail}`);
+  }
+}
+
 const bundle = loadMergeCoreBundle();
 const raws = new Map();
 const engine = {
@@ -216,9 +257,20 @@ for (const r of diverging) {
   console.log(`  ${r.name} — ${KNOWN_TEXT_DIVERGENCE.get(r.name) ?? "UNDECLARED"}`);
 }
 
+// Stage three runs over each fixture's merged project, digested by the transpiled engine.
+const digests = new Map();
+for (const fixture of fixtures) {
+  const merged = JSON.parse(raws.get(fixture.name)).mergedProject;
+  digests.set(fixture.name, bundle.digestJson(JSON.stringify(merged)));
+}
+const digestRows = runDigestParity(digests, fixtures);
+const digestsAgreeing = digestRows.filter((r) => r.ok).length;
+console.log(`state-digest parity: ${digestsAgreeing}/${digestRows.length} fixtures digest to the Java value`);
+
 try {
   assertParity(results);
   assertTextParity(textRows);
+  assertDigestParity(digestRows);
   console.log(`\nmerge parity gate: ${results.length}/${results.length} fixtures agree with the Java goldens ✓`);
 } catch (e) {
   console.error("\n" + e.message);

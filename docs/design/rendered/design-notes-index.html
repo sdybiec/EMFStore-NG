@@ -452,7 +452,7 @@
           &mdash; <strong>a history digest is not a state digest</strong>.</p>
         </div>
         <div class="note spot">
-          <div class="top"><span class="name"><a href="../the-browser-digest.md">The browser digest</a></span><span class="src">the-browser-digest.md</span> <span class="v built">measured</span></div>
+          <div class="top"><span class="name"><a href="../the-browser-digest.md">The browser digest</a></span><span class="src">the-browser-digest.md</span> <span class="v built">built</span></div>
           <p>The sentence the drift note left unsatisfied &mdash; <em>the transpiled engine must produce the
           identical digest</em> &mdash; is two problems, and only one was being counted. The visible half is the
           missing hash, which already forced a design change rather than waiting politely: the browser
@@ -492,7 +492,15 @@
           <code>Json.writeString</code> with the most-used kind in the corpus, which turned up the quietest
           finding of the sweep: <strong>the 67 string values were ten lowercase ASCII words</strong>, not one
           escape and not one byte above <code>0x7f</code>, for the entire life of the gate. <strong>Exercised
-          often is not the same as exercised widely, and a count is what hides the difference.</strong></p>
+          often is not the same as exercised widely, and a count is what hides the difference.</strong> Then the
+          hash, the last thing missing: <code>Sha256</code>, pure 32-bit integer arithmetic with its own UTF-8
+          encoder &mdash; because <code>String.getBytes(UTF_8)</code> is exactly the kind of unverified emulation
+          this note is about &mdash; pinned to the <strong>published</strong> FIPS 180-4 vectors <em>and</em>
+          cross-examined against <code>MessageDigest</code>, since the vectors alone would pass an implementation
+          correct for four inputs and a differential alone would pass two implementations wrong in the same way.
+          One bit flipped in one round constant fails four of seven tests. The gate gained a third stage &mdash;
+          <strong>25/25 fixtures digest to the Java value</strong> &mdash; so &sect;4's obligation is met and the
+          browser tier can verify itself. Cost measured at ~2x the JDK's intrinsic.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>

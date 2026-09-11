@@ -88,6 +88,18 @@
                     <include>com/humanfactor/emf/repository/api/*.java</include>
                     <include>com/humanfactor/emf/repository/protocol/CommitToken.java</include>
                     <include>com/humanfactor/emf/repository/GwtIncompatible.java</include>
+                    <!-- The state digest and its hash. Named file by file rather than as drift/** on purpose:
+                         a package wildcard here is what put ProjectManagementEndpoint in the browser build and
+                         took the transpile down for 184 commits. The other drift types (the policy seam, the
+                         report, the exception) are a client concern the browser reaches through TypeScript and
+                         are deliberately left out.
+
+                         ProjectDigest could not be here at all until Sha256 existed: it used
+                         java.security.MessageDigest, which J2CL does not emulate and BrowserSourceClosureTest
+                         refuses. Sha256 is a pure-int implementation pinned to the published FIPS 180-4 vectors
+                         and cross-examined against MessageDigest, so both runtimes now run the one hash. -->
+                    <include>com/humanfactor/emf/repository/drift/ProjectDigest.java</include>
+                    <include>com/humanfactor/emf/repository/drift/Sha256.java</include>
                   </includes>
                   <excludes>
                     <!-- A project-MANAGEMENT surface, not a merge one: tags, grants and roles. It reaches

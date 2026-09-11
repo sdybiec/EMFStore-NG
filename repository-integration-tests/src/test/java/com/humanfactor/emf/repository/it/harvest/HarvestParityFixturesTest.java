@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.harvest;
 
+import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
@@ -125,7 +126,11 @@ class HarvestParityFixturesTest {
                 "status", result.status().name(),
                 "decisionCount", result.decisions().size(),
                 "mergedProject", WireCodec.encodeProject(workspace),
-                "mergedPending", WireCodec.encodeOps(result.mergedPending())));
+                "mergedPending", WireCodec.encodeOps(result.mergedPending()),
+                // Kept in step with MergeParityFixturesTest: the corpus is directory-as-truth, so a fixture
+                // missing this field is a fixture the digest stage cannot check — and the runner refuses the
+                // whole run rather than comparing undefined to undefined and printing a tick.
+                "mergedDigest", ProjectDigest.of(workspace)));
     }
 
     @Test void fixturesAreDeterministicAndRoundTrip() {

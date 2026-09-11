@@ -8,11 +8,15 @@ must produce the identical digest, or the browser tier cannot verify.* Options B
 is not satisfied. This note is about what satisfying it means — which turns out to be two problems, only one of
 which anybody has been counting.
 
-**Status: the second problem was measured, and then fixed.** §3's *Measured* subsection has the numbers and
-*Fixed* has the encoding that closed it; §6 has the finding that came out of trying to measure them, which is
-that the gate supposed to catch this could not, and never could. **The canonical form is now portable and pinned
-on both sides.** The hash — the half everyone was counting — is still absent, so the sentence at the top of this
-note remains unsatisfied; it is now unsatisfied for one reason instead of two.
+**Status: both halves are done, and the sentence at the top of this note is now satisfied.** The canonical form
+was measured, found broken, and fixed (§3); the gate that was supposed to catch that could not, and now can (§6);
+and the hash is written, pinned and running in both runtimes (§5). **The transpiled engine produces the identical
+digest** — `state-digest parity: 25/25 fixtures digest to the Java value`.
+
+What remains is narrower than what it replaced, and §7 says why it matters: the corpus proves the two engines
+write the same bytes, so a digest over fixtures that already agree byte for byte never exercises
+*canonicalisation*. That needs cross-order fixtures — the same model reached two ways, asserting the digests are
+equal **and** the raw bytes are not.
 
 **All thirteen value kinds have since been taken across the boundary, eleven of them for the first time, and
 three were broken.** `d` and `l` were wrong; `t` could not run at all — a project containing a date attribute
@@ -30,11 +34,12 @@ A digest is a canonical form and a hash over it. Both halves have to match, and 
 | Half | JVM | Browser | Status |
 |---|---|---|---|
 | Canonical form | `WireCodec.encodeProject` → sorted keys → `Json.write` | the same code, transpiled | **portable — was not, measured and fixed, §3** |
-| Hash | `MessageDigest.getInstance("SHA-256")` | nothing | **absent** |
+| Hash | `Sha256` — one implementation, transpiled | the same code | **portable — was absent, §5** |
 
-The absent hash is the visible half and the easier one. It is also the half that has already forced a design
-change: `ProjectDigest` cannot be copied into the browser closure, which is why the digest had to move out of
-`Snapshot` and into the versioning engine — `BrowserSourceClosureTest` refused the import the moment it appeared.
+The absent hash was the visible half and the easier one. It was also the half that forced a design change before
+anybody wrote a line of it: `ProjectDigest` could not be copied into the browser closure, which is why the digest
+had to move out of `Snapshot` and into the versioning engine — `BrowserSourceClosureTest` refused the import the
+moment it appeared, because `java.security` is not emulated.
 
 > That refusal is worth keeping in view. **The parity obligation was recorded as future work and was already a
 > constraint on where the code could live.** It arrived as a build failure rather than as a paragraph, and it will
@@ -296,14 +301,14 @@ only to be edited. **The same mistake, in the same shape, three fixtures later.*
 
 And the tree caught the author, which is the happiest way for a section about escaping to end. Writing a fixture
 full of control characters put **raw** `0x00`, `0x1f` and `0x7f` bytes into the generator source and into this
-repository's own audit ledger — because a ` ` written into an editing tool arrives as the character, not
+repository's own audit ledger — because a `\u0000` written into an editing tool arrives as the character, not
 as the six-character escape. `SourceIsTextTest.noTextFileContainsARawControlByte` failed the build and named
 both files and both offsets:
 
 > *a raw control byte makes grep, code search, linters and review tools treat the whole file as binary and skip
 > it silently.*
 
-The fix is `(char) 0x00` rather than `' '`, which also avoids a second trap: Java processes `\uXXXX`
+The fix is `(char) 0x00` rather than `'\u0000'`, which also avoids a second trap: Java processes `\uXXXX`
 escapes **before** tokenising, so the obvious spelling is not a char literal containing NUL but a source file
 containing NUL. The goldens were byte-identical afterwards, since the values never changed — only how the
 source says them.
@@ -369,6 +374,41 @@ cheapest option is the one that quietly changes what was promised.**
 **A**, unless the measurement in its own bullet says otherwise. One implementation is the entire point of the
 exercise; B is the version of A that keeps the bug, and C buys its cheapness by weakening a claim that is already
 in the stored format.
+
+### Built: A, and the measurement said yes
+
+`Sha256` is 32-bit integer arithmetic and nothing else — SHA-256 is *defined* over 32-bit words, and J2CL
+compiles a Java `int` to a JavaScript number with the same wrapping semantics, so the algorithm's natural type is
+also the portable one. The 64-bit length field is written as two ints rather than one `long`, because a `long` is
+emulated as a pair of ints and there was no reason to pay for it.
+
+It also carries **its own UTF-8 encoder**, and that is the section's own lesson applied to itself:
+`String.getBytes(UTF_8)` is a JRE emulation in the browser, and this entire note exists because an unverified
+emulation on a value that crosses the boundary is where every defect was. Twelve lines of char arithmetic, pinned
+against `getBytes` differentially — including the unpaired surrogate, which has no UTF-8 encoding and which the
+JDK replaces with `'?'`. Matching that is a *choice*, so it is pinned rather than left to what the code happens
+to do.
+
+**Two independent standards, because neither alone would do:**
+
+| | answers | fails on |
+|---|---|---|
+| The FIPS 180-4 vectors | *is this really SHA-256?* | a typo in any of the 64 round constants |
+| A differential vs `MessageDigest` | *does it agree on inputs nobody wrote down?* | anything the four published inputs miss |
+
+The vectors alone would pass an implementation correct for four inputs. The differential alone would pass two
+implementations wrong in the same way — which is not a hypothetical, since **a differential is exactly what
+option B above was rejected for.** Flipping one bit of one round constant fails four of the seven tests, in both
+directions.
+
+**The cost, measured rather than argued about:** over 256 KiB, `MessageDigest` 0.8 ms against `Sha256` 1.6 ms —
+**about 2×**, far inside the budget the note reserved. And the ratio is not what makes it affordable; *where the
+digest is taken* is. Snapshots are already materialised by the snapshot policy, and nothing digests on the
+per-commit path every node serialises on.
+
+> The note refused to adopt this hash until somebody benchmarked it. That refusal was worth keeping even though
+> the answer turned out to be comfortable — **"it was fine" is a measurement result, not a reason the measurement
+> was unnecessary.**
 
 ## 6. The gate could not see it, and that is the larger finding
 
@@ -481,10 +521,15 @@ that cannot currently check itself.
    four of them and wrong about `c`, which shares `Json.writeString` with the most-used kind in the corpus and
    found that 67 string values had been ten lowercase ASCII words. If you add a kind, add the values its
    *encoder* branches on, not a value of its type.
-4. **Write the hash once and pin it to published vectors**, so its correctness is decidable rather than asserted.
+4. ~~**Write the hash once and pin it to published vectors.**~~ **Done** (§5). `Sha256`, int-only, its own UTF-8
+   encoder, pinned to FIPS 180-4 *and* cross-examined against `MessageDigest`. `ProjectDigest` joined the browser
+   closure with it, `MergeCoreBundle.digestJson` exposes it, and the gate gained a third stage:
+   **`state-digest parity: 25/25 fixtures digest to the Java value`.** Cost measured at ~2×, which is inside
+   budget and is not the reason it is affordable — *where* the digest is taken is.
 5. **Build the cross-order fixtures deliberately**, and assert both halves — digests equal, bytes unequal. One
    without the other is a check that cannot fail for its own reason.
 6. **Do not make the digest asynchronous** to reach `crypto.subtle`. The convenience is real and the cost is a
    second API shape for a single definition.
-7. **Close the two open entries when it lands** — the route-parity gap and the browser oracle — rather than
-   leaving the obligation half-paid in a way nobody can see.
+7. **Close the two open entries** — `ClientRouteParityTest.KNOWN_GAPS` and the browser oracle's
+   `model-oracle.mjs` — now that the thing they were blocked on exists. Both are described in §8 and neither is
+   done; leaving them is the "obligation half-paid in a way nobody can see" this list was written to prevent.

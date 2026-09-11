@@ -417,8 +417,8 @@ same six-point structural contract (identity, type, features, containment, order
   empty** — "cannot compute a digest" and "digests to nothing" must not arrive as the same value — and an
   upgraded old blob gains the format without gaining a digest, because recomputing one now and storing it as
   though it were taken at capture is the one claim a drift detector must not make about itself.
-- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**measured, and the canonical form
-  fixed**). The one sentence the
+- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**built: the obligation is met**).
+  The one sentence the
   drift note left unsatisfied — *the transpiled engine must produce the identical digest* — decomposed into the
   two problems it actually is, and then both of them measured. The visible half is the missing hash, and it had
   already forced a design change rather than waiting politely: `BrowserSourceClosureTest` refused the import the
@@ -445,7 +445,7 @@ same six-point structural contract (identity, type, features, containment, order
   recommending a pure-Java SHA-256 pinned to published vectors *after* somebody measures it; and why digest
   fixtures need the opposite construction from parity fixtures — byte parity wants the two sides to **agree** on
   serialisation and digest parity wants them to **disagree**, so new ones must assert digests equal *and* bytes
-  unequal. The canonical form is portable now; the hash is the only thing left. **`bd` and `bi` were checked
+  unequal. **`bd` and `bi` were checked
   next and agree** across all three of `BigDecimal.toString`'s rules — trailing zeros, negative scale, and the
   adjusted-exponent threshold where the JDK switches to scientific notation — so that is a no-finding recorded
   because it ran. The first probe of those values reported two divergences and was wrong: it compared the
@@ -465,7 +465,15 @@ same six-point structural contract (identity, type, features, containment, order
   byte above `0x7f`, for the entire life of the gate. So a hand-written escaper with seven named cases and a
   `\u` path had only ever run on `[a-z]`. It agrees, now that it has been asked. **Exercised often is not the
   same as exercised widely, and a count is what hides the difference.** Eleven kinds newly checked, **three
-  broken**.
+  broken**. **Then the hash, the last thing missing**: `Sha256`, pure 32-bit integer arithmetic with its own
+  UTF-8 encoder — because `String.getBytes(UTF_8)` is exactly the kind of unverified emulation this note is about
+  — pinned to the **published** FIPS 180-4 vectors *and* cross-examined against `MessageDigest`, since the
+  vectors alone would pass an implementation correct for four inputs and a differential alone would pass two
+  implementations wrong in the same way. One bit flipped in one round constant fails four of seven tests.
+  `ProjectDigest` joined the browser closure with it and the gate gained a third stage:
+  **`state-digest parity: 25/25 fixtures digest to the Java value`** — so §4's obligation is met and the browser
+  tier can verify itself. Cost measured at ~2x the JDK's intrinsic, inside budget, and not what makes it
+  affordable: *where* the digest is taken is.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

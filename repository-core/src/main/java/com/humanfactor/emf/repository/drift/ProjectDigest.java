@@ -4,9 +4,6 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -78,9 +75,25 @@ import java.util.TreeSet;
  * through the shared writer keeps one serializer in the tree, and the golden makes any change to it fail loudly
  * here, naming this surface, instead of silently invalidating history.
  *
- * <p><b>Not yet a parity obligation that is met.</b> §4 of the design note requires the transpiled engine to
- * produce an identical digest before the browser tier can verify. This is the JVM side; nothing here makes that
- * true, and the merge-parity corpus does not yet exercise cross-order feature insertion.
+ * <h2>The parity obligation, and how it was met</h2>
+ * §4 of the design note requires the transpiled engine to produce an <em>identical</em> digest before the browser
+ * tier can verify anything. Two things had to be true for that, and neither was:
+ *
+ * <ol>
+ *   <li><b>The canonical form had to be portable.</b> It was not — {@code Json.writeNumber} rendered a double
+ *       through {@code Double.toString}, which J2CL emulates by deferring to JavaScript, so identical models
+ *       serialised differently in the two runtimes. Three value kinds were broken this way and are fixed at the
+ *       source; all thirteen now cross the parity corpus and agree byte for byte.</li>
+ *   <li><b>The hash had to exist in the browser.</b> It could not: this class used {@link java.security
+ *       .MessageDigest}, which J2CL does not emulate, which is why this class was excluded from the browser
+ *       closure. It now uses {@link Sha256} — one implementation, transpiled, called by both runtimes — so
+ *       identity is by construction rather than by agreement.</li>
+ * </ol>
+ *
+ * <p>What is still owed is the fixture class that would exercise rule 1 rather than assume it: the corpus proves
+ * the two engines write the same bytes, and a digest computed over fixtures that already agree byte for byte
+ * never exercises canonicalisation at all. That needs <b>cross-order feature insertion</b> — the same model
+ * reached two ways, asserting the digests are equal <em>and</em> the raw bytes are not. See §7 of the note.
  */
 public final class ProjectDigest {
 
@@ -92,7 +105,7 @@ public final class ProjectDigest {
 
     /** The digest of a project's state: {@value #PREFIX} followed by the hex SHA-256 of {@link #canonicalForm}. */
     public static String of(Project project) {
-        return PREFIX + hex(sha256(canonicalForm(project).getBytes(StandardCharsets.UTF_8)));
+        return PREFIX + Sha256.ofUtf8(canonicalForm(project));
     }
 
     /**
@@ -187,23 +200,6 @@ public final class ProjectDigest {
             return out;
         }
         return value;
-    }
-
-    private static byte[] sha256(byte[] bytes) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
-        } catch (NoSuchAlgorithmException impossible) {
-            // SHA-256 is required of every conformant JRE; a JVM without it cannot run this product at all.
-            throw new IllegalStateException("SHA-256 unavailable", impossible);
-        }
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
-        }
-        return sb.toString();
     }
 
     private static List<?> asList(Object value) {
