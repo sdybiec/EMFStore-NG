@@ -147,6 +147,23 @@ from the production constructor left it green 2/2. It was never a vacuity case; 
 up, both sides derived from one place. The rule from §4 is what catches it: hold the production object, not a
 replica of it.
 
+### A claim of absence needs its inputs asserted, and the check for that is mechanical
+
+A guard that ends in "…and nothing else does X" is a claim of absence, and a claim of absence cannot fail on its
+own. It has two hidden inputs: **the scan found something**, and **the thing it exempts is real**. Neither is
+visible in the assertion.
+
+`SchemaSourceOfTruthTest` — *exactly one production file may contain a `CREATE TABLE`* — had neither. Changing
+one filter in its source walk from `"java"` to `"kotlin"` gave **zero files walked, zero offenders,
+`Tests run: 1, Failures: 0`**. And its loop `continue`s past the exempted schema file without opening it, so a
+tree that had lost its table definitions entirely passes just as happily as a correct one.
+
+The search for this is mechanical rather than a matter of judgement: **find test methods that assert inside a
+loop over a derived collection, and assert nothing about that collection's size.** Over the integration tests
+that yields 33 candidates, of which the benchmarks and the `List.of(…)`-literal loops discard immediately. Three
+of the four remaining were already safe because a *sibling* method in the same class floors the same source —
+which is fine, and worth knowing: the floor has to fail the same run, not live in the same method.
+
 ### The floor is the weak form. Prefer a content assertion.
 
 A count floor is satisfied by padding. Where you can state what the corpus must *contain*, do that instead — it

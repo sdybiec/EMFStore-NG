@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * <b>Exactly one production file may contain a {@code CREATE TABLE}.</b>
@@ -49,8 +50,30 @@ class SchemaSourceOfTruthTest {
     @Test
     void onlyVellumSchemaContainsTableDdl() throws IOException {
         Path root = repoRoot();
+        List<Path> sources = productionSources(root);
+        // This whole check is a claim of ABSENCE — "no other file declares CREATE TABLE" — and a claim of absence
+        // cannot fail on its own. Two things have to be true before the empty `offenders` list below means
+        // anything, and neither was asserted.
+        //
+        // First, the scan has to have found the tree. Changing one filter in productionSources from "java" to
+        // "kotlin" was tried: zero files walked, zero offenders, `Tests run: 1, Failures: 0`. A moved module, a
+        // renamed directory or a build layout change does that for real, and nothing would have said so.
+        assertTrue(sources.size() > 500,
+                "only " + sources.size() + " production sources were walked, so this guard read almost nothing "
+                        + "before concluding no file declares its own CREATE TABLE — check productionSources's "
+                        + "filters and repoRoot() before believing the result");
+        // Second, the DDL has to still be somewhere. The loop below `continue`s past SCHEMA without opening it,
+        // so a tree that had lost the table definitions entirely would satisfy "no OTHER file declares them" just
+        // as happily as a correct one. The exemption is only worth granting to a file that is actually the source
+        // of truth, so assert that it is.
+        Path schema = root.resolve(SCHEMA);
+        assertTrue(Files.exists(schema), SCHEMA + " does not exist, so the file this guard exempts as the single "
+                + "source of truth is not there — the absence check below would pass over a tree with no DDL at all");
+        assertTrue(withoutComments(Files.readString(schema, StandardCharsets.UTF_8)).contains("CREATE TABLE"),
+                SCHEMA + " no longer contains CREATE TABLE, so there is no single source of truth left for this "
+                        + "guard to protect and its silence means only that nobody declares tables anywhere");
         List<String> offenders = new ArrayList<>();
-        for (Path java : productionSources(root)) {
+        for (Path java : sources) {
             // Spelled with '/', because the two exemptions below are literals: on a '\'-separated path the
             // equals() misses, both files report themselves as offenders, and the guard names as violations the
             // exact two files it exists to permit.
