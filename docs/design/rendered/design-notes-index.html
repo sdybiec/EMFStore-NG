@@ -539,6 +539,18 @@
           <div class="top"><span class="name"><a href="../vellum-offline-client.md">Specification: Vellum Offline Client</a></span><span class="src">vellum-offline-client.md</span></div>
           <p>The offline-first client architecture (ADR 0006) the SDK notes build on.</p>
         </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-pending-log.md">The pending log</a></span><span class="src">the-pending-log.md</span></div>
+          <p>The durability seam under that specification. A contract narrower than &ldquo;it persists&rdquo;:
+          <code>append</code> is durable before it returns, and recovery must <strong>drop a torn trailing record
+          rather than half-apply it</strong>. Why length-prefixed framing is the whole mechanism that makes
+          &ldquo;torn&rdquo; detectable; what the durable commit token in the header buys; the two fsync policies
+          and the distinction one word hides &mdash; <em>process restart</em> and <em>power loss</em> are
+          different claims. And the fact most worth carrying elsewhere: <strong>the synchronous contract chooses
+          the browser&rsquo;s storage</strong> &mdash; IndexedDB cannot honour it, which is why the log lives on
+          OPFS, why the engine runs in a Worker, and why a refused second handle doubles as the single-writer
+          check.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../../EMFStore-NG-Specification.md">EMFStore-NG Specification</a></span><span class="src">../EMFStore-NG-Specification.md</span></div>
           <p>The master specification these notes sit beside.</p>

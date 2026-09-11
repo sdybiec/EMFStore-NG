@@ -523,6 +523,18 @@ The reference Tier A frontend. This family has its own sub-index:
 
 - **[vellum-offline-client.md](vellum-offline-client.md)** — *Specification: Vellum Offline Client.* The
   offline-first client architecture (ADR 0006) the SDK notes build on.
+- **[the-pending-log.md](the-pending-log.md)** — *The pending log.* The durability seam under that
+  specification: an offline client holds a base snapshot and a log of uncommitted operations, and keeping them
+  apart is why a corrupt base is repairable without losing uncommitted work. Covers the contract, which is
+  narrower than "it persists" — `append` is durable before it returns, and `readAll` must **drop a torn trailing
+  record rather than half-apply it**, which is right because the operation was never acknowledged; why
+  length-prefixed framing is the whole mechanism that makes "torn" detectable, and why the browser port matches it
+  byte for byte; why the log and its header are one seam, and what the durable **commit token** in that header
+  buys — exactly-once recovery when a commit was acknowledged and the acknowledgement never arrived; the two fsync
+  policies and the distinction a single word hides, since *durable across a process restart* and *durable across a
+  power loss* are different claims; and the fact most worth carrying elsewhere — **the synchronous contract
+  chooses the browser's storage**, since IndexedDB is async-only and cannot honour it, which is why the log is on
+  OPFS, why the engine runs in a Worker, and why a refused second sync handle doubles as the single-writer check.
 - **[../EMFStore-NG-Specification.md](../EMFStore-NG-Specification.md)** — the master specification these notes
   sit beside.
 - **[../adr/](../adr/)** — the architecture decision records the notes are the companion detail to.
