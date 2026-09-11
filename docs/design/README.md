@@ -271,6 +271,19 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
+- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* One boolean out of 78,
+  and why it behaves unlike the rest: **it changes a guarantee rather than a behaviour**, so a node with it on
+  and one with it off are indistinguishable — same throughput, logs, metrics and tests — until a machine loses
+  power. Every design choice follows from having to make an invisible setting legible by other means. Covers why
+  the key stays binary while the answer has three cases (forced, already-durable no-op, refuse to boot — one of
+  only three keys here that refuse); why it is deliberately *not* hot-reloadable, since **a setting that reports
+  itself changed and is not is the only thing worse than one that cannot change**; and why the cost lives in the
+  key's own description, because putting the price anywhere else means the person paying it reads the price
+  after choosing. Then the two honest problems: the default is `false`, which is arguable rather than obvious —
+  the client already fsyncs its pending log per record, so a default-`false` server discards on power loss
+  exactly the durability the client pays for, making the trade-off twice in opposite directions — and
+  **nothing announces which posture you are in**, since the startup banner names the security posture per port
+  (`[TLS]`/`[plaintext]`) and says nothing about durability.
 - **[the-storage-durability-spi.md](the-storage-durability-spi.md)** — *The storage-durability SPI.* The seam
   the forcing filesystem plugs into, and the part that outlives the mechanism. It exists to protect a
   portability claim nothing else was guarding — adding one H2 import to `repository-server` would have broken no
