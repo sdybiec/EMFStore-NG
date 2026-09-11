@@ -48,7 +48,7 @@ class ConfigSurfaceClaimsTest {
      * No document claims more config keys than exist.
      *
      * <h2>Why a one-sided check, and why it needs no exemptions</h2>
-     * Documents legitimately state <em>partial</em> counts — 38 keys carry a default, 35 do not, 8 are booleans
+     * Documents legitimately state <em>partial</em> counts — 37 keys carry a default, 36 do not, 8 are booleans
      * — and a guard that demanded every "N keys" equal the total would fire on all of them and be answered with
      * an exemption list, which is how a guard becomes noise. But a partial count is <b>≤ the total by
      * construction</b>, so a number larger than the total is wrong without any judgement being required. That is
@@ -103,7 +103,8 @@ class ConfigSurfaceClaimsTest {
                 new String[] {"docs/design/the-durability-setting.md", "Vellum's config surface is " + total + " keys"},
                 new String[] {"docs/design/the-durability-default.md", "The config surface is **" + total + " keys**"},
                 new String[] {"docs/design/README.md", "One boolean out of " + total},
-                new String[] {"docs/design/rendered/design-notes-index.html", "One boolean out of " + total});
+                new String[] {"docs/design/rendered/design-notes-index.html", "One boolean out of " + total},
+                new String[] {"docs/design/the-config-schema-fallback.md", "of the " + total + " keys"});
         List<String> wrong = new ArrayList<>();
         for (String[] claim : claims) {
             String text = Files.readString(root.resolve(claim[0]), StandardCharsets.UTF_8);

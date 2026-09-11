@@ -287,12 +287,28 @@ same six-point structural contract (identity, type, features, containment, order
   it — derived from the URL the node actually opened rather than from the setting, because **a report that
   alters what it reports is not a report** and a banner that re-read the key could announce a setting that never
   took effect.
+- **[the-config-schema-fallback.md](the-config-schema-fallback.md)** — *The config schema fallback.* The remedy
+  the default note left owed: let `Config` fall back to `ConfigSchema` so a default is stated once. Opens by
+  noting **it already exists** — `MutableConfig.entries()` resolves a mutable key's effective value as
+  `find(key).orElse(k.defaultValue())`, so the repository already believes the schema default is the value a key
+  has when nobody sets it, in the one place where the belief only affects a report. Then where the fallback must
+  *not* go: `find` answers two questions with one `Optional` — *what is it?* and *did anyone set it?* — and 36
+  keys use the second reading, so **a lookup that can answer "unset" must not also be the lookup that hides it**.
+  The proof that this matters is `vellum.db.user`, documented as defaulting to `sa` while the launcher passed
+  `null` and the datasource then connected with no credentials at all. H2 binds a file store to the identity
+  that created it, measured both directions, so an operator who wrote the documented default explicitly could no
+  longer open their own database — **a wrong default is not inert; it is an instruction, and somebody will
+  eventually follow it**. Its schema entry now declares no default, which is the half that changes no behaviour;
+  making the launcher connect as `sa` would break every store created without one, because **a default that has
+  been wrong for long enough stops being a documentation bug and becomes a data format**. Ends with the three
+  kinds of default that share one word — documented, literal and *live* — and why the fallback must unify the
+  first two and never touch the third.
 - **[the-durability-default.md](the-durability-default.md)** — *The durability default.* Why
   `vellum.db.force-writes` defaults to `false`, tested against the other 72 defaults in this schema. Opens with
   a finding: **the default is written down twice and only one copy runs** — `Config.getBoolean(key, fallback)`
   never consults the schema, so `ConfigKey`'s default is documentation and the effective default is the literal
   at each call site. Measured by flipping the schema to `true` and booting: the node came up forcing nothing.
-  Then the house pattern (six boolean keys off, two on; 35 keys with no default at all — this system ships
+  Then the house pattern (six boolean keys off, two on; 36 keys with no default at all — this system ships
   permissive) and the rule already written into `vellum.request.max-bytes`'s own description: **a setting may
   default to off when its absence is a neutral state, and must default to on when its absence is itself a choice
   with a cost**. By that test `force-writes=false` fails, and so does `drain.timeout=0s`, whose description says

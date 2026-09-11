@@ -51,8 +51,9 @@ Vellum node up — repository :8080 [plaintext], admin :8081 [plaintext] (standa
 — the same node, forcing nothing. The config reference would have said `true` and every deployment would have
 gone on running with `false`.
 
-> **A default stated twice is a default that can be changed once.** The two statements agree today for all 38
-> keys that carry one, and they agree because people have kept them in step, not because anything requires it.
+> **A default stated twice is a default that can be changed once.** They agree today for every key that
+> carries one, and they agree because people have kept them in step, not because anything requires it — one
+> had already come apart, and [the schema fallback](the-config-schema-fallback.md) §3 is where it was found.
 
 The practical consequence for §5's argument is sharper than it looks: the debate about whether the default
 should be `true` was, strictly, a debate about a string in a generated document. Flipping *the default* means
@@ -60,7 +61,7 @@ changing the call site, and changing the schema so the documentation still tells
 
 ## 3. What this surface actually defaults to
 
-The config surface is **73 keys** (not 78 — see §7). Of those, 38 carry a stated default and 35 have none;
+The config surface is **73 keys** (not 78 — see §7). Of those, 37 carry a stated default and 36 have none;
 three are required and seven are runtime-mutable. Eight are booleans, and the split is the interesting part:
 
 | Boolean key | Default |
@@ -193,8 +194,8 @@ proved itself immediately and by accident: the first run after it was written fa
 installed jar after being reverted in the source. **The check's first catch was a real divergence nobody had
 introduced on purpose**, which is the most it could have been asked to demonstrate. The
 wider version — every key, including durations and byte budgets — is not, and the durable fix is to let `Config`
-fall back to the schema so there is one statement rather than two. That changes how 38 keys resolve at once,
-which is its own turn.
+fall back to the schema so there is one statement rather than two. That changes how every defaulted key resolves at once, and
+is taken up in [the config schema fallback](the-config-schema-fallback.md).
 
 A further scan found nothing, which is worth saying rather than omitting: every key carrying a schema default is
 read somewhere in production, so there is no default documenting a behaviour that does not exist.

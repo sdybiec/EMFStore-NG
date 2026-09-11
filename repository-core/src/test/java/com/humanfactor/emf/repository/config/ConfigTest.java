@@ -99,7 +99,9 @@ class ConfigTest {
 
     @Test
     void validateReportsEveryMissingKeyAtOnce() {
-        // Only DB_USER (optional, has a default) is satisfiable; the required url, port ok, and three secrets are missing.
+        // Nothing required is present: the url and three secrets are all missing. The optional keys are
+        // satisfiable by being absent, whether or not they declare a default — validate() only reports a key
+        // that is required and has none.
         Config config = Config.of(ConfigSource.map(Map.of())).withSecrets(SecretsProvider.none());
 
         ConfigException e = assertThrows(ConfigException.class,

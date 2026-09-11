@@ -120,7 +120,14 @@ public final class VellumConfigKeys {
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
             ConfigKey.required(DB_URL, "JDBC URL of the shared store (omit for a standalone in-memory node)"),
-            ConfigKey.optional(DB_USER, "sa", "Database username"),
+            ConfigKey.optional(DB_USER, null,
+                    "Database username. There is no default: absent, the node connects with no "
+                            + "credentials at all (DriverManager.getConnection(url)), which is the "
+                            + "identity an H2 file store created by an unconfigured node is owned by. "
+                            + "H2 binds a store to whichever identity created it, so adding sa to an "
+                            + "existing unconfigured store makes it unopenable, and removing it from a "
+                            + "store created as sa does the same. Set it before the store exists, not "
+                            + "after"),
             ConfigKey.secret(DB_PASSWORD, "Database password"),
             ConfigKey.optional(DB_POOL_SIZE, "10", "Max pooled connections on the fleet path (0 = unpooled)"),
             ConfigKey.optional(DB_FORCE_WRITES, "false",
