@@ -14,7 +14,7 @@
  *
  *   node vellum-engine-mergecore/parity/run-parity.mjs
  */
-import { loadMergeCoreBundle, loadFixtures, loadFixtureTexts } from "./load-bundle.mjs";
+import { loadMergeCoreBundle, loadFixtures, loadFixtureTexts, loadDigestFixtures } from "./load-bundle.mjs";
 
 /**
  * Fixtures whose *text* the transpiled engine is known not to reproduce, with the measured reason.
@@ -231,6 +231,60 @@ function assertDigestParity(rows) {
   }
 }
 
+/**
+ * Stage four: does the browser's canonicaliser actually canonicalise?
+ *
+ * <p>Stage three proves the *hash* crosses the transpile: it digests fixtures whose two sides already agree byte
+ * for byte, so it agrees for the same reason the bytes do and never touches rule 1. This stage is the one that
+ * does, and it asserts **both halves** of each pair — the same model reached two ways must digest the same, and
+ * the two encodings must not be identical, or the fixture proved nothing.
+ *
+ * <p>The negative controls are the half that matters. "Digests are equal" is trivially achievable by sorting the
+ * whole document, which would make the digest blind to an ordering divergence in an *indexed* feature — the
+ * thing `ProjectDigest` rule 3 exists to preserve and one of the few things a state digest is uniquely good at
+ * catching. So some of these pairs must digest **differently**, and a run where they do not is a failure.
+ */
+function runCrossOrderParity(bundle, fixtures) {
+  const rows = [];
+  for (const fixture of fixtures) {
+    const leftText = JSON.stringify(fixture.left);
+    const rightText = JSON.stringify(fixture.right);
+    const left = bundle.digestJson(leftText);
+    const right = bundle.digestJson(rightText);
+
+    const problems = [];
+    // The fixture's own precondition, re-checked here rather than trusted: if the two sides encode identically
+    // the pair is not cross-order at all, and every other assertion below passes for the wrong reason.
+    if (leftText === rightText) {
+      problems.push("the two sides are byte-identical, so this fixture cannot tell canonicalisation from coincidence");
+    }
+    if (left !== fixture.expected.leftDigest) {
+      problems.push(`left digest differs from the JVM\n      java: ${fixture.expected.leftDigest}\n      j2cl: ${left}`);
+    }
+    if (right !== fixture.expected.rightDigest) {
+      problems.push(`right digest differs from the JVM\n      java: ${fixture.expected.rightDigest}\n      j2cl: ${right}`);
+    }
+    if ((left === right) !== fixture.expected.digestsEqual) {
+      problems.push(
+        fixture.expected.digestsEqual
+          ? `two routes to the same model digested differently in the browser (rule ${fixture.rule})`
+          : `two models differing in an INDEXED feature's order digested the same in the browser — the browser `
+            + `canonicaliser is sorting something it must not (rule ${fixture.rule})`,
+      );
+    }
+    rows.push({ name: fixture.name, ok: problems.length === 0, problems });
+  }
+  return rows;
+}
+
+function assertCrossOrderParity(rows) {
+  const failed = rows.filter((r) => !r.ok);
+  if (failed.length > 0) {
+    const detail = failed.map((r) => `  ${r.name}:\n    - ${r.problems.join("\n    - ")}`).join("\n");
+    throw new Error(`cross-order digest parity failed for ${failed.length}/${rows.length} pairs:\n${detail}`);
+  }
+}
+
 const bundle = loadMergeCoreBundle();
 const raws = new Map();
 const engine = {
@@ -267,12 +321,38 @@ const digestRows = runDigestParity(digests, fixtures);
 const digestsAgreeing = digestRows.filter((r) => r.ok).length;
 console.log(`state-digest parity: ${digestsAgreeing}/${digestRows.length} fixtures digest to the Java value`);
 
-try {
-  assertParity(results);
-  assertTextParity(textRows);
-  assertDigestParity(digestRows);
-  console.log(`\nmerge parity gate: ${results.length}/${results.length} fixtures agree with the Java goldens ✓`);
-} catch (e) {
-  console.error("\n" + e.message);
+// Stage four runs over the cross-order corpus, which is built the opposite way round.
+const crossOrder = loadDigestFixtures();
+const crossOrderRows = runCrossOrderParity(bundle, crossOrder);
+const crossOrderOk = crossOrderRows.filter((r) => r.ok).length;
+const controls = crossOrder.filter((f) => !f.expected.digestsEqual).length;
+console.log(
+  `cross-order digest parity: ${crossOrderOk}/${crossOrderRows.length} pairs canonicalise alike `
+    + `(${crossOrder.length - controls} cross-order, ${controls} order-sensitive controls)`,
+);
+
+// Every stage reports, then the run fails once — rather than throwing at the first, which hides the rest.
+//
+// This is not tidiness. The four stages overlap: a change to the canonicaliser moves the digest, which moves
+// `mergedDigest`, which the text stage sees as a byte difference — so the first stage to throw was masking the
+// stage that actually named the defect, and a run would say "text divergence" about a canonicalisation bug.
+// Twice while building this, an injection looked like it had not landed for exactly that reason.
+const failures = [];
+for (const assertion of [
+  () => assertParity(results),
+  () => assertTextParity(textRows),
+  () => assertDigestParity(digestRows),
+  () => assertCrossOrderParity(crossOrderRows),
+]) {
+  try {
+    assertion();
+  } catch (e) {
+    failures.push(e.message);
+  }
+}
+
+if (failures.length > 0) {
+  console.error("\n" + failures.join("\n\n"));
   process.exit(1);
 }
+console.log(`\nmerge parity gate: ${results.length}/${results.length} fixtures agree with the Java goldens ✓`);

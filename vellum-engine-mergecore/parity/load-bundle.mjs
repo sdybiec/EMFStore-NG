@@ -158,6 +158,40 @@ export function loadFixtureTexts() {
   return texts;
 }
 
+/**
+ * The cross-order digest corpus — a separate directory because it is built the opposite way round.
+ *
+ * <p>The merge fixtures are constructed so both engines produce the same serialisation, which is what makes a
+ * byte comparison meaningful and what makes a digest over them meaningless: they agree for the same reason the
+ * bytes agree. These pairs disagree on serialisation on purpose, so the digest has to do actual work.
+ *
+ * <p>The floor is the same idea as `loadFixtures`' and guards a different failure: **a corpus of only positive
+ * cases would be passed by a canonicaliser that sorted the whole document**, which is precisely the mistake
+ * `ProjectDigest` rule 3 exists to prevent. So both polarities are required here, not just a count.
+ */
+export function loadDigestFixtures() {
+  const dir = resolve(repoRoot, "vellum-client-web/parity/digest");
+  if (!existsSync(dir)) {
+    throw new Error(`cross-order digest corpus not found at ${dir} — regenerate it:\n`
+      + "  mvn test -pl repository-core -Dtest=CrossOrderDigestFixturesTest -Dvellum.parity.write=true");
+  }
+  const fixtures = readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+
+  const positive = fixtures.filter((f) => f.expected.digestsEqual).length;
+  const negative = fixtures.length - positive;
+  if (positive < 3 || negative < 2) {
+    throw new Error(
+      `cross-order digest corpus has ${positive} cross-order case(s) and ${negative} order-sensitive control(s), `
+        + "expected at least 3 and 2 — a corpus of only positive cases is passed by a canonicaliser that sorts "
+        + "everything, and that canonicaliser is wrong",
+    );
+  }
+  return fixtures;
+}
+
 export function loadFixtures() {
   const fixtures = readdirSync(fixturesDir)
     .filter((f) => f.endsWith(".json"))

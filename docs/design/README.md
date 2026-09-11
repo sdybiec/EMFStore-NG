@@ -473,7 +473,14 @@ same six-point structural contract (identity, type, features, containment, order
   `ProjectDigest` joined the browser closure with it and the gate gained a third stage:
   **`state-digest parity: 25/25 fixtures digest to the Java value`** — so §4's obligation is met and the browser
   tier can verify itself. Cost measured at ~2x the JDK's intrinsic, inside budget, and not what makes it
-  affordable: *where* the digest is taken is.
+  affordable: *where* the digest is taken is. **Finally the cross-order corpus**, built the opposite way round
+  from the merge fixtures — six pairs reaching one model by two insertion orders, asserting digests equal *and*
+  raw encodings unequal. **Two of the six are negative controls that must digest differently**, over models that
+  differ only in an *indexed* feature's value order, because "digests are equal" is trivially achievable by
+  sorting the whole document and **a corpus of only positive cases is passed by a canonicaliser that is wrong**.
+  Injecting exactly that one-line sort fails both controls on the JVM and both in the browser, each naming
+  rule 3, while every positive case keeps passing — which is the point. The gate now reports all four stages and
+  fails once, because the first stage to throw was masking the one that named the defect.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

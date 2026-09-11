@@ -13,10 +13,10 @@ was measured, found broken, and fixed (§3); the gate that was supposed to catch
 and the hash is written, pinned and running in both runtimes (§5). **The transpiled engine produces the identical
 digest** — `state-digest parity: 25/25 fixtures digest to the Java value`.
 
-What remains is narrower than what it replaced, and §7 says why it matters: the corpus proves the two engines
-write the same bytes, so a digest over fixtures that already agree byte for byte never exercises
-*canonicalisation*. That needs cross-order fixtures — the same model reached two ways, asserting the digests are
-equal **and** the raw bytes are not.
+**And canonicalisation is now exercised rather than assumed.** The merge corpus proves the two engines write
+the same bytes, so a digest over it agrees for the same reason the bytes do. A second corpus, built the opposite
+way round, holds six pairs reached by different insertion orders — four that must digest alike and **two that
+must not**, because a canonicaliser that sorted everything would pass the first four and be wrong (§7).
 
 **All thirteen value kinds have since been taken across the boundary, eleven of them for the first time, and
 three were broken.** `d` and `l` were wrong; `t` could not run at all — a project containing a date attribute
@@ -470,6 +470,48 @@ same vacuity one layer up — a test that cannot tell canonicalisation from coin
 That is also the fixture class the drift note said the corpus does not exercise, arriving as a concrete
 requirement: *cross-order feature insertion*.
 
+### Built: a second corpus, and the half that matters is the negative one
+
+`vellum-client-web/parity/digest/` holds six pairs, each a model reached two ways, and the gate's fourth stage
+runs both sides through the transpiled engine.
+
+| pair | rule | digests |
+|---|---|---|
+| `cross-order-attribute-keys` | 1 — keys sorted recursively | **equal** |
+| `cross-order-reference-keys` | 1 | **equal** |
+| `cross-order-featuremap-keys` | 1 — the case this note named by hand | **equal** |
+| `cross-order-element-order` | 2 — elements are an identity set | **equal** |
+| `order-sensitive-multi-attribute` | 3 — indexed order is preserved | **differ** |
+| `order-sensitive-multi-reference` | 3 | **differ** |
+
+> **The two negative controls are why this corpus proves anything.** "Digests are equal" is trivially achievable
+> by sorting the whole document — which is exactly rule 3's trap, and would make the digest blind to an ordering
+> divergence in an *indexed* feature, one of the few things a state digest is uniquely good at catching. **A
+> corpus of only positive cases is passed by a canonicaliser that is wrong.**
+
+That is not a theoretical claim, because it was injected: adding one `out.sort(...)` to `ProjectDigest`'s list
+branch — the one-line "fix" the note warns about — fails both controls on the JVM *and* both in the browser,
+each naming rule 3. The positive cases keep passing throughout, which is the point: they cannot tell the
+difference.
+
+Both halves are asserted per pair, and the precondition is re-checked rather than trusted — the runner fails a
+pair whose two sides encode identically, because such a pair agrees for the least interesting reason there is.
+The generator refuses to write one too. That refusal has never fired, which is worth saying plainly: it guards a
+*silent* failure, not one anyone has hit.
+
+**One real improvement came out of falsifying this.** The four stages overlap — a canonicaliser change moves the
+digest, which moves `mergedDigest`, which the text stage sees as a byte difference — so the first stage to throw
+was masking the stage that actually named the defect, and a run would report "text divergence" about a
+canonicalisation bug. Twice an injection looked like it had not landed for that reason. The runner now evaluates
+all four stages and fails once with everything:
+
+```
+merge text-parity gate failed for 1 fixture(s):
+state-digest parity failed for 1/25 fixtures:
+cross-order digest parity failed for 2/6 pairs:
+    - two models differing in an INDEXED feature's order digested the same in the browser …
+```
+
 ## 8. What it unlocks, which is more than the browser
 
 Two things close that are currently open, and one gets stronger.
@@ -526,8 +568,9 @@ that cannot currently check itself.
    closure with it, `MergeCoreBundle.digestJson` exposes it, and the gate gained a third stage:
    **`state-digest parity: 25/25 fixtures digest to the Java value`.** Cost measured at ~2×, which is inside
    budget and is not the reason it is affordable — *where* the digest is taken is.
-5. **Build the cross-order fixtures deliberately**, and assert both halves — digests equal, bytes unequal. One
-   without the other is a check that cannot fail for its own reason.
+5. ~~**Build the cross-order fixtures deliberately.**~~ **Done** (§7) — six pairs in their own corpus, both
+   halves asserted, and **two negative controls** without which the set would be passed by a canonicaliser that
+   sorts the whole document. Injecting exactly that one-line "fix" fails both controls on both sides.
 6. **Do not make the digest asynchronous** to reach `crypto.subtle`. The convenience is real and the cost is a
    second API shape for a single definition.
 7. **Close the two open entries** — `ClientRouteParityTest.KNOWN_GAPS` and the browser oracle's

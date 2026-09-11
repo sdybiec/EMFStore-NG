@@ -500,7 +500,13 @@
           correct for four inputs and a differential alone would pass two implementations wrong in the same way.
           One bit flipped in one round constant fails four of seven tests. The gate gained a third stage &mdash;
           <strong>25/25 fixtures digest to the Java value</strong> &mdash; so &sect;4's obligation is met and the
-          browser tier can verify itself. Cost measured at ~2x the JDK's intrinsic.</p>
+          browser tier can verify itself. Cost measured at ~2x the JDK's intrinsic. Finally the cross-order
+          corpus, built the opposite way round from the merge fixtures &mdash; six pairs reaching one model by
+          two insertion orders, asserting digests equal <em>and</em> raw encodings unequal, of which
+          <strong>two are negative controls that must digest differently</strong>. Without them the set would be
+          passed by a canonicaliser that sorted the whole document, which would be blind to an ordering
+          divergence in an indexed feature; injecting exactly that one-line sort fails both controls on both
+          sides while every positive case keeps passing.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
