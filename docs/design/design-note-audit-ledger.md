@@ -7433,3 +7433,79 @@ the condition that let this open**, and will let the next one open too.
 > A guard earns a specific claim, and then gets read as a general one. The scope is what has to be re-read when
 > the question changes — and the question changed here the moment "which engines do we support" got a third
 > candidate.
+
+
+---
+
+## The durability claim was measured, and it was too strong
+
+Asked to close the open measurement behind the SQLite question (option C of
+[adding-a-backend-database.md](adding-a-backend-database.md) §6), rather than adopt an engine on a reputational
+comparison. The measurement went against the incumbent.
+
+### What was claimed
+
+`deployment-sizing-and-tuning.md` §3 mandates `;WRITE_DELAY=0` on every file-backed H2 URL and called it
+**"correctness, not tuning"**, on the strength of a `SIGKILL` probe: at the default, tens of thousands of
+acknowledged commits lost; at `WRITE_DELAY=0`, none. §4 then recorded the caveat honestly and left it open —
+H2 was verified against process crash only, PostgreSQL's `synchronous_commit` fsyncs WAL, and "some of
+PostgreSQL's cost may be a guarantee rather than overhead."
+
+### What is true
+
+With the store held open — which is how a server runs — **H2 issues no `fsync` at all while committing**, at
+any `WRITE_DELAY`. The setting moves how many bytes reach the operating system, not whether they reach the disk.
+
+| Configuration | Commits | Forces |
+|---|---|---|
+| `WRITE_DELAY=0` | 21 | **0** |
+| H2 default | 21 | **0** |
+| `WRITE_DELAY=1` | 21 | **0** |
+| `WRITE_DELAY=0`, `RETENTION_TIME=0` | 21 | 4 — chunk recycling, not per commit |
+
+A power cut therefore loses every acknowledged commit back to H2's last internal flush. The rule stands —
+`WRITE_DELAY=0` is strictly better than the default and is what the `SIGKILL` probe measured — but its stated
+reason did not. Both notes are corrected, and §4's engine comparison now says plainly that part of PostgreSQL's
+3–4x is a guarantee rather than overhead.
+
+### Why the original probe could not have seen it
+
+`SIGKILL` kills the process and leaves the kernel running, so the page cache survives and is flushed afterwards.
+That probe proves the database *issued* its writes and cannot distinguish that from the database having also
+*forced* them — on that failure the two are identical.
+
+> **A fault injector can only distinguish what it destroys.** Choosing `SIGKILL` chose, silently, not to ask
+> about anything the kernel would rescue. The probe was sound, well-reasoned and produced a true result about
+> the failure it modelled; the claim written on top of it was about a different failure.
+
+`H2PowerLossDurabilityTest` closes that by modelling the page cache itself — an H2 `FilePath` whose writes are
+volatile until `force()`, so the bytes on disk *are* the stable image and a cut is simply dropping the rest.
+
+### Three harness defects the discipline caught, in order
+
+Worth recording because each was caught by a different guard and the last two would have produced a confident
+wrong answer rather than a failure.
+
+**The control arm found a modelling bug.** The page cache was per *channel*, so it evaporated on close. On a
+real machine it belongs to the *file* and survives close — which is exactly why `close(2)` not fsyncing is a
+hazard. Modelling it per channel made every close behave like a power cut. The positive case still passed;
+the control arm did not.
+
+**A recount found a measurement artifact.** The first working version ran 106 seconds and reported H2 *durable*.
+The cost was H2 closing and reopening the whole store on every connection — and **the close path is where H2's
+flushes happen**. The harness was measuring close-time durability and reporting it as commit-time durability.
+Holding one connection open made the run 1.4 s and inverted the result.
+
+**A synthetic probe understated a number.** An early probe drove plain `INSERT`s and saw zero forces for
+`RETENTION_TIME=0`; the real Vellum write path produces four, because the workload decides whether the chunk
+recycler runs. "No setting ever forces" would have been a tidier claim and a wrong one.
+
+### The rule
+
+> **A durability test is only as strong as the thing it destroys, and every harness defect here made the result
+> look better than it was.** All three pushed the same way — toward "durable" — because a harness that fails to
+> lose data cannot be distinguished from a system that does not lose data.
+
+That is why the anti-vacuity cases are not decoration here: one requires the harness to observe a force when H2
+genuinely flushes, and one requires cleanly-shut-down data to survive the cut. Without both, "zero forces" is
+indistinguishable from a counter nothing reaches.

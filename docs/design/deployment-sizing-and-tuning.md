@@ -53,7 +53,7 @@ invisible, and it is the range a deployment drifts into as its user count grows.
 
 *Measured by* `FleetConnectionPoolBenchmarkTest`.
 
-## 3. `WRITE_DELAY=0` on any file-backed H2 — this is correctness, not tuning
+## 3. `WRITE_DELAY=0` on any file-backed H2 — necessary, and not sufficient
 
 **The rule: every `jdbc:h2:file:` URL carries `;WRITE_DELAY=0`.**
 
@@ -62,13 +62,29 @@ lost tens of thousands of **acknowledged** commits — roughly the last fraction
 run reopened as *"this database is empty"*. At `WRITE_DELAY=0` nothing was lost across repeated runs. It costs
 about 19x in raw commit rate.
 
+**What that buys, exactly.** `SIGKILL` kills the process and leaves the kernel running, so the page cache
+survives and is flushed afterwards. `WRITE_DELAY=0` gets the bytes to the operating system promptly, which is
+what that probe measured and what it proves: **process-crash durability**.
+
+> **It does not survive power loss.** With the store held open — which is how a server runs — H2 issues **no
+> `fsync` at all while committing**, at any `WRITE_DELAY`. The setting moves how many bytes reach the OS, not
+> whether they reach the disk. Measured against a modelled page cache in
+> [`H2PowerLossDurabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/durability/H2PowerLossDurabilityTest.java):
+> 21 acknowledged commits, zero forces, and a power cut loses all of them.
+
+So the rule stands and its old justification — *this is correctness, not tuning* — was too strong. Keep
+`WRITE_DELAY=0`: it is strictly better than the default and costs nothing you can recover elsewhere. Do not read
+it as a durability guarantee against a machine losing power. If you need that, §4.
+
 This matters more in Vellum than it would elsewhere. The client fsyncs its pending log per record and the suite
 carries a whole power-cut torture axis for the client half. A server that acknowledges a commit and then discards
-it on a hard stop undoes that from the other end, **and nothing in the client can detect or repair it**.
+it on a hard stop undoes that from the other end, **and nothing in the client can detect or repair it** — which
+is now a measured exposure rather than a hypothetical one.
 
 A guard checks that every file-backed H2 URL written into this repository's documentation carries the parameter.
 
-*Measured by* the crash probe recorded in `FleetConnectionPoolBenchmarkTest#aSingleNodeOnDurableInProcessH2`.
+*Measured by* the crash probe recorded in `FleetConnectionPoolBenchmarkTest#aSingleNodeOnDurableInProcessH2`
+(process crash) and `H2PowerLossDurabilityTest` (power loss).
 
 ## 4. Choosing a datastore
 
@@ -83,10 +99,16 @@ Costs measured at one fixed configuration, with only the storage changing:
 **Durability dominates and the socket is nearly free.** Choosing between an embedded database and a server-mode
 one is not a throughput decision — make it on operability, backup, and who else needs to reach the data.
 
-The engine comparison carries a caveat that has not been closed: both engines were set to their durable mode, but
-the two guarantees were not shown to be equal. H2 at `WRITE_DELAY=0` was verified only against `SIGKILL`, which is
-process-crash durability; PostgreSQL's default `synchronous_commit` fsyncs WAL, a stronger promise about power
-loss that nothing here exercises. Some of PostgreSQL's cost may be a guarantee rather than overhead.
+**The engine comparison's caveat is now closed, and it went the way the caveat feared.** Both engines were set
+to their durable mode, but the two guarantees are *not* equal. H2 at `WRITE_DELAY=0` gives process-crash
+durability and not power-loss durability — it issues no fsync while committing (§3). PostgreSQL's default
+`synchronous_commit` fsyncs WAL before acknowledging.
+
+So **part of that ~3–4x is a guarantee rather than overhead**, and the two columns are not measuring the same
+promise. Read the H2 numbers as the price of a weaker guarantee. If a deployment must survive a machine losing
+power without losing acknowledged commits, the measured options are PostgreSQL, or an embedded engine that
+fsyncs on commit — see [adding-a-backend-database.md](adding-a-backend-database.md), where this measurement was
+the deciding one.
 
 *Measured by* `FleetConnectionPoolBenchmarkTest#aFourNodeFleetOnDurableH2InServerMode`.
 

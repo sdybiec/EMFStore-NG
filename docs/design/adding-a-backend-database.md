@@ -143,11 +143,15 @@ stores a BLOB value unchanged. Correct, and for no reason anybody chose. It need
 assumption — the same standard the `BYTEA` change itself was held to, which was a 64 MB byte-identical
 round-trip on both engines before the storage type of every version blob in the product was changed.
 
-**The durability premise is the part to check first.** The stated motivation is SQLite's durability record. But
-the comparison that would justify the switch has not been made here: `deployment-sizing-and-tuning.md` §4 records
-that H2 at `WRITE_DELAY=0` was verified against `SIGKILL` — process-crash durability — and *not* against power
-loss, while PostgreSQL's `synchronous_commit` fsyncs WAL. Swapping engines on durability grounds before running
-that test trades a measured guarantee for a reputational one.
+**The durability premise was the part to check first, and it has now been checked.** The measurement is
+[`H2PowerLossDurabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/durability/H2PowerLossDurabilityTest.java),
+and it went against H2: with the store held open, **H2 issues no `fsync` while committing at any
+`WRITE_DELAY`**, so a power cut loses every acknowledged commit back to its last internal flush.
+`WRITE_DELAY=0` moves bytes to the operating system promptly — which is real, and is exactly what the original
+`SIGKILL` probe measured — and it is not a promise about a machine losing power.
+
+That changes the calculus rather than confirming it. The premise for looking at another embedded engine is not
+a reputational comparison any more; it is a measured gap in the one Vellum ships.
 
 And SQLite needs the same treatment H2's `WRITE_DELAY` got: WAL mode with `PRAGMA synchronous=FULL`, because the
 common `synchronous=NORMAL` in WAL mode can lose recently-committed transactions on power loss — the exact
@@ -164,13 +168,22 @@ becomes a run — and the same suite retroactively covers PostgreSQL, which toda
 translate the three identity columns, and **refuse to assemble a fleet configuration on a SQLite URL**.
 Contained, and honest about what it is.
 
-**C — Close the durability measurement instead.** Run the power-loss test against H2 at `WRITE_DELAY=0`. If it
-holds, the premise for switching weakens considerably; if it fails, B becomes urgent and well-motivated rather
-than speculative.
+**C — Close the durability measurement first.** ~~Run the power-loss test against H2 at `WRITE_DELAY=0`.~~
+**Done.** H2 does not fsync on commit, so the embedded profile has no power-loss durability today. That was the
+cheap step and it was worth taking before anything else: it converted the question from "is SQLite better?" to
+"the current engine loses acknowledged commits on power loss — what do we want instead?", which is a different
+decision with different options.
 
-**C, then B.** Measure the thing the decision rests on before making the decision. A is worth its cost once
-there is a second engine anybody actually runs — which is the honest state of PostgreSQL today, and the reason A
-is a bigger change than it looks.
+**C is done; B is now motivated.** The recommendation before the measurement was *C then B, and A only if C
+fails*. C failed, in the sense that mattered: there is a real gap, not a reputational one. So B is worth
+building, with one addition the measurement suggests — whatever engine goes in, **assert the fsync**, because
+the whole reason this went unnoticed is that no test could see one. A remains a bigger change than it looks,
+and is worth its cost once there is a second engine anybody actually runs.
+
+A fourth option is now on the table that was not before: **keep H2 and make it flush.** No `WRITE_DELAY` setting
+does it, but H2 exposes its store through the same `FilePath` SPI this measurement is built on, so a deployment
+could bind a forcing filesystem and pay the fsync per commit. That is a smaller change than a new engine and it
+has not been measured — neither its cost nor whether H2's write ordering makes it sufficient on its own.
 
 ## 7. If you are adding an engine
 
@@ -181,7 +194,8 @@ is a bigger change than it looks.
    that runs it, which may be a feature nobody exercises in staging.
 4. **Add the engine to something that runs.** A driver dependency and a build profile are not coverage — that
    sentence has now been earned twice here, one layer apart.
-5. **Hold durability to the standard the last one was held to.** A byte-identical round-trip and a kill test,
-   not a reputation.
+5. **Hold durability to the standard the last one was held to** — which is now higher than it was. A
+   byte-identical round-trip, a kill test, *and* a power-cut test, because the first two cannot see the
+   difference between a write and a flush.
 6. **Fail at bootstrap on a configuration the engine cannot honour**, rather than delivering a weaker guarantee
    under the same API.
