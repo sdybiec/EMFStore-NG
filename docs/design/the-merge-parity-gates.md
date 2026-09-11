@@ -67,8 +67,8 @@ Every runner prints `N/N fixtures agree`. That is exactly the output shape that 
 invisible: nineteen of nineteen and zero of zero both read as a tick.
 
 So the shared loader refuses to hand over a corpus that has stopped being one. `loadFixtures()` throws unless the
-corpus has **at least 19 fixtures** *and* still spans the required operation families — attribute, single
-reference, multi-reference, multi-attribute, feature map, create/delete, and now **`map`**.
+corpus has **at least 19 fixtures** *and* still spans the required operation families — which is now **all eleven
+`WireCodec` encodes**.
 
 > A parity gate over a shrunken corpus reports a green that means nothing.
 
@@ -113,10 +113,45 @@ merge-parity corpus no longer spans every operation family — missing: map
   (present: attribute, createDelete, featureMap, multiAttr, multiRef, singleRef)
 ```
 
-The list is **not** all eleven families `WireCodec` encodes, and that is deliberate rather than an oversight left
-for someone to find. The three `move*` families and `composite` are driven in the browser torture tiers and have
-never been through this gate; naming them here would turn a floor into a wish. The constant is `REQUIRED_` and
-not `ALL_` for exactly that reason.
+### Then the last four, and one of them changed what the corpus says about the merger
+
+`moveAttr`, `moveRef`, `moveFeatureMap` and `composite` followed in the next change — the four that had only ever
+been driven in the browser torture tiers. Five fixtures over one seeded base, `orderedLists`:
+
+| fixture | what it pins |
+| --- | --- |
+| `moveattr-reorder-vs-add` | a reorder and an append on one list — `[a,b]` + move + add ⇒ **`[b,a,c]`** |
+| `moveref-concurrent-opposite-moves` | two sides reorder the same list differently |
+| `movefeaturemap-reorder-vs-add` | the same shape over feature-map entries ⇒ `[n2,n1,n3]` |
+| `composite-independent-merge` | a composite rebased whole against an unrelated edit |
+| `composite-vs-conflicting-edit` | a conflict detected **through** the wrapper — 1 decision |
+
+The base seeds **three** reference entries rather than two, and the reason generalises. A move over fewer than
+two entries cannot express a reordering at all, so it is a no-op that still reports as driven; and over exactly
+two, every move yields the same permutation, so two sides moving *different* values reach the same result and the
+concurrent case passes by coincidence. **Three is the smallest list on which two moves can genuinely disagree.**
+
+`composite-vs-conflicting-edit` is the one worth reading twice. A composite can survive a rebase while losing
+half of what it wrapped, so the fixture checks the effect of *both* sub-operations: the conflicted `title` lands
+on the local value under `PreferLocal`, **and** the untouched `tags` add still appears. A fixture reading either
+one alone would pass on a half-applied composite.
+
+> **`moveref-concurrent-opposite-moves` was written expecting a conflict and does not produce one.** Local moves
+> `item` 0→2 and incoming moves `author` 2→0; the merger **composes** them, rebasing the second onto the first,
+> and the head is `[author, b1, item]` — neither side's intended order, and **zero decisions**. That is a real
+> semantic choice about concurrent reordering, it is not obviously the right one, and nothing else in the tree
+> stated it. The fixture now pins it across the transpile boundary, and its description says what happens rather
+> than what was expected.
+
+Each of the four families was falsified by deleting its fixture and confirming the loader names that family and
+only that family. Reversing the merged order inside `moveattr-reorder-vs-add` — the same three values, a
+different permutation, still valid JSON — fails the value stage and the text stage, which is `ProjectDigest`
+rule 3 in the corpus rather than in a negative control: **value-array order is semantic.**
+
+The constant stayed `REQUIRED_` rather than becoming `ALL_`, even now that it is exhaustive. It states what the
+corpus must not lose; being complete today is a fact about the corpus, not a claim the name makes. And the order
+mattered: every entry was added **after** the fixture that satisfies it, because a name added in advance turns a
+guard that fails into a guard that cannot pass, and the usual repair for that is to delete the name.
 
 ## 4. Freshness — the gate that stops a green describing code that is not in the tree
 

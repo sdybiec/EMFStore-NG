@@ -15,8 +15,12 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapMoveOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
+import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -163,6 +167,58 @@ class MergeParityFixturesTest {
                 MergeParityFixturesTest::libraryAndBook,
                 () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.ref("borrowed", B1))),
                 () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true))),
+
+            new Scenario("moveattr-reorder-vs-add",
+                "Local reorders a multi-valued attribute while incoming appends to it — a reordering and an "
+                    + "addition over the same indexed list, which is where an index recorded against the "
+                    + "pre-merge state goes wrong if the rebase does not adjust it.",
+                "PreferLocal",
+                MergeParityFixturesTest::orderedLists,
+                () -> List.of(new MAttributeMoveOperation(LIST, "tags", "a", 0, 1)),
+                () -> List.of(new MultiAttributeOperation(LIST, "tags", true, 2, List.<Object>of("c"), true))),
+
+            new Scenario("moveref-concurrent-opposite-moves",
+                "Both sides reorder the same multi-reference to different orders — and the merger COMPOSES them "
+                    + "rather than reporting a conflict: [item,b1,author] becomes [author,b1,item], which is "
+                    + "neither side's intended order but the result of rebasing the second move onto the first. "
+                    + "The fixture exists to pin that, because it is a semantic choice rather than an obvious "
+                    + "one, and nothing else in this corpus states it. Three entries, because over two every "
+                    + "move yields the same permutation and the two sides would agree by accident.",
+                "PreferLocal",
+                MergeParityFixturesTest::orderedLists,
+                () -> List.of(new MReferenceMoveOperation(LIST, "items", ITEM, 0, 2)),
+                () -> List.of(new MReferenceMoveOperation(LIST, "items", AUTHOR, 2, 0))),
+
+            new Scenario("movefeaturemap-reorder-vs-add",
+                "Local reorders a feature map while incoming appends an entry — the feature-map twin of "
+                    + "moveattr-reorder-vs-add, over entries rather than plain values.",
+                "PreferLocal",
+                MergeParityFixturesTest::orderedLists,
+                () -> List.of(new FeatureMapMoveOperation(LIST, "content", FeatureMapEntry.datatype("note", "n1"), 0, 1)),
+                () -> List.of(new FeatureMapOperation(LIST, "content", true, 2, FeatureMapEntry.datatype("note", "n3")))),
+
+            new Scenario("composite-independent-merge",
+                "A composite wrapping two sub-operations on disjoint features, against an incoming edit to a "
+                    + "third — the wrapper must rebase as a unit and BOTH sub-operations must land. A fixture "
+                    + "reading only one of them would pass on a composite that lost half of what it wrapped.",
+                "PreferLocal",
+                MergeParityFixturesTest::orderedLists,
+                () -> List.of(new CompositeOperation(List.of(
+                        new AttributeOperation(LIST, "title", "orig", "local"),
+                        new MultiAttributeOperation(LIST, "tags", true, 2, List.<Object>of("z"), true)),
+                        LIST, "grouped edit")),
+                () -> List.of(new AttributeOperation(ITEM, "label", null, "incoming"))),
+
+            new Scenario("composite-vs-conflicting-edit",
+                "A composite whose sub-operation edits the same attribute the incoming side edits — the "
+                    + "conflict has to be detected through the wrapper, not merely on the ops beside it.",
+                "PreferLocal",
+                MergeParityFixturesTest::orderedLists,
+                () -> List.of(new CompositeOperation(List.of(
+                        new AttributeOperation(LIST, "title", "orig", "local"),
+                        new MultiAttributeOperation(LIST, "tags", true, 2, List.<Object>of("z"), true)),
+                        LIST, "grouped edit")),
+                () -> List.of(new AttributeOperation(LIST, "title", "orig", "incoming"))),
 
             new Scenario("map-element-keyed-disjoint-keys",
                 "Both sides put into a map whose KEYS are elements, at different keys — the merger rides both "
@@ -531,6 +587,33 @@ class MergeParityFixturesTest {
         ModelElement lib = ModelElement.create(LIB, "Library");
         lib.mapValues("byElement").put(B1, MapValue.datatype("seed"));
         p.addElement(lib);
+        p.addElement(ModelElement.create(B1, "Book"));
+        p.addElement(ModelElement.create(AUTHOR, "Author"));
+        return p;
+    }
+
+    /**
+     * The base for the four {@code move*} / {@code composite} scenarios: one element whose three <em>indexed</em>
+     * features are already populated, plus the elements its reference list names.
+     *
+     * <p>Seeded, and seeded with <b>three</b> reference entries rather than two, for a reason the browser tiers
+     * ran into first. A move over a list of fewer than two entries cannot express a reordering at all, so it is a
+     * no-op that still reports as driven; and over exactly two entries every move produces the same permutation,
+     * so two sides moving <em>different</em> values reach the same result and the concurrent case is degenerate.
+     * Three entries is the smallest list on which two moves can genuinely disagree, which is what
+     * {@code moveref-concurrent-opposite-moves} needs to be a conflict rather than a coincidence.
+     */
+    private static Project orderedLists() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement l = ModelElement.create(LIST, "List");
+        l.setAttribute("title", "orig");
+        l.attributeValues("tags").addAll(List.of("a", "b"));
+        l.references("items").addAll(List.of(ITEM, B1, AUTHOR));
+        l.featureMap("content").addAll(List.of(
+                FeatureMapEntry.datatype("note", "n1"),
+                FeatureMapEntry.datatype("note", "n2")));
+        p.addElement(l);
+        p.addElement(ModelElement.create(ITEM, "Item"));
         p.addElement(ModelElement.create(B1, "Book"));
         p.addElement(ModelElement.create(AUTHOR, "Author"));
         return p;

@@ -115,15 +115,23 @@ export function loadMergeCoreBundle() {
  * past any count. Getting all six families into this corpus took two separate pieces of work — the last of them
  * existed only to close the `featureMap` gap — and nothing was watching that they stayed.
  *
- * <p>`map` is the seventh, and it was added the day the corpus first contained one. The list is **not** all
- * eleven families `WireCodec` encodes, and the difference is deliberate rather than an oversight left to be
- * discovered: the three `move*` families and `composite` are driven in the browser torture tiers and have never
- * been through this gate, so naming them here would turn a floor into a wish. What the list must never do is
- * claim more than the corpus holds — which is the failure the `ALL_FAMILIES` rename one tier over was about, and
- * the reason this constant is called `REQUIRED_` rather than `ALL_`.
+ * <p>The list is now **all eleven families `WireCodec` encodes**, and it got there in two steps that are worth
+ * keeping separate. `map` was added the day the corpus first contained one — before that the corpus held no
+ * `MapOperation` at all, so the list was six because the corpus was six. The three `move*` families and
+ * `composite` followed in the next change, once five fixtures carried them; until then naming them here would
+ * have turned a floor into a wish.
+ *
+ * <p>**That order is the discipline, not an accident of scheduling.** A list like this must never claim more
+ * than the corpus holds: a name added in advance of the fixture converts a guard that fails into a guard that
+ * cannot pass, and the usual repair is to delete the name. Each entry here was added *after* the fixture that
+ * satisfies it, which is why the constant is still called `REQUIRED_` rather than `ALL_` — it states what the
+ * corpus must not lose, and it happens to be exhaustive today rather than by assertion.
  */
 const MINIMUM_FIXTURES = 19;
-const REQUIRED_FAMILIES = ["attribute", "singleRef", "multiRef", "multiAttr", "featureMap", "createDelete", "map"];
+const REQUIRED_FAMILIES = [
+  "attribute", "composite", "createDelete", "featureMap", "map",
+  "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
+];
 
 /** Every `op` value appearing anywhere in a fixture's change packages. */
 function familiesIn(fixture) {

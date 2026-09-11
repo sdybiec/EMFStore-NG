@@ -11,7 +11,7 @@ which anybody has been counting.
 **Status: both halves are done, and the sentence at the top of this note is now satisfied.** The canonical form
 was measured, found broken, and fixed (§3); the gate that was supposed to catch that could not, and now can (§6);
 and the hash is written, pinned and running in both runtimes (§5). **The transpiled engine produces the identical
-digest** — `state-digest parity: 27/27 fixtures digest to the Java value`.
+digest** — `state-digest parity: 32/32 fixtures digest to the Java value`.
 
 **Every numbered item in §10's build order is now done, and the last one found a defect on its way out.** The
 route-parity gap is closed and the browser verifies itself against the server; cross-examining the browser
@@ -95,11 +95,12 @@ engine by five Node runners, the thing quoted as establishing byte-for-byte agre
 ```
 
 No double. No float. No long, boolean, char, BigInteger, BigDecimal, or element-id-as-value. (The corpus is now
-**27 fixtures and all thirteen kinds**, because of what follows. **Three of the eleven added were found
+**32 fixtures and all thirteen kinds**, because of what follows. **Three of the eleven added were found
 broken**, which is the part of this section worth carrying forward. The last two fixtures were added for a
 different axis and are worth distinguishing: they widened the corpus by *operation family* rather than by value
 kind — it had never held a `MapOperation` — and they carry `ref` in the one position this section's sweep did not
-reach, as a map **key**. See [the merge-parity gates](the-merge-parity-gates.md) §3.)
+reach, as a map **key**. Five more followed for the `move*` and `composite` families, so the corpus now spans all
+eleven operation families as well as all thirteen value kinds. See [the merge-parity gates](the-merge-parity-gates.md) §3.)
 
 That matters here because the canonical form is *JSON text*, and `Json.writeNumber` renders a double with
 `StringBuilder.append(double)` — which is `Double.toString`. **`Double.toString` is a JRE emulation in J2CL, and
@@ -666,7 +667,7 @@ that cannot currently check itself.
 4. ~~**Write the hash once and pin it to published vectors.**~~ **Done** (§5). `Sha256`, int-only, its own UTF-8
    encoder, pinned to FIPS 180-4 *and* cross-examined against `MessageDigest`. `ProjectDigest` joined the browser
    closure with it, `MergeCoreBundle.digestJson` exposes it, and the gate gained a third stage:
-   **`state-digest parity: 27/27 fixtures digest to the Java value`.** Cost measured at ~2×, which is inside
+   **`state-digest parity: 32/32 fixtures digest to the Java value`.** Cost measured at ~2×, which is inside
    budget and is not the reason it is affordable — *where* the digest is taken is.
 5. ~~**Build the cross-order fixtures deliberately.**~~ **Done** (§7) — six pairs in their own corpus, both
    halves asserted, and **two negative controls** without which the set would be passed by a canonicaliser that
