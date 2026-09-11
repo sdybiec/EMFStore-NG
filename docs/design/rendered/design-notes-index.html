@@ -318,6 +318,18 @@
       <p class="kicker">Real-time &amp; presence</p>
       <h2>Version events and co-editing</h2>
       <div class="notes">
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../realtime-collaboration.md">What is live, and what is not</a></span><span class="src">realtime-collaboration.md</span></div>
+          <p>Two channels &mdash; version events and presence &mdash; and neither carries model content.
+          <strong>This is not live co-editing</strong>: the authoritative path is commit, merge, version, and
+          everything real-time is awareness around it. The rule both channels obey is <strong>push pointers,
+          never payloads</strong>, best shown by character-level cursors, added by encoding the caret into the
+          opaque pointer the server never interprets &mdash; no wire, hub or relay change. Also why auto-update
+          never merges silently or lands mid-edit, why a burst of peer commits collapses to one catch-up, how a
+          client feature-probes presence (a READ denial is good news), why a channel that cannot send a header
+          gets a short-lived ticket instead of the session id, and the speculative overlay that is built and has
+          no live source.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../realtime-pubsub-notifications.md">Real-time pub/sub notifications</a></span><span class="src">realtime-pubsub-notifications.md</span></div>
           <p>Real-time pub/sub for version-event delivery — the fan-out behind auto-update.</p>

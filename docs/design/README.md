@@ -268,6 +268,18 @@ same six-point structural contract (identity, type, features, containment, order
 
 ## Real-time & presence
 
+- **[realtime-collaboration.md](realtime-collaboration.md)** — *What is live, and what is not.* The two notes
+  below cover a channel each; this covers how they compose and the boundary they jointly define. **This is not
+  live co-editing** — the authoritative path is commit, merge, version, and everything real-time is awareness
+  around it; the opt-in convergent-merge policy is a *merge* policy at reconcile time, not a live transport.
+  Covers the one rule both channels obey — **push pointers, never payloads** — and its best illustration, where
+  character-level cursors were added by encoding the caret into the opaque pointer the server never interprets, so
+  no wire, hub or relay changed; why auto-update never merges silently and never lands mid-edit, and why a burst
+  of peer commits collapses to one catch-up rather than queueing; how a client *feature-probes* presence, where a
+  READ denial is good news and every other failure means show nothing, since a stale "nobody else is here" is a
+  claim and an empty presence bar is not; why a channel a browser cannot add a header to gets a short-lived stream
+  ticket instead of the durable session id; the speculative-frontier overlay that is built and **has no live
+  source**; and why both channels are safe to lose because pull stays authoritative.
 - **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
   version-event delivery (the fan-out behind auto-update).
 - **[read-only-model-followers.md](read-only-model-followers.md)** — serving high-volume, near-realtime reads of a
