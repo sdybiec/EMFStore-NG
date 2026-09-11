@@ -419,6 +419,17 @@
           <p>The operator UI over the admin control surface.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../quotas-and-tenancy.md">Quotas and tenancy</a></span><span class="src">quotas-and-tenancy.md</span></div>
+          <p>Three mechanisms refuse work and get confused for one another: the rate limiter counts requests, the
+          load shedder reads node state, and <strong>only a quota weighs what a commit contains</strong> &mdash;
+          one commit of a thousand edits is one request and a thousand units of budget. The seven scopes and what
+          each keys on, including the pair whose names suggest one axis (operation type keys by the verb,
+          metamodel type by the noun). Why enforcement is a two-phase reservation rather than a pre-check, and
+          the cost: <strong>what makes a budget race-safe is what makes it crash-leaky</strong>. Why the window
+          scope is not a rate limiter in disguise; why refusals are typed per scope; and why the tenant is two
+          different things that meet at exactly one point.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../server-topologies.md">Server topologies</a></span><span class="src">server-topologies.md</span></div>
           <p>The step between the deploy artifacts and the tuning dials: what shapes a deployment can take, and
           what each gives up. Four shapes that are <em>not</em> a ladder from worse to better; why an in-process

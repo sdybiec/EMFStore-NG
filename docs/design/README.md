@@ -410,6 +410,20 @@ same six-point structural contract (identity, type, features, containment, order
   shape worth copying — **widen the subject, not the vocabulary**; and why the operator tier is kept separate.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
+- **[quotas-and-tenancy.md](quotas-and-tenancy.md)** — *Quotas and tenancy.* Three mechanisms refuse work and get
+  confused for one another because all three produce a rejection: the rate limiter counts requests, the load
+  shedder reads node state, and **only a quota weighs what a commit contains** — so one commit carrying a thousand
+  edits is one request and a thousand units of budget. Lays out the seven scopes and what each keys on, including
+  the two pairs whose names suggest one axis: operation type keys by the *verb*, metamodel type by the *noun*;
+  branch is the finest scope, keyed on the pair. Covers why enforcement is a two-phase reservation rather than a
+  pre-check — a failed commit charges nothing, and two concurrent commits cannot both slip a check-then-use race —
+  and the cost of that choice: **the protocol that makes a budget race-safe is what makes it crash-leaky**, so a
+  node dying between reserve and confirm permanently shrinks a durable budget, and the reclaim path is recorded
+  beside the reservation rather than discovered later. Also why the window scope is not a rate limiter in
+  disguise, and the detail that each reservation is tied to the window it was taken in; why refusals are typed per
+  scope, since the remedy differs and a status code cannot carry it; and why **the tenant is two different
+  things** — a quota subject and a lifecycle object — meeting at the one point where suspension must be enforced
+  rather than merely recorded.
 - **[server-topologies.md](server-topologies.md)** — *Server topologies.* The step between
   [deployment.md](../deployment.md) (the artifacts) and [sizing and tuning](deployment-sizing-and-tuning.md) (the
   dials): **what shapes a deployment can take, and what each gives up.** Four shapes — in-process, local server,
