@@ -305,6 +305,34 @@ clauses in WC; dropping round 2's put reddens the soak's accumulation clause. **
 changing only the key's tag from `ref` to `s` — same feature, same id, same value — fails A and B**, which is the
 evidence that these assertions are about the shape and not merely about the entry being present.
 
+#### A family list cannot see a shape inside a family
+
+WA had been generating element-keyed maps since the turn that found the blind oracle, in its soak as well as its
+base — that is where the two dangling keys turned up. What it did **not** have was any way to notice if they
+stopped. `GENERATED_FAMILIES` is a completeness claim at *family* granularity, and a `map` op is a `map` op
+whether its key is a string or an element, so string-keyed `mapPut` satisfies the family on its own.
+
+Measured, not assumed: disabling `mapPutKeyed` entirely left **19/19 base and 59/59 soak green**, with only the
+histogram's `map=18` quietly becoming `map=14` and nothing reading it.
+
+> That is worse than an ordinary coverage hole, because of what the shape is *for*. The only reason
+> `referentialIntegrity` can now detect a dangling map key is that something generates the shape. **A guard that
+> depends on a workload needs the workload asserted, or the guard quietly reverts to the state it was fixed
+> from** — and the reversion is invisible, because the guard is still there and still green.
+
+So the harness gained a second, finer coverage assertion beside the family one: `SHAPE_PROBES`, a list of
+name-and-predicate pairs for distinctions the family list cannot express, aggregated across the suite and printed
+with counts, exactly like the families.
+
+```
+PASS  every op family reached the oracles  (… map=18 …)
+PASS  every op SHAPE reached the oracles   (map-key-is-element=15)      # 48 under --soak
+```
+
+Both injections that matter now fail by name: removing the intent, and — the one a presence check would miss —
+leaving the entry in place while decaying its key tag from `ref` to `s`. The second produces a perfectly valid
+map op that is simply not the shape under test, and the probe says so.
+
 ### A floor must not read the flag the defect corrupts
 
 The family assertion catches an empty run, but it cannot see a run that quietly stopped soaking: the nineteen

@@ -742,6 +742,29 @@ const GENERATED_FAMILIES = [
   "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
 ];
 
+/**
+ * Distinctions the **family** list cannot express, because they live inside one family.
+ *
+ * <p>`GENERATED_FAMILIES` is a completeness claim at family granularity, and that granularity is too coarse in at
+ * least one place: a `map` op is a `map` op whether its key is a string or an element, so a run that stopped
+ * producing element-valued keys entirely would still report `map` as covered. Measured rather than assumed —
+ * disabling `mapPutKeyed` left **19/19 base and 59/59 soak green**, with only the histogram's `map=18` quietly
+ * dropping to `map=14` and nothing reading it.
+ *
+ * <p>That matters more than an ordinary coverage hole because of what the element-keyed shape is for. A map key
+ * is encoded by `WireCodec.encodeValue`, so it travels as a tagged value — `{k:"ref", v:"<id>"}` — where a
+ * reference-valued map ENTRY is a `MapValue`, `{ref:"<id>"}`. Reading the two the same way is the defect
+ * {@link referentialIntegrity} carried for its whole life, and the only reason this harness can now detect it is
+ * that something generates the shape. **A guard that depends on a workload needs the workload asserted, or the
+ * guard quietly reverts to the state it was fixed from.**
+ *
+ * <p>Each probe is a name and a predicate over a committed operation. Coverage is asserted across the suite, like
+ * the family list, and the counts print beside it so a narrowing stays visible.
+ */
+const SHAPE_PROBES = [
+  { name: "map-key-is-element", matches: (o) => o?.op === "map" && o?.key?.k === "ref" },
+];
+
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */
 function algebraAxiom(bundle, allOps) {
   for (let i = 0; i < allOps.length; i++) {
@@ -787,6 +810,7 @@ async function runScenario(bundle, spec, stepsOverride) {
   const steps = stepsOverride ?? plan(spec, rng, counters);
   let headElements = 0;
   let families = [];
+  let shapes = [];
 
   // An actor keeps its durable stores so its host can be rebuilt (a crash) from them; `.host` is the live host.
   const actors = [];
@@ -858,6 +882,7 @@ async function runScenario(bundle, spec, stepsOverride) {
       ["detector self-agreement", detectorSelfAgreement(bundle, allOps)],
     ];
     families = [...new Set(allOps.map((o) => o.op))].sort();
+    shapes = SHAPE_PROBES.filter((probe) => allOps.some((o) => probe.matches(o))).map((probe) => probe.name);
     for (const [name, problem] of checks) if (problem) problems.push(`${name}: ${problem}`);
 
     if (problems.length && process.env.WA_DEBUG) {
@@ -878,7 +903,7 @@ async function runScenario(bundle, spec, stepsOverride) {
     // problem rather than throwing, so the run stays inspectable and the shrinker can minimize toward it.
     problems.push(`threw: ${e && e.message ? e.message : e}`);
   }
-  return { problems, versions: server.versionCount(), elements: headElements, steps, families };
+  return { problems, versions: server.versionCount(), elements: headElements, steps, families, shapes };
 }
 
 // ---- mid-commit crash recovery: idempotent re-commit ---------------------------------------------------------------
@@ -1123,6 +1148,7 @@ if (soak) {
 let failures = 0;
 /** How many seeded scenarios actually committed each op family — the subject the oracles above ran over. */
 const familyScenarios = new Map(GENERATED_FAMILIES.map((f) => [f, 0]));
+const shapeScenarios = new Map(SHAPE_PROBES.map((p) => [p.name, 0]));
 for (const spec of specs) {
   let result;
   try {
@@ -1135,6 +1161,7 @@ for (const spec of specs) {
   const ok = result.problems.length === 0;
   if (!ok) failures++;
   for (const f of result.families ?? []) familyScenarios.set(f, (familyScenarios.get(f) ?? 0) + 1);
+  for (const sh of result.shapes ?? []) shapeScenarios.set(sh, (shapeScenarios.get(sh) ?? 0) + 1);
   // A scenario that missed a family is not a failure — see GENERATED_FAMILIES — but it is named, so a workload quietly
   // narrowing to a subset cannot pass as a full-coverage run.
   const missed = GENERATED_FAMILIES.filter((f) => !(result.families ?? []).includes(f) && !(f === "createDelete" && !spec.victims));
@@ -1152,6 +1179,15 @@ for (const spec of specs) {
   if (!ok) failures++;
   const counts = GENERATED_FAMILIES.map((f) => `${f}=${familyScenarios.get(f)}`).join(" ");
   console.log(`${ok ? "PASS" : "FAIL"}  every op family reached the oracles  (${ok ? counts : `never committed: ${uncovered.join(", ")}; ${counts}`})`);
+}
+
+// Suite-wide SHAPE coverage — the distinctions inside a family that the list above cannot see. See SHAPE_PROBES.
+{
+  const uncovered = SHAPE_PROBES.filter((p) => shapeScenarios.get(p.name) === 0).map((p) => p.name);
+  const ok = uncovered.length === 0;
+  if (!ok) failures++;
+  const counts = SHAPE_PROBES.map((p) => `${p.name}=${shapeScenarios.get(p.name)}`).join(" ");
+  console.log(`${ok ? "PASS" : "FAIL"}  every op SHAPE reached the oracles  (${ok ? counts : `never committed: ${uncovered.join(", ")}; ${counts}`})`);
 }
 
 // Mid-commit crash recovery (deterministic, no seed): the server accepts the commit but the ack is lost, then the
