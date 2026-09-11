@@ -307,4 +307,62 @@ class InvocationInventoryTest {
                 "docs/design/verification-map.md is the document whose job is 'what is gated and how to enable "
                         + "it'; these gates are not declared there, or its count no longer reconciles");
     }
+
+    /**
+     * The map's <b>skip table</b> — how many tests each reactor skips — reconciles with the gate counts.
+     *
+     * <h2>Why this exists, which is the same reason the check above does</h2>
+     * {@link #everyOptInGateIsDeclaredWithACountThatReconciles} guards the {@code | Tests |} column of the gated
+     * table. Beside that table sits a paragraph stating what a reactor actually skips with each gate open, and
+     * <b>nothing guarded it</b>: it said the ungated reactor skipped 37 when the real figure had reached 54, and
+     * it had been drifting for as long as gated tests had been accumulating. The column was right the whole
+     * time, three lines away, because the column had a test.
+     *
+     * <p>So the table below is checked the way the ledger's arithmetic is: recomputed rather than trusted. Each
+     * row is a measurement — three real reactors, which is why the paragraph states a date — but every row is
+     * <em>predicted</em> by the gate counts, and a prediction that stops matching means either a gate moved or
+     * the measurement went stale. Both are worth a red build; neither is visible by reading.
+     *
+     * <p>What it cannot check is that somebody actually ran the reactors. A stated skip count that matches the
+     * sources could have been derived rather than measured, and this check would pass — which is why the
+     * paragraph names its method and its date, and why those are the parts a reader should be sceptical of.
+     */
+    @Test
+    void everyStatedGateSkipCountMatchesTheSources() throws IOException {
+        Map<String, Integer> counts = gatedTestCounts();
+        String map = read(REPO.resolve("docs/design/verification-map.md"));
+
+        // The three rows of the skip table: | <reactor> | <integration> | <server> | **<total>** |
+        Map<String, Integer> stated = new TreeMap<>();
+        Matcher row = Pattern.compile(
+                "\\|\\s*(ungated|`-Dvellum\\.(?:torture|bench)=true`)\\s*\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|\\s*\\**(\\d+)\\**\\s*\\|")
+                .matcher(map);
+        while (row.find()) {
+            int integration = Integer.parseInt(row.group(2));
+            int server = Integer.parseInt(row.group(3));
+            int total = Integer.parseInt(row.group(4));
+            assertEquals(integration + server, total,
+                    "the skip table's own row does not add up: " + row.group(1) + " states " + integration
+                            + " + " + server + " = " + total);
+            stated.put(row.group(1).replace("`", "").replace("-Dvellum.", "").replace("=true", ""), total);
+        }
+        assertEquals(3, stated.size(),
+                "expected the ungated/torture/bench rows of the skip table, found " + stated
+                        + " — re-point this check before trusting the paragraph it guards");
+
+        int ungated = stated.get("ungated");
+        List<String> wrong = new ArrayList<>();
+        for (String gate : List.of("torture", "bench")) {
+            int carried = ungated - stated.get(gate);
+            int declared = counts.getOrDefault("vellum." + gate, -1);
+            if (carried != declared) {
+                wrong.add("vellum." + gate + ": the skip table implies this gate carries " + carried
+                        + " test(s) (" + ungated + " − " + stated.get(gate) + "), the sources gate " + declared);
+            }
+        }
+        assertEquals(List.of(), wrong,
+                "the skip counts in verification-map.md no longer reconcile with the gates in the sources. Two "
+                        + "independent routes to the same number disagreeing means one of them moved: re-run the "
+                        + "reactors and restate the table, or find the gate that changed: " + wrong);
+    }
 }

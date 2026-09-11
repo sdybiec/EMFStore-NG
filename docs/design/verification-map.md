@@ -150,19 +150,39 @@ behind its gate is indistinguishable from one that is merely waiting — both pr
 holding working checks. **The third was not.**
 
 > **Re-checked since**, which is the point of saying a gate needs a schedule rather than an invocation. Both
-> runnable gates are healthy, and each one's documented size is confirmed by arithmetic rather than trust: the
-> ungated reactor skips 37 opt-in tests, opening `-Dvellum.torture=true` leaves **22** — measured, not derived: the
-> integration module reports 31 skips ungated and 16 with the gate open, so that gate carries all 15 of its
-> tests there, and `repository-server`'s 6 skips are unrelated to it. `-Dvellum.bench=true` leaves **20**,
-> also measured rather than subtracted: integration falls 31 → 15 and `repository-server` 6 → 5, which is the
-> 17 this gate carries and the one place the arithmetic would have been wrong if taken on trust — the bench
-> gate is the only one of the two with a test outside the integration module.
+> runnable gates are healthy, and each one's documented size is confirmed by arithmetic rather than trust.
+> Re-measured on **2026-09-11** with three clean `mvn -o clean install -T1C` reactors — the figures before that
+> date had drifted as gated tests accumulated, which is recorded below because how it went unnoticed matters
+> more than the numbers did:
+>
+> | Reactor | `repository-integration-tests` | `repository-server` | Total skipped |
+> |---|---|---|---|
+> | ungated | 48 | 6 | **54** |
+> | `-Dvellum.torture=true` | 30 | 6 | **36** |
+> | `-Dvellum.bench=true` | 20 | 5 | **25** |
+>
+> Read down the columns rather than across: the torture gate carries 54 − 36 = **18** tests, all of them in the
+> integration module, and the bench gate carries 54 − 25 = **29**, of which 28 are in integration and **one is
+> not** — `repository-server` falls 6 → 5 only with the bench gate open. That single test outside the
+> integration module is the one place the arithmetic would be wrong if taken on trust rather than measured, and
+> it is why these are three runs instead of one run and a subtraction.
+>
+> **Both methods now agree, which they did not have to.** Counting `@Test` methods under each
+> `@EnabledIf…` in the sources gives torture 18 and bench 29 — the same two numbers the skip counts produce, by
+> a route that shares no failure with them. The static count is what
+> [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
+> reconciles against the `| Tests |` column of the gated table above, and that check is why the table stayed
+> right while this paragraph went wrong: **the column was guarded and the prose beside it was not.** It is now
+> guarded too, by `everyStatedGateSkipCountMatchesTheSources` in the same class, which recomputes this table's
+> three rows from the gate counts.
 >
 > One further skip is not a gate and does not enter that arithmetic:
 > `ContainerBuildTest.everyEntryInEveryPackagedJarCarriesThatTimestamp` aborts when the build in hand has not
-> packaged anything, so a `mvn clean test` run reports 38 and a run after `package` reports 37. It is a skip
+> packaged anything, so a `mvn clean test` run reports one more skip than a run after `package`. It is a skip
 > rather than a pass on purpose — it needs a jar, and reporting green having examined none is the thing it was
-> changed to stop doing. Torture: `TierATortureTest`
+> changed to stop doing. It does **not** fire in the runs measured above, and that is checkable rather than
+> assumed: 48 is exactly 18 + 28 + 2, the three gates with tests in that module, leaving nothing for it — a
+> `clean install` packages, so the jar it needs is there. Torture: `TierATortureTest`
 > 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 5/5, `HessianTortureTest` 5/5, `TortureContentionTest` 5/5,
 > `TortureShrinkerTest` 4/4, no skips. Bench: the whole reactor green with the gate open, 0 failures, including
 > the three it was once hiding and the two that measured the frame-compression granularity.
