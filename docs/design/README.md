@@ -417,6 +417,25 @@ same six-point structural contract (identity, type, features, containment, order
   empty** — "cannot compute a digest" and "digests to nothing" must not arrive as the same value — and an
   upgraded old blob gains the format without gaining a digest, because recomputing one now and storing it as
   though it were taken at capture is the one claim a drift detector must not make about itself.
+- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest.* The one sentence the drift note left
+  unsatisfied — *the transpiled engine must produce the identical digest* — decomposed into the two problems it
+  actually is. The visible half is the missing hash, and it has already forced a design change rather than
+  waiting politely: `BrowserSourceClosureTest` refused the import the moment `ProjectDigest` touched `Snapshot`,
+  so **the parity obligation arrived as a build failure before it arrived as a paragraph**. The browser's own
+  `emu/UUID` hash is `h * 31 + b` rather than MD5 and says so, which is correct precisely because nothing
+  compares it across the boundary — and that makes it a precedent for *where* a browser hash lives and an
+  anti-precedent for *how faithful* it must be, since **a state digest is the one hash that cannot borrow that
+  tolerance, because being compared across the boundary is its entire definition**. The invisible half is the
+  finding: `WireCodec` has thirteen value kinds and the merge-parity corpus exercises **two** (67 strings, 12
+  integers, nothing else), while the canonical form renders a double through `Double.toString`, a J2CL emulation
+  whose output is not JavaScript's — so a floating-point divergence would produce different canonical text for
+  identical models, which is a *false* drift report, and nothing in the tree can see it: the corpus has no
+  fixture, no Java test sees a transpile, no vitest sees both engines. Then why `crypto.subtle` is the
+  attractive wrong answer (async, so the one definition that exists to be single acquires two API shapes);
+  three ways to have one hash, recommending a pure-Java SHA-256 pinned to published vectors *after* somebody
+  measures it; and why the existing corpus structurally cannot test this, since byte parity wants fixtures where
+  the two sides **agree** on serialisation and digest parity wants fixtures where they **disagree** — so the new
+  ones must assert digests equal *and* bytes unequal, or they cannot tell canonicalisation from coincidence.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a
