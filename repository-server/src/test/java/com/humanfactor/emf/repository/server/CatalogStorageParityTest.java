@@ -95,6 +95,33 @@ class CatalogStorageParityTest {
         }
     }
 
+    /**
+     * Repointing a namespace at new bytes updates the pointer and keeps both blobs, on every provider.
+     *
+     * <p>This is the branch the upsert rewrite introduced and the one the old {@code MERGE INTO … KEY (…)} was
+     * doing implicitly. The other republish cases here write the <em>same</em> hash back, so they pass whether
+     * or not the update half works at all — only a changed value distinguishes "the row was updated" from "the
+     * row was already right". A fix whose new branch no test enters is the defect this class was written for,
+     * one layer along.
+     */
+    @Test
+    void repointingANamespaceAtNewBytesUpdatesThePointerOnEveryProvider() {
+        for (PersistenceProvider provider : shippedProviders()) {
+            String where = provider.getClass().getSimpleName();
+
+            String first = provider.putCatalogMetamodel(NS, ECORE);
+            String second = provider.putCatalogMetamodel(NS, OTHER);
+
+            assertTrue(!first.equals(second), where + " gave two different metamodels the same address");
+            assertEquals(second, provider.catalogMetamodelHash(NS).orElse(null),
+                    where + " left the namespace pointing at the metamodel it replaced");
+            assertArrayEquals(OTHER, provider.catalogMetamodel(NS).orElse(null),
+                    where + " served the superseded bytes after a republish");
+            assertEquals(Set.of(NS), provider.catalogNsUris(),
+                    where + " duplicated the namespace instead of repointing it");
+        }
+    }
+
     /** The GC drops what nothing references, and keeps what something does. */
     @Test
     void theCatalogGarbageCollectsOnEveryProvider() {

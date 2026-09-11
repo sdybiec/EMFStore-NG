@@ -303,6 +303,22 @@
       <h2>The write path, the store, the read model</h2>
       <div class="notes">
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../adding-a-backend-database.md">Adding a backend database</a></span><span class="src">adding-a-backend-database.md</span> <span class="v built">built</span></div>
+          <p>What it costs to support another SQL engine, written while answering &ldquo;could we use
+          SQLite?&rdquo;. The first question is never durability but <strong>which profile</strong>: the fleet
+          coordinator's per-project <code>SELECT &hellip; FOR UPDATE</code> row lock is what lets different
+          projects commit in parallel, so an engine with a database-wide write lock silently converts
+          per-project serialization into global. Weighs what is portable by construction &mdash; one guarded
+          file owns all 25 tables' DDL, no dialect abstraction to unpick, three dialect-sensitive statements in
+          the whole server &mdash; against what is portable only because nothing checks: <strong>70 test files
+          hard-code H2 and exactly one test class runs against PostgreSQL</strong>. Carries the defect the
+          question found, an H2-only <code>MERGE</code> that made the metamodel catalog unusable on PostgreSQL,
+          and why the existing guard could not see it: <strong>a guard's scope is a claim, and it is the claim
+          least likely to be re-read</strong>. Then SQLite worked through concretely, including why the
+          <em>prescribed</em> portable spelling is one of its blockers &mdash; <strong>every portable spelling
+          is portable across the engines it was measured on</strong>.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../resolving-a-version.md">Resolving a version</a></span><span class="src">resolving-a-version.md</span> <span class="v built">built</span></div>
           <p>How a stored version becomes a project state, beneath the snapshot-cache operator guide. The
           <strong>two costs inside one <code>resolve</code></strong> &mdash; the walk back to the nearest

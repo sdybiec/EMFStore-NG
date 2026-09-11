@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 87 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 84 design notes that leaves, **all 84 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (76 in the table below, plus
+what is still owed · **Coverage:** `docs/design/` holds 88 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 85 design notes that leaves, **all 85 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (77 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it, and this sweep's 2 own-turn notes), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
@@ -454,6 +454,7 @@ as the findings run out, so the signal to stop is the run of false positives, no
 | [the-pending-log.md](the-pending-log.md) | ✅ | **No findings.** `DurablePendingLog` carries the two fsync policies the note describes, with the per-record cost written beside them. |
 | [managing-metamodels.md](managing-metamodels.md) | ✅ | **No findings.** The two browser endpoints are real and distinct — project-scoped `metamodelContent` and the server-wide content-addressed `/metamodels` catalog — and the module's own javadoc draws the same distinction, including why the per-project one must be read first. |
 | [model-evolution.md](model-evolution.md) | ✅ | Audited as it was written, in the turn before this sweep; its three findings are recorded in [A migration that cannot fail](#a-migration-that-cannot-fail-and-three-seams-no-one-owns). |
+| [adding-a-backend-database.md](adding-a-backend-database.md) | ✅ + **fixed** | Audited as it was written, and it is the note that produced the finding below. Every count in it was measured for the note: 25 tables in `VellumSchema`, three dialect-sensitive statements in the whole server, 70 test files hard-coding `jdbc:h2:`, 67 importing `org.h2`, and **one** test class running against PostgreSQL. |
 | [resolving-a-version.md](resolving-a-version.md) | ✅ + **fixed** | Audited as it was written. **No findings in the note; one in the operator guide it sits under.** `docs/snapshot-cache.md` said the cache "is opt-in — wrap the store with a `CachingPersistenceProvider`" and its options table gave **Enabled: off (raw provider)**. Both describe the pre-factory era. `vellum.cache.enabled` defaults to `true` and `CachingProviderFactory.Settings.defaults()` is `(true, 256MB, {}, 0)`, so a server launched from configuration has the cache **on**, holding up to 256 MB. An operator sizing heap from that page would have under-budgeted by exactly that, and the page is the one written to prevent it. Corrected, along with the table's "required" byte budget, which also has a default. |
 | [operation-capture.md](operation-capture.md) | ✅ | **No findings.** Six operation families plus composites, matching the `operation` package; every contract clause traced to `AbstractOperation`'s javadoc and to the assertions the torture harness makes. |
 | [what-access-control-protects.md](what-access-control-protects.md) | ✅ | **No findings.** `Action.READ`/`WRITE`/`ADMINISTER` map to `Role.READER`/`WRITER`/`ADMIN` exactly as the note's table says. |
@@ -7365,3 +7366,70 @@ is a weaker standard and is recorded as such. `testing-the-apparatus.md` — 52 
 — got a targeted pass over its structural claims rather than a line read, and its row says so.
 
 > **A sweep that will not say which parts it did lightly is claiming a uniformity it does not have.**
+
+
+---
+
+## A guard's scope is a claim, and it is the claim least likely to be re-read
+
+Found while answering a question about adding SQLite as a backend, which is not an audit and turned into one.
+
+### The defect
+
+`JdbcPersistenceProvider` wrote the server-wide metamodel catalog through `MERGE INTO … KEY (…)`. That is
+**H2-only**: PostgreSQL's `MERGE` requires `USING … ON …` and has no `KEY` clause; SQLite has no `MERGE` at all.
+Publishing a metamodel to the catalog, and resolving one by namespace, could not work on a PostgreSQL
+deployment — for a repository that ships a PostgreSQL driver and a `postgres-it` Maven profile.
+
+Two statements. Fixed as `UPDATE`-then-`INSERT`, which is the only upsert all three candidate engines accept —
+there is no upsert *syntax* they share, and the note carries the three-by-three table that says so.
+
+### Why the guard that exists for exactly this could not see it
+
+`SchemaDialectPortabilityTest` was written after a live PostgreSQL run found **7 of 29 tables uncreatable** —
+`BLOB` and `AUTO_INCREMENT`, valid on H2, rejected by PostgreSQL. It scans `VellumSchema.java` for unportable
+**types**, because DDL is funnelled into that one file by `SchemaSourceOfTruthTest` and types were where the
+breakage lived.
+
+Its scope is exactly right for what it was built for. It was never going to see a statement in another file.
+
+> The scope said *types in the schema file*. The sentence read off its green was *Vellum's SQL is portable*.
+> Nothing in the guard can tell those apart, because **a passing scan of the wrong population looks exactly like
+> a passing scan of the right one**.
+
+### Three things that make it worth more than a two-line fix
+
+**It fails later than the defect it resembles.** Unportable DDL fails at boot, on the first `CREATE TABLE`.
+Unportable DML fails on the one request that runs the statement — so a PostgreSQL node would start clean, serve
+commits, checkouts and history correctly, and break the first time somebody published to the catalog.
+
+**It is the second time this exact path broke, for the same reason.** The method's own javadoc records the
+first: these four methods had no JDBC implementation at all, so a durable node accepted a publish and answered
+`""` instead of a hash, with no error at any layer, because *"every catalog test ran against
+`InMemoryPersistenceProvider`, the one substrate where the feature worked."* Same path, same cause, one layer
+along — the only substrate under test was the one where it happened to work.
+
+**The measurement behind it.** 70 test files hard-code `jdbc:h2:`; 67 import `org.h2`; **one** test class runs
+against PostgreSQL, and it is a latency benchmark. The 29-table create-against-Postgres exercise that found the
+original defect was a one-off, not a standing test. The DDL guard's own summary said it first and it is still
+the sentence: **a dependency and a build profile are not coverage.**
+
+### What was added
+
+`DmlDialectPortabilityTest` — the DML half, scanning production sources for engine-specific *statements* as the
+sibling scans one file for types. A denylist for the reason the sibling gives (an allowlist gets edited to make
+builds pass), each row naming the engine that rejects the spelling.
+
+Falsified in both directions before being trusted. Reintroducing the exact `MERGE INTO` defect fails it with
+file, line, the reason and the remedy; pointing the walk at a directory with no Java in it fails the population
+floor with "the scan found only 0 sources, so it is proving almost nothing". Restored, both are green.
+
+### The rule
+
+The sibling scan is not deficient and this one is not complete. Both are text scans standing in for a live run
+against each engine, which needs a server and therefore cannot gate the default build — **which is precisely
+the condition that let this open**, and will let the next one open too.
+
+> A guard earns a specific claim, and then gets read as a general one. The scope is what has to be re-read when
+> the question changes — and the question changed here the moment "which engines do we support" got a third
+> candidate.

@@ -257,6 +257,20 @@ same six-point structural contract (identity, type, features, containment, order
 
 ## Persistence, versioning & history
 
+- **[adding-a-backend-database.md](adding-a-backend-database.md)** — *Adding a backend database.* What it
+  actually costs to support another SQL engine, written while answering "could we use SQLite?". The first
+  question is never durability but **which profile** — the fleet coordinator's per-project `SELECT … FOR UPDATE`
+  row lock is what lets different projects commit in parallel, so an engine with a database-wide write lock does
+  not perform worse, it silently converts per-project serialization into global. Records what is already
+  portable by construction (one file owns all 25 tables' DDL, guarded; no dialect abstraction to unpick; exactly
+  three dialect-sensitive statements in the whole server) against what is portable only because nothing has
+  checked: **70 test files hard-code `jdbc:h2:` and exactly one test class runs against PostgreSQL.** Carries
+  the defect that asking the question found — the metamodel catalog wrote through H2-only `MERGE INTO … KEY`,
+  so it could not work on PostgreSQL at all — and why the existing guard could not see it: **a guard's scope is
+  a claim, and it is the claim least likely to be re-read.** Then SQLite worked through concretely (three
+  blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
+  the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
+  be measured before it is acted on.
 - **[resolving-a-version.md](resolving-a-version.md)** — *Resolving a version.* How a stored version becomes a
   project state, and the design layer under the [snapshot-cache operator guide](../snapshot-cache.md). Separates
   the **two costs inside one `resolve`** — the walk back to the nearest snapshot, and the replay forward — which

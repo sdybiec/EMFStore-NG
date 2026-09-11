@@ -417,21 +417,68 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     public String putCatalogMetamodel(String nsUri, byte[] ecore) {
         String hash = CatalogAddress.of(ecore);
         try (Connection c = dataSource.getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO catalog_blobs (hash, ecore) KEY (hash) VALUES (?, ?)")) {
-                ps.setString(1, hash);
-                ps.setBytes(2, ecore);
-                ps.executeUpdate();
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO catalog_ns_uris (ns_uri, hash) KEY (ns_uri) VALUES (?, ?)")) {
-                ps.setString(1, nsUri);
-                ps.setString(2, hash);
-                ps.executeUpdate();
-            }
+            upsert(c, "catalog_blobs", "hash", "ecore",
+                    update -> { update.setBytes(1, ecore); update.setString(2, hash); },
+                    insert -> { insert.setString(1, hash); insert.setBytes(2, ecore); });
+            upsert(c, "catalog_ns_uris", "ns_uri", "hash",
+                    update -> { update.setString(1, hash); update.setString(2, nsUri); },
+                    insert -> { insert.setString(1, nsUri); insert.setString(2, hash); });
             return hash;
         } catch (SQLException e) {
             throw fail("putCatalogMetamodel", e);
+        }
+    }
+
+    /**
+     * Upsert into a two-column {@code (key, value)} table, in SQL every engine accepts.
+     *
+     * <h2>Why not an upsert statement</h2>
+     * This was {@code MERGE INTO … KEY (…)}, which is <b>H2-only</b>: PostgreSQL's {@code MERGE} requires
+     * {@code USING … ON …} and has no {@code KEY} clause, and SQLite has no {@code MERGE} at all. So the
+     * server-wide metamodel catalog — publish a metamodel, resolve it by namespace — could not work on a
+     * PostgreSQL deployment, which this repository ships a driver and a build profile for.
+     *
+     * <p>The obvious replacement, {@code INSERT … ON CONFLICT … DO UPDATE}, is portable across PostgreSQL and
+     * SQLite and <em>not</em> across H2 2.x, which accepts {@code ON CONFLICT DO NOTHING} but not the
+     * {@code DO UPDATE} form. Standard {@code MERGE … USING} is the reverse: H2 and PostgreSQL 15+, not SQLite.
+     * <b>There is no upsert syntax all three accept</b>, which is the whole reason this is written as two
+     * statements instead: {@code UPDATE}, and {@code INSERT} only if it matched nothing. That is ANSI SQL with
+     * no dialect surface at all, and these tables are a low-traffic catalog rather than the commit path, so the
+     * extra round trip costs nothing that matters.
+     *
+     * <h2>Why it is safe against a concurrent publisher</h2>
+     * Two nodes publishing the same key can both see the {@code UPDATE} match nothing and both attempt the
+     * {@code INSERT}; one loses on the primary key. The loser re-runs the {@code UPDATE}, which now matches,
+     * so the write still lands. Both orderings converge: {@code catalog_blobs} is content-addressed so the
+     * racing writers carry identical bytes, and {@code catalog_ns_uris} is a last-writer-wins pointer, which
+     * it already was.
+     *
+     * <h2>Why it is not in {@link VellumSchema}</h2>
+     * That file owns DDL and {@code SchemaDialectPortabilityTest} scans it for unportable <em>types</em>. This
+     * defect was in DML, in a different file, and was invisible to that scan — see
+     * {@code docs/design/adding-a-backend-database.md}.
+     */
+    private static void upsert(Connection c, String table, String keyColumn, String valueColumn,
+                               Binder update, Binder insert) throws SQLException {
+        String updateSql = "UPDATE " + table + " SET " + valueColumn + " = ? WHERE " + keyColumn + " = ?";
+        String insertSql = "INSERT INTO " + table + " (" + keyColumn + ", " + valueColumn + ") VALUES (?, ?)";
+        try (PreparedStatement ps = c.prepareStatement(updateSql)) {
+            update.bind(ps);
+            if (ps.executeUpdate() > 0) {
+                return;
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(insertSql)) {
+            insert.bind(ps);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            // Lost the insert race to another publisher of the same key: the row exists now, so update it.
+            try (PreparedStatement ps = c.prepareStatement(updateSql)) {
+                update.bind(ps);
+                if (ps.executeUpdate() == 0) {
+                    throw e; // not a race — the insert failed for its own reason
+                }
+            }
         }
     }
 
