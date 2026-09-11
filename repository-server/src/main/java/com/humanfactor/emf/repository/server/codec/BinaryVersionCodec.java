@@ -68,6 +68,22 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int MAGIC_1 = 'C';
     private static final byte FORMAT_1 = 1;
     private static final byte FORMAT_2 = 2; // FORMAT_1 body + a trailing CRC32 integrity check
+    /**
+     * {@code FORMAT_3} — the {@code FORMAT_2} framing with one field added to the body: a snapshot's state digest,
+     * written after the snapshot's project and only when there is a snapshot.
+     *
+     * <p>This is the "future body-shape change" the decode path below was written to expect, and it takes the shape
+     * that comment prescribed: a new case, its own reader, and every older format still read as it always was. The
+     * digest is <b>stored rather than recomputed on read</b> because option B's whole claim is that the cost lands
+     * where state is already in hand; recomputing at read time would move that cost onto every checkout of every
+     * snapshotted version, which is the opposite trade.
+     *
+     * <p>It is also a permanent compatibility surface, and the reason is worth being blunt about: a stored digest
+     * is only meaningful while the canonical form that produced it is unchanged. {@code ProjectDigestTest} pins
+     * that form, so a change to it fails there — loudly, naming this — rather than silently turning every stored
+     * digest into a mismatch report against history.
+     */
+    private static final byte FORMAT_3 = 3;
 
     // Operation type tags.
     private static final int OP_ATTR = 1;
@@ -104,7 +120,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(MAGIC_0);
             out.writeByte(MAGIC_1);
-            out.writeByte(FORMAT_2);
+            out.writeByte(FORMAT_3);
             writeVersion(out, version);
         } catch (IOException e) {
             throw new PersistenceException("encode version (binary)", e);
@@ -127,16 +143,17 @@ public final class BinaryVersionCodec implements VersionCodec {
                 bodyEnd = data.length;                 // no trailer
                 break;
             case FORMAT_2:
+            case FORMAT_3:
                 bodyEnd = verifyChecksum(data);        // validates + strips the CRC32 trailer
                 break;
             default:
                 throw new PersistenceException("unknown binary version format: " + format, null);
         }
-        // The body layout is shared across formats, so every format reads through the same readVersion; only
-        // the framing differs (FORMAT_2's trailer here). A future body-shape change adds a case that reads the
-        // bounded body region [3, bodyEnd) with its own readVersionN.
+        // FORMAT_1 and FORMAT_2 share a body layout and differ only in framing; FORMAT_3 adds one trailing field
+        // inside the snapshot. So the reader takes the format rather than the body being assumed uniform — the
+        // shape the original comment here prescribed for exactly this change.
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 3, bodyEnd - 3))) {
-            return readVersion(in);
+            return readVersion(in, format);
         } catch (IOException e) {
             throw new PersistenceException("decode version (binary)", e);
         }
@@ -144,10 +161,16 @@ public final class BinaryVersionCodec implements VersionCodec {
 
     @Override
     public boolean shouldReencode(String projectId, byte[] data) {
-        // Cheap header sniff: anything not already FORMAT_2 (a FORMAT_1 blob, or a legacy Java-serialized
-        // 0xAC 0xED stream) re-encodes to different bytes, so a read can upgrade it in place to FORMAT_2.
+        // Cheap header sniff: anything not already FORMAT_3 (a FORMAT_1/FORMAT_2 blob, or a legacy Java-serialized
+        // 0xAC 0xED stream) re-encodes to different bytes, so a read can upgrade it in place to FORMAT_3.
+        //
+        // Note what the upgrade does and does not recover. Re-encoding a FORMAT_2 blob writes whatever digest the
+        // decoded snapshot carries, and a FORMAT_2 snapshot carries none — so an upgraded blob gains the format
+        // and not the digest. Recomputing here would look like a free improvement and would be a lie of a
+        // different kind: it would digest the state as this build canonicalises it and store it as though it had
+        // been computed at capture, which is precisely the claim a drift detector must not make about itself.
         return !(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1
-                && data[2] == FORMAT_2);
+                && data[2] == FORMAT_3);
     }
 
     // ---- FORMAT_2 integrity trailer ------------------------------------------
@@ -197,17 +220,25 @@ public final class BinaryVersionCodec implements VersionCodec {
         out.writeBoolean(hasSnapshot);
         if (hasSnapshot) {
             writeProject(out, v.snapshot().state());
+            writeStr(out, v.snapshot().stateDigest()); // FORMAT_3; null for a snapshot restored from an older blob
         }
     }
 
-    private static Version readVersion(DataInputStream in) throws IOException {
+    private static Version readVersion(DataInputStream in, int format) throws IOException {
         VersionId id = versionId(readStr(in));
         String branch = readStr(in);
         int sequence = in.readInt();
         VersionId previous = versionId(readStr(in));
         VersionId mergedFrom = versionId(readStr(in));
         ChangePackage cp = readChangePackage(in);
-        Snapshot snapshot = in.readBoolean() ? Snapshot.of(readProject(in)) : null;
+        Snapshot snapshot = null;
+        if (in.readBoolean()) {
+            Project state = readProject(in);
+            // FORMAT_3 stores the digest; older blobs have none, and `restored` keeps that distinction rather
+            // than recomputing — see Snapshot.restored for why this path must not pay for a hash.
+            String digest = format >= FORMAT_3 ? readStr(in) : null;
+            snapshot = Snapshot.restored(state, digest);
+        }
         return new Version(id, branch, sequence, previous, mergedFrom, cp, snapshot);
     }
 

@@ -397,8 +397,8 @@ same six-point structural contract (identity, type, features, containment, order
   confirmations; tags as labels rather than governance, and the durability story that was not one — a release tag
   that vanished when its node bounced, the third store found behind a promise like that, and the check derived
   from the tree that finds them all; and what is absent, since branches are never deleted.
-- **[detecting-model-drift.md](detecting-model-drift.md)** — *Detecting model drift* (**analysis and proposal —
-  not built**, status dated in the note). EMFStore checksums a client's project state against the server's after
+- **[detecting-model-drift.md](detecting-model-drift.md)** — *Detecting model drift* (**built: options B and
+  C**, status dated in the note). EMFStore checksums a client's project state against the server's after
   an update; Vellum has no equivalent, and this says precisely what it has instead. The gap is narrow and real:
   the commit validator checks **the package against the base**, not the client's own model, so a client whose
   state silently diverged but still emits *applicable* operations commits and propagates the divergence. The
@@ -408,6 +408,15 @@ same six-point structural contract (identity, type, features, containment, order
   (canonicalising everything would blind the digest to a real ordering divergence); scores four options, including
   why a hash chain over history is the attractive wrong answer — **a history digest is not a state digest**; and
   records the repair path Vellum can offer that EMFStore cannot, since base state and pending edits are separate.
+  §9 is what shipped: `ProjectDigest` built on `WireCodec` so the digest inherits the one tested answer to "what
+  is this value?" rather than becoming a second one; the digest computed at `Snapshot.of` so a snapshot cannot
+  exist without it, carried in version summaries and stored by a new codec format; on-demand verification behind
+  a policy seam (log / refuse / **repair by re-checkout and replay**) that is off by default; and the torture
+  oracle asserting through the shipped canonicaliser, with value equality kept as a cross-examination so that two
+  definitions of "the same model" disagreeing is itself a finding. Endpoint methods **throw rather than returning
+  empty** — "cannot compute a digest" and "digests to nothing" must not arrive as the same value — and an
+  upgraded old blob gains the format without gaining a digest, because recomputing one now and storing it as
+  though it were taken at capture is the one claim a drift detector must not make about itself.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

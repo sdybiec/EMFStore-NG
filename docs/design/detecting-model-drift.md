@@ -1,7 +1,8 @@
 # Detecting model drift
 
-**Status: analysis and proposal — not built.** Checked against the tree on 2026-09-11. Nothing described in §4
-onwards exists; §1–§3 describe what is there today.
+**Status: built — options B and C.** Checked against the tree on 2026-09-11, and rewritten the same day when
+they were implemented. §1–§3 describe what was there before; §5 marks which options exist; §9 is what shipped and
+what is still owed.
 
 *For anyone deciding whether Vellum needs EMFStore's checksum, and for whoever builds it.*
 
@@ -113,7 +114,7 @@ state canonicaliser is the same idea one level up, and should live beside it rat
 
 ## 5. Four options
 
-### A — Server-computed digest stored on every `Version`
+### A — Server-computed digest stored on every `Version` — *not built*
 
 The server canonicalises and hashes the materialised state at each commit, stores it on the version, and returns
 it in version summaries. Clients verify after checkout and after update.
@@ -125,7 +126,7 @@ it in version summaries. Clients verify after checkout and after update.
   rule is that a hot project's ceiling is exactly that row; taxing it taxes every writer of that project.
 - Adds a stored field: a schema migration and a format commitment.
 
-### B — Digest only where a snapshot is already materialised
+### B — Digest only where a snapshot is already materialised · **BUILT**
 
 The snapshot policy already decides where full state exists (`SnapshotPolicy`, per-project interval). Digest
 there and nowhere else.
@@ -136,7 +137,7 @@ there and nowhere else.
   latency becomes tunable by the same knob — which is a coherent story rather than a second one.
 - No commit-path cost.
 
-### C — On-demand verification at checkout and update
+### C — On-demand verification at checkout and update · **BUILT**
 
 No stored digest at all. The server computes one when asked; the client verifies after applying a span.
 
@@ -145,7 +146,7 @@ No stored digest at all. The server computes one when asked; the client verifies
   new client tier — which is where §3 says the value actually is.
 - Detection is late and unsystematic.
 
-### D — A hash chain over the operation history
+### D — A hash chain over the operation history — *not built*
 
 Fold each committed change package into a running digest; client and server compare chains.
 
@@ -159,9 +160,10 @@ chains identical and the models different — which is precisely the failure mod
 It is worth building *in addition* — it is cheap, incremental, and catches a genuinely different failure (a
 dropped or reordered version in transit). It is not a substitute.
 
-## 6. Recommendation
+## 6. Recommendation — taken
 
-**B plus C**, with one canonicaliser shared with the torture oracle.
+**B plus C**, with one canonicaliser shared with the torture oracle. This is what was built; §9 records the
+shape it took and where it stopped.
 
 - Digest where snapshots already land (**B**), so the common path costs nothing extra and detection latency is
   tunable by an existing per-project dial.
@@ -175,10 +177,10 @@ dropped or reordered version in transit). It is not a substitute.
 Explicitly **not** A, unless a measurement shows the commit-path cost is negligible against the per-project
 ceiling. That is a benchmark, not an argument — and `FleetConnectionPoolBenchmarkTest` is the shape of it.
 
-## 7. What a mismatch should do
+## 7. What a mismatch does
 
-EMFStore exposes a policy seam (`ESChecksumErrorHandler`: ignore / log / cancel / autocorrect). Vellum needs the
-same, and has a better repair path available than EMFStore does:
+EMFStore exposes a policy seam (`ESChecksumErrorHandler`: ignore / log / cancel / autocorrect). Vellum now has
+the same, and a better repair path than EMFStore does:
 
 > **Base state and pending edits are separate.** So the repair for a corrupt base is *re-checkout the base and
 > replay the pending log* — which discards the corruption and loses no uncommitted work. EMFStore's
@@ -186,24 +188,83 @@ same, and has a better repair path available than EMFStore does:
 
 The policy seam should distinguish at least:
 
-| Policy | For |
-|---|---|
-| Log | Production default while confidence is being established |
-| Refuse the commit | A deployment that would rather stop than propagate |
-| Repair: re-checkout base, replay pending | The interesting one, and the one Vellum can offer |
+| Policy | For | Built as |
+|---|---|---|
+| Log | Production default while confidence is being established | `DriftAction.LOG` |
+| Refuse | A deployment that would rather stop than propagate | `DriftAction.REFUSE` → `DriftDetectedException` |
+| Repair: re-checkout base, replay pending | The interesting one, and the one Vellum can offer | `DriftAction.REPAIR` |
+
+There is deliberately **no `IGNORE`**. Ignoring drift is *not installing a policy*, which is the default, and it
+is a different state from installing one that discards the answer: the first says nobody is looking, the second
+says somebody looked and threw the result away. A deployment should be able to tell those apart about itself.
 
 And a mismatch report is only useful if it says **what** differs. A boolean tells an operator their model is
 wrong and nothing else; the canonicaliser makes an element-level first-difference cheap to produce, and that is
 what belongs in the error.
 
-## 8. Scope decisions to make explicitly
+## 8. Scope decisions, made explicitly
 
 A digest that excludes something is a checksum with a blind spot — which is fine, and only fine if it is written
-down. At minimum, decide and record:
+down. Decided, and recorded in `ProjectDigest`'s javadoc where somebody changing it will read them:
 
-- **Reserved structure** — in or out? It is model content, so in by default, but it changes on operations a user
-  did not make.
-- **Attachments** — the `File` node's hash is model content and travels. The bytes are not, and should not be
-  digested; a client that never opened an attachment still holds a correct model.
-- **Tags** — server-side, movable, not part of the versioned graph. Out.
-- **Branch heads** — out; the digest is of a state at a version, not of a project's shape.
+- **Reserved structure — in.** It is model content. Note the consequence rather than hiding it: a
+  reserved-structure edit moves the digest even though no user made it.
+- **Attachment bytes — out.** The `File` node's hash is model content and is digested with the rest of its
+  element; the bytes it points at are not. A client that never opened an attachment still holds a correct model.
+- **Tags — out.** Server-side, movable, not part of the versioned graph.
+- **Branch heads — out.** The digest is of a state at a version, not of a project's shape.
+- **A value's Java type — in**, which was not on the original list and had to be decided. `WireCodec` tags each
+  value so its exact type round-trips on both transports, so `Integer 1` and `Long 1` are different content and
+  two honest replicas never disagree about which they hold. Had either transport widened types, this strictness
+  would have produced false drift instead — so it is pinned by a test rather than left as a property nobody
+  stated.
+
+## 9. What shipped, and what it cost
+
+`ProjectDigest` in `repository-core` is the one canonicaliser. It is built on `WireCodec.encodeProject` rather
+than walking the model directly, which was not the original plan and is better than it: the hard part of "what is
+this value?" is already solved there and already tested, with a **kind tag so a value's exact Java type
+round-trips** on both transports. A second answer to that question is the thing that drifts, and this feature
+exists to detect drift — reproducing it inside the detector would have been a poor start.
+
+**B.** `Snapshot.of` computes the digest at capture, so a snapshot cannot exist without one; `Version.stateDigest()`
+and `VersionSummary.stateDigest` carry it; the version codec gained `FORMAT_3`, which is `FORMAT_2`'s framing plus
+one field, still reading every older format. The commit path is untouched — the state was already in hand.
+
+**C.** `RepositoryEndpoint.stateDigest` computes on demand, returning the stored value where B already paid for
+it. `SynchronizationController.withDriftDetection(policy)` verifies after `update`, and `verifyNoDrift()` is public
+so the same check can run after a checkout, which this class does not perform.
+
+**The oracle uses the shipped canonicaliser.** `ConvergenceOracle` now asserts digest equality, with
+`InMemoryProject` value equality kept as a *cross-examination* rather than the primary check: two definitions of
+"the same model" run over the same pair on every torture run, and a disagreement between them is a finding.
+
+### Three things worth knowing
+
+**The endpoint methods throw rather than returning empty.** "This endpoint cannot compute a digest" and "this
+version digests to nothing" are different facts, and an `Optional` collapses them — after which drift detection is
+switched on, verifies nothing, and reports success. A check that does not run must not look like a check that
+found nothing wrong.
+
+**`FORMAT_2` blobs upgraded to `FORMAT_3` gain the format and not the digest.** Recomputing during the upgrade
+would look like a free improvement and would be a different lie: it would digest state as *this* build
+canonicalises it and store it as though it had been taken at capture. That is precisely the claim a drift detector
+must not make about itself.
+
+**The canonical form is pinned by a golden test.** It is produced by the shared `Json` writer, so a change to
+number formatting or string escaping anywhere would silently change every digest and make unchanged history
+report drift. `ProjectDigestTest.theCanonicalFormIsPinned` spells out the whole string so that fails loudly
+instead, naming the compatibility surface §4 warns about.
+
+### Owed
+
+- **The transpiled engine does not produce an identical digest.** §4 requires that before the browser tier can
+  verify, and nothing here makes it true. The merge-parity corpus compares bytes on fixtures that do not exercise
+  cross-order feature insertion, so it would not currently notice.
+- **The browser oracle is still its own definition.** `model-oracle.mjs` holds the same three rules, which is
+  where they came from — but it is a second implementation until the transpiled digest exists, which is the
+  condition this note's §6 set and the one thing about "one canonicaliser" that is not yet literally true.
+- **Option A is still not built, and still should not be** until a measurement shows the commit-path cost is
+  negligible against the per-project ceiling. That is a benchmark, not an argument.
+- **Option D remains worth building separately.** It catches a genuinely different failure — a dropped or
+  reordered version in transit — and is not a substitute for any of this.

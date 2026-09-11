@@ -534,6 +534,18 @@ public final class SecuredRepositoryService {
         return delegate.checkout(projectId, branch);
     }
 
+    /**
+     * A version's state digest, gated on READ — the same permission as checking that version out.
+     *
+     * <p>The same gate rather than a weaker one, because a digest is a (very lossy) function of state: anyone who
+     * can obtain the digest of an arbitrary version can confirm guesses about the model it holds. Gating it below
+     * READ would be a small oracle attached to a large secret.
+     */
+    public String stateDigest(SessionId sid, String projectId, VersionId version) {
+        guard(sid, projectId, Action.READ);
+        return delegate.stateDigest(projectId, version);
+    }
+
     public CheckoutResult checkoutVersion(SessionId sid, String projectId, VersionId version) {
         guard(sid, projectId, Action.READ);
         return delegate.checkoutVersion(projectId, version);

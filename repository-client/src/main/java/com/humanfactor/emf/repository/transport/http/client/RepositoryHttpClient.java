@@ -498,6 +498,24 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 WireCodec.decodeOps(resp.get("operations")));
     }
 
+    /**
+     * The server's digest of a version's state (option C) — one round trip, no local materialisation.
+     *
+     * <p>Never returns null on success: a server that answered this route computed something. A version the
+     * server cannot resolve is an error from the route, not a blank, for the reason the interface default spells
+     * out — a client cannot tell "no answer" from "no difference" once both arrive as nothing.
+     */
+    @Override
+    public String stateDigest(String projectId, VersionId version) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/stateDigest?version=" + q(version.value()));
+        Object digest = resp.get("stateDigest");
+        if (digest == null) {
+            throw new TransportException("the server returned no state digest for " + projectId + "@"
+                    + version.value() + ", which a drift check must not read as agreement");
+        }
+        return String.valueOf(digest);
+    }
+
     public List<VersionSummary> history(String projectId, String branch) {
         Map<String, Object> resp = get("/projects/" + seg(projectId) + "/history?branch=" + q(branch));
         List<VersionSummary> out = new ArrayList<>();
@@ -510,6 +528,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                     (String) m.get("message"),
                     ((Number) m.get("operations")).intValue(),
                     Boolean.TRUE.equals(m.get("hasSnapshot")),
+                    (String) m.get("stateDigest"),
                     m.get("previous") == null ? null : VersionId.of((String) m.get("previous")),
                     m.get("mergedFrom") == null ? null : VersionId.of((String) m.get("mergedFrom")),
                     decodeTags(m.get("tags"))));

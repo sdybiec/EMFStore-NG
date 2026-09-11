@@ -23,6 +23,47 @@ import java.util.List;
  */
 public interface RepositoryEndpoint {
 
+    /**
+     * The digest of a version's materialised state, computed on demand — <b>option C</b> of
+     * {@code docs/design/detecting-model-drift.md}.
+     *
+     * <p>On demand rather than stored, because that is what makes C free for everyone who does not ask: no schema
+     * change, no format commitment, and no cost on the commit path. Where a version already carries a stored
+     * digest (option B, at a snapshot) an implementation may return that instead of recomputing; the two are the
+     * same value by construction, and a server that recomputed it anyway would be paying twice to learn the same
+     * thing.
+     *
+     * <p><b>The default throws rather than returning null or empty, and that is the whole point.</b> "This
+     * endpoint cannot compute a digest" and "this version's state digests to nothing" are different facts, and an
+     * {@code Optional} conflates them into one empty value — after which a client with drift detection switched on
+     * quietly verifies nothing and reports success. A check that does not run must not look like a check that
+     * found nothing wrong. An endpoint that cannot answer says so, loudly, at the moment somebody relies on it.
+     *
+     * @throws UnsupportedOperationException if this endpoint cannot materialise state
+     */
+    default String stateDigest(String projectId, VersionId version) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot compute a state digest, so drift detection cannot be verified against it. Either "
+                + "switch drift detection off for this endpoint or use one that can materialise state.");
+    }
+
+    /**
+     * A version's state, materialised — the {@code checkout} a repair needs.
+     *
+     * <p>Present on this interface only so {@link com.humanfactor.emf.repository.drift.DriftAction#REPAIR} can
+     * rebuild a corrupt base without the sync layer acquiring a second server handle. Every production endpoint
+     * already has this method; the default exists for the in-test doubles that implement the sync surface and
+     * nothing else, and it throws for the same reason {@link #stateDigest} does — a repair that silently did not
+     * happen is worse than one that was never offered.
+     *
+     * @throws UnsupportedOperationException if this endpoint cannot check out a version
+     */
+    default CheckoutResult checkoutVersion(String projectId, VersionId version) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot check out a version, so drift cannot be repaired against it. Use a LOG or REFUSE "
+                + "policy, or an endpoint that can materialise state.");
+    }
+
     /** Optimistic commit carrying the caller's lock-owner identity (spec §7.1, §14.8). */
     Version commit(String projectId, String branch, VersionId expectedBase,
                    ChangePackage changePackage, LogMessage log, String owner);

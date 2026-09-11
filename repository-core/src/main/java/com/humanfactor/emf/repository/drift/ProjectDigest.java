@@ -1,0 +1,216 @@
+package com.humanfactor.emf.repository.drift;
+
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.transport.Json;
+import com.humanfactor.emf.repository.transport.WireCodec;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * <b>A digest of project state</b> — the one definition of "are these two replicas the same model?", used by the
+ * server where snapshots land, by a client verifying after checkout and update, and by the torture oracle.
+ *
+ * <h2>Canonicalisation is the whole problem, not hashing</h2>
+ * Two correct replicas serialise differently. The wire model's feature-keyed maps are unordered, so key
+ * <em>insertion</em> order is apply-order dependent: an actor that applied operations in one interleaving and a
+ * serial replay that applied them in version order hold the same element's references as {@code {link,refs}}
+ * versus {@code {refs,link}}. Identical models, different bytes. The browser oracle originally compared bytes and
+ * reported correct merges as divergences.
+ *
+ * <p>Three rules, derived there and ported here rather than re-derived:
+ *
+ * <ol>
+ *   <li><b>Object keys are sorted, recursively.</b> Key order is not part of a model's value.</li>
+ *   <li><b>Elements are an identity set.</b> Element order is not semantic, so they are ordered by id.</li>
+ *   <li><b>Value-array order is preserved.</b> Multi-valued attributes and references are <em>indexed</em>, and
+ *       their converged order is a merge guarantee.</li>
+ * </ol>
+ *
+ * Rule 3 is the trap and is worth stating on its own:
+ *
+ * <blockquote>The tempting one-line fix — canonicalise everything — would also reorder multi-valued features,
+ * making the digest blind to a genuine ordering divergence. That is one of the few things a state digest is
+ * uniquely good at catching. <b>The fix for a too-strict oracle has to be as narrow as the thing that was wrong
+ * with it.</b></blockquote>
+ *
+ * <p>Measured on the cross-process torture scenario, both replicas hold a multi-valued attribute in the same
+ * <em>non-obvious</em> order. Sorting would have discarded that result and never said so.
+ *
+ * <h2>Why this is built on {@link WireCodec} rather than reading the model directly</h2>
+ * The hard part of "what is this value?" is already solved and already tested: {@code WireCodec} encodes an
+ * attribute with a <b>kind tag so its exact Java type round-trips</b>, on both the JSON and binary paths. A
+ * canonicaliser that walked {@link com.humanfactor.emf.repository.model.ModelElement} itself would be a second
+ * answer to that question, and the second answer is the one that drifts — which is the defect this whole feature
+ * exists to detect, reproduced in its own detector.
+ *
+ * <p>It also makes the digest type-sensitive for free, which is correct rather than merely convenient: a value
+ * stored as {@code Integer 1} and one stored as {@code Long 1} are different model content, and because both
+ * transports round-trip the exact type, two honest replicas never disagree about it.
+ *
+ * <h2>What is in the digest, and what is deliberately not</h2>
+ * A digest that excludes something is a checksum with a blind spot, which is fine and only fine if it is written
+ * down:
+ *
+ * <ul>
+ *   <li><b>In</b> — every element's id, type, attributes, references, maps, feature maps and multi-valued
+ *       attributes. That is the whole of {@code WireCodec.encodeElement}.</li>
+ *   <li><b>In: reserved structure</b>, because it is model content. Note it changes on operations a user did not
+ *       make, so a reserved-structure edit legitimately moves the digest.</li>
+ *   <li><b>Out: attachment bytes.</b> A {@code File} node's hash is model content and is digested with the rest
+ *       of its element; the bytes it points at are not. A client that never opened an attachment still holds a
+ *       correct model.</li>
+ *   <li><b>Out: tags.</b> Server-side, movable, not part of the versioned graph.</li>
+ *   <li><b>Out: branch heads.</b> This is the digest of a state at a version, not of a project's shape.</li>
+ * </ul>
+ *
+ * <h2>The canonical form is a compatibility surface</h2>
+ * Once a digest is stored on a version, changing the canonical form invalidates every stored digest. That is why
+ * the form is pinned by a golden test rather than left to whatever {@link Json#write} happens to emit: serialising
+ * through the shared writer keeps one serializer in the tree, and the golden makes any change to it fail loudly
+ * here, naming this surface, instead of silently invalidating history.
+ *
+ * <p><b>Not yet a parity obligation that is met.</b> §4 of the design note requires the transpiled engine to
+ * produce an identical digest before the browser tier can verify. This is the JVM side; nothing here makes that
+ * true, and the merge-parity corpus does not yet exercise cross-order feature insertion.
+ */
+public final class ProjectDigest {
+
+    /** The algorithm marker every digest carries, so a stored value says what produced it. */
+    public static final String PREFIX = "sha256:";
+
+    private ProjectDigest() {
+    }
+
+    /** The digest of a project's state: {@value #PREFIX} followed by the hex SHA-256 of {@link #canonicalForm}. */
+    public static String of(Project project) {
+        return PREFIX + hex(sha256(canonicalForm(project).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * The exact text that is hashed — the thing to look at when two digests differ and the reason is not obvious.
+     *
+     * <p>Public because a digest nobody can explain is a digest nobody trusts: an operator comparing two replicas
+     * needs to be able to see what the digest saw, and a test that pins the canonical form has to be able to read
+     * it. It is also the input to {@link #differences}.
+     */
+    public static String canonicalForm(Project project) {
+        List<Object> elements = new ArrayList<>(encodedElements(project).values());
+        return Json.write(Map.of("elements", elements));
+    }
+
+    /**
+     * Where two projects differ, as {@code element.facet} lines naming both sides, capped at {@code limit}.
+     *
+     * <p>A mismatch report that says only "not equal" is a report nobody can act on. It tells an operator their
+     * model is wrong and nothing else, and the interesting distinction — a genuine divergence versus two replicas
+     * holding the same value in a different representation — is exactly the one it hides. The canonicaliser makes
+     * an element-level first difference cheap, so that is what belongs in the error.
+     */
+    public static List<String> differences(Project expected, Project actual, int limit) {
+        Map<String, Object> left = encodedElements(expected);
+        Map<String, Object> right = encodedElements(actual);
+        Set<String> ids = new TreeSet<>(left.keySet());
+        ids.addAll(right.keySet());
+
+        List<String> out = new ArrayList<>();
+        int examined = 0;
+        for (String id : ids) {
+            if (out.size() >= limit) {
+                out.add("… and more: " + (ids.size() - examined) + " further element(s) not compared");
+                break;
+            }
+            examined++;
+            Object a = left.get(id);
+            Object b = right.get(id);
+            if (a == null || b == null) {
+                out.add(id + ": present only in the " + (a == null ? "actual" : "expected") + " project");
+                continue;
+            }
+            differingFacets(id, asMap(a), asMap(b), out);
+        }
+        return out;
+    }
+
+    private static void differingFacets(String id, Map<?, ?> a, Map<?, ?> b, List<String> out) {
+        for (String facet : List.of("type", "attributes", "references", "maps", "featureMaps", "multiAttributes")) {
+            String left = Json.write(a.get(facet));
+            String right = Json.write(b.get(facet));
+            if (!left.equals(right)) {
+                out.add(id + "." + facet + ":\n      expected = " + left + "\n      actual   = " + right);
+            }
+        }
+    }
+
+    /**
+     * Every element's canonical encoding, keyed and ordered by element id (rule 2).
+     *
+     * <p>A {@link TreeMap} rather than a sort afterwards, because the ordering <em>is</em> the rule and putting it
+     * in the data structure makes it impossible to forget at one of the two call sites.
+     */
+    private static Map<String, Object> encodedElements(Project project) {
+        Map<String, Object> byId = new TreeMap<>();
+        for (Object element : asList(WireCodec.encodeProject(project).get("elements"))) {
+            Map<?, ?> encoded = asMap(element);
+            byId.put(String.valueOf(encoded.get("id")), canonical(encoded));
+        }
+        return byId;
+    }
+
+    /**
+     * Rule 1 and rule 3 together: object keys sorted recursively, arrays left exactly as they are.
+     *
+     * <p>The asymmetry is the whole point. Sorting arrays here would be one word longer and would make the digest
+     * blind to the ordering divergences it is best placed to catch.
+     */
+    private static Object canonical(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> sorted = new TreeMap<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                sorted.put(String.valueOf(e.getKey()), canonical(e.getValue()));
+            }
+            return new LinkedHashMap<>(sorted); // a plain map for Json.write, already in canonical order
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(canonical(item));
+            }
+            return out;
+        }
+        return value;
+    }
+
+    private static byte[] sha256(byte[] bytes) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
+        } catch (NoSuchAlgorithmException impossible) {
+            // SHA-256 is required of every conformant JRE; a JVM without it cannot run this product at all.
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+
+    private static List<?> asList(Object value) {
+        return value instanceof List<?> list ? list : List.of();
+    }
+
+    private static Map<?, ?> asMap(Object value) {
+        return value instanceof Map<?, ?> map ? map : Map.of();
+    }
+}

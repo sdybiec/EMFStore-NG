@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
 import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.lock.LockStore;
 import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.event.NotificationTransport;
@@ -286,6 +287,30 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         try (Span span = tracer.start("checkout")) {
             span.attribute("project", projectId).attribute("version", version.value());
             return new CheckoutResult(engine.resolve(projectId, version), version, null);
+        }
+    }
+
+    /**
+     * The digest of a version's state — <b>option C</b>: computed when asked, and not before.
+     *
+     * <p>Returns the digest <em>stored</em> with the version when there is one, because option B already paid for
+     * it at snapshot time and recomputing would charge a second time for the same answer. Otherwise it resolves
+     * the state and digests it, which is the cost the caller asked to pay by asking.
+     *
+     * <p>Resolving is not free — it replays from the nearest ancestor snapshot — and that is the honest shape of
+     * C: <b>cost is paid only by callers who ask</b>, which is what lets it default off and be switched on for a
+     * suspect deployment or a new client tier.
+     */
+    public String stateDigest(String projectId, VersionId version) {
+        try (Span span = tracer.start("state-digest")) {
+            span.attribute("project", projectId).attribute("version", version.value());
+            Version stored = engine.version(projectId, version);
+            if (stored != null && stored.stateDigest() != null) {
+                span.attribute("source", "stored");
+                return stored.stateDigest();
+            }
+            span.attribute("source", "computed");
+            return ProjectDigest.of(engine.resolve(projectId, version));
         }
     }
 

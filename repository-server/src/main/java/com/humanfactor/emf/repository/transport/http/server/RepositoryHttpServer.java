@@ -1141,6 +1141,19 @@ public final class RepositoryHttpServer {
                         return history(sid, projectId, q.getOrDefault("branch", Branch.DEFAULT));
                     }
                     break;
+                case "stateDigest":
+                    if (method.equals("GET")) {
+                        // Option C: computed when asked. The version is required rather than defaulting to head,
+                        // because a client verifying drift knows exactly which version it believes it is at, and
+                        // a digest for a *different* version than the caller meant is a mismatch report about
+                        // nothing — the most confusing possible answer from a drift detector.
+                        String at = q.get("version");
+                        if (at == null || at.isEmpty()) {
+                            throw new IllegalArgumentException("stateDigest requires a version query parameter");
+                        }
+                        return Json.obj("stateDigest", server.stateDigest(sid, projectId, VersionId.of(at)));
+                    }
+                    break;
                 case "exportHistory":
                     if (method.equals("GET")) {
                         // The full-history bundle, base64-wrapped in JSON. (A production path would stream binary for
@@ -1623,6 +1636,7 @@ public final class RepositoryHttpServer {
                     "message", v.message(),
                     "operations", (long) v.operations(),
                     "hasSnapshot", v.hasSnapshot(),
+                    "stateDigest", v.stateDigest(),
                     "previous", v.previous() == null ? null : v.previous().value(),
                     "mergedFrom", v.mergedFrom() == null ? null : v.mergedFrom().value(),
                     "tags", v.tags()));

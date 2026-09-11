@@ -9,9 +9,15 @@ import java.util.List;
  * actual operations on demand via {@code getChanges}. Carries the topology ({@code previous},
  * {@code mergedFrom}) and any named {@code tags} on the version so a history view can draw
  * parent/merge edges and tag lanes without extra round-trips.
+ *
+ * <p>{@code stateDigest} is the version's state checksum where one exists — option B of
+ * {@code docs/design/detecting-model-drift.md} digests where snapshots already land, so a row carries one exactly
+ * when {@code hasSnapshot} is true and the blob was written since digests existed. <b>Null is not a mismatch</b>:
+ * it means this row cannot answer, and a client that wants an answer for such a version asks the server to
+ * compute one rather than reading the blank as agreement.
  */
 public record VersionSummary(VersionId id, String branch, String author, String message,
-                             int operations, boolean hasSnapshot,
+                             int operations, boolean hasSnapshot, String stateDigest,
                              VersionId previous, VersionId mergedFrom, List<String> tags) {
 
     public VersionSummary {
@@ -26,6 +32,11 @@ public record VersionSummary(VersionId id, String branch, String author, String 
     /** A cross-branch merge has a second parent. */
     public boolean isMerge() {
         return mergedFrom != null;
+    }
+
+    /** Whether this row can be compared against a local digest at all. */
+    public boolean hasStateDigest() {
+        return stateDigest != null;
     }
 
     /** Whether this version carries at least one named tag. */

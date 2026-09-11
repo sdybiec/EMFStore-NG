@@ -70,6 +70,19 @@ public final class Version implements Serializable {
         return snapshot != null;
     }
 
+    /**
+     * The digest of this version's state, or {@code null} when there is nothing to report it from.
+     *
+     * <p><b>Null means two different things and neither is drift.</b> A version with no snapshot never had a
+     * digest computed — that is option B's deliberate sparseness, and the price of keeping the commit path free.
+     * A version whose snapshot was read from a blob written before digests existed has one but did not store it.
+     * Either way the answer to "what is this version's state digest?" is *ask the server to compute one*, which
+     * is what {@code stateDigest} on the endpoint is for; what it must never be is "assume it matches".
+     */
+    public String stateDigest() {
+        return snapshot == null ? null : snapshot.stateDigest();
+    }
+
     public List<VersionId> next() {
         return next;
     }

@@ -31,6 +31,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,7 +70,7 @@ class BinaryVersionCodecTest {
         byte[] blob = codec.encode("p", canonical());
         assertEquals('V', blob[0]);
         assertEquals('C', blob[1]);
-        assertEquals(2, blob[2]); // format version — FORMAT_2 is the default write format
+        assertEquals(3, blob[2]); // format version — FORMAT_3 is the default write format
     }
 
     /**
@@ -76,14 +78,35 @@ class BinaryVersionCodecTest {
      * canonical version reproduces the golden bytes exactly. An accidental change to the wire format (a
      * reordered field, a dropped tag) breaks this and forces a conscious decision — this is the PROD-01
      * guarantee that history stays readable across releases. FORMAT_2 is now the default write format, so the
-     * lock is on the FORMAT_2 bytes.
+     * lock is on the FORMAT_3 bytes.
      */
     @Test
-    void theFormat2GoldenBlobIsStable() {
-        byte[] golden = goldenBytes("/golden/version-format-2.b64");
-        assertEquals(2, golden[2]);                                  // it is a FORMAT_2 blob
+    void theFormat3GoldenBlobIsStable() {
+        byte[] golden = goldenBytes("/golden/version-format-3.b64");
+        assertEquals(3, golden[2]);                                  // it is a FORMAT_3 blob
         assertVersionEquals(canonical(), codec.decode("p", golden)); // the golden still decodes
         assertArrayEquals(golden, codec.encode("p", canonical()));   // and the encoder still produces it
+        assertEquals(canonical().stateDigest(), codec.decode("p", golden).stateDigest(),
+                "the stored digest is part of the format lock: a golden that decodes to the right state with the "
+                        + "wrong digest would report drift against unchanged history");
+    }
+
+    /**
+     * The read lock for FORMAT_2, demoted from write format when the digest field was added.
+     *
+     * <p>The <b>digest half</b> is the part worth asserting. A FORMAT_2 blob has no stored digest, so the version
+     * it decodes to reports {@code null} — and that must stay distinguishable from a digest that is present and
+     * matches. Reading a blank as agreement is the one failure mode a drift detector cannot have.
+     */
+    @Test
+    void theFormat2GoldenStillDecodesAndCarriesNoDigest() {
+        byte[] golden = goldenBytes("/golden/version-format-2.b64");
+        assertEquals(2, golden[2]);
+        Version decoded = codec.decode("p", golden);
+        assertVersionEquals(canonical(), decoded);
+        assertNull(decoded.stateDigest(),
+                "a blob written before digests existed must report no digest rather than one computed now: "
+                        + "recomputing here would store this build's answer as though it had been taken at capture");
     }
 
     /**
@@ -115,13 +138,42 @@ class BinaryVersionCodecTest {
     // ---- FORMAT_2: the checksummed default, and the FORMAT_1 dispatch path ------
 
     @Test
-    void theDefaultFormat2BlobIsaFormat1BodyPlusaFourByteTrailer() {
-        byte[] f1 = goldenBytes("/golden/version-format-1.b64"); // the old default write format
-        byte[] f2 = codec.encode("p", canonical());              // the new default write format
+    void theFormat2BlobIsaFormat1BodyPlusaFourByteTrailer() {
+        byte[] f1 = goldenBytes("/golden/version-format-1.b64"); // the first write format
+        byte[] f2 = goldenBytes("/golden/version-format-2.b64"); // the second: same body, CRC32 trailer
         assertEquals(f1.length + 4, f2.length);
         // Body (everything but the format byte and the trailer) is identical across the two formats.
         f1[2] = 2;
         assertArrayEquals(f1, java.util.Arrays.copyOf(f2, f1.length));
+    }
+
+    /**
+     * FORMAT_3 is FORMAT_2's framing with one field added inside the snapshot, and the difference is exactly the
+     * digest.
+     *
+     * <p>Asserted as a size relationship rather than by eyeballing the bytes: the digest is written with the same
+     * length-prefixed string encoding as every other optional string in the body, so a FORMAT_3 blob is longer
+     * than its FORMAT_2 equivalent by precisely the encoded digest. If that stops being true, something else has
+     * moved in the body and the format ladder has a step nobody documented.
+     */
+    @Test
+    void aFormat3BlobIsaFormat2BodyPlusTheStoredDigest() {
+        byte[] f2 = goldenBytes("/golden/version-format-2.b64");
+        byte[] f3 = goldenBytes("/golden/version-format-3.b64");
+        int encodedDigest = 1 + 2 + canonical().stateDigest().length(); // present-flag + UTF length + ASCII hex
+
+        assertEquals(f2.length + encodedDigest, f3.length,
+                "FORMAT_3 differs from FORMAT_2 by more (or less) than the stored digest");
+    }
+
+    /** A digest survives a round trip through the codec — the whole point of storing it. */
+    @Test
+    void aRoundTripPreservesTheStoredDigest() {
+        Version original = canonical();
+        Version decoded = codec.decode("p", codec.encode("p", original));
+
+        assertNotNull(original.stateDigest(), "the fixture has a snapshot, so it must carry a digest");
+        assertEquals(original.stateDigest(), decoded.stateDigest());
     }
 
     @Test

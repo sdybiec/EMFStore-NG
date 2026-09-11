@@ -45,7 +45,7 @@ public final class VersionSummaries {
                     log == null ? null : log.author(),
                     log == null ? null : log.message(),
                     cp == null ? 0 : cp.size(),
-                    v.hasSnapshot(),
+                    v.hasSnapshot(), v.stateDigest(),
                     v.previous(), v.mergedFrom(),
                     tagsByVersion.getOrDefault(v.id().value(), List.of())));
         }

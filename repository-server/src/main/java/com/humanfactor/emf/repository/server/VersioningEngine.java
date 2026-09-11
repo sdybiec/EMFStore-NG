@@ -296,6 +296,17 @@ public final class VersioningEngine {
     }
 
     /** The ancestry of a branch head, oldest first (spec §6.3). */
+    /**
+     * One stored version by id, or {@code null} if this project has no such version.
+     *
+     * <p>Read-locked like every other read here, so a caller cannot observe a version mid-commit. Exists for
+     * callers that want a version's <em>metadata</em> — notably its stored state digest — without paying for the
+     * replay {@link #resolve} performs to materialise state.
+     */
+    public Version version(String projectId, VersionId versionId) {
+        return read(projectId, () -> provider.version(projectId, versionId));
+    }
+
     public List<Version> history(String projectId, String branchName) {
         return read(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);

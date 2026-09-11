@@ -9,6 +9,13 @@ import java.time.Duration;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.drift.DriftReport;
+import com.humanfactor.emf.repository.drift.DriftPolicy;
+import com.humanfactor.emf.repository.drift.DriftDetectedException;
+import com.humanfactor.emf.repository.drift.DriftAction;
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
@@ -54,6 +61,7 @@ public final class SynchronizationController {
     private final String clientId;
     private final Merger merger;
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
+    private DriftPolicy driftPolicy;           // null = not looking (see withDriftDetection)
 
     /**
      * The shared timer that renews leases while a {@code sync} is inside its critical section.
@@ -170,6 +178,123 @@ public final class SynchronizationController {
     public SynchronizationController withPreCommitValidator(ModelValidator validator) {
         this.preCommitValidator = validator;
         return this;
+    }
+
+    /**
+     * Installs an opt-in <b>state-drift detector</b> ({@code docs/design/detecting-model-drift.md}, option C):
+     * after an update applies a span, the local model is digested and compared with the server's digest for the
+     * version both sides now claim to be at. {@code null} (the default) leaves updates unverified.
+     *
+     * <h2>Why this is off by default, which is an argument rather than an excuse</h2>
+     * A state digest is a <b>detector, not a preventer</b>, and its value is highest exactly where confidence is
+     * lowest — a new binding, a new client tier, a new metamodel family. Verification costs a round trip and a
+     * canonicalise-and-hash, paid by whoever asks, which is what lets the expensive confidence be bought only
+     * where it is worth buying.
+     *
+     * <h2>What a mismatch does</h2>
+     * Whatever the policy says: report it and carry on, refuse and raise {@link DriftDetectedException}, or
+     * repair — re-checkout the base and replay the pending log. The repair is the one Vellum can offer and
+     * EMFStore cannot do as cleanly, because base state and pending edits are separate here, so it discards
+     * exactly the corruption and loses no uncommitted work.
+     *
+     * <p>Repair needs an endpoint that can check a version out. One that cannot raises rather than silently
+     * downgrading to a log line: <b>a repair that did not happen must not look like one that did.</b>
+     */
+    public SynchronizationController withDriftDetection(DriftPolicy policy) {
+        this.driftPolicy = policy;
+        return this;
+    }
+
+    /**
+     * Digests the local model and compares it with the server's digest for the version this space is at, applying
+     * the installed policy on a mismatch. A no-op when no policy is installed.
+     *
+     * <p>Public because the design calls for verification <b>after checkout as well as after update</b>, and a
+     * checkout does not happen here — it happens in whatever built this space. Calling this once afterwards is
+     * that check. Update performs it automatically because update is the path this class owns end to end.
+     *
+     * @return true when the two sides agreed (or nothing was checked), false when drift was found and the policy
+     *         chose to continue anyway
+     */
+    public boolean verifyNoDrift() {
+        if (driftPolicy == null) {
+            return true;
+        }
+        VersionId at = projectSpace.baseVersion();
+        if (at == null) {
+            // Nothing has been checked out or shared yet, so there is no version to compare against. Returning
+            // "agreed" here would be the vacuous pass this whole feature is arranged against, so it says so.
+            throw new IllegalStateException("drift cannot be verified before a base version is established");
+        }
+        String expected = server.stateDigest(projectSpace.projectId(), at);
+        String actual = ProjectDigest.of(projectSpace.project());
+        if (expected.equals(actual)) {
+            return true;
+        }
+        DriftReport report = new DriftReport(projectSpace.projectId(), at, expected, actual,
+                differencesAgainstServer(at));
+        DriftAction action = driftPolicy.onDrift(report);
+        switch (action) {
+            case LOG:
+                return false;
+            case REFUSE:
+                throw new DriftDetectedException(report);
+            case REPAIR:
+                repair(at, report);
+                return false;
+            default:
+                throw new IllegalStateException("unknown drift action: " + action);
+        }
+    }
+
+    /**
+     * The server's view of the state, for the element-level report — fetched only once drift is already known.
+     *
+     * <p>A second round trip, and it buys the difference between a report an operator can act on and one that
+     * only says "wrong". It is deliberately not fetched up front: the overwhelmingly common answer is "no drift",
+     * and paying for a full state materialisation on every verified update would turn a cheap check into the
+     * expensive one option A was rejected for.
+     *
+     * <p>An endpoint that cannot check out returns no differences rather than failing the check — the digests
+     * already disagree, and losing the mismatch because the explanation was unavailable would be the wrong trade.
+     */
+    private List<String> differencesAgainstServer(VersionId at) {
+        try {
+            Project theirs = server.checkoutVersion(projectSpace.projectId(), at).project();
+            return ProjectDigest.differences(theirs, projectSpace.project(), 20);
+        } catch (RuntimeException cannotExplain) {
+            return List.of("the server's state could not be fetched to explain the difference: "
+                    + cannotExplain.getMessage());
+        }
+    }
+
+    /**
+     * Rebuilds the base from the server and replays the pending log over it.
+     *
+     * <p>In place rather than by swapping the {@code Project} reference, because views, recorders and the edit
+     * session hold that reference; handing them a new object would repair the model and leave everything looking
+     * at the corrupt one. The pending operations are re-applied afterwards and are <b>not</b> cleared — they are
+     * still uncommitted work, and the whole point of this repair over EMFStore's is that it does not cost them.
+     */
+    private void repair(VersionId at, DriftReport report) {
+        Project fresh;
+        try {
+            fresh = server.checkoutVersion(projectSpace.projectId(), at).project();
+        } catch (UnsupportedOperationException cannotRepair) {
+            throw new DriftDetectedException(
+                    "drift was found and the policy asked for a repair, which this endpoint cannot perform: "
+                            + cannotRepair.getMessage(), report);
+        }
+        Project live = projectSpace.project();
+        for (ModelElementId id : live.elementIds()) {
+            live.removeElement(id);
+        }
+        for (ModelElementId id : fresh.elementIds()) {
+            live.addElement(fresh.element(id));
+        }
+        for (AbstractOperation pending : projectSpace.pendingOperations()) {
+            pending.apply(live);
+        }
     }
 
     /** Pushes local pending operations as a new version (spec §7.1). */
@@ -309,6 +434,7 @@ public final class SynchronizationController {
         }
         applyRaw(raw);
         projectSpace.setBaseVersion(head);
+        verifyNoDrift(); // option C: opt-in, no-op without a policy
         return updated(head);
     }
 

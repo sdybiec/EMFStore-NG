@@ -110,6 +110,11 @@ public final class SessionScopedRepository
         return secured.checkoutVersion(session, projectId, version);
     }
 
+    @Override
+    public String stateDigest(String projectId, VersionId version) {
+        return secured.stateDigest(session, projectId, version);
+    }
+
     // ---- ProjectManagementEndpoint --------------------------------------------
 
     @Override

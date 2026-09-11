@@ -1,12 +1,14 @@
 package com.humanfactor.emf.repository.it.torture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
@@ -54,11 +56,7 @@ final class ConvergenceOracle {
     static void assertConverged(RepositoryService service, String projectId, VersionId baseVersion,
                                 List<ClientActor> actors) {
         Project head = service.checkout(projectId).project();
-        for (ClientActor actor : actors) {
-            assertFalse(actor.dirty(), actor.name() + " still has pending operations after the final drain");
-            assertEquals(head, actor.project(),
-                    actor.name() + " did not converge to the server head after draining");
-        }
+        assertReplicasMatchHead(head, actors);
         assertReferentiallyConsistent(head);
         assertReferencesAreUnique(head);
         assertSerialReplayReproducesHead(service, projectId, baseVersion, head);
@@ -73,6 +71,42 @@ final class ConvergenceOracle {
         assertContiguousHistory(service, projectId);      // INV-1: no lost / phantom versions
         assertReverseIsDeterministic(committed);          // algebra axiom (o⁻¹)⁻¹ = o, per committed op
         assertDetectorSelfAgreement(committed);           // detector symmetry + strategy agreement
+    }
+
+    /**
+     * Every actor holds the head, asserted through the <b>shipped</b> {@link ProjectDigest} — the same
+     * canonicaliser production uses to detect drift.
+     *
+     * <h2>Why the oracle uses the product's definition rather than its own</h2>
+     * "Are these two replicas the same model?" had already been answered twice in this repository, and the two
+     * answers had drifted: the browser tiers compared different things and neither canonicalised anything, which
+     * is why a correct merge was reported as a divergence. The fix there was one definition shared by both tiers.
+     * This is the same fix one level up — <b>a weakness in the canonicaliser cannot survive in only one of them</b>,
+     * because the harness that tortures five substrates and the detector that ships to operators are now the same
+     * code. A canonicaliser that sorted value arrays would go blind to ordering divergence in production *and*
+     * stop failing here, and the second is what makes the first survivable.
+     *
+     * <p>Value equality is still asserted, and is no longer the primary check: it is a cross-examination of the
+     * digest. {@code InMemoryProject} has value equality, so two definitions of sameness now run over the same
+     * pair, and a disagreement between them is a finding in its own right — exactly one of them would be wrong,
+     * and neither could be trusted until somebody found out which.
+     */
+    private static void assertReplicasMatchHead(Project head, List<ClientActor> actors) {
+        String expected = ProjectDigest.of(head);
+        for (ClientActor actor : actors) {
+            assertFalse(actor.dirty(), actor.name() + " still has pending operations after the final drain");
+
+            String actual = ProjectDigest.of(actor.project());
+            if (!expected.equals(actual)) {
+                fail(actor.name() + " did not converge to the server head after draining.\n  server " + expected
+                        + "\n  local  " + actual + "\n  "
+                        + String.join("\n  ", ProjectDigest.differences(head, actor.project(), 20)));
+            }
+            assertEquals(head, actor.project(), actor.name()
+                    + " digests identically to the server head but is not equal to it by value. Two definitions "
+                    + "of 'the same model' disagree, so one of them is wrong and neither can be trusted until it "
+                    + "is known which: compare ProjectDigest.canonicalForm against InMemoryProject.equals");
+        }
     }
 
     /**
