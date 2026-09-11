@@ -257,6 +257,22 @@ same six-point structural contract (identity, type, features, containment, order
 
 ## Persistence, versioning & history
 
+- **[resolving-a-version.md](resolving-a-version.md)** — *Resolving a version.* How a stored version becomes a
+  project state, and the design layer under the [snapshot-cache operator guide](../snapshot-cache.md). Separates
+  the **two costs inside one `resolve`** — the walk back to the nearest snapshot, and the replay forward — which
+  grow with the same number and are relieved by different levers, so a deep replay gets nothing from a bigger
+  cache budget while the hit ratio looks healthy throughout. Names the six things in this tree called a
+  *snapshot*, including the one that misleads: `SnapshotCache` caches decoded **`Version`** objects, not
+  snapshots. The central property is that the cache needs **no invalidation protocol at all** — history is
+  append-only, so a cached version is never stale, eviction is purely for memory, and a per-node cache is
+  fleet-coherent with no messaging — and that this is a property of the *data model* rather than of the cache.
+  Then the two places it is not true: retention pruning, which is housekeeping, and crypto-shred, which is not,
+  because the cache holds the **plaintext** behind the store's ciphertext — **a cache is a second copy, and
+  every property that was true because there was one copy now has a second place to be false**. Also why the
+  budget is bytes rather than entries (sizes vary ~45×, and an over-budget version is never admitted); why **a
+  low hit ratio has two causes with opposite remedies**, so the ratio is a symptom and the reuse-distance
+  profiler is the diagnosis; why snapshot cadence is safe to get wrong when a re-baseline is not; and why
+  `resolve` holds its read lock across the whole ancestor walk rather than per hop.
 - **[persistence-and-fleet-coordination.md](persistence-and-fleet-coordination.md)** — the commit write path,
   fleet coordination, and the checkout read path. (Home of the *other* "reservation": **quota reservations** —
   the two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit — unrelated to the

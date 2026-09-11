@@ -3,8 +3,10 @@
 The snapshot cache is the middle tier between the versioning engine and a byte-backed store (§12). A
 database-backed `PersistenceProvider` re-reads and re-decodes every version on each `resolve` /
 `getChanges` / `history`; the cache serves **decoded versions from memory** instead, so a hot-head resolve
-is ~9× faster than raw JDBC (§14.9). It is opt-in — wrap the store with a `CachingPersistenceProvider` —
-and bounded, so it keeps the store's flat baseline heap plus a hot working set, never the whole history.
+is ~9× faster than raw JDBC (§14.9). A server launched from configuration has it **on by default**
+(`vellum.cache.enabled=true`, a 256 MB budget) — budget for that memory, and set `vellum.cache.enabled=false`
+to run the raw store. It is bounded, so it keeps the store's flat baseline heap plus a hot working set, never
+the whole history.
 
 This note is the operator's view: the configuration options, how to size and retune the budget, the metrics
 that diagnose it, and the per-tenant opt-out.
@@ -40,8 +42,8 @@ metrics.trackReuseDistance(profiler);              // export the reuse-distance 
 
 | Option | Default | How set | Effect |
 |---|---|---|---|
-| **Enabled** (wrapping) | off (raw provider) | wrap with `CachingPersistenceProvider` | Turns the cache on; omit to run the store directly |
-| **Byte budget** | — (required) | `new BoundedSnapshotCache(bytes)`; **`resize(bytes)`** at runtime | The memory ceiling — how much of the working set fits |
+| **Enabled** | **on** | `vellum.cache.enabled` (or wrap with `CachingPersistenceProvider` directly) | Set `false` to run the raw store |
+| **Byte budget** | `256MB` | `new BoundedSnapshotCache(bytes)`; **`resize(bytes)`** at runtime | The memory ceiling — how much of the working set fits |
 | **Eviction policy** | size-weighted LRU | the `SnapshotCache` SPI | Bind a frequency-aware impl (e.g. Caffeine W-TinyLFU) for skewed access |
 | **Weight codec** | `BinaryVersionCodec` | `new CachingPersistenceProvider(delegate, cache, codec)` | How versions are sized for the byte budget |
 | **Per-tenant toggle** | cache all | `withCachePolicy(Predicate<String>)` | Bypass the cache for opted-out (encryption-sensitive) projects |

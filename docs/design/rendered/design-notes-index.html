@@ -302,6 +302,23 @@
       <p class="kicker">Persistence, versioning &amp; history</p>
       <h2>The write path, the store, the read model</h2>
       <div class="notes">
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../resolving-a-version.md">Resolving a version</a></span><span class="src">resolving-a-version.md</span> <span class="v built">built</span></div>
+          <p>How a stored version becomes a project state, beneath the snapshot-cache operator guide. The
+          <strong>two costs inside one <code>resolve</code></strong> &mdash; the walk back to the nearest
+          snapshot and the replay forward &mdash; grow with the same number and are relieved by different
+          levers, so a deep replay gets nothing from a bigger cache while the hit ratio looks healthy
+          throughout. Six things here are called a <em>snapshot</em>, and the misleading one is
+          <code>SnapshotCache</code>, which caches decoded <strong>versions</strong>. Its central property is
+          that it needs <strong>no invalidation protocol at all</strong>: history is append-only, so a cached
+          version is never stale and a per-node cache is fleet-coherent with no messaging &mdash; a property of
+          the data model rather than of the cache. Then the two places that stops being true, one of them a
+          security property, since the cache holds the plaintext behind the store's ciphertext:
+          <strong>a cache is a second copy, and every property that was true because there was one copy now has
+          a second place to be false</strong>. Also why the budget is bytes not entries, why
+          <strong>a low hit ratio has two causes with opposite remedies</strong>, and why snapshot cadence is
+          safe to get wrong when a re-baseline is not.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../persistence-and-fleet-coordination.md">Persistence &amp; fleet coordination</a></span><span class="src">persistence-and-fleet-coordination.md</span></div>
           <p>The commit write path, fleet coordination, and the checkout read path — home of the quota reservations (a two-phase reserve→confirm/cancel that keeps concurrent commits from overrunning a limit).</p>
