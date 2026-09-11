@@ -410,6 +410,21 @@ same six-point structural contract (identity, type, features, containment, order
   shape worth copying — **widen the subject, not the vocabulary**; and why the operator tier is kept separate.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
+- **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the
+  keys; this is the machinery around them, and **the two ways a setting can exist without working** — both of
+  which this repository shipped and then caught. The key table is *generated* from a schema and pinned by
+  containment, so a key added and never documented fails the build (which is exactly what happened when browser
+  and presence keys were added and the reference was never regenerated); line endings are normalised first,
+  because a newline convention is not content. Covers layered precedence, typed fail-fast accessors that name the
+  offending key, and why boot validation reports **every** error at once rather than teaching an operator to fix
+  one thing per restart; why secrets are a different kind of thing rather than a flagged key; the boot-only versus
+  mutable split and why "is this currently overridden?" is the column that matters during an incident; the six
+  settings that were **constants wearing the shape of settings** — a builder and no key — and the rule that
+  closing them produced: *test the setting's effect, never that the launcher called a builder*, because the drain
+  lives on two classes and wiring the visible one yields a knob that reads as configured and severs every request
+  anyway; and the drift pin that located its document by a fixed relative path and **skipped** when it could not
+  find it, so a moved file turned the guard off silently — **a pin that cannot find what it pins is not a passing
+  pin**.
 - **[quotas-and-tenancy.md](quotas-and-tenancy.md)** — *Quotas and tenancy.* Three mechanisms refuse work and get
   confused for one another because all three produce a rejection: the rate limiter counts requests, the load
   shedder reads node state, and **only a quota weighs what a commit contains** — so one commit carrying a thousand

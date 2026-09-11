@@ -419,6 +419,17 @@
           <p>The operator UI over the admin control surface.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../configuration.md">Configuration</a></span><span class="src">configuration.md</span></div>
+          <p>The reference lists the keys; this is the machinery around them, and <strong>the two ways a setting
+          can exist without working</strong> &mdash; both shipped here and then caught. The key table is
+          generated from a schema and pinned by containment, so an undocumented key fails the build. Why boot
+          validation reports <em>every</em> error at once; why secrets are a different kind of thing rather than a
+          flagged key; the six settings that were <strong>constants wearing the shape of settings</strong>, and
+          the rule that closing them produced &mdash; test the effect, never that the launcher called a builder;
+          and the drift pin that <em>skipped</em> when it could not find its document, because <strong>a pin that
+          cannot find what it pins is not a passing pin</strong>.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../quotas-and-tenancy.md">Quotas and tenancy</a></span><span class="src">quotas-and-tenancy.md</span></div>
           <p>Three mechanisms refuse work and get confused for one another: the rate limiter counts requests, the
           load shedder reads node state, and <strong>only a quota weighs what a commit contains</strong> &mdash;
