@@ -286,6 +286,17 @@
           <p>How a stored version blob's on-disk format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how <code>decode</code> dispatches and fails closed, the golden format-lock, and the two migration paths that upgrade a store without ever forcing a rewrite before a read.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../attachments-and-blob-storage.md">Attachments and blob storage</a></span><span class="src">attachments-and-blob-storage.md</span></div>
+          <p>An attachment is two things kept deliberately apart: a versioned <code>File</code> node carrying a
+          hash, and the bytes in a content-addressed store. Lean change packages, free deduplication, attachments
+          that branch and merge with no special case, and a cached blob that can never go stale all fall out of
+          that. Why the local cache is <strong>not an optimization</strong> &mdash; between attach and upload it
+          holds the only copy; <strong>the one real race</strong>, where reachability computed from committed
+          versions cannot see an upload in flight, and the grace window that answers it; why collection unions
+          across <em>all</em> retained versions; why deleting an attachment correctly frees nothing; and the narrow
+          shape a file conflict is allowed to be.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../branching-and-tagging.md">Branching and tagging</a></span><span class="src">branching-and-tagging.md</span></div>
           <p>A branch is a named line of versions with a mutable head and a tag is a movable label. What is not
           small is what a second branch does to a <em>client</em>. Why the default branch is interop rather than a

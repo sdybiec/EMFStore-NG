@@ -239,6 +239,18 @@ same six-point structural contract (identity, type, features, containment, order
   format is versioned (Java-serialization → binary FORMAT_1 → FORMAT_2 + CRC32), how `decode` dispatches and
   fails closed, the golden format-lock, the readers-first flip, and the two migration paths (eager `reencode`,
   lazy opt-in reencode-on-read) that upgrade a store without ever forcing a rewrite before a read.
+- **[attachments-and-blob-storage.md](attachments-and-blob-storage.md)** — *Attachments and blob storage.* An
+  attachment is two things kept deliberately apart — a versioned `File` node carrying a hash, and the bytes in a
+  separate content-addressed store — and almost everything else falls out of that split: lean change packages,
+  free deduplication, attachments that branch and merge with no special case, and a cached blob that can never go
+  stale. Covers hashing on the client so an attach works offline, and why the cache is therefore **not an
+  optimization** — between the attach and the upload it holds the only copy, and attachments are the one local
+  state that cannot be re-derived; **the one real race** and the grace window that answers it, since reachability
+  is computed from committed versions and cannot see an upload in flight, the window is minutes rather than
+  microseconds, and the cost of being too mean is a version pointing at bytes nothing can restore; why collection
+  unions across *all* retained versions so history never finds a dangling attachment; why removing an attachment
+  correctly does not free space; the narrow shape a file conflict is allowed to be; and streaming on both ends,
+  where a torn upload leaves a temp file rather than a corrupt blob under a name claiming to be its hash.
 - **[branching-and-tagging.md](branching-and-tagging.md)** — *Branching and tagging.* A branch is a named line of
   versions with a mutable head and a tag is a movable label; what is not small is what a second branch does to a
   **client**. Covers why the default branch is interop rather than a preference — disagreeing produces a 404 on
