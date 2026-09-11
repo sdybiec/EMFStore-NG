@@ -512,7 +512,13 @@
           <strong>omitting element <code>type</code> and <code>maps</code></strong>, so two replicas whose
           elements had different types were reported as <em>equal</em> by the tiers whose whole job is to notice
           a divergence. <strong>The dangerous direction</strong>: a false alarm wastes an afternoon, a divergence
-          read as a convergence passes.</p>
+          read as a convergence passes. Both tiers were then run &mdash; WB 34/34, WC 22/22 in real Chromium
+          against a live server &mdash; and the note is careful about what that proves: the widening did not
+          break them, but it does <em>not</em> show they now catch a <code>type</code> or <code>maps</code>
+          divergence, since their scenarios produce neither. That question found one more overstatement: the
+          oracle exported <code>ALL_FAMILIES</code> for six families when the engine encodes <strong>eleven</strong>.
+          <strong>A constant called <code>ALL_</code> is a completeness claim, and it should be one or be called
+          something else.</strong></p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>

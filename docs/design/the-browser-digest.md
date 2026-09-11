@@ -566,6 +566,34 @@ is the authority; the oracle exists because **a divergence report has to be read
 says only that two 64-character strings differ. So the two are held together instead of merged — *two
 definitions of "the same model" disagreeing is itself a finding*, which is exactly what it turned out to be.
 
+### What running the tiers afterwards did and did not prove
+
+WB (34/34) and WC (22/22) both pass in real Chromium against a live server with the widened oracle. That is
+worth having and is a narrower result than it sounds:
+
+- **It proves the widening did not break them**, which was a real risk rather than a formality. A wider
+  comparison can start reporting legitimate differences as divergences, and this one nearly could: had one
+  replica carried `maps` as `{}` and another omitted the key, `JSON.stringify` would render the two differently
+  and every convergence check would have failed. It does not, because `WireCodec.encodeElement` always emits all
+  seven keys — which these runs demonstrate at real-browser scale rather than by inspection.
+- **It does not prove the tiers now catch a `type` or `maps` divergence**, because their scenarios produce
+  neither. No browser scenario drives the `map` operation family at all, and converged replicas hold the same
+  element types, so both added facets are **inert** in these runs. The fix is proven by stage five, in Node,
+  against fixtures built to differ.
+
+> Reporting "both tiers green" as evidence the fix works would be the same error the fix was for: **a check that
+> cannot fail looks exactly like a check that found nothing wrong**, and a facet nothing exercises is such a
+> check.
+
+And asking that question turned up one more overstatement. The oracle exported `ALL_FAMILIES`, documented as
+*"the six operation families the engine defines"*. `WireCodec` encodes **eleven** — those six plus `map`,
+`moveAttr`, `moveFeatureMap`, `moveRef` and `composite` — so WB's *"the parked log spans all six families, so its
+survival means something"* was a breadth claim over 6 of 11, under a constant name that made it sound
+exhaustive. Renamed to `DRIVEN_FAMILIES` and the assertions relabelled, because the list is right about what
+these scenarios do and the *name* was the part that overstated it. **A constant called `ALL_` is a completeness
+claim, and it should be one or be called something else.** Widening the tiers to drive the other five is real
+work on the browser scenarios and is not done.
+
 **The drift detector becomes available to the tier that needs it most.** §3 of the drift note argued the value of
 a detector is highest where confidence is lowest — a new binding, a new client tier, a new metamodel family. The
 browser *is* the newest tier, running transpiled code over its own stores and sync loop, and it is the one tier

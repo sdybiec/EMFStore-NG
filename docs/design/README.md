@@ -488,7 +488,15 @@ same six-point structural contract (identity, type, features, containment, order
   it comparing id, attributes, references, multiAttributes and featureMaps — **omitting element `type` and
   `maps`**. Two replicas whose elements had different types were reported as *equal* by the tiers whose whole job
   is to notice a divergence. **That is the dangerous direction**: a convergence oracle with a false alarm wastes
-  an afternoon, one that reads a divergence as a convergence passes.
+  an afternoon, one that reads a divergence as a convergence passes. **Both tiers were then run** — WB 34/34 and
+  WC 22/22 in real Chromium against a live server — and the note is careful about what that proves: the widening
+  did not break them (a real risk: had one replica omitted the `maps` key where another carried `{}`, every
+  convergence check would have failed), but it does **not** show the tiers now catch a `type` or `maps`
+  divergence, because their scenarios produce neither — no browser scenario drives the `map` family at all. That
+  question turned up one more overstatement: the oracle exported `ALL_FAMILIES` for six families when the engine
+  encodes **eleven**, so a "spans all six families" assertion was a breadth claim over 6 of 11 under a name that
+  sounded exhaustive. Renamed. **A constant called `ALL_` is a completeness claim, and it should be one or be
+  called something else.**
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

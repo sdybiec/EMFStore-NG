@@ -101,5 +101,17 @@ export const divergences = (a, b) => {
 /** The distinct operation families present in a change package, sorted — for asserting a package is actually broad. */
 export const familiesIn = (ops) => [...new Set((ops ?? []).map((o) => o?.op))].sort();
 
-/** The six operation families the engine defines, in the order `familiesIn` returns them. */
-export const ALL_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];
+/**
+ * The six operation families **the browser tiers drive**, in the order `familiesIn` returns them.
+ *
+ * <p>This was called `ALL_FAMILIES` and documented as "the six operation families the engine defines". That is
+ * not true: `WireCodec` encodes **eleven** — these six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and
+ * `composite`. So a WB assertion reading *"the parked log spans all six families, so its survival means
+ * something"* was a breadth claim over 6 of 11, with a constant name that made it sound exhaustive.
+ *
+ * <p>Renamed rather than extended, because the list is correct about what these scenarios actually do and the
+ * name was the part that overstated it. Widening the tiers to drive the other five — the three move operations,
+ * map, and composite — is real work on the browser scenarios and is not done. <b>A constant called ALL_ is a
+ * completeness claim, and it should be one or be called something else.</b>
+ */
+export const DRIVEN_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];

@@ -31,7 +31,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runHarness } from "./harness.mjs";
-import { ALL_FAMILIES, divergences, familiesIn, normalise as normFull } from "./model-oracle.mjs";
+import { DRIVEN_FAMILIES, divergences, familiesIn, normalise as normFull } from "./model-oracle.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -434,8 +434,8 @@ const checks = [
   // equal. This is that anti-vacuity floor, and it is the specific claim the browser tiers could not make before —
   // an UNCOMMITTED change package of every family, serialised into OPFS, surviving another workspace's entire
   // lifecycle beside it, and read back unchanged.
-  ["D: the parked log spans all six families, so its survival means something",
-    JSON.stringify(familiesIn(D.dTrunkPendingBefore)) === JSON.stringify(ALL_FAMILIES)],
+  ["D: the parked log spans the six families these tiers drive (of the engine's eleven), so its survival means something",
+    JSON.stringify(familiesIn(D.dTrunkPendingBefore)) === JSON.stringify(DRIVEN_FAMILIES)],
   ["D: the feature branch adopted none of trunk's parked families, not just none of its title",
     refOf(D.dFeatureProject, "writtenBy").length === 0
       && tagsOf(D.dFeatureProject).length === 0
@@ -478,8 +478,8 @@ if (S) {
     ["SOAK: converged head carries every user's latest value", headCarriesAll],
     [`SOAK: all ${S.users} real-browser replicas are value-equal, across every family`, allEqual],
     // Anti-vacuity: the counts below only mean something if the package that was parked and rebased was broad.
-    ["SOAK: the parked round-1 package spanned all six families",
-      JSON.stringify(S.pendingFamilies) === JSON.stringify(ALL_FAMILIES)],
+    ["SOAK: the parked round-1 package spanned the six families these tiers drive",
+      JSON.stringify(S.pendingFamilies) === JSON.stringify(DRIVEN_FAMILIES)],
     [`SOAK: singleRef settled on the LAST round's target for every user (${lastAnchor})`, refsSettled],
     [`SOAK: multiAttr accumulated exactly ${R} tags per user, in round order`, tagsAccumulated],
     [`SOAK: createDelete accumulated all ${R} created elements per user`, notesAccumulated],
