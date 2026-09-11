@@ -159,7 +159,14 @@ confirmed both ways. A single number read off a summary line is a claim, not a m
 
 **Reconcile a total against its parts.** Tier WA's soak reports 59 scenarios; the source declares 19 base specs
 plus 40 soak specs. 19 + 40 = 59 is a third derivation, and it is what proves `--soak` actually took effect.
-Likewise WB: 43 checks minus the 34-check fast path leaves exactly the 9 `SOAK:` clauses.
+Likewise WB: 52 checks minus the 40-check fast path leaves exactly the 12 `SOAK:` clauses.
+
+Both WB numbers moved when the tiers widened from six operation families to eleven (34 → 40 and 43 → 52), and
+the floor did not move with them until the widened soak was actually run. **A stale floor degrades quietly rather
+than failing.** It kept working for the case it was written for — a `--soak` that silently does not take effect
+still lands on 40, under the old floor of 43 — but its margin had become slack worth 9 clauses: a soak run that
+dropped three quarters of its soak assertions would have passed. *A floor is a claim about the size of the suite,
+so it goes stale exactly when the suite grows, which is the moment nobody is looking at it.*
 
 **Treat a skip count as a tripwire, not a free number.** The reactor's 30 skips decompose as 14 bench + 11 torture
 + 5 postgres. A skip count that changes without a corresponding gate change is a finding.
@@ -222,7 +229,7 @@ choke point all four fixture-driven runners share, rather than four times over.
 
 ## 5. When a test moves into CI, its output has to prove more
 
-Run by hand, `43/43 checks pass` is read by a person who knows roughly what the number should be. Run unattended,
+Run by hand, `52/52 checks pass` is read by a person who knows roughly what the number should be. Run unattended,
 nobody reads it; only the exit code matters. Moving a tier into CI therefore changes what it must guarantee:
 
 - **A count nobody reads needs a floor.** Both browser torture tiers printed `${checks.length}/${checks.length}`

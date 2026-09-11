@@ -118,6 +118,16 @@ the same user's package repeatedly, and the additive families accumulate, so a r
 round shows up as an off-by-one in a count. An attribute-only soak could not have seen that at any scale —
 last-write-wins on a scalar is idempotent under repetition.
 
+The soak now carries all eleven families too, and the two that add nothing needed oracles of their own. `map` is
+additive with a fresh key per round, so it takes the same exactly-R form. The three **move** families add nothing
+at all, so each round reorders its own per-round seeded pair and the oracle is that all R reorderings survived.
+That second design is a correction: the first version gave each user one pair and swapped it every round, reading
+the final order as a parity check on how many swaps survived — and the falsification refuted it. A move whose
+value no longer sits at its `oldIndex` is a no-op, so dropping round 2's move also invalidates round 3's, two
+swaps are lost, the parity is restored and the injected defect passes. **A count-parity oracle over operations
+that invalidate one another is satisfied by exactly the cascade it exists to detect.** Per-round pairs make each
+move independent, and a single dropped move now leaves one pair in seed order and names it.
+
 One qualifier on all of it: every convergence check named above runs on **`trunk`**. WC also runs its whole
 contention exercise a second time on a non-default branch — each process opens a second workspace on `feature`,
 diverges across all eleven families, contends, and drains — so a rebase path that assumed the default branch has

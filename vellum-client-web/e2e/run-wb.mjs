@@ -300,9 +300,41 @@ const result = await runHarness({
       const users = SOAK_USERS;
       const rounds = SOAK_ROUNDS;
       const feats = Array.from({ length: users }, (_, i) => `a${i}`);
+      // The move families need lists that already have two entries AT THE SHARED BASE, and they need their own
+      // lists. Their own, because a move inside `tags${i}` / `links${i}` / `content${i}` would reorder exactly the
+      // arrays whose round-order the accumulation assertions read, turning those oracles into statements about the
+      // last move instead of about the rebase. Two entries at the base, because a move over a one-entry list is a
+      // no-op that still reports as driven — the same trap the base checks hit.
+      // One seeded pair PER ROUND, not one per user, and that is the second time this oracle had to be rewritten.
+      // The first version gave each user a single pair and swapped it every round, reading the final order as a
+      // parity check on how many swaps survived. It does not work, and the falsification said so: a move whose
+      // `value` no longer sits at `oldIndex` is a no-op, so dropping round 2's move ALSO invalidates round 3's —
+      // two swaps lost, parity restored, and the injected defect passed. **A count-parity oracle over operations
+      // that invalidate each other is satisfied by the cascade it is supposed to detect.** Per-round lists make
+      // each move independent: round r touches only `mv${i}r${r}`, nothing cascades, and a single dropped move
+      // leaves exactly one list in seed order.
+      const rounds1 = Array.from({ length: rounds }, (_, k) => k + 1);
+      const seeded = (i) => ({
+        multiAttributes: Object.fromEntries(rounds1.map((r) =>
+          [`mv${i}r${r}`, [{ k: "s", v: `${i}-x` }, { k: "s", v: `${i}-y` }]])),
+        references: Object.fromEntries(rounds1.map((r) => [`mvr${i}r${r}`, ["anchor", "anchor2"]])),
+        featureMaps: Object.fromEntries(rounds1.map((r) => [`mvc${i}r${r}`, [
+          { feature: "borrowed", value: { ref: "anchor" } },
+          { feature: "borrowed", value: { ref: "anchor2" } },
+        ]])),
+      });
+      const merged = (key) => Object.assign({}, ...Array.from({ length: users }, (_, i) => seeded(i)[key]));
       const soakBase = {
         elements: [
-          el("n", "N", { attributes: Object.fromEntries(feats.map((f) => [f, { k: "i", v: 0 }])) }),
+          el("n", "N", {
+            attributes: Object.fromEntries([
+              ...feats.map((f) => [f, { k: "i", v: 0 }]),
+              ...Array.from({ length: users }, (_, i) => [`c${i}`, { k: "i", v: 0 }]), // the composite's own attribute
+            ]),
+            multiAttributes: merged("multiAttributes"),
+            references: merged("references"),
+            featureMaps: merged("featureMaps"),
+          }),
           el("anchor", "Anchor"),   // singleRef alternates between these two, so every round is a real change
           el("anchor2", "Anchor"),
         ],
@@ -318,6 +350,22 @@ const result = await runHarness({
         ({ op: "multiRef", element: "n", feature, bidirectional: false, opposite: null, isAdd: true, index, values, unique: true });
       const sFeatureMap = (feature, ref, index) =>
         ({ op: "featureMap", element: "n", feature, isAdd: true, index, entryFeature: "borrowed", entryValue: { ref } });
+      const sMap = (feature, key, v) =>
+        ({ op: "map", element: "n", feature, key: { k: "s", v: key }, oldValue: null, newValue: { dat: { k: "s", v } } });
+      // Each round swaps its OWN seeded pair, 0 -> 1, so after the run every one of the R pairs must be reversed.
+      // A move adds nothing, so it has no count to be off by; what stands in for the accumulating families'
+      // exactly-R oracle is that all R of these independent reorderings survived the rebases.
+      const sMoveAttr = (feature, v) => ({ op: "moveAttr", element: "n", feature, value: { k: "s", v }, oldIndex: 0, newIndex: 1 });
+      const sMoveRef = (feature, value) => ({ op: "moveRef", element: "n", feature, value, oldIndex: 0, newIndex: 1 });
+      const sMoveFeatureMap = (feature, ref) =>
+        ({ op: "moveFeatureMap", element: "n", feature, entryFeature: "borrowed", entryValue: { ref }, oldIndex: 0, newIndex: 1 });
+      const sComposite = (i, r, nv, prevC) => ({
+        op: "composite", representative: "n", label: `soak-u${i}-r${r}`,
+        subOperations: [
+          { op: "attribute", element: "n", feature: `c${i}`, oldValue: { k: "i", v: prevC }, newValue: { k: "i", v: nv } },
+          sMultiAttr(`ctags${i}`, `c${i}-r${r}`, r - 1),
+        ],
+      });
       /** The anchor user {@code i} points at in round {@code r} — alternating, so no round is a no-op re-set. */
       const anchorFor = (r) => (r % 2 === 1 ? "anchor" : "anchor2");
       /**
@@ -335,6 +383,12 @@ const result = await runHarness({
         sCreate(`note-${i}-${r}`),
         sMultiRef(`links${i}`, [`note-${i}-${r}`], r - 1),
         sFeatureMap(`content${i}`, anchorFor(r), r - 1),
+        sMap(`m${i}`, `k-${r}`, `u${i}-r${r}`),
+        sMoveAttr(`mv${i}r${r}`, `${i}-x`),
+        sMoveRef(`mvr${i}r${r}`, "anchor"),
+        sMoveFeatureMap(`mvc${i}r${r}`, "anchor"),
+        // `c${i}` is seeded at 0 and set to the same `nv` as `a${i}` every round, so it shares `prevAttr` exactly.
+        sComposite(i, r, nv, prevAttr),
       ];
       const PS = "wb-soak";
       const ctxs = [];
@@ -525,19 +579,40 @@ if (S) {
     JSON.stringify(listOf(head, "references", `links${i}`))
       === JSON.stringify(Array.from({ length: R }, (_, r) => `note-${i}-${r + 1}`)));
   const mapsAccumulated = users.every((i) => listOf(head, "featureMaps", `content${i}`).length === R);
+  // The keyed map is additive too — a fresh key per round — so it gets the same exactly-R oracle as the lists.
+  const keyedMapAccumulated = users.every((i) =>
+    JSON.stringify(listOf(head, "maps", `m${i}`).map((e) => e?.key?.v))
+      === JSON.stringify(Array.from({ length: R }, (_, r) => `k-${r + 1}`)));
+  // The move families add nothing, so there is no count to be off by. Each round reorders its OWN seeded pair, so
+  // the standing-in oracle is that all R independent reorderings survived: every pair must end up reversed, and a
+  // single dropped move leaves exactly one pair in seed order and names it.
+  const rs = Array.from({ length: R }, (_, k) => k + 1);
+  const movesSettled = users.every((i) => rs.every((r) =>
+    JSON.stringify(listOf(head, "multiAttributes", `mv${i}r${r}`).map((x) => x?.v ?? x)) === JSON.stringify([`${i}-y`, `${i}-x`])
+    && JSON.stringify(listOf(head, "references", `mvr${i}r${r}`)) === JSON.stringify(["anchor2", "anchor"])
+    && JSON.stringify(listOf(head, "featureMaps", `mvc${i}r${r}`).map((e) => e?.value?.ref)) === JSON.stringify(["anchor2", "anchor"])));
+  // The composite is read by its EFFECT on both sub-operations: the wrapper could survive a rebase while losing
+  // half of what it wrapped, and a check on either half alone would not see that.
+  const compositesLanded = users.every((i) =>
+    attrs(head)[`c${i}`]?.v === S.expected[i]
+    && JSON.stringify(listOf(head, "multiAttributes", `ctags${i}`).map((x) => x?.v ?? x))
+      === JSON.stringify(Array.from({ length: R }, (_, r) => `c${i}-r${r + 1}`)));
 
   checks.push(
     [`SOAK: all ${S.users} users drained to the server head (${S.rounds} rounds)`, allAtHead],
     ["SOAK: converged head carries every user's latest value", headCarriesAll],
     [`SOAK: all ${S.users} real-browser replicas are value-equal, across every family`, allEqual],
     // Anti-vacuity: the counts below only mean something if the package that was parked and rebased was broad.
-    ["SOAK: the parked round-1 package spanned the six families these tiers drive",
+    ["SOAK: the parked round-1 package spanned ALL ELEVEN families these tiers drive",
       JSON.stringify(S.pendingFamilies) === JSON.stringify(DRIVEN_FAMILIES)],
     [`SOAK: singleRef settled on the LAST round's target for every user (${lastAnchor})`, refsSettled],
     [`SOAK: multiAttr accumulated exactly ${R} tags per user, in round order`, tagsAccumulated],
     [`SOAK: createDelete accumulated all ${R} created elements per user`, notesAccumulated],
     [`SOAK: multiRef accumulated exactly ${R} links per user, in round order`, linksAccumulated],
     [`SOAK: featureMap accumulated exactly ${R} entries per user`, mapsAccumulated],
+    [`SOAK: map accumulated exactly ${R} keyed entries per user, in round order`, keyedMapAccumulated],
+    [`SOAK: the three move families reversed all ${R} of each user's per-round seeded pairs`, movesSettled],
+    [`SOAK: composite landed BOTH sub-operations every round (attribute + ${R} accumulated tags)`, compositesLanded],
   );
 }
 
@@ -551,22 +626,26 @@ for (const [name, ok] of checks) {
 /**
  * Anti-vacuity floor. This tier reports `${checks.length}/${checks.length}`, so a list that got shorter still
  * prints a green — and the two ways it can get shorter are both silent. A truncated build or an early return
- * drops clauses; and `--soak` failing to take effect drops the nine SOAK clauses while the run still says
- * "43/43"-shaped success at 34. Neither is hypothetical now that this runs unattended in CI: nobody reads the
+ * drops clauses; and `--soak` failing to take effect drops the twelve SOAK clauses while the run still says
+ * "52/52"-shaped success at 40. Neither is hypothetical now that this runs unattended in CI: nobody reads the
  * count.
+ *
+ * <p>Both numbers moved when the tiers widened from six operation families to eleven, and the floor had gone
+ * STALE rather than wrong: base grew 34 -> 40 and soak 43 -> 52, so the old `43` was satisfied by a soak run
+ * missing nine of its clauses. A floor that is not moved with the suite degrades into a floor under nothing.
  *
  * A floor rather than an exact match, so adding checks never breaks the guard — removing them has to be
  * deliberate enough to edit this line.
  *
- * The floor is keyed on the **command line**, deliberately not on `SOAK`. Writing `SOAK ? 43 : 34` was the first
- * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the nine clauses *and*
- * lowers the floor to 34, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
+ * The floor is keyed on the **command line**, deliberately not on `SOAK`. Writing `SOAK ? 52 : 40` was the first
+ * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the twelve clauses
+ * *and* lowers the floor to 40, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
  * defect. Read the request, and compare it against what actually ran.
  */
-const MINIMUM = process.argv.includes("--soak") ? 43 : 34;
+const MINIMUM = process.argv.includes("--soak") ? 52 : 40;
 if (checks.length < MINIMUM) {
   console.log(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`
-    + (SOAK ? " for a --soak run (the 9 SOAK clauses may not have been added)" : ""));
+    + (SOAK ? " for a --soak run (the 12 SOAK clauses may not have been added)" : ""));
   exitCode = 1;
 }
 if (exitCode !== 0) {

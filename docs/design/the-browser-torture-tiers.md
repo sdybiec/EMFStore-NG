@@ -177,10 +177,10 @@ The two tiers were fixed differently, on purpose:
 
 - **WB and WC were widened.** Their scenarios now build change packages from all eleven families — in WB's
   convergence, cross-tab recovery and branch-isolation checks, and in WC's per-process edits on both trunk and a
-  non-default branch. **WB 40/40, WC 22/22.** Two construction details carry the weight: every indexed feature
-  holds two values, because *a move over a one-entry feature is a no-op that still reports as driven*; and every
-  actor edits a disjoint feature, because two actors writing one indexed feature converge by merge policy, which
-  would make the assertion a test of the policy instead of the families.
+  non-default branch. **WB 40/40, WC 22/22**, and under `--soak` **WB 52/52, WC 22/22**. Two construction details
+  carry the weight: every indexed feature holds two values, because *a move over a one-entry feature is a no-op
+  that still reports as driven*; and every actor edits a disjoint feature, because two actors writing one indexed
+  feature converge by merge policy, which would make the assertion a test of the policy instead of the families.
 - **WA was renamed first**, to `GENERATED_FAMILIES`, and widened afterwards. Doing it in that order is the point:
   a rename makes the missing half visible while it is still missing, where a widening under the old name would
   have gone from one true-sounding claim straight to another with nothing in between to say which you were
@@ -188,6 +188,25 @@ The two tiers were fixed differently, on purpose:
 
 > **A constant called `ALL_` is a completeness claim, and it should be one or be called something else.** Renaming
 > is the cheap half and it is not the fix; it is what keeps the missing half visible while the fix is owed.
+
+#### The widening shipped with WB's soak red, because the soak was not run
+
+WB has **two** workloads: the always-on checks, and a separate builder behind `--soak`. Widening the first and
+the `DRIVEN_FAMILIES` constant left the second building six-family packages against an assertion that now
+compares against eleven — so `SOAK: the parked round-1 package spanned the six families these tiers drive` was
+failing, with its label still saying *six*. Nothing caught it for two commits, because the base tier was run and
+the soak was not, and `40/40 ✓` is what a half-widened tier looks like from the outside.
+
+> The assertion did its job perfectly: it was written to notice exactly this, and it noticed. **A check can be
+> correct, red, and invisible at the same time** — the gap was in what was executed, not in what was asserted.
+
+The soak workload now carries all eleven, and the two families that add nothing needed oracles of their own:
+`map` is additive with a fresh key per round, so it takes the same exactly-R form as the lists; the three move
+families each reorder their own per-round seeded pair, so the oracle is that all R reorderings survived. The
+floor moved with the suite — 34→40 and 43→52 — and the stale value is worth noting for how it failed: it still
+caught the case it was written for (a `--soak` that does not take effect lands on 40, under the old 43), but its
+margin had become slack worth 9 clauses. *A floor is a claim about the size of the suite, so it goes stale
+exactly when the suite grows.*
 
 #### Widening WA needed a change to the model, not to the probabilities
 
