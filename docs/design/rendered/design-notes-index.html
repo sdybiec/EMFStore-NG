@@ -476,7 +476,11 @@
           IEEE-754 patterns on the JVM and by the text stage in the browser, now 20/20. Measuring <code>l</code>
           on the way found a <strong>live defect</strong>: above 2<sup>53</sup> a long was silently corrupted by
           the browser client&rsquo;s own pending-log recovery. <strong>The canonical form is portable now; the
-          hash is the only thing left.</strong></p>
+          hash is the only thing left.</strong> <code>bd</code> and <code>bi</code> were checked next and agree
+          across all three of <code>BigDecimal.toString</code>&rsquo;s rules &mdash; a no-finding recorded
+          because it ran. The first probe of those values reported two divergences and was wrong: it compared
+          output against the <em>input</em> strings, flagging the two cases where the JDK itself rewrites its
+          input. <strong>A check with a wrong oracle produces findings that look exactly like real ones.</strong></p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>

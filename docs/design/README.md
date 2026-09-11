@@ -445,7 +445,13 @@ same six-point structural contract (identity, type, features, containment, order
   recommending a pure-Java SHA-256 pinned to published vectors *after* somebody measures it; and why digest
   fixtures need the opposite construction from parity fixtures — byte parity wants the two sides to **agree** on
   serialisation and digest parity wants them to **disagree**, so new ones must assert digests equal *and* bytes
-  unequal. The canonical form is portable now; the hash is the only thing left.
+  unequal. The canonical form is portable now; the hash is the only thing left. **`bd` and `bi` were checked
+  next and agree** across all three of `BigDecimal.toString`'s rules — trailing zeros, negative scale, and the
+  adjusted-exponent threshold where the JDK switches to scientific notation — so that is a no-finding recorded
+  because it ran. The first probe of those values reported two divergences and was wrong: it compared the
+  engine's output against the *input* strings, flagging the two cases where the JDK itself rewrites its input.
+  **A check with a wrong oracle produces findings that look exactly like real ones.** Seven of thirteen kinds
+  have still never crossed the boundary, and the note says which to take next and why.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

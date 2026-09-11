@@ -23,6 +23,8 @@ import com.humanfactor.emf.repository.transport.WireCodec;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -53,6 +55,7 @@ class MergeParityFixturesTest {
     private static final ModelElementId LIB = ModelElementId.fromString("lib");
     private static final ModelElementId B1 = ModelElementId.fromString("b1");
     private static final ModelElementId SENSOR = ModelElementId.fromString("sensor");
+    private static final ModelElementId LEDGER = ModelElementId.fromString("ledger");
 
     /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
     private record Scenario(String name, String description, String policy,
@@ -161,7 +164,19 @@ class MergeParityFixturesTest {
                 "PreferLocal",
                 MergeParityFixturesTest::reading,
                 () -> List.of(new AttributeOperation(SENSOR, "fraction", 0.1d, 0.30000000000000004d)),
-                () -> List.of(new AttributeOperation(SENSOR, "scale", 2.0d, 2.5d)))
+                () -> List.of(new AttributeOperation(SENSOR, "scale", 2.0d, 2.5d))),
+
+            new Scenario("attribute-arbitrary-precision",
+                "An independent merge over BigDecimal and BigInteger values, chosen where toString is not the "
+                    + "identity on its own input — trailing zeros, negative scale, and the adjusted-exponent "
+                    + "threshold where the JDK switches to scientific notation. The fixture exists to hold "
+                    + "J2CL's emulation of those rules to the JDK's, which nothing had ever checked.",
+                "PreferLocal",
+                MergeParityFixturesTest::ledger,
+                () -> List.of(new AttributeOperation(LEDGER, "balance",
+                        new BigDecimal("1.10"), new BigDecimal("1.100"))),
+                () -> List.of(new AttributeOperation(LEDGER, "count",
+                        new BigInteger("1"), new BigInteger("123456789012345678901234567890"))))
         );
     }
 
@@ -249,6 +264,51 @@ class MergeParityFixturesTest {
         r.setAttribute("negativeZero", -0.0d);
         r.setAttribute("bigLong", Long.MAX_VALUE);
         p.addElement(r);
+        return p;
+    }
+
+    /**
+     * The base for {@code attribute-arbitrary-precision}, and as with {@code reading()} the values are the point.
+     *
+     * <p>{@code bi} and {@code bd} were already carried as strings, so they were never exposed to either
+     * runtime's number formatter and looked safe. They are not automatically safe, because
+     * {@link BigDecimal#toString()} <b>is not the identity on its own input</b> — it preserves trailing zeros,
+     * keeps a negative scale in scientific form, and switches to scientific notation when the adjusted exponent
+     * drops below -6. Those are three separate rules in the JDK's specification, and the browser runs J2CL's
+     * emulation of them. Nothing has ever compared the two.
+     *
+     * <table><caption>chosen for the rule each exercises</caption>
+     * <tr><th>attribute</th><th>value</th><th>the rule</th></tr>
+     * <tr><td>{@code trailingZero}</td><td>{@code 1.10}</td><td>scale 2 survives; must not normalise to 1.1</td></tr>
+     * <tr><td>{@code negativeScale}</td><td>{@code 1E+3}</td><td>negative scale stays scientific</td></tr>
+     * <tr><td>{@code justPlain}</td><td>{@code 0.000001}</td><td>adjusted exponent -6: stays plain</td></tr>
+     * <tr><td>{@code justScientific}</td><td>{@code 0.0000001}</td><td>adjusted exponent -7: becomes {@code 1E-7}</td></tr>
+     * <tr><td>{@code zeroWithScale}</td><td>{@code 0.00}</td><td>a zero still carries its scale</td></tr>
+     * <tr><td>{@code signedTrailing}</td><td>{@code -1.500}</td><td>sign and trailing zeros together</td></tr>
+     * <tr><td>{@code huge}</td><td>30 digits and a fraction</td><td>beyond any double, which is the whole reason the kind exists</td></tr>
+     * <tr><td>{@code signedZeroInteger}</td><td>{@code -0}</td><td>{@code BigInteger} normalises it to {@code 0}</td></tr>
+     * </table>
+     *
+     * <p>The last two rows in that table are the ones a careless check gets wrong. A first probe of these values
+     * compared the engine's output against the <em>input strings</em> and reported two divergences — the two
+     * cases where the JDK itself rewrites the input. <b>The oracle was wrong, not the engine.</b> The right
+     * oracle is this generator: whatever the JVM writes is the golden, and the question is only whether the
+     * transpile writes the same thing.
+     */
+    private static Project ledger() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement l = ModelElement.create(LEDGER, "Ledger");
+        l.setAttribute("balance", new BigDecimal("1.10"));
+        l.setAttribute("count", new BigInteger("1"));
+        l.setAttribute("trailingZero", new BigDecimal("2.00"));
+        l.setAttribute("negativeScale", new BigDecimal("1E+3"));
+        l.setAttribute("justPlain", new BigDecimal("0.000001"));
+        l.setAttribute("justScientific", new BigDecimal("0.0000001"));
+        l.setAttribute("zeroWithScale", new BigDecimal("0.00"));
+        l.setAttribute("signedTrailing", new BigDecimal("-1.500"));
+        l.setAttribute("huge", new BigDecimal("123456789012345678901234567890.123456789"));
+        l.setAttribute("signedZeroInteger", new BigInteger("-0"));
+        p.addElement(l);
         return p;
     }
 
