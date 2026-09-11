@@ -72,6 +72,34 @@ corpus has **at least 19 fixtures** *and* still spans the required operation fam
 
 > A parity gate over a shrunken corpus reports a green that means nothing.
 
+### A third floor, on value kinds — and it was the largest hole in the tree
+
+The family list pins *operations*. It says nothing about the **values** those operations carry, and the corpus
+turns out to be extremely concentrated there: **ten of the thirteen value kinds live in exactly one fixture
+each.**
+
+| kind | its only fixture |
+| --- | --- |
+| `d`, `l` | `attribute-double-formatting` |
+| `t` | `attribute-instant-precision` |
+| `bd`, `bi` | `attribute-arbitrary-precision` |
+| `f` | `attribute-float-narrowing` |
+| `b`, `sh`, `by` | `attribute-scalar-kinds` |
+| `c` | `attribute-text-escaping` |
+
+So deleting one ordinary-looking `attribute` fixture removes a kind. Measured, not imagined: deleting
+`attribute-double-formatting` left the gate reporting **`31/31 fixtures agree ✓` and exiting 0**, with `d` and `l`
+gone from the corpus entirely. The count floor passes at 31, and the family floor never noticed, because the
+fixture's family is `attribute` and twenty-odd others supply that.
+
+What that quietly costs is the whole of [the browser digest](the-browser-digest.md) §3. Eleven kinds crossed the
+transpile boundary for the first time in that work and **three of them were broken** — `d` and `l` wrote text the
+two runtimes disagreed on, and `t` could not be decoded in the browser at all. Each of those defects is caught
+today only because a fixture still carries the kind.
+
+`REQUIRED_KINDS` pins all thirteen, and it names kinds rather than fixtures on purpose: the corpus is free to move
+`d` to a different fixture, rename one, or rewrite one. What it may not do is stop carrying the kind.
+
 Both checks live in `load-bundle.mjs`, the one choke point all four fixture-driven runners share. That placement
 is the design: a sixth runner gets the guard by loading fixtures, which is the only way to forget it that also
 stops working.

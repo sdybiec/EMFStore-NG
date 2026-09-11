@@ -133,6 +133,43 @@ const REQUIRED_FAMILIES = [
   "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
 ];
 
+/**
+ * The thirteen value kinds `WireCodec` tags, all of which this corpus must keep carrying.
+ *
+ * <p>This list exists because the family list could not stand in for it, and the gap was measured rather than
+ * imagined. **Ten of the thirteen kinds live in exactly one fixture each** — `d` and `l` in
+ * `attribute-double-formatting`, `t` in `attribute-instant-precision`, `bd`/`bi` in
+ * `attribute-arbitrary-precision`, `f` in `attribute-float-narrowing`, `b`/`sh`/`by` in
+ * `attribute-scalar-kinds`, `c` in `attribute-text-escaping` — so deleting one ordinary-looking `attribute`
+ * fixture silently removes a kind. Deleting `attribute-double-formatting` was tried: the gate reported
+ * **31/31 ✓ and exited 0** with `d` and `l` gone from the corpus entirely.
+ *
+ * <p>What that costs is the whole of the browser-digest §3 sweep. Eleven kinds crossed the transpile boundary for
+ * the first time in that work and **three were broken** — `d` and `l` wrote text the two runtimes disagreed on,
+ * and `t` could not be decoded in the browser at all. Every one of those defects is now caught only because a
+ * fixture still carries the kind. **A guard that depends on a workload needs the workload asserted, or the guard
+ * quietly reverts to the state it was fixed from** — and here the reversion costs a formatter divergence that is
+ * invisible from either runtime alone.
+ *
+ * <p>Kinds, not fixtures, on purpose: a fixture may be renamed or rewritten, and the corpus is free to move `d`
+ * somewhere else. What it may not do is stop carrying it.
+ */
+const REQUIRED_KINDS = ["s", "b", "i", "l", "d", "f", "sh", "by", "c", "bi", "bd", "t", "ref"];
+
+/** Every tagged value kind appearing anywhere in a fixture — a `{k, v}` pair, wherever it is nested. */
+function kindsIn(fixture) {
+  const found = new Set();
+  (function walk(node) {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+    } else if (node && typeof node === "object") {
+      if (typeof node.k === "string" && "v" in node) found.add(node.k);
+      Object.values(node).forEach(walk);
+    }
+  })(fixture);
+  return found;
+}
+
 /** Every `op` value appearing anywhere in a fixture's change packages. */
 function familiesIn(fixture) {
   const found = new Set();
@@ -204,6 +241,32 @@ export function loadDigestFixtures() {
         + "everything, and that canonicaliser is wrong",
     );
   }
+  // The two FACET controls, pinned by name, and the polarity count above cannot stand in for them.
+  //
+  // Stage five — the torture-oracle cross-examination — can only catch an oracle that is blind to a whole facet
+  // if some pair differs in exactly that facet. `facet-sensitive-element-type` and `facet-sensitive-map-value`
+  // are those pairs, and they are what caught the browser oracle comparing id/attributes/references/
+  // multiAttributes/featureMaps while omitting element `type` and `maps` — a divergence read as a convergence,
+  // in the two tiers whose whole job is to notice one.
+  //
+  // They are also negatives, so the `negative >= 2` floor is satisfied without them by the two order-sensitive
+  // controls. That was measured: deleting both facet pairs leaves the gate at `6/6 pairs` and exit 0 — and with
+  // them gone, re-breaking the oracle exactly as it originally was (dropping `type` and `maps` from its facet
+  // list) still reports `torture-oracle cross-examination: 6/6 pairs agree with the digest`. **The defect comes
+  // back and the gate that exists to catch it says everything agrees.**
+  //
+  // Named rather than counted because that is the only form that works here: any count is satisfied by controls
+  // of the wrong kind, and what stage five needs is not "two negatives" but "a pair that differs in a facet".
+  const FACET_CONTROLS = ["facet-sensitive-element-type", "facet-sensitive-map-value"];
+  const names = new Set(fixtures.map((f) => f.name));
+  const missingControls = FACET_CONTROLS.filter((n) => !names.has(n));
+  if (missingControls.length > 0) {
+    throw new Error(
+      `cross-order digest corpus is missing its facet control(s): ${missingControls.join(", ")}`
+        + ` (present: ${[...names].sort().join(", ")}). Without these, the torture-oracle cross-examination`
+        + " cannot detect an oracle blind to a whole facet, and it passes — which is how that defect shipped.",
+    );
+  }
   return fixtures;
 }
 
@@ -226,6 +289,16 @@ export function loadFixtures() {
     throw new Error(
       `merge-parity corpus no longer spans every operation family — missing: ${missing.join(", ")}`
         + ` (present: ${[...present].sort().join(", ")})`,
+    );
+  }
+  const kinds = new Set();
+  for (const fixture of fixtures) for (const kind of kindsIn(fixture)) kinds.add(kind);
+  const missingKinds = REQUIRED_KINDS.filter((k) => !kinds.has(k));
+  if (missingKinds.length > 0) {
+    throw new Error(
+      `merge-parity corpus no longer carries every value kind — missing: ${missingKinds.join(", ")}`
+        + ` (present: ${[...kinds].sort().join(", ")}). See REQUIRED_KINDS: most kinds live in a single fixture,`
+        + " so deleting one ordinary-looking attribute fixture removes a kind and every runner still reports N/N.",
     );
   }
   return fixtures;

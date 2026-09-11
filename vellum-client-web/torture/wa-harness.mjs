@@ -763,6 +763,12 @@ const GENERATED_FAMILIES = [
  */
 const SHAPE_PROBES = [
   { name: "map-key-is-element", matches: (o) => o?.op === "map" && o?.key?.k === "ref" },
+  // The other half of the same argument, found by asking what else this list was missing. The delete scrub
+  // removes a keyed-map entry whose VALUE is a reference, and that branch is load-bearing — three soak scenarios
+  // die without it. It is load-bearing only while something generates a ref-valued entry, and nothing asserted
+  // that: swapping `{ref: victim}` for a datatype left 19/19 and 59/59 green with the scrub reduced to code that
+  // cannot be wrong because it can no longer run.
+  { name: "map-value-is-reference", matches: (o) => o?.op === "map" && o?.newValue?.ref !== undefined },
 ];
 
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */

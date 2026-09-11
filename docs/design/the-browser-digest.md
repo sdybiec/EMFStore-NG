@@ -498,6 +498,18 @@ runs both sides through the transpiled engine.
 > divergence in an *indexed* feature, one of the few things a state digest is uniquely good at catching. **A
 > corpus of only positive cases is passed by a canonicaliser that is wrong.**
 
+The two **facet** controls are a separate obligation, and the loader now pins them **by name** rather than by
+count. `facet-sensitive-element-type` and `facet-sensitive-map-value` are the only pairs that differ in exactly
+one facet, so they are the only reason stage five can catch an oracle blind to a whole facet — which is what it
+did. They are also negatives, so the `negative >= 2` floor is satisfied without them by the two order-sensitive
+controls, and deleting both leaves the gate at **`6/6 pairs` and exit 0**. Worse, and measured: with them gone,
+re-breaking the oracle exactly as it originally was — dropping `type` and `maps` from its facet list — still
+reports `torture-oracle cross-examination: 6/6 pairs agree with the digest`. **The defect returns and the gate
+built to catch it says everything agrees.**
+
+> A count is satisfied by controls of the wrong kind. What stage five needs is not *two negatives* but *a pair
+> that differs in a facet*, and the only assertion shaped like that is one that names them.
+
 That is not a theoretical claim, because it was injected: adding one `out.sort(...)` to `ProjectDigest`'s list
 branch — the one-line "fix" the note warns about — fails both controls on the JVM *and* both in the browser,
 each naming rule 3. The positive cases keep passing throughout, which is the point: they cannot tell the

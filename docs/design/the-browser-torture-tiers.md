@@ -333,6 +333,17 @@ Both injections that matter now fail by name: removing the intent, and — the o
 leaving the entry in place while decaying its key tag from `ref` to `s`. The second produces a perfectly valid
 map op that is simply not the shape under test, and the probe says so.
 
+Asking what *else* the list was missing found the other half of the same argument immediately. The delete scrub
+also removes a keyed-map entry whose **value** is a reference, and that branch is load-bearing — three soak
+scenarios die without it. It is load-bearing only while something generates a ref-valued entry, and swapping
+`{ref: victim}` for a datatype left **19/19 and 59/59 green**, with the scrub reduced to code that cannot be
+wrong because it can no longer run. `map-value-is-reference` is the second probe.
+
+> The generalisation is the useful part: **wherever a guard was added to fix a defect, ask what workload lets it
+> fire, and whether anything pins that workload.** Two of the three instances found this way were in corpora
+> rather than in this harness, and one of them was hiding the whole of the value-kind sweep — see
+> [the merge-parity gates](the-merge-parity-gates.md) §3.
+
 ### A floor must not read the flag the defect corrupts
 
 The family assertion catches an empty run, but it cannot see a run that quietly stopped soaking: the nineteen
