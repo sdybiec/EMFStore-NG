@@ -407,6 +407,17 @@
           <div class="top"><span class="name"><a href="../admin-operator-ui.md">Admin operator UI</a></span><span class="src">admin-operator-ui.md</span></div>
           <p>The operator UI over the admin control surface.</p>
         </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../server-topologies.md">Server topologies</a></span><span class="src">server-topologies.md</span></div>
+          <p>The step between the deploy artifacts and the tuning dials: what shapes a deployment can take, and
+          what each gives up. Four shapes that are <em>not</em> a ladder from worse to better; why an in-process
+          service lacks precisely anything about a second process; why the one-line local server is honest about
+          being non-durable and still hands back a real HTTP client, so a test goes through the wire rather than
+          around it; why the HTTP provider choice decides a <strong>feature</strong> &mdash; presence is
+          Jetty-only &mdash; and why the classpath-resolving default lets a lean embed boot rather than fail; the
+          seams a fleet must convert from node-local to shared; and the mistake the shape invites &mdash;
+          <strong>adding nodes buys availability, not commit capacity</strong>.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../production-readiness.md">Production readiness</a></span><span class="src">production-readiness.md</span></div>
           <p>A production-readiness assessment, with the tracked backlog in <code>production-readiness-checklist.md</code>.</p>

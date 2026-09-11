@@ -399,6 +399,18 @@ same six-point structural contract (identity, type, features, containment, order
   shape worth copying — **widen the subject, not the vocabulary**; and why the operator tier is kept separate.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
+- **[server-topologies.md](server-topologies.md)** — *Server topologies.* The step between
+  [deployment.md](../deployment.md) (the artifacts) and [sizing and tuning](deployment-sizing-and-tuning.md) (the
+  dials): **what shapes a deployment can take, and what each gives up.** Four shapes — in-process, local server,
+  single node, fleet — which are not a ladder from worse to better; what an in-process service lacks is precisely
+  anything about a *second process*. Why the one-line local server is honest about being non-durable and still
+  hands back a real HTTP client, so a test written against it goes through the wire rather than around it; why the
+  HTTP provider choice decides a **feature** rather than a performance tier, since presence is Jetty-only and a
+  JDK deployment is one *without* presence; why the classpath-resolving default does real work in both directions,
+  letting a lean embed boot rather than fail; the specific list of seams a fleet must convert from node-local to
+  shared, and why that uniformity is what later let one check ask every seam whether it survives a restart; and
+  the sizing mistake the shape invites — **adding nodes buys availability, not commit capacity**, because all
+  nodes serialise on the same per-project row.
 - **[production-readiness.md](production-readiness.md)** — production-readiness assessment, with the tracked
   backlog in **[production-readiness-checklist.md](production-readiness-checklist.md)**.
 - **[deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md)** — *Sizing and tuning a deployment.* The
