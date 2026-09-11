@@ -8,9 +8,11 @@ must produce the identical digest, or the browser tier cannot verify.* Options B
 is not satisfied. This note is about what satisfying it means — which turns out to be two problems, only one of
 which anybody has been counting.
 
-**Status: the second problem has since been measured, and it is worse than the estimate.** §3's *Measured*
-subsection has the numbers; §6 has the finding that came out of trying to measure them, which is that the gate
-which was supposed to catch this could not, and never could.
+**Status: the second problem was measured, and then fixed.** §3's *Measured* subsection has the numbers and
+*Fixed* has the encoding that closed it; §6 has the finding that came out of trying to measure them, which is
+that the gate supposed to catch this could not, and never could. **The canonical form is now portable and pinned
+on both sides.** The hash — the half everyone was counting — is still absent, so the sentence at the top of this
+note remains unsatisfied; it is now unsatisfied for one reason instead of two.
 
 ---
 
@@ -20,7 +22,7 @@ A digest is a canonical form and a hash over it. Both halves have to match, and 
 
 | Half | JVM | Browser | Status |
 |---|---|---|---|
-| Canonical form | `WireCodec.encodeProject` → sorted keys → `Json.write` | the same code, transpiled | **not portable — measured, §3** |
+| Canonical form | `WireCodec.encodeProject` → sorted keys → `Json.write` | the same code, transpiled | **portable — was not, measured and fixed, §3** |
 | Hash | `MessageDigest.getInstance("SHA-256")` | nothing | **absent** |
 
 The absent hash is the visible half and the easier one. It is also the half that has already forced a design
@@ -71,7 +73,8 @@ engine by five Node runners, the thing quoted as establishing byte-for-byte agre
 ```
 
 No double. No float. No long, boolean, char, BigInteger, BigDecimal, or element-id-as-value. (The corpus is now
-20 fixtures and three kinds, because of what follows; the other ten are still unexercised.)
+20 fixtures and four kinds, because of what follows; the other nine are still unexercised. Both kinds added were
+found to be broken, which is the part of this section worth carrying forward.)
 
 That matters here because the canonical form is *JSON text*, and `Json.writeNumber` renders a double with
 `StringBuilder.append(double)` — which is `Double.toString`. **`Double.toString` is a JRE emulation in J2CL, and
@@ -116,6 +119,53 @@ the fixture and then overwritten before the gate saw it.
 
 The hazard is now recorded in the corpus rather than in a paragraph. §6 is about what happened when the gate was
 asked to look at it.
+
+### Fixed
+
+The fix is in the *rendering of the value kind*, exactly where §9 said it belonged. `WireCodec` now carries a
+double as the **decimal string of `Double.doubleToLongBits`**, and a long as its own decimal string:
+
+```
+{"k":"d","v":"4607182418800017408"}    // 1.0
+{"k":"d","v":"-9223372036854775808"}   // -0.0
+{"k":"d","v":"9218868437227405312"}    // +∞
+{"k":"l","v":"9223372036854775807"}    // Long.MAX_VALUE
+```
+
+Both ends are integer operations that J2CL emulates exactly, which is the whole point: **the representation had
+to stop depending on either runtime's floating-point formatter.** A float widens to double first, exactly as
+before, so only the rendering changed. The kind tag still names the Java type, and `decodeValue` accepts either
+form, so every blob written before the change still reads — there is no migration to run and no format flag,
+because the two forms are distinguishable by JSON type.
+
+**Why a string rather than a JSON number holding the bits.** A JSON number becomes an IEEE-754 double in every
+JavaScript consumer, so a 64-bit integer literal is silently rounded — `4607182418800017408` comes back as
+`4607182418800017400`. That is not hypothetical for this system: the browser client round-trips its own pending
+log through `JSON.parse`/`JSON.stringify` in `workspace-host.ts`, so the bits would have been destroyed by the
+client's own crash-recovery path.
+
+> Which turns out to have been a live defect in the `l` kind already. `Long.MAX_VALUE` round-trips through that
+> path as `9223372036854776000`. **A long attribute above 2⁵³ was being silently corrupted by the browser's own
+> recovery**, and it is fixed in the same change for the same reason — leaving it would have made this note's
+> claim that values now survive the boundary exactly false in the one place nobody was looking.
+
+Three kinds now carry their value as a string, and the rule they share is worth stating: **a JSON number is safe
+only for values that fit in a double exactly, which means 32-bit integers and nothing else.** `i`, `sh` and `by`
+qualify. `l`, `d` and `f` never did — `bi` and `bd` had already been strings for the same reason, so the pattern
+was in the codec and had simply not been applied where it was less obvious.
+
+Two things came free. `-0.0` now survives, and so do the infinities and NaN — `Json.writeNumber` refuses a
+non-finite number, so a model holding one **could not be serialised at all** before this. That was not a
+deliberate restriction anybody wrote down; it was a consequence of the representation.
+
+The pin is on both sides. `WireCodecTest.theExactTextOfADoubleFloatAndLongIsPinned` asserts the exact bytes
+against published IEEE-754 patterns — `1.0` is `0x3FF0000000000000` — so *"is this really the bit pattern?"* has
+an answer that does not depend on this codebase agreeing with itself. The browser half is §6's text stage, which
+replays the fixture through the transpiled engine and compares bytes; it now reports **20/20**.
+
+> A round-trip test would have passed on the old encoding too. **Round-tripping proves the writer and reader
+> agree with each other, which is exactly what two disagreeing runtimes each do privately.** Only the text pins
+> the thing that crosses.
 
 ## 4. `crypto.subtle` is the attractive wrong answer
 
@@ -209,6 +259,12 @@ the fixture out from under its own entry.
 > A gate that says `20/20 ✓` over a comparison that cannot fail for the reason you care about is worse than no
 > gate, because it is quoted. **The corpus was not the weak half; the comparison was.**
 
+The two-directional rule then paid for itself without being asked. Fixing the encoding made the fixture agree,
+and the run refused to pass until the now-stale `KNOWN_TEXT_DIVERGENCE` entry was deleted — the same failure the
+injected falsification had produced, arriving unprompted in the ordinary course of work. `KNOWN_TEXT_DIVERGENCE`
+is empty now, which is not the same as absent: every fixture is still compared as text on every run, and the map
+only names the ones allowed to disagree.
+
 ## 7. Digest fixtures need the opposite construction
 
 The obvious plan is to add an `expectedDigest` to each of the 19 fixtures and assert it in the five runners. It
@@ -254,15 +310,14 @@ that cannot currently check itself.
 
 ## 9. Scope decisions
 
-- **The canonical form does not change.** Whatever the browser does, it must produce the text `ProjectDigest`
-  already produces, because digests are stored on versions. §3's investigation *did* find doubles that serialise
-  differently, so this is now live rather than conditional: the fix belongs in the **rendering of the `d` and `f`
-  value kinds** — pinned on both sides — not in the canonical form's shape. It is the one decision this note
-  deliberately does not make, because it changes stored bytes and the options are not equivalent. Rendering a
-  double through a hand-written portable formatter keeps the wire form readable and is a real amount of code to
-  get exactly right; rendering it from `Double.doubleToLongBits` is trivially portable, exact, and turns every
-  double in the wire format into an opaque integer. Both are format migrations. Digests are days old and no
-  deployment has stored one, which is the cheapest this decision will ever be.
+- **The canonical form's *shape* does not change; the rendering of one value kind did.** Digests are stored on
+  versions, so the text matters. §3 found doubles that serialised differently, and the fix went where this bullet
+  said it belonged — in the rendering of `d`, `f` and (once measured) `l`, pinned on both sides. The alternative
+  was a hand-written portable formatter, which keeps the wire form readable and is a real amount of code to get
+  exactly right; `doubleToLongBits` is trivially portable and exact and makes a double opaque. **Opacity was the
+  right price**: the wire form is not a human-facing surface, and exactness there is load-bearing for a digest.
+  Taken while digests were days old and no deployment had stored one, which is the cheapest this decision was
+  ever going to be. Old blobs still decode, so it is a writer change rather than a migration.
 - **The JVM stays authoritative.** Where the two disagree and neither is obviously wrong, the JVM's output is the
   definition, because it is what is already written into stored history.
 - **No new digest algorithm without a new prefix.** `sha256:` names what produced it; a stored value whose prefix
@@ -277,11 +332,13 @@ that cannot currently check itself.
    general lesson is the one worth carrying: the measurement that was supposed to take two seconds took two
    seconds, and then the *result* took an hour, because a green gate had to be disbelieved before it could be
    read.
-2. **Decide the rendering of `d` and `f`** — the open decision named in §9, and the thing everything else waits
-   on. Until it is made, the browser cannot produce a matching digest no matter how good its hash is.
-3. **Then widen the corpus by kind, not by count.** Ten of thirteen value kinds have still never crossed the
-   transpile boundary in a test, and the one that just did was wrong. That is a parity claim waiting to be
-   narrower than it sounds — and now there is a text stage that can actually answer it.
+2. ~~**Decide the rendering of `d` and `f`.**~~ **Done** — bit patterns as decimal strings, §3 *Fixed*, pinned on
+   both sides, and it took `l` with it. The canonical form is portable; **the hash is now the only thing between
+   here and a browser that can verify.**
+3. **Then widen the corpus by kind, not by count.** Nine of thirteen value kinds have still never crossed the
+   transpile boundary in a test, and of the four that have, two were wrong. That is a parity claim waiting to be
+   narrower than it sounds — and now there is a text stage that can actually answer it. Expect `bd` first:
+   `BigDecimal.toString` carries a scale, and nothing has ever checked that J2CL's emulation agrees about it.
 4. **Write the hash once and pin it to published vectors**, so its correctness is decidable rather than asserted.
 5. **Build the cross-order fixtures deliberately**, and assert both halves — digests equal, bytes unequal. One
    without the other is a check that cannot fail for its own reason.

@@ -154,9 +154,10 @@ class MergeParityFixturesTest {
                 () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true))),
 
             new Scenario("attribute-double-formatting",
-                "An independent merge whose values are doubles, chosen where Java's and JavaScript's "
-                    + "number-to-string algorithms disagree — the fixture exists to make that divergence visible "
-                    + "to the parity gate rather than to exercise the merger.",
+                "An independent merge whose values are doubles chosen where Java's and JavaScript's "
+                    + "number-to-string algorithms disagree, plus the non-finite and 64-bit values no JSON number "
+                    + "could carry — the fixture exists to hold the numeric wire form to the transpiled engine, "
+                    + "not to exercise the merger.",
                 "PreferLocal",
                 MergeParityFixturesTest::reading,
                 () -> List.of(new AttributeOperation(SENSOR, "fraction", 0.1d, 0.30000000000000004d)),
@@ -239,6 +240,14 @@ class MergeParityFixturesTest {
         r.setAttribute("integralExponent", 1.0E7d);
         r.setAttribute("subnormal", Double.MIN_VALUE);
         r.setAttribute("fraction", 0.1d);
+        // Added once the encoding moved to bit patterns, because these are what it bought and none of them could
+        // have appeared here before: the first two could not be serialised at all (Json.writeNumber refuses a
+        // non-finite number), the third survived Java's formatter and not JavaScript's, and the fourth is the
+        // long that any JavaScript consumer rounded to 9223372036854776000.
+        r.setAttribute("infinite", Double.POSITIVE_INFINITY);
+        r.setAttribute("notANumber", Double.NaN);
+        r.setAttribute("negativeZero", -0.0d);
+        r.setAttribute("bigLong", Long.MAX_VALUE);
         p.addElement(r);
         return p;
     }

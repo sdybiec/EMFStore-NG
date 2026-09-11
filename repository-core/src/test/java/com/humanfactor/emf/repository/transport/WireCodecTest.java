@@ -56,6 +56,74 @@ class WireCodecTest {
                 roundTrip(new AttributeOperation(book, "price", null, 39.95d)));
     }
 
+    /**
+     * <b>The JVM half of the pin.</b> The exact text a double, float and long serialise to.
+     *
+     * <p>This is the assertion that makes the encoding decidable rather than trusted. The bit patterns below are
+     * IEEE-754 binary64, published and checkable against any reference — {@code 1.0} is
+     * {@code 0x3FF0000000000000}, {@code -0.0} is {@code 0x8000000000000000}, {@code +∞} is
+     * {@code 0x7FF0000000000000} — so "is this really the bit pattern?" has an answer that does not depend on
+     * this codebase agreeing with itself. The browser half is the parity gate's text stage, which replays the
+     * {@code attribute-double-formatting} fixture through the transpiled engine and compares the bytes; before
+     * this encoding it was a declared divergence, and it agrees now.
+     *
+     * <p>A test that only asserted a round trip would pass on the old encoding too. <b>Round-tripping proves the
+     * writer and reader agree with each other, which is exactly what two disagreeing runtimes each do
+     * privately.</b> Only the text pins the thing that crosses.
+     */
+    @Test
+    void theExactTextOfADoubleFloatAndLongIsPinned() {
+        assertEquals("{\"k\":\"d\",\"v\":\"4607182418800017408\"}", Json.write(WireCodec.encodeValue(1.0d)));
+        assertEquals("{\"k\":\"d\",\"v\":\"-9223372036854775808\"}", Json.write(WireCodec.encodeValue(-0.0d)));
+        assertEquals("{\"k\":\"d\",\"v\":\"9218868437227405312\"}",
+                Json.write(WireCodec.encodeValue(Double.POSITIVE_INFINITY)));
+        assertEquals("{\"k\":\"d\",\"v\":\"1\"}", Json.write(WireCodec.encodeValue(Double.MIN_VALUE)));
+        assertEquals("{\"k\":\"f\",\"v\":\"4607182418800017408\"}", Json.write(WireCodec.encodeValue(1.0f)));
+        assertEquals("{\"k\":\"l\",\"v\":\"9223372036854775807\"}", Json.write(WireCodec.encodeValue(Long.MAX_VALUE)));
+
+        // And the tag still names the Java type, so nothing above changed what a kind means.
+        assertEquals(Double.class, WireCodec.decodeValue(WireCodec.encodeValue(1.0d)).getClass());
+        assertEquals(Float.class, WireCodec.decodeValue(WireCodec.encodeValue(1.0f)).getClass());
+        assertEquals(Long.class, WireCodec.decodeValue(WireCodec.encodeValue(1L)).getClass());
+    }
+
+    /**
+     * The values the old encoding could not carry, and the one it silently destroyed.
+     *
+     * <p>{@code -0.0} and the non-finite doubles are the first three: {@code Json.writeNumber} throws on a
+     * non-finite number, so a model holding one could not be serialised at all, and {@code -0.0} survived Java's
+     * formatter but not JavaScript's. {@code Long.MAX_VALUE} is the fourth and the worst, because it did not
+     * fail — it came back as {@code 9223372036854776000} from any JavaScript consumer, including the browser
+     * client's own pending-log recovery.
+     */
+    @Test
+    void valuesTheOldEncodingCouldNotCarryNowRoundTrip() {
+        for (double d : new double[] {
+                -0.0d, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN,
+                Double.MIN_VALUE, Double.MAX_VALUE, 1.0E21d, 1.0E-7d, 0.1d }) {
+            Object back = WireCodec.decodeValue(Json.parse(Json.write(WireCodec.encodeValue(d))));
+            assertEquals(Double.valueOf(d), back, "double did not survive the wire form: " + d);
+            assertEquals(Double.doubleToLongBits(d), Double.doubleToLongBits((Double) back),
+                    "the bits differ, so -0.0 or a NaN payload was flattened: " + d);
+        }
+        for (long l : new long[] { Long.MIN_VALUE, -9007199254740993L, 9007199254740993L, Long.MAX_VALUE }) {
+            assertEquals(Long.valueOf(l), WireCodec.decodeValue(Json.parse(Json.write(WireCodec.encodeValue(l)))),
+                    "long did not survive the wire form: " + l);
+        }
+    }
+
+    /**
+     * A blob written before this change still decodes — the half of a format change that is easy to forget and
+     * expensive to get wrong, since every stored snapshot and every replayed operation is one of these.
+     */
+    @Test
+    void theLegacyNumberFormStillDecodes() {
+        assertEquals(1.0d, WireCodec.decodeValue(Json.parse("{\"k\":\"d\",\"v\":1.0}")));
+        assertEquals(39.95d, WireCodec.decodeValue(Json.parse("{\"k\":\"d\",\"v\":39.95}")));
+        assertEquals(1.5f, WireCodec.decodeValue(Json.parse("{\"k\":\"f\",\"v\":1.5}")));
+        assertEquals(42L, WireCodec.decodeValue(Json.parse("{\"k\":\"l\",\"v\":42}")));
+    }
+
     @Test
     void referenceOperationsRoundTrip() {
         assertEquals(new SingleReferenceOperation(book, "editor", null, author),

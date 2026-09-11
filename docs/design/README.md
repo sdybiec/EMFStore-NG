@@ -417,7 +417,8 @@ same six-point structural contract (identity, type, features, containment, order
   empty** — "cannot compute a digest" and "digests to nothing" must not arrive as the same value — and an
   upgraded old blob gains the format without gaining a digest, because recomputing one now and storing it as
   though it were taken at capture is the one claim a drift detector must not make about itself.
-- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**measured**). The one sentence the
+- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**measured, and the canonical form
+  fixed**). The one sentence the
   drift note left unsatisfied — *the transpiled engine must produce the identical digest* — decomposed into the
   two problems it actually is, and then both of them measured. The visible half is the missing hash, and it had
   already forced a design change rather than waiting politely: `BrowserSourceClosureTest` refused the import the
@@ -433,13 +434,18 @@ same six-point structural contract (identity, type, features, containment, order
   them. Then the larger finding, which came out of trying to measure the first: the gate printed `20/20 ✓`
   anyway, because **every runner compares `JSON.parse`d values and parsing normalises exactly what could
   differ** — so the "byte-for-byte" sentence quoted in four documents was never the claim the gate enforced. It
-  now runs a second, text-level stage with the divergence declared and checked in both directions. Also why
-  `crypto.subtle` is the attractive wrong answer (async, so the one definition that exists to be single acquires
-  two API shapes); three ways to have one hash, recommending a pure-Java SHA-256 pinned to published vectors
-  *after* somebody measures it; why digest fixtures need the opposite construction from parity fixtures — byte
-  parity wants the two sides to **agree** on serialisation and digest parity wants them to **disagree**, so new
-  ones must assert digests equal *and* bytes unequal; and the one decision the note deliberately leaves open,
-  since how `d` and `f` should render changes stored bytes.
+  now runs a second, text-level stage checked in both directions. **Then the fix**: `WireCodec` carries a double
+  as the decimal string of `Double.doubleToLongBits` and a long as its own decimal string, so the wire form no
+  longer passes through either runtime's floating-point formatter — pinned on the JVM against published IEEE-754
+  patterns and in the browser by the text stage, now 20/20. Measuring `l` on the way found a **live defect**:
+  above 2⁵³ a long was silently corrupted by the browser client's own pending-log recovery, which round-trips
+  through `JSON.parse`. Two things came free, both previously impossible — `-0.0` survives, and a model holding
+  an infinity or a NaN can be serialised at all. Also why `crypto.subtle` is the attractive wrong answer (async,
+  so the one definition that exists to be single acquires two API shapes); three ways to have one hash,
+  recommending a pure-Java SHA-256 pinned to published vectors *after* somebody measures it; and why digest
+  fixtures need the opposite construction from parity fixtures — byte parity wants the two sides to **agree** on
+  serialisation and digest parity wants them to **disagree**, so new ones must assert digests equal *and* bytes
+  unequal. The canonical form is portable now; the hash is the only thing left.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

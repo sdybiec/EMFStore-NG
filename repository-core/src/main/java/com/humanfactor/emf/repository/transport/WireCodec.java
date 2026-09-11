@@ -234,7 +234,43 @@ public final class WireCodec {
 
     // ---- typed attribute value -------------------------------------------------
 
-    /** Encodes an attribute value with a kind tag so its exact Java type round-trips. */
+    /**
+     * Encodes an attribute value with a kind tag so its exact Java type round-trips.
+     *
+     * <h2>Why {@code l}, {@code d} and {@code f} carry their value as a string</h2>
+     *
+     * <p>A JSON number is a decimal literal, and two things read this wire form that cannot hold one faithfully:
+     *
+     * <ol>
+     *   <li><b>Every JavaScript consumer.</b> A JSON number becomes an IEEE-754 double, so any integer past
+     *       2<sup>53</sup> is silently rounded — {@code Long.MAX_VALUE} round-trips through {@code JSON.parse} as
+     *       {@code 9223372036854776000}. The browser client does exactly this round-trip on its own pending log
+     *       ({@code workspace-host.ts}: parse the session's operations, stringify them into the store, read them
+     *       back), so this was not theoretical: a {@code long} attribute above 2<sup>53</sup> was corrupted by the
+     *       client's own crash-recovery path.</li>
+     *   <li><b>The transpiled engine's own formatter.</b> {@code Json.writeNumber} renders a double with
+     *       {@code Double.toString}, which J2CL emulates by deferring to JavaScript's number-to-string algorithm.
+     *       They disagree: {@code 1.0} against {@code 1}, {@code 1.0E21} against {@code 1e+21}, {@code 4.9E-324}
+     *       against {@code 5e-324}. Identical models therefore serialised to different text in the two runtimes —
+     *       harmless while nothing compared the text, and fatal for a state digest defined over it, which would
+     *       report two agreeing replicas as drift. Measured; see {@code docs/design/the-browser-digest.md} §3.</li>
+     * </ol>
+     *
+     * <p>So a double is carried as the decimal string of {@link Double#doubleToLongBits}, and a long as its own
+     * decimal string. Both are produced and consumed by integer operations that J2CL emulates exactly, which is
+     * the whole point: <b>the representation had to stop depending on either runtime's floating-point
+     * formatter.</b> A float widens to double first, exactly as it did before, so only the rendering changed.
+     *
+     * <p>This is the third representation in this method to reach for a string for this reason — {@code bi} and
+     * {@code bd} were already strings because a JSON number cannot carry a {@code BigInteger} or preserve a
+     * {@code BigDecimal}'s scale. The rule those three share is worth stating: <b>a JSON number is safe only for
+     * values that fit in a double exactly, which means 32-bit integers and nothing else.</b> {@code i},
+     * {@code sh} and {@code by} qualify; {@code l}, {@code d} and {@code f} never did.
+     *
+     * <p><b>Reading old data.</b> {@code decodeValue} accepts either form for these three kinds, so every blob
+     * written before this change still decodes. Only the writer moved; there is no migration to run and no
+     * format flag, because the two forms are distinguishable by JSON type rather than by version.
+     */
     static Object encodeValue(Object v) {
         if (v == null) {
             return null;
@@ -249,7 +285,7 @@ public final class WireCodec {
             return Json.obj("k", "i", "v", (long) i);
         }
         if (v instanceof Long l) {
-            return Json.obj("k", "l", "v", l);
+            return Json.obj("k", "l", "v", Long.toString(l)); // a JSON number cannot hold it — see the javadoc
         }
         if (v instanceof Short sh) {
             return Json.obj("k", "sh", "v", (long) sh);
@@ -258,10 +294,10 @@ public final class WireCodec {
             return Json.obj("k", "by", "v", (long) by);
         }
         if (v instanceof Double d) {
-            return Json.obj("k", "d", "v", d);
+            return Json.obj("k", "d", "v", Long.toString(Double.doubleToLongBits(d)));
         }
         if (v instanceof Float f) {
-            return Json.obj("k", "f", "v", (double) f);
+            return Json.obj("k", "f", "v", Long.toString(Double.doubleToLongBits((double) f)));
         }
         if (v instanceof Character c) {
             return Json.obj("k", "c", "v", String.valueOf(c));
@@ -293,11 +329,11 @@ public final class WireCodec {
             case "s" -> (String) v;
             case "b" -> (Boolean) v;
             case "i" -> (int) num(v).longValue();
-            case "l" -> num(v).longValue();
+            case "l" -> exactLong(v);
             case "sh" -> (short) num(v).longValue();
             case "by" -> (byte) num(v).longValue();
-            case "d" -> num(v).doubleValue();
-            case "f" -> (float) num(v).doubleValue();
+            case "d" -> exactDouble(v);
+            case "f" -> (float) exactDouble(v);
             case "c" -> ((String) v).charAt(0);
             case "bi" -> new BigInteger((String) v);
             case "bd" -> new BigDecimal((String) v);
@@ -305,6 +341,29 @@ public final class WireCodec {
             case "ref" -> ModelElementId.fromString((String) v);
             default -> throw new IllegalArgumentException("unknown value kind: " + k);
         };
+    }
+
+    /**
+     * A {@code long} from either the current string form or the legacy JSON-number form.
+     *
+     * <p>The legacy branch cannot be made exact — a number that arrived through any JavaScript parser above
+     * 2<sup>53</sup> was already rounded before it got here, and nothing at this end can recover it. It is kept
+     * because blobs written before the change must still read, and it is deliberately <em>not</em> written any
+     * more, so the exposure shrinks as data is rewritten rather than persisting.
+     */
+    private static long exactLong(Object v) {
+        return v instanceof String s ? Long.parseLong(s) : num(v).longValue();
+    }
+
+    /**
+     * A {@code double} from either the current bit-pattern string or the legacy JSON-number form.
+     *
+     * <p>{@link Double#longBitsToDouble} is the exact inverse of {@link Double#doubleToLongBits}, including for
+     * negative zero and for infinities, which the legacy form could not carry at all — {@code Json.writeNumber}
+     * refuses a non-finite double, so a model holding one could not be serialised. It can now.
+     */
+    private static double exactDouble(Object v) {
+        return v instanceof String s ? Double.longBitsToDouble(Long.parseLong(s)) : num(v).doubleValue();
     }
 
     // ---- ChangePackage / LogMessage --------------------------------------------

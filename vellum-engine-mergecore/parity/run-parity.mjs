@@ -10,7 +10,7 @@
  * to the same model. **Stage two compares text**, which nothing here did before: `JSON.parse` normalises number
  * formatting, so the value comparison is structurally incapable of seeing a serialisation divergence, and the
  * "byte-for-byte" claim this gate is quoted for was never the claim it enforced. See `KNOWN_TEXT_DIVERGENCE` below
- * for what stage two found the first time it ran.
+ * for what stage two found the first time it ran, and for why it is now empty.
  *
  *   node vellum-engine-mergecore/parity/run-parity.mjs
  */
@@ -25,9 +25,9 @@ import { loadMergeCoreBundle, loadFixtures, loadFixtureTexts } from "./load-bund
  * normalises number formatting, so the strongest thing any of them has ever asserted is *the two engines reach the
  * same model*. That is a real and useful property. It is not the one the sentence claims.
  *
- * <h2>What was measured</h2>
- * `attribute-double-formatting` was added to find out, and the divergence is real. The canonical form is JSON
- * *text*, `Json.writeNumber` renders a double with `StringBuilder.append(double)` — that is `Double.toString` —
+ * <h2>What was measured, and what it cost</h2>
+ * `attribute-double-formatting` was added to find out, and the divergence was real. The canonical form is JSON
+ * *text*, `Json.writeNumber` rendered a double with `StringBuilder.append(double)` — that is `Double.toString` —
  * and J2CL's emulation of it defers to JavaScript's number-to-string algorithm:
  *
  * ```
@@ -37,27 +37,29 @@ import { loadMergeCoreBundle, loadFixtures, loadFixtureTexts } from "./load-bund
  *   exponentSmall      1.0E-7          1e-7
  *   integralExponent   1.0E7           10000000
  *   subnormal          4.9E-324        5e-324
- *   scale / fraction   2.5 / 0.1…      identical  (the controls)
  * ```
  *
- * Four of six values differ, and the first row is the common case: **every whole-number double in every model
- * serialises differently in the browser.** For the merge gate that is tolerable — the values are equal and the
- * merge is correct. For the state digest defined over this same text it is not: two replicas that agree would
- * digest differently and be reported as drift.
+ * Four of six values differed, and the first row was the common case: every whole-number double in every model
+ * serialised differently in the browser. Tolerable for merging — the values are equal — and fatal for a state
+ * digest defined over the same text, which would report two agreeing replicas as drift.
+ *
+ * **That is fixed at the source rather than tolerated here.** `WireCodec` now carries a double as the decimal
+ * string of `Double.doubleToLongBits`, and a long as its own decimal string, so the wire form no longer passes
+ * through either runtime's floating-point formatter. The map is empty as a result, and the entry that used to be
+ * in it was removed **because this check demanded it**: the fix made the fixture agree, and the run refused to
+ * pass until the stale entry was gone. That is the both-directions rule doing its job unprompted, which is a
+ * better demonstration of it than the injection that was written to prove it.
  *
  * <h2>The rule</h2>
  * An entry here is a debt, not a licence. The check fails in **both** directions: a fixture listed here that has
  * started agreeing means the divergence was fixed and the entry must go, and a fixture not listed here that has
  * started diverging is a new one. A one-directional version of this check would let the gap widen silently,
- * which is the failure mode the gap itself is an instance of.
+ * which is the failure mode the gap itself was an instance of.
+ *
+ * **An empty map is the correct state, and is not the same as no check.** Every fixture is compared as text on
+ * every run; this map only names the ones allowed to disagree, and there are none.
  */
-const KNOWN_TEXT_DIVERGENCE = new Map([
-  [
-    "attribute-double-formatting",
-    "Double.toString: J2CL's emulation writes JavaScript's number format (1.0 -> 1, 1.0E21 -> 1e+21, "
-      + "4.9E-324 -> 5e-324). See docs/design/the-browser-digest.md §3.",
-  ],
-]);
+const KNOWN_TEXT_DIVERGENCE = new Map([]);
 
 // The value comparison is inlined (not imported from `vellum-client-web/dist`, which is git-ignored) so this harness
 // runs from a fresh checkout with no TS build. It mirrors `vellum-client-web/src/parity/runner.ts` exactly; the text

@@ -117,13 +117,19 @@ and useful, and is not what "byte-for-byte" says.
 
 It was found by [the browser digest note](the-browser-digest.md) §6, from the other direction: a fixture added to
 expose a `Double.toString` divergence produced visibly different text and the gate printed `20/20 ✓`. The
-divergence is real — `1.0` against `1`, `4.9E-324` against `5e-324` — and had been invisible for the whole life
+divergence was real — `1.0` against `1`, `4.9E-324` against `5e-324` — and had been invisible for the whole life
 of the gate.
 
 `run-parity.mjs` now runs a **second stage** that compares the engine's raw output text against the golden's
-`expected` text, sliced from the file without parsing it, with the known divergence declared and checked in both
+`expected` text, sliced from the file without parsing it, with any known divergence declared and checked in both
 directions. The other four runners still compare values only; that is a deliberate split, since they exist to
 exercise runtime layers rather than serialisation, and one text comparison is enough to hold the property.
+
+**The divergence itself is fixed at the source.** `WireCodec` carries a double as the decimal string of
+`Double.doubleToLongBits` and a long as its own decimal string, so the wire form no longer passes through either
+runtime's floating-point formatter, and the text stage reports 20/20 with an empty divergence list. So this
+section's title is true again for the first runner — and it is worth being precise about what that cost to find
+out, which was one fixture and a willingness to disbelieve a green.
 
 The latent brittleness the old text predicted is therefore live for the first time, and it was a good prediction:
 

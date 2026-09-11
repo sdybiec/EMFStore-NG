@@ -469,8 +469,14 @@
           the larger finding, which came out of trying to measure the first: the gate printed
           <code>20/20 &check;</code> anyway, because <strong>every runner compares <code>JSON.parse</code>d
           values and parsing normalises exactly what could differ</strong>. The &ldquo;byte-for-byte&rdquo;
-          sentence quoted in four documents was never the claim the gate enforced; it now has a text stage that
-          checks the divergence in both directions.</p>
+          sentence quoted in four documents was never the claim the gate enforced; it now has a text stage
+          checked in both directions. Then the fix: <code>WireCodec</code> carries a double as the decimal string
+          of <code>Double.doubleToLongBits</code> and a long as its own decimal string, so the wire form no
+          longer passes through either runtime&rsquo;s floating-point formatter &mdash; pinned against published
+          IEEE-754 patterns on the JVM and by the text stage in the browser, now 20/20. Measuring <code>l</code>
+          on the way found a <strong>live defect</strong>: above 2<sup>53</sup> a long was silently corrupted by
+          the browser client&rsquo;s own pending-log recovery. <strong>The canonical form is portable now; the
+          hash is the only thing left.</strong></p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
