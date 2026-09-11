@@ -176,7 +176,10 @@ class ProductionForcingFilesystemTest {
             PowerCutFileSystem.reset();
             PowerCutFileSystem.armCutAfterWrites(cutAfter);
             String plain = plainUrl("prod-f-" + DB.incrementAndGet());
-            String forcedUrl = provider.enableFor(plain);
+            StorageDurability.Assurance assurance = provider.assure(plain);
+            assertTrue(assurance instanceof StorageDurability.Assurance.Forced,
+                    "the provider did not answer Forced for a file-backed H2 URL: " + assurance);
+            String forcedUrl = ((StorageDurability.Assurance.Forced) assurance).jdbcUrl();
             assertTrue(forcedUrl.contains(H2ForcingFileSystem.SCHEME),
                     "the provider did not route the URL through the production scheme: " + forcedUrl);
             int forcedAcked = commitUntilTheCutFires(forcedUrl);

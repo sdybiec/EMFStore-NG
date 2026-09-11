@@ -455,7 +455,7 @@ as the findings run out, so the signal to stop is the run of false positives, no
 | [managing-metamodels.md](managing-metamodels.md) | ✅ | **No findings.** The two browser endpoints are real and distinct — project-scoped `metamodelContent` and the server-wide content-addressed `/metamodels` catalog — and the module's own javadoc draws the same distinction, including why the per-project one must be read first. |
 | [model-evolution.md](model-evolution.md) | ✅ | Audited as it was written, in the turn before this sweep; its three findings are recorded in [A migration that cannot fail](#a-migration-that-cannot-fail-and-three-seams-no-one-owns). |
 | [adding-a-backend-database.md](adding-a-backend-database.md) | ✅ + **fixed** | Audited as it was written, and it is the note that produced the finding below. Every count in it was measured for the note: 25 tables in `VellumSchema`, three dialect-sensitive statements in the whole server, 70 test files hard-coding `jdbc:h2:`, 67 importing `org.h2`, and **one** test class running against PostgreSQL. |
-| [the-storage-durability-spi.md](the-storage-durability-spi.md) | ✅ | Audited as it was written, against `StorageDurability`, `H2ForcingDurability` and the three sibling `ServiceLoader` SPIs — whose missing-provider behaviour was **checked rather than assumed**, and corrected a hypothesis: two of the three throw like this one, and only `MetamodelBindingProvider` returns empty. **One finding, in the code rather than the note**: `force-writes=true` against a PostgreSQL URL refuses to boot, verified by running `StorageDurability.required` against one. Recorded in §7 with the vocabulary fix argued rather than quietly applied. |
+| [the-storage-durability-spi.md](the-storage-durability-spi.md) | ✅ + **fixed** | Audited as it was written, against `StorageDurability`, `H2ForcingDurability` and the three sibling `ServiceLoader` SPIs — whose missing-provider behaviour was **checked rather than assumed**, and corrected a hypothesis: two of the three throw like this one, and only `MetamodelBindingProvider` returns empty. **One finding, in the code rather than the note**: `force-writes=true` against a PostgreSQL URL refuses to boot, verified by running `StorageDurability.required` against one. §7 argued the vocabulary fix rather than applying it quietly, and the fix has since been built — the interface is now one `assure` call returning `NotMine`/`AlreadyDurable`/`Forced`, and the note's §2 and §7 were rewritten to describe what exists. |
 | [the-forcing-filesystem.md](the-forcing-filesystem.md) | ✅ | Audited as it was written, against the two durability suites it describes and against `DurablePendingLog`, whose javadoc supplies the ~1 ms fsync figure and both policy names the note draws its symmetry argument from. **No findings.** Its numbers are the sweep's own output (61 positions, 35 with a commit at stake, 0 forced losses against 37 unforced) and its §7 restates the model's stated limits rather than softening them. |
 | [resolving-a-version.md](resolving-a-version.md) | ✅ + **fixed** | Audited as it was written. **No findings in the note; one in the operator guide it sits under.** `docs/snapshot-cache.md` said the cache "is opt-in — wrap the store with a `CachingPersistenceProvider`" and its options table gave **Enabled: off (raw provider)**. Both describe the pre-factory era. `vellum.cache.enabled` defaults to `true` and `CachingProviderFactory.Settings.defaults()` is `(true, 256MB, {}, 0)`, so a server launched from configuration has the cache **on**, holding up to 256 MB. An operator sizing heap from that page would have under-budgeted by exactly that, and the page is the one written to prevent it. Corrected, along with the table's "required" byte budget, which also has a default. |
 | [operation-capture.md](operation-capture.md) | ✅ | **No findings.** Six operation families plus composites, matching the `operation` package; every contract clause traced to `AbstractOperation`'s javadoc and to the assertions the torture harness makes. |
@@ -7646,3 +7646,55 @@ prove the harness is engaged, not to catch a build-ordering mistake.
 That is the third time in this line of work that a result pushed toward *durable* for a reason that had nothing
 to do with durability, and the second time the thing that caught it was a count rather than an assertion about
 data.
+
+
+---
+
+## Building the third answer, and a stale resource that faked a falsification
+
+The [note on the durability seam](the-storage-durability-spi.md) recorded a defect in the code rather than in
+itself: `vellum.db.force-writes=true` against a PostgreSQL URL refused to boot, on an engine that already fsyncs
+WAL before acknowledging. It argued for a third answer rather than a wider `supports`, and the argument has now
+been implemented.
+
+### What changed, and why the interface got smaller
+
+`supports(url)` + `enableFor(url)` became one `assure(url)` returning a sealed `NotMine` / `AlreadyDurable` /
+`Forced`. Two changes in one, and only the first was the requested fix:
+
+- **The third answer.** `AlreadyDurable` carries a *reason*, not a boolean, so an operator who turned the
+  setting on learns why it was a no-op instead of being silently ignored.
+- **The collapse to one method**, which was not tidying. Two methods could disagree — claim a URL and then
+  refuse it, or the reverse — and nothing would catch the contradiction, because neither call knows what the
+  other said. One call that returns the decision cannot be inconsistent with itself.
+
+`AlreadyDurableEngines` ships in `repository-server` rather than a module of its own because it needs **no
+driver**: asserting that PostgreSQL fsyncs WAL is a statement about an engine, not a dependency on one. The
+placement is load-bearing — the defect was a node refusing to boot, and a fix that itself had to be added to the
+classpath would have left the same trap one step along.
+
+### The honest limit, written into the answer
+
+`AlreadyDurable` is a claim about an engine's **default configuration**, not a measurement of the running
+server. A PostgreSQL instance with `synchronous_commit = off` is not power-loss durable and looks identical from
+a JDBC URL. So the reason string says so out loud, and the map is restricted to engines whose *default* is
+durable — an engine that merely *can* be configured durably would assure a deployment nobody configured that
+way, which is the silent no-op wearing its other hat.
+
+> **A durability claim that does not say what it is assuming is indistinguishable from one that checked.**
+
+### The falsification that lied, and why
+
+Both directions were injected. Miscategorising PostgreSQL as `Forced` failed the new case immediately, by name.
+Removing the `META-INF/services` entry — so no already-durable provider exists at all — **passed**.
+
+That is not possible if the test means anything, and it did not. Maven does not remove a deleted resource from
+`target/classes`, so the file was gone from the source tree and still on the classpath. A `clean install` made
+the injection real and the case failed as it should.
+
+Third time in this line of work that a build artefact outlived its source and made a check look stronger than it
+was — a private constructor last turn, a stale jar the turn before, a stale resource now.
+
+> **An injection you cannot see land is not a falsification.** The discipline is not "inject and observe the
+> failure"; it is "observe the failure, and when it does not come, suspect the injection before the result."
+> Every one of these three would have been reported as a verified check.

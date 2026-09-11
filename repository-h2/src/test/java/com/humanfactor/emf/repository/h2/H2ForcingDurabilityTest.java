@@ -12,8 +12,7 @@ import java.sql.Statement;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,6 +31,14 @@ class H2ForcingDurabilityTest {
     Path dir;
 
     private final StorageDurability provider = new H2ForcingDurability();
+
+    /** The URL this provider forces to, failing the test rather than casting blindly if it answered otherwise. */
+    private String forcedUrl(String url) {
+        StorageDurability.Assurance assurance = provider.assure(url);
+        assertInstanceOf(StorageDurability.Assurance.Forced.class, assurance,
+                "expected Forced for " + url + ", got " + assurance);
+        return ((StorageDurability.Assurance.Forced) assurance).jdbcUrl();
+    }
 
     private String fileUrl(String name) {
         return "jdbc:h2:file:" + dir.resolve(name).toAbsolutePath() + ";DB_CLOSE_ON_EXIT=FALSE;TRACE_LEVEL_FILE=0";
@@ -53,7 +60,43 @@ class H2ForcingDurabilityTest {
      */
     @Test
     void theLauncherPathResolvesThisProviderForAFileBackedH2Url() {
-        assertNotNull(StorageDurability.required(fileUrl("resolve")));
+        assertInstanceOf(StorageDurability.Assurance.Forced.class,
+                StorageDurability.require(fileUrl("resolve")),
+                "a file-backed H2 URL must be answered Forced — H2 is the engine that is not durable without "
+                        + "help, so AlreadyDurable here would be the silent no-op this seam exists to prevent");
+    }
+
+    /**
+     * <b>The regression this shape was introduced for.</b> Forced writes on PostgreSQL must not refuse to boot.
+     *
+     * <p>The first interface had only {@code supports}/{@code enableFor}, so "nothing can force writes here" and
+     * "this engine already does" were the same answer, and a node configured for forced writes against
+     * PostgreSQL failed to start — on an engine that fsyncs WAL before acknowledging. A configuration shared
+     * between an H2 development box and a PostgreSQL production one is ordinary, so this was not an exotic edge.
+     */
+    @Test
+    void forcedWritesOnPostgresAreSatisfiedRatherThanRefused() {
+        String pg = "jdbc:postgresql://db:5432/vellum";
+
+        StorageDurability.Assurance assurance = StorageDurability.require(pg);
+
+        assertInstanceOf(StorageDurability.Assurance.AlreadyDurable.class, assurance,
+                "PostgreSQL was not answered AlreadyDurable, so vellum.db.force-writes=true still refuses to "
+                        + "start against it");
+        assertEquals(pg, StorageDurability.assuredUrl(pg), "an already-durable engine's URL must not be rewritten");
+        String reason = ((StorageDurability.Assurance.AlreadyDurable) assurance).reason();
+        assertTrue(reason.contains("synchronous_commit"),
+                "the reason must name what is being assumed on the operator's behalf, not merely assert "
+                        + "durability: " + reason);
+    }
+
+    /** An engine nobody can assure still refuses, so the third answer did not weaken the second. */
+    @Test
+    void anUnknownEngineStillRefuses() {
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> StorageDurability.require("jdbc:mysql://db:3306/vellum"));
+        assertTrue(refused.getMessage().contains("repository-h2"),
+                "the refusal must name the artifact to add: " + refused.getMessage());
     }
 
     /**
@@ -65,17 +108,18 @@ class H2ForcingDurabilityTest {
      */
     @Test
     void inMemoryAndServerUrlsAreNotClaimed() {
-        assertFalse(provider.supports("jdbc:h2:mem:test"));
-        assertFalse(provider.supports("jdbc:h2:tcp://localhost/~/test"));
-        assertFalse(provider.supports("jdbc:postgresql://localhost:5432/vellum"));
-        assertFalse(provider.supports(null));
-        assertThrows(IllegalArgumentException.class, () -> provider.enableFor("jdbc:h2:mem:test"));
+        for (String notMine : List.of("jdbc:h2:mem:test", "jdbc:h2:tcp://localhost/~/test",
+                "jdbc:postgresql://localhost:5432/vellum")) {
+            assertInstanceOf(StorageDurability.Assurance.NotMine.class, provider.assure(notMine),
+                    "this provider claimed " + notMine + ", which it cannot force");
+        }
+        assertInstanceOf(StorageDurability.Assurance.NotMine.class, provider.assure(null));
     }
 
     @Test
     void theUrlIsRewrittenThroughTheScheme() {
         String url = fileUrl("rewrite");
-        String forced = provider.enableFor(url);
+        String forced = forcedUrl(url);
 
         assertTrue(forced.startsWith("jdbc:h2:file:" + H2ForcingFileSystem.SCHEME + ":"),
                 "expected the scheme prefix, got " + forced);
@@ -94,8 +138,8 @@ class H2ForcingDurabilityTest {
     @Test
     void enablingIsIdempotent() {
         String url = fileUrl("idempotent");
-        String once = provider.enableFor(url);
-        String twice = provider.enableFor(once);
+        String once = forcedUrl(url);
+        String twice = forcedUrl(once);
 
         assertEquals(once, twice, "a second enableFor double-prefixed the URL");
         H2ForcingFileSystem.register();
@@ -112,7 +156,7 @@ class H2ForcingDurabilityTest {
      */
     @Test
     void aDatabaseOpenedThroughTheSchemeForcesEveryWrite() throws Exception {
-        String forced = provider.enableFor(fileUrl("forces"));
+        String forced = forcedUrl(fileUrl("forces"));
         long before = H2ForcingFileSystem.forcedWrites();
 
         try (Connection c = DriverManager.getConnection(forced, "sa", "");
@@ -132,7 +176,7 @@ class H2ForcingDurabilityTest {
     /** The data is still correct: forcing must not change what the database stores, only when it is durable. */
     @Test
     void forcingDoesNotChangeWhatIsStored() throws Exception {
-        String forced = provider.enableFor(fileUrl("correct"));
+        String forced = forcedUrl(fileUrl("correct"));
 
         try (Connection c = DriverManager.getConnection(forced, "sa", "");
              Statement st = c.createStatement()) {

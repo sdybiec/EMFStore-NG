@@ -1,7 +1,7 @@
 # The storage-durability SPI
 
-*A two-method seam, what each method's shape is protecting, and the question that decides how a missing provider
-should behave.*
+*One method, three answers, what each answer's shape is protecting, and the question that decides how a
+missing provider should behave.*
 
 [The forcing filesystem](the-forcing-filesystem.md) is the mechanism that makes H2 survive a power cut.
 `StorageDurability` is the seam it plugs into. This note is about the seam — which is the part that will still
@@ -26,15 +26,20 @@ So the mechanism lives in `repository-h2` and the server sees an interface. The 
 uses, for the same reason — and the boundary is now checkable: H2 is compile-visible in exactly one production
 module, and the launcher names no H2 type.
 
-## 2. Two methods, and why the second returns a URL
+## 2. One method, three answers, and why one of them carries a URL
 
 ```java
-boolean supports(String jdbcUrl);
-String  enableFor(String jdbcUrl);
+sealed interface Assurance {
+    record NotMine()                  implements Assurance {}
+    record AlreadyDurable(String why) implements Assurance {}
+    record Forced(String jdbcUrl)     implements Assurance {}
+}
+
+Assurance assure(String jdbcUrl);
 ```
 
-`enableFor` installs whatever the engine needs **and returns the URL to connect with**. The obvious alternative
-is `void install()`, and returning the URL is better for two reasons that only became clear later.
+`Forced` carries **the URL to connect with**. The obvious alternative is `void install()`, and returning the URL
+is better for two reasons that only became clear later.
 
 **It makes the effect visible.** A method whose entire result is a global side effect can only be tested by
 observing something else. Returning the rewritten URL means a test can assert what changed, and a launcher can
@@ -48,15 +53,21 @@ would have encoded H2's particular remedy into the interface and the second prov
 > The seam was designed around one implementation, which is the usual way to get an interface wrong. It survives
 > a second only because the return type describes **what the caller needs** rather than what the provider did.
 
-## 3. Why `supports` has to be narrow
+**It was two methods first** — `supports(url)` and `enableFor(url)` — and collapsing them was not tidying. Two
+methods can disagree: claim a URL and then refuse it, or the reverse, with nothing to catch the contradiction
+because neither call knows what the other said. One call that returns the decision cannot be inconsistent with
+itself.
+
+## 3. Why a provider must claim narrowly
 
 A provider that claims a URL it cannot actually help is worse than no provider at all. It satisfies the
-resolution below, reports success, and forces nothing — and the deployment now has a durability setting that is
+resolution below, reports success, and assures nothing — and the deployment now has a durability setting that is
 enabled, unexercised, and indistinguishable from a working one.
 
 So the H2 provider claims `jdbc:h2:file:` and nothing else. Not in-memory H2 (nothing to fsync), not
 `jdbc:h2:tcp:` (a server whose storage is its own business). **The temptation to be generous is exactly
-backwards**: breadth in a `supports` method converts a loud failure into a silent one.
+backwards**: breadth in a claim converts a loud failure into a silent one. Anything a provider does not handle
+is `NotMine`, which says nothing about whether another provider can help.
 
 ## 4. Absence: the house rule, and the question behind it
 
@@ -89,7 +100,7 @@ where falling back would look like success.
 
 ## 5. Idempotence is part of the contract, not an implementation detail
 
-A launcher that assembles two nodes in one JVM calls `enableFor` twice. Without a guard the second URL becomes
+A launcher that assembles two nodes in one JVM calls `assure` twice. Without a guard the second URL becomes
 `vellumsync:vellumsync:/path` — a scheme that does not exist.
 
 The shape of that failure is why it belongs in the contract rather than in one provider's code: **it fails at
@@ -110,29 +121,46 @@ thing being escaped. The reasoning is [the forcing filesystem](the-forcing-files
 > nobody.** The seam is binary because the space beneath it is binary, and widening it later is much easier than
 > withdrawing an option somebody configured.
 
-## 7. An edge the current design gets wrong
+## 7. The edge this shape was introduced for
 
-Setting `vellum.db.force-writes=true` against a **PostgreSQL** URL makes the node **refuse to start**, because
-no provider claims it. Verified, not inferred.
+The two-method version had a real defect, and it is worth keeping because the fix is the whole argument for the
+third answer.
 
-That is the wrong answer. PostgreSQL's default `synchronous_commit` already fsyncs WAL before acknowledging, so
-the operator is asking for a guarantee they already have — and a configuration shared between an H2 development
-box and a PostgreSQL production one is an ordinary arrangement, not an exotic one.
+Setting `vellum.db.force-writes=true` against a **PostgreSQL** URL made the node **refuse to start**, because no
+provider claimed it. PostgreSQL's default `synchronous_commit` already fsyncs WAL before acknowledging, so the
+operator was asking for a guarantee they had — and a configuration shared between an H2 development box and a
+PostgreSQL production one is an ordinary arrangement, not an exotic one.
 
-The bug is in the vocabulary. `supports` conflates two different negatives:
+The bug was in the vocabulary. `supports` conflated two different negatives:
 
 | | Meaning | Right response |
 |---|---|---|
-| **No provider** | Nothing here can force writes | Refuse — §4 |
-| **Already durable** | The engine does this itself | Proceed, and say so |
+| **No provider** | Nothing here can assure this datastore | Refuse — §4 |
+| **Already durable** | The engine does this itself | Proceed, and say why |
 
-The current interface can only express the first, so the second is answered as though it were the first. The fix
-is a third answer rather than a wider `supports` — widening it would reintroduce §3's silent no-op, since a
-provider that claimed PostgreSQL and did nothing is exactly what a provider that claimed PostgreSQL *because it
-needs nothing* would look like from the outside.
+**The fix is a third answer, not a wider `supports`.** Widening it would have reintroduced §3's silent no-op:
+a provider that claimed PostgreSQL and did nothing is indistinguishable, from the outside, from one that claimed
+it *because nothing is needed*. Only naming the two cases separately tells them apart.
 
-**Recorded rather than quietly patched**, because it is a change to the seam's vocabulary and the note is where
-that argument belongs.
+`AlreadyDurableEngines` supplies that answer, and it ships in `repository-server` rather than a module of its
+own — because it needs **no driver**. Asserting that PostgreSQL fsyncs WAL is a statement about an engine, not a
+dependency on one. That placement matters more than it looks: the defect being fixed was a node refusing to
+boot, and a fix that itself had to be added to the classpath would have left the same trap one step along.
+
+### What the answer asserts, and what it cannot
+
+`AlreadyDurable` carries a **reason**, not a boolean, and the reason names the assumption:
+
+> PostgreSQL's default `synchronous_commit=on` flushes the write-ahead log before acknowledging a commit […]
+> If this server runs with `synchronous_commit=off` that is no longer true, and Vellum cannot see it from here.
+
+That is a claim about the engine's *default configuration*, not a measurement of the running server, and nothing
+reachable from a JDBC URL could make it one. **A durability claim that does not say what it is assuming is
+indistinguishable from one that checked** — and this one assumed.
+
+The map is deliberately restricted to engines whose *default* is durable. An engine that merely *can* be
+configured durably belongs nowhere in it: claiming one would assure a deployment that had not been configured
+that way, which is the silent no-op again, wearing the other hat.
 
 ## 8. If you are adding a provider
 

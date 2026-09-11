@@ -1934,8 +1934,9 @@ public final class ServerLauncher {
         }
         // No log line: this class reports through its startup banner rather than a logger, and the setting is
         // observable where it matters — the provider's own forced-write counter, which distinguishes "enabled"
-        // from "engaged".
-        return StorageDurability.required(jdbcUrl).enableFor(jdbcUrl);
+        // from "engaged". An engine that is already durable answers AlreadyDurable and keeps its URL, so the
+        // setting is a no-op on PostgreSQL rather than a refusal to boot.
+        return StorageDurability.assuredUrl(jdbcUrl);
     }
 
     /** How long a borrow blocks for a pooled connection before failing when all are checked out. */

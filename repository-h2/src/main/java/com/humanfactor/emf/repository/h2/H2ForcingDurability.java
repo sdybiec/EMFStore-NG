@@ -18,40 +18,32 @@ public final class H2ForcingDurability implements StorageDurability {
      * the right answer is the explanation rather than a suppression — that guard's javadoc records an exemption
      * list being deleted from this suite once for making it noise.
      */
-    // enableFor inserts the scheme into an operator-supplied URL and preserves the rest verbatim, including
+    // assure inserts the scheme into an operator-supplied URL and preserves the rest verbatim, including
     // ;WRITE_DELAY=0 — which this deliberately does not add, the two being orthogonal (see H2ForcingFileSystem).
     private static final String FILE_PREFIX = "jdbc:h2:file:";
 
     /**
-     * File-backed H2 only.
+     * File-backed H2 only, and {@link Assurance.Forced} rather than {@link Assurance.AlreadyDurable} — H2 is
+     * precisely the engine that is <em>not</em> durable without help.
      *
      * <p>Deliberately narrow. An in-memory H2 has nothing to fsync, and a {@code jdbc:h2:tcp:} URL addresses a
-     * server whose storage is its own business — claiming either would let {@code StorageDurability.required}
-     * find a provider that then does nothing, which is precisely the silent no-op that check exists to prevent.
-     */
-    @Override
-    public boolean supports(String jdbcUrl) {
-        return jdbcUrl != null && jdbcUrl.startsWith(FILE_PREFIX);
-    }
-
-    /**
-     * Registers the scheme and returns the URL routed through it.
+     * server whose storage is its own business; claiming either would assure a deployment this provider does
+     * nothing for, which is the silent no-op the seam is arranged against.
      *
-     * <p>Idempotent in both halves: registration is guarded, and a URL that already carries the prefix is
-     * returned unchanged — a launcher that assembles two nodes in one JVM must not produce
-     * {@code vellumsync:vellumsync:/path}.
+     * <p>Idempotent in both halves: registration is guarded, and a URL already carrying the prefix is returned
+     * unchanged — a launcher assembling two nodes in one JVM must not produce {@code vellumsync:vellumsync:}.
      */
     @Override
-    public String enableFor(String jdbcUrl) {
-        if (!supports(jdbcUrl)) {
-            throw new IllegalArgumentException("not a file-backed H2 URL: " + jdbcUrl);
+    public Assurance assure(String jdbcUrl) {
+        if (jdbcUrl == null || !jdbcUrl.startsWith(FILE_PREFIX)) {
+            return new Assurance.NotMine();
         }
         H2ForcingFileSystem.register();
         String rest = jdbcUrl.substring(FILE_PREFIX.length());
         if (rest.startsWith(H2ForcingFileSystem.SCHEME + ":")) {
-            return jdbcUrl;
+            return new Assurance.Forced(jdbcUrl);
         }
-        return FILE_PREFIX + H2ForcingFileSystem.SCHEME + ":" + rest;
+        return new Assurance.Forced(FILE_PREFIX + H2ForcingFileSystem.SCHEME + ":" + rest);
     }
 
     @Override
