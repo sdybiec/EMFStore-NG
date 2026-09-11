@@ -85,6 +85,21 @@ same six-point structural contract (identity, type, features, containment, order
   four client-side pieces and why the store copies a schema and its siblings rather than remembering a path; why
   "skip when unbound" was a hole shaped like the framework's own absence; and the browser's two endpoints, whose
   differing permissions are the design rather than an accident.
+- **[model-evolution.md](model-evolution.md)** — *Model evolution.* The sequel to the note above: what happens to
+  stored models when the Ecore itself changes. Separates the three unrelated upgrades all called *migration*
+  here (database schema, version format, metamodel); why the version stamp living *inside* the serialized bytes
+  is a design choice rather than a detail, since the obvious alternative is a side table that can disagree with
+  the data it describes; the three-layer seam that keeps EMF out of the versioning engine, and why a strategy
+  that may need to be aborted must not write through its own input. Then the honest price of the shipped default:
+  a re-baseline is **the one version in the history that cannot be explained by its own operations**, so old
+  versions keep resolving under the old schema while nothing replays across the cut — and, because the lineage is
+  linear while models branch, one migration per branch head with a mixed-era window in between. The core point is
+  that the designed-but-unbuilt full-fidelity path has a commute property to check, and **a migration that only
+  writes the new state has no claim to falsify**: feature removals, class splits and new required features are
+  absorbed in silence rather than warned about. Closes with what is built, what is designed, what is neither —
+  the tests prove the adapter and not the upgrader, and nothing in production can start a migration — and three
+  consequences a future operator surface will own: the recorded metamodel is not updated, maintenance mode is an
+  assertion rather than a quiesce, and a client offline across the cut is not reconciled.
 - **[operation-capture.md](operation-capture.md)** — *Operation capture.* The layer below the recorder chooser:
   what *any* recorder has to get right, whichever backend you pick. Vellum versions operations rather than
   snapshots, so merge, rebase, undo, diff and convergence are all consequences of the operations being right —

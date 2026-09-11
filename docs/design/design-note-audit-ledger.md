@@ -1,7 +1,9 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** **all 50 design notes in `docs/design/` are audited** — that is every `.md` there except three that are not design notes and are named here so the count stays checkable: `README.md` (the index), this ledger, and `verification-map.md` (a reference table, added while auditing the build). 53 files minus those three is 50. (44 in the table below, plus
+what is still owed · **Coverage:** **the 50 design notes that existed when this ledger's sweep was made are
+audited — `docs/design/` now holds 86 `.md` files, and 31 notes added since are outside the table below. See
+[Coverage has drifted](#coverage-has-drifted-and-the-header-said-otherwise).** The audited 50 were every `.md` there except three that are not design notes and are named here so the count stays checkable: `README.md` (the index), this ledger, and `verification-map.md` (a reference table, added while auditing the build). 53 files minus those three is 50. (44 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
@@ -12,8 +14,10 @@ statements of itself** — see [The root documents](#the-root-documents), [The o
 [The API contracts](#the-api-contracts) and [The Rubric grammar](#the-rubric-grammar--found-by-using-the-system-not-by-auditing-it) ·
 **Method:** see [Method](#method) below.
 
-Coverage is checked, not asserted: every `*.md` in `docs/design/` resolves either to a row in the Audited table
-or to a row in the reconciliation table, and every note is reachable from `README.md` or `vellum-rcp-index.md`.
+Coverage was checked rather than asserted when the sweep was made: every `*.md` then in `docs/design/` resolved
+either to a row in the Audited table or to a row in the reconciliation table. That is no longer true of the
+directory as it stands — see [Coverage has drifted](#coverage-has-drifted-and-the-header-said-otherwise) — though
+every note is still reachable from `README.md` or `vellum-rcp-index.md`, which *is* guarded, by `DocLinksTest`.
 
 Both items this ledger once left for a human — [the container build](#resolved-the-container-build) and
 [the rendered HTML twins](#resolved-the-rendered-html-twins) — are resolved and guarded, as are all four
@@ -7110,3 +7114,118 @@ per element, per family, per tier, per node — the evidence must contain at lea
 treated differently, or it cannot distinguish the capability from its absence. The assertion will pass either
 way, which is what makes this invisible rather than merely weak.
 
+
+---
+
+## A migration that cannot fail, and three seams no one owns
+
+Writing up model evolution meant reading the migration path end to end rather than from its specification, and
+the code is correct while the story around it has three holes. None is a defect in `MigrationService`, which does
+exactly what its javadoc says. All three are things the *missing* operator surface would have had to close, and
+they are worth recording before someone builds it and discovers them one at a time in production.
+
+### The recorded metamodel is not updated
+
+`setMetamodel` and `setMetamodelContent` are written in two places: `share`/`uploadMetamodel`, and restore. The
+migration path resolves a branch head, migrates it through the strategy, and re-baselines. It never touches
+either.
+
+For an ungoverned project that is harmless. For a **schema-governed** one — a project whose commits are validated
+against its stored `.ecore`, reconstructed per metamodel id and cached — the conformance gate goes on enforcing
+the pre-migration schema against post-migration state. The gate is real and it is wired; it is simply pointed at
+the wrong schema from the moment the migration completes.
+
+### Maintenance mode is an assertion, not a quiesce
+
+`isInMaintenance` has exactly one reader in the tree, and it is `MigrationService`'s own guard. Commits,
+checkouts, project delete and history purge do not consult it. The specification describes maintenance mode as
+the project being "quiesced/locked"; entering it records that an operator believes the project is quiet.
+
+The window is visible in the sequence. `MigrationService` resolves and migrates the head in one critical section
+and appends in another. `reBaseline` re-reads the branch head inside its own lock, so a commit landing between
+the two gets a **correct parent pointer** on the new version — and a snapshot migrated from the state before it.
+The log says the migration was built on that commit. The state says it was not. Nothing reconciles the two.
+
+### A client offline across the cut is not reconciled
+
+Pending operations carry the pre-migration `featureName`. The neutral `Project` is metamodel-agnostic —
+`setAttribute(String, Object)` — so replaying them does not throw; it reintroduces the removed feature under its
+old name. `CommitValidator` bounds package size and checks referential integrity, and its own javadoc defers
+metamodel-type validity to the binding's validator. Which is the first finding again: the validator that would
+catch this is governed by the schema the migration did not update.
+
+### Why none of this was caught
+
+Every migration test passes, and each one is sound. They construct `MigrationService` directly, in a single
+thread, against an in-memory provider, with an ungoverned project and no offline client. Within that frame there
+is nothing to catch. The three findings all live in the space between the service and a caller that does not
+exist — `MigrationService` is constructed **only in tests**; no admin verb, CLI command or endpoint reaches it.
+
+### The rule
+
+The note's own framing generalizes past migration, and it is the reason the shipped default deserves suspicion
+rather than confidence:
+
+> **A migration that only writes the new state has no claim to falsify.**
+
+§13.5's unbuilt full-fidelity path has a commute property — materialize a version under the old metamodel and
+upgrade it, replay the migrated operations onto the migrated base, require agreement — precisely because
+operation migration *can* be detectably wrong. Snapshot upgrade plus re-baseline asserts nothing about the
+history it supersedes, so a feature removal, a class split and a botched upgrade all produce the same
+observation: a new head, and no complaint.
+
+This is the same shape as the entries above it. A check that does not run looks like a check that found nothing;
+a claim of absence cannot fail; and a transformation with no preserved invariant cannot be seen to have broken
+one.
+
+### Left standing
+
+Nothing was changed. The migration code is not wrong, and inventing an operator surface to hang fixes on would be
+a larger change than a documentation sweep should make. The three findings are carried in
+[model-evolution.md](model-evolution.md) §7, where whoever builds that surface will meet them, and its §8 turns
+each into an instruction rather than a caveat.
+
+---
+
+## Coverage has drifted, and the header said otherwise
+
+Found while appending the entry above: this ledger's header claimed that **all 50 design notes in
+`docs/design/` are audited**, and derived the 50 from "53 files minus three named non-notes". The directory now
+holds **86** `.md` files. Thirty-one design notes are not mentioned anywhere in this document — not in the
+Audited table, not in the RCP reconciliation table, not in any narrative section.
+
+Twenty-two of the thirty-one were written in the sweep of design notes that produced the entries above; about
+nine predate it. The list is reproducible in one line — every `*.md` in `docs/design/` whose filename does not
+appear as a substring of this file.
+
+### Why it went unnoticed for so long
+
+The number was true when it was written, and it was derived honestly: the header shows its arithmetic
+(53 − 3 = 50) precisely so the claim stays checkable. What it did not do is stay checked. Nothing recomputes it.
+`DocLinksTest` guards that every note is **listed in an index**, and `RenderedTwinsTest` guards that the rendered
+index matches its source — both pass, and neither has any opinion about whether a note has been *audited*.
+
+So the failure is not that someone wrote a wrong number. It is that a derived claim was left standing next to an
+unrelated guard, and the guard's green kept reading as cover for the claim beside it.
+
+> **A number that showed its work is still only true on the day it was computed.** Publishing the derivation
+> makes a claim checkable; it does not make it checked, and the two look identical in the document.
+
+This is the corpus-level instance of the rule the whole ledger keeps finding at the test level — a check that
+does not run looks exactly like a check that found nothing wrong. Here the check ran once, four widenings ago,
+and its result was pasted forward.
+
+### What was done
+
+The header no longer claims current coverage. It states what was audited, states the directory's real size, and
+points here. Nothing was removed from the table, because everything in it was genuinely audited.
+
+### What is owed
+
+Thirty-one notes read against the code, the way the fifty were. That is a sweep, not an edit, and it is recorded
+here as outstanding rather than quietly performed — which is the first time this ledger has carried an open item
+since the four it closed above.
+
+A guard is also owed, and it is narrow enough to name: **recompute the header's arithmetic.** Every `*.md` in
+`docs/design/` either appears in this file or is one of the named non-notes, and the count in the header equals
+the difference. That is the check the header was written to make possible and that nothing has ever run.

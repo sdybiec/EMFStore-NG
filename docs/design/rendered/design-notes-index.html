@@ -190,6 +190,20 @@
           framework&rsquo;s own absence.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../model-evolution.md">Model evolution</a></span><span class="src">model-evolution.md</span> <span class="v built">built</span></div>
+          <p>The sequel to the note above: what happens to stored models when the Ecore itself changes. Separates
+          the three unrelated upgrades all called <em>migration</em> here; why the version stamp living inside the
+          serialized bytes beats a side table that can disagree with the data it describes; and the seam that
+          keeps EMF out of the versioning engine. Then the honest price of the shipped default &mdash; a
+          re-baseline is <strong>the one version in the history that cannot be explained by its own
+          operations</strong>, so old versions keep resolving under the old schema while nothing replays across
+          the cut, and a linear metamodel lineage against branching models means one migration per branch head.
+          The core point: the unbuilt full-fidelity path has a commute property to check, and <strong>a migration
+          that only writes the new state has no claim to falsify</strong> &mdash; removals, class splits and new
+          required features are absorbed in silence. Ends with what is built, what is designed and what is
+          neither, plus three consequences a future operator surface will own.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../operation-capture.md">Operation capture</a></span><span class="src">operation-capture.md</span> <span class="v built">built</span></div>
           <p>What <em>any</em> recorder has to get right, whichever backend you pick. Vellum versions operations
           rather than snapshots, so everything downstream is a consequence of the operations being right &mdash;
