@@ -408,6 +408,19 @@ same six-point structural contract (identity, type, features, containment, order
   reach clients as stale-base rejections; the three correct enforcement patterns in the secured facade and the
   fourth case nothing distinguishes them from; why model-level permissions are proposed rather than built, and the
   shape worth copying — **widen the subject, not the vocabulary**; and why the operator tier is kept separate.
+- **[the-operator-surface.md](the-operator-surface.md)** — *The operator surface.*
+  [Admin control](../admin-control.md) documents the commands, the CLI and the routes; this is the shape
+  underneath, and the failure mode an operator control is uniquely exposed to — **nobody exercises it until the
+  day it matters**. Covers one API with thin bindings, so a command means the same thing however it is invoked;
+  the three invariants every call holds, and why the audit record is what makes the tier trustworthy rather than
+  merely gated; why an unwired subsystem is **refused rather than ignored**, since an operator told "drained" by
+  a server with no health wired has been handed a falsehood at the moment they can least check it; and the defect
+  itself — a control written, unit-tested, checklist-ticked and never wired, where **the passing test and the
+  unreachable component are the same observation**, with a real case of a check documented as called and called
+  by nothing. The reachability guard's three exclusions are the interesting part, each forced by a false pass: a
+  comment is not a reference, nor an import, nor a string literal that happens to match a class name. Ends with
+  the two things a split composition root would silently lose — an admin surface reconciling a *copy* of the
+  quotas the commit path enforces, and a drain that gates nothing.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the
