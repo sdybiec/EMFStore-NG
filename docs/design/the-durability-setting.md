@@ -18,12 +18,13 @@ immediately and usually loudly.
 This one is different in a way that decides everything else about its design:
 
 > **It changes a guarantee rather than a behaviour.** A node with it off and a node with it on are
-> indistinguishable — same throughput to within a few milliseconds a commit, same API, same logs, same metrics,
-> same test results — until a machine loses power, which may be never.
+> indistinguishable — same throughput to within a few milliseconds a commit, same API, same metrics, same test
+> results — until a machine loses power, which may be never.
 
 So the ordinary config affordances do not help here. There is no "try it and see", no canary that reveals the
 difference, and no failing request to investigate. Everything below follows from having to make an invisible
-setting legible by other means.
+setting legible by other means — the two places it is now visible, the startup banner (§6) and the forced-write
+counter (§7), are both there deliberately, because nothing about the setting would surface either on its own.
 
 ## 2. One boolean, three outcomes
 
@@ -93,32 +94,62 @@ The position this note takes: `false` is defensible as a *migration* stance and 
 should not be is unexamined — which is what a default becomes the moment nobody writes down why it is what it
 is.
 
-## 6. Nothing announces which posture you are in
+## 6. The banner announces which posture you are in
 
-This is the gap, and it is the one worth fixing next.
-
-A node's startup banner reports its **security** posture in plain language, per port, on every boot:
-
-```
-Vellum node up — repository :8080 [TLS], admin :8081 [plaintext] …
-```
-
-It says nothing about its **durability** posture. So an operator has to already know the setting exists to
-discover they do not have it, and the two facts are the same kind of thing — an invisible guarantee whose state
-somebody needs to be able to check without reading the source.
+A node's startup banner already reported its **security** posture in plain language, per port, on every boot,
+and said nothing about its **durability** posture — so an operator had to already know the setting existed in
+order to discover they did not have it.
 
 > `[plaintext]` is on the banner because shipping unencrypted by accident is a thing that happens to people.
 > Shipping non-durable by accident is also a thing that happens to people, and it is quieter.
 
-The fix is small — the banner already computes and prints several conditional postures — and it is not
-implemented. Recorded here rather than done, because it is a change to what every deployment prints on boot and
-belongs in a turn of its own.
+It now carries a durability marker beside the ports' own, in the same bracketed form:
+
+```
+Vellum node up — repository :8080 [TLS], admin :8081 [plaintext] (fleet, shared database (pool 10)) [no forced writes]
+```
+
+| Marker | What it claims |
+|---|---|
+| `[forced writes]` | A provider is fsyncing every store write |
+| `[engine-durable by default]` | The engine acknowledges after a durable write **in its default configuration** |
+| `[no forced writes]` | Vellum is adding nothing — a statement about Vellum, not a verdict on the engine |
+| *(none)* | No datastore; the banner already says `standalone, in-memory` |
+
+The last row is a choice rather than an omission. `standalone, in-memory` says more than any durability marker
+could, and `[no forced writes]` there would imply that forcing writes was the missing piece. Every node with a
+datastore carries a marker and only those do, so absence reads as "nothing to sync" rather than "not checked".
+
+Three further things about the design were not obvious before writing it.
+
+**It reads the outcome, not the setting.** The posture is decided by comparing the URL the operator configured
+against the URL the node actually opened — a provider that forced writes did so by rewriting the URL, so the
+rewrite *is* the evidence. A banner that re-read `vellum.db.force-writes` instead would be capable of announcing
+a setting that failed to take effect, which is the §3 failure wearing a different hat. It also keeps the
+launcher from knowing what a rewrite looks like: it knows only that something changed.
+
+**It cannot ask the SPI what the posture is.** A forcing provider's `assure` *installs* its remedy, so resolving
+the posture through the provider chain would change the posture by printing it. The banner asks the driver-free
+fact table (`AlreadyDurableEngines.durableByDefault`) instead, which is a lookup rather than a mechanism.
+
+> **A report that alters what it reports is not a report.**
+
+**"by default" is load-bearing.** A PostgreSQL running `synchronous_commit=off` is not power-loss durable and
+looks identical from a JDBC URL. `[engine-durable]` would turn an assumption into a claim; the longer marker
+says what was assumed, which is §7 of [the SPI note](the-storage-durability-spi.md) in four words.
+
+The one thing the marker deliberately does not claim is that forcing is *happening* — that is §7, and no line
+printed at boot could answer it.
 
 ## 7. Enabled is not engaged
 
-Even with the key set and a provider present, "configured" and "working" are different claims. The H2 provider
-counts forced writes for exactly this reason: a filesystem that registered and is never reached looks identical,
-from the config, to one doing its job.
+Even with the key set, a provider present, and `[forced writes]` on the banner, "configured" and "working" are
+different claims. The H2 provider counts forced writes for exactly this reason: a filesystem that registered and
+is never reached looks identical — from the config *and from the banner* — to one doing its job.
+
+The banner closes the first gap and not the second, and it is worth being precise about which. It answers *did
+this node boot with a durability provider installed?* It cannot answer *is that provider being reached?*,
+because it is printed once, before the store has done any work.
 
 That counter is the only way to answer *is it actually happening?* without cutting power to a machine. It is the
 same discipline as §1 — an invisible property needs a deliberate window, because the default state of an
@@ -135,5 +166,6 @@ invisible property is "assumed".
 4. **Setting it on PostgreSQL is harmless and honest.** It resolves to a no-op with a stated reason rather than
    a refusal, which is what makes one configuration shareable between a development box and production.
 5. **Check the forced-write counter**, not the config, when you want to know it is working.
-6. **Do not read its absence as safety.** Nothing on this node will tell you it is not power-loss durable, which
-   is §6 and the reason that gap is worth closing.
+6. **Read the banner, but do not read it as proof of work.** `[no forced writes]` on boot is how you find out
+   you do not have it; `[forced writes]` tells you a provider is installed, not that it is being reached. For
+   that, rule 5.

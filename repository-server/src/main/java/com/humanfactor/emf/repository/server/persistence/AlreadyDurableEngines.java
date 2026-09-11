@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.server.persistence;
 
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The {@link StorageDurability} provider for engines that are already durable against power loss, so
@@ -41,15 +42,33 @@ public final class AlreadyDurableEngines implements StorageDurability {
 
     @Override
     public Assurance assure(String jdbcUrl) {
+        return durableByDefault(jdbcUrl)
+                .<Assurance>map(Assurance.AlreadyDurable::new)
+                .orElseGet(Assurance.NotMine::new);
+    }
+
+    /**
+     * Why this engine needs nothing from Vellum, or empty if no such claim is on record — <b>without any side
+     * effect</b>, which is the whole reason it is separate from {@link #assure}.
+     *
+     * <p>The startup banner reports which durability posture a node booted in, and to do that it has to ask a
+     * question about the datastore. It cannot ask it by running the {@link StorageDurability} chain: a forcing
+     * provider's {@code assure} <em>installs</em> its remedy, so a banner that resolved the posture that way
+     * would change the posture by printing it. <b>A report that alters what it reports is not a report.</b>
+     *
+     * <p>This lookup is safe to ask because it is a table of facts rather than a mechanism — the same table
+     * {@code assure} answers from, so the banner and the SPI cannot disagree about an engine.
+     */
+    public static Optional<String> durableByDefault(String jdbcUrl) {
         if (jdbcUrl == null) {
-            return new Assurance.NotMine();
+            return Optional.empty();
         }
         for (Map.Entry<String, String> engine : DURABLE_BY_DEFAULT.entrySet()) {
             if (jdbcUrl.startsWith(engine.getKey())) {
-                return new Assurance.AlreadyDurable(engine.getValue());
+                return Optional.of(engine.getValue());
             }
         }
-        return new Assurance.NotMine();
+        return Optional.empty();
     }
 
     @Override

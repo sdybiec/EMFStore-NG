@@ -322,14 +322,15 @@
           <div class="top"><span class="name"><a href="../the-durability-setting.md">The durability setting</a></span><span class="src">the-durability-setting.md</span> <span class="v built">built</span></div>
           <p>One boolean out of 78, and why it behaves unlike the rest: <strong>it changes a guarantee rather
           than a behaviour</strong>, so a node with it on and one with it off are indistinguishable &mdash; same
-          throughput, logs, metrics and tests &mdash; until a machine loses power. Every choice follows from
+          throughput, metrics and tests &mdash; until a machine loses power. Every choice follows from
           having to make an invisible setting legible by other means: why the key stays binary while the answer
           has three cases, why it is deliberately not hot-reloadable, and why its cost is written into the key's
-          own description rather than a note. Then the two honest problems &mdash; the default is <code>false</code>,
-          which is arguable rather than obvious, since the client already fsyncs its pending log per record and
-          a default-<code>false</code> server discards exactly that durability on power loss; and
-          <strong>nothing announces which posture you are in</strong>, the startup banner naming the security
-          posture per port and saying nothing about durability.</p>
+          own description rather than a note. The honest problem that remains is the default &mdash;
+          <code>false</code> is arguable rather than obvious, since the client already fsyncs its pending log per
+          record and a default-<code>false</code> server discards exactly that durability on power loss. The
+          other finding has since been fixed: the startup banner said nothing about durability and now carries
+          the posture beside the ports&rsquo; own, read from the URL the node actually opened rather than from
+          the setting &mdash; <strong>a report that alters what it reports is not a report</strong>.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-storage-durability-spi.md">The storage-durability SPI</a></span><span class="src">the-storage-durability-spi.md</span> <span class="v built">built</span></div>

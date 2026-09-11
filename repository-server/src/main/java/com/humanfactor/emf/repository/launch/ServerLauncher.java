@@ -90,6 +90,7 @@ import com.humanfactor.emf.repository.server.tag.JdbcTagStore;
 import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
 import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.persistence.CachingProviderFactory;
+import com.humanfactor.emf.repository.server.persistence.AlreadyDurableEngines;
 import com.humanfactor.emf.repository.server.persistence.StorageDurability;
 import com.humanfactor.emf.repository.server.persistence.SnapshotCache;
 import com.humanfactor.emf.repository.observability.CacheStatsSource;
@@ -1932,10 +1933,11 @@ public final class ServerLauncher {
                             + "in-memory node has nothing to fsync, so this setting cannot be honoured and is "
                             + "more likely a misconfiguration than a no-op worth ignoring.");
         }
-        // No log line: this class reports through its startup banner rather than a logger, and the setting is
-        // observable where it matters — the provider's own forced-write counter, which distinguishes "enabled"
-        // from "engaged". An engine that is already durable answers AlreadyDurable and keeps its URL, so the
-        // setting is a no-op on PostgreSQL rather than a refusal to boot.
+        // No log line here: the outcome is reported by the startup banner (see durabilityPosture), which reads
+        // the rewritten URL rather than this flag and therefore cannot announce a setting that failed to take
+        // effect. Whether the provider is then actually reached is a third question, answered only by its own
+        // forced-write counter. An engine that is already durable answers AlreadyDurable and keeps its URL, so
+        // the setting is a no-op on PostgreSQL rather than a refusal to boot.
         return StorageDurability.assuredUrl(jdbcUrl);
     }
 
@@ -2038,12 +2040,34 @@ public final class ServerLauncher {
         // persistent (H2-file) child orphan keeps the workspace database locked, blocking the next build or start.
         // VELLUM_PARENT_PID is set by the workbench's child launcher; absent (a manually run server) ⇒ no watchdog.
         watchParent(System.getenv("VELLUM_PARENT_PID"));
+        System.out.println(startupBanner(config, node.repositoryPort(), node.adminPort(), node.hessianPort(),
+                cfg.find(VellumConfigKeys.DB_URL).orElse(null)));
+        System.out.println("Press Ctrl-C to stop.");
+        node.awaitShutdown();
+    }
+
+    /**
+     * The line a node prints when it comes up: bound ports and their transport security, the backend, the
+     * datastore's durability posture, and the optional subsystems that are on.
+     *
+     * <p>Pure and separate from {@link #main} so it can be asserted. The banner is the only place several of
+     * these postures are ever stated, and a posture nothing checks is one that drifts from what the node is
+     * actually doing — which is the failure this method's newest field exists to prevent, so it would be a poor
+     * joke to leave the field itself unguarded.
+     *
+     * @param configuredJdbcUrl the URL as the operator wrote it, <em>before</em> {@code forceWritesIfRequested}
+     *                          may have routed it through a {@link StorageDurability} provider. It is compared
+     *                          against {@link Config#jdbcUrl()}, which is the URL after that routing; see
+     *                          {@link #durabilityPosture}.
+     */
+    static String startupBanner(Config config, int repositoryPort, int adminPort, int hessianPort,
+                                String configuredJdbcUrl) {
         String backend = config.isFleet()
                 ? "fleet, shared database" + (config.jdbcPoolSize() > 0
                         ? " (pool " + config.jdbcPoolSize() + ")" : " (unpooled)")
                 : "standalone, in-memory";
         String hessian = config.isHessian()
-                ? String.format(", hessian :%d %s", node.hessianPort(),
+                ? String.format(", hessian :%d %s", hessianPort,
                         config.isHessianTls() ? "[TLS]" : "[plaintext]")
                 : "";
         String events = config.tuning().eventsEnabled() ? ", live events on (SSE)" : "";
@@ -2052,12 +2076,65 @@ public final class ServerLauncher {
                 && useJetty(config.tuning().httpProvider());
         boolean presenceFleet = presenceOn && "jdbc".equalsIgnoreCase(config.tuning().presenceRelay()) && config.isFleet();
         String presence = presenceOn ? ", presence on (WebSocket" + (presenceFleet ? ", fleet relay)" : ")") : "";
-        System.out.printf("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%n",
-                node.repositoryPort(), config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
-                node.adminPort(), config.isAdminTls() ? "[TLS]" : "[plaintext]",
-                hessian, backend, events, presence + blobs);
-        System.out.println("Press Ctrl-C to stop.");
-        node.awaitShutdown();
+        String durability = durabilityPosture(configuredJdbcUrl, config.jdbcUrl());
+        return String.format("Vellum node up — repository :%d %s, admin :%d %s%s (%s)%s%s%s",
+                repositoryPort, config.isRepositoryTls() ? "[TLS]" : "[plaintext]",
+                adminPort, config.isAdminTls() ? "[TLS]" : "[plaintext]",
+                hessian, backend, durability, events, presence + blobs);
+    }
+
+    /**
+     * How this node's datastore stands with respect to a power cut, as a bracketed marker beside the ports'
+     * {@code [TLS]}/{@code [plaintext]} — or empty when there is no datastore.
+     *
+     * <h2>Why a banner says this at all</h2>
+     * {@code [plaintext]} is on this line because shipping unencrypted by accident is a thing that happens to
+     * people. Shipping non-durable by accident is also a thing that happens to people, and it is quieter: a node
+     * with {@code vellum.db.force-writes} off and one with it on are indistinguishable — same throughput, same
+     * API, same logs, same metrics — until a machine loses power, which may be never. Without a line like this an
+     * operator has to already know the setting exists in order to discover they do not have it.
+     *
+     * <h2>Why it reads the outcome rather than the setting</h2>
+     * The posture is decided by comparing the URL the operator configured against the URL the node actually
+     * opened. A {@link StorageDurability} provider that forced writes did so by rewriting the URL, so a rewrite
+     * <em>is</em> the evidence — and reading the evidence rather than re-reading {@code vellum.db.force-writes}
+     * means the banner cannot report a setting that failed to take effect. The launcher does not know, and must
+     * not know, what a provider's rewrite looks like; it only knows that something changed.
+     *
+     * <h2>What each marker claims, and what it does not</h2>
+     * <ul>
+     *   <li>{@code [forced writes]} — a provider is fsyncing every store write. Note this is <em>installed</em>,
+     *       not <em>engaged</em>: a provider's own forced-write counter is what distinguishes those, and no
+     *       banner printed at boot could.</li>
+     *   <li>{@code [engine-durable by default]} — the engine acknowledges after a durable write <em>in its
+     *       default configuration</em>. "by default" is load-bearing: a PostgreSQL running with
+     *       {@code synchronous_commit=off} is not power-loss durable and looks identical from a JDBC URL. The
+     *       marker names its assumption because a durability claim that does not say what it is assuming is
+     *       indistinguishable from one that checked.</li>
+     *   <li>{@code [no forced writes]} — a statement about <em>Vellum</em>, not a verdict on the engine. It is
+     *       the honest marker for a file-backed H2 store, which is process-crash durable and not power-loss
+     *       durable, and equally for an engine nothing here has a fact about. It cannot be wrong, and it names
+     *       the setting so a reader can find it.</li>
+     * </ul>
+     *
+     * <p>An in-memory node gets no marker at all: the banner already says {@code standalone, in-memory}, which
+     * says more than any durability marker could, and {@code [no forced writes]} there would imply that forcing
+     * writes was the missing piece. So every node with a datastore carries a marker and only those do — absence
+     * means "nothing to sync", never "not checked".
+     *
+     * @param configuredJdbcUrl the operator's URL, or null for an in-memory node
+     * @param effectiveJdbcUrl  the URL the node opened, after any provider rewrote it
+     */
+    static String durabilityPosture(String configuredJdbcUrl, String effectiveJdbcUrl) {
+        if (effectiveJdbcUrl == null || effectiveJdbcUrl.isBlank()) {
+            return "";
+        }
+        if (!effectiveJdbcUrl.equals(configuredJdbcUrl)) {
+            return " [forced writes]";
+        }
+        return AlreadyDurableEngines.durableByDefault(effectiveJdbcUrl).isPresent()
+                ? " [engine-durable by default]"
+                : " [no forced writes]";
     }
 
     /**
