@@ -471,7 +471,7 @@ same six-point structural contract (identity, type, features, containment, order
   vectors alone would pass an implementation correct for four inputs and a differential alone would pass two
   implementations wrong in the same way. One bit flipped in one round constant fails four of seven tests.
   `ProjectDigest` joined the browser closure with it and the gate gained a third stage:
-  **`state-digest parity: 25/25 fixtures digest to the Java value`** — so §4's obligation is met and the browser
+  **`state-digest parity: 27/27 fixtures digest to the Java value`** — so §4's obligation is met and the browser
   tier can verify itself. Cost measured at ~2x the JDK's intrinsic, inside budget, and not what makes it
   affordable: *where* the digest is taken is. **Finally the cross-order corpus**, built the opposite way round
   from the merge fixtures — six pairs reaching one model by two insertion orders, asserting digests equal *and*

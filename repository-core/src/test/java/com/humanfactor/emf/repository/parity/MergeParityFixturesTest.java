@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -16,6 +17,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
@@ -161,6 +163,25 @@ class MergeParityFixturesTest {
                 MergeParityFixturesTest::libraryAndBook,
                 () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.ref("borrowed", B1))),
                 () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true))),
+
+            new Scenario("map-element-keyed-disjoint-keys",
+                "Both sides put into a map whose KEYS are elements, at different keys — the merger rides both "
+                    + "along. The fixture exists for the key's wire shape as much as for the merge: a map key is "
+                    + "encoded by encodeValue, so an element key travels as {k:\"ref\"} and not as the "
+                    + "{ref:...} a reference-valued map ENTRY carries.",
+                "PreferLocal",
+                MergeParityFixturesTest::shelfKeyedByElement,
+                () -> List.of(new MapOperation(LIB, "byElement", B1, null, MapValue.datatype("local"))),
+                () -> List.of(new MapOperation(LIB, "byElement", AUTHOR, null, MapValue.datatype("incoming")))),
+
+            new Scenario("map-element-keyed-same-key-conflict",
+                "Both sides put a different value at the SAME element key — key equality is over ModelElementId "
+                    + "rather than over a string, which is the part a string-keyed fixture cannot reach. "
+                    + "PreferLocal decides it.",
+                "PreferLocal",
+                MergeParityFixturesTest::shelfKeyedByElement,
+                () -> List.of(new MapOperation(LIB, "byElement", B1, MapValue.datatype("seed"), MapValue.datatype("local"))),
+                () -> List.of(new MapOperation(LIB, "byElement", B1, MapValue.datatype("seed"), MapValue.datatype("incoming")))),
 
             new Scenario("attribute-double-formatting",
                 "An independent merge whose values are doubles chosen where Java's and JavaScript's "
@@ -486,6 +507,32 @@ class MergeParityFixturesTest {
         InMemoryProject p = new InMemoryProject();
         p.addElement(ModelElement.create(LIB, "Library"));
         p.addElement(ModelElement.create(B1, "Book"));
+        return p;
+    }
+
+    /**
+     * The base for the two {@code map-element-keyed-*} scenarios: a library whose {@code byElement} map is keyed by
+     * <em>elements</em>, with one entry already present at {@code b1}.
+     *
+     * <p>Seeding the base matters more here than in most fixtures. The corpus compares the {@code base} encoding
+     * byte for byte as well as the merged one, so a pre-existing entry puts the element-key wire form on both
+     * sides of the comparison rather than only in the output. It also gives the same-key scenario a non-null
+     * {@code oldValue} to record, which is the half of {@link MapOperation} a fresh insert never exercises.
+     *
+     * <p><b>Why this shape was missing.</b> The corpus had no {@link MapOperation} at all — the {@code map}
+     * family is not among the six {@code REQUIRED_FAMILIES} the JS loader insists on — so until now neither a
+     * string-keyed nor an element-keyed map had ever crossed the transpile boundary through this gate. The
+     * element key is the sharper of the two: it is a tagged value ({@code {k:"ref", v:"<id>"}}) where a
+     * reference-valued map <em>entry</em> is a {@code MapValue} ({@code {ref:"<id>"}}), and confusing the two is
+     * exactly the defect the Tier-WA integrity oracle carried for its whole life.
+     */
+    private static Project shelfKeyedByElement() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement lib = ModelElement.create(LIB, "Library");
+        lib.mapValues("byElement").put(B1, MapValue.datatype("seed"));
+        p.addElement(lib);
+        p.addElement(ModelElement.create(B1, "Book"));
+        p.addElement(ModelElement.create(AUTHOR, "Author"));
         return p;
     }
 

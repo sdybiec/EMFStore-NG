@@ -67,14 +67,56 @@ Every runner prints `N/N fixtures agree`. That is exactly the output shape that 
 invisible: nineteen of nineteen and zero of zero both read as a tick.
 
 So the shared loader refuses to hand over a corpus that has stopped being one. `loadFixtures()` throws unless the
-corpus has **at least 19 fixtures** *and* still **spans all six operation families** — attribute, single
-reference, multi-reference, multi-attribute, feature map, create/delete.
+corpus has **at least 19 fixtures** *and* still spans the required operation families — attribute, single
+reference, multi-reference, multi-attribute, feature map, create/delete, and now **`map`**.
 
 > A parity gate over a shrunken corpus reports a green that means nothing.
 
 Both checks live in `load-bundle.mjs`, the one choke point all four fixture-driven runners share. That placement
 is the design: a sixth runner gets the guard by loading fixtures, which is the only way to forget it that also
 stops working.
+
+### `map` was the seventh, and the corpus had never contained one
+
+For most of this gate's life the corpus held **no `MapOperation` at all** — not a string-keyed map and not an
+element-keyed one — so the family list was six because the corpus was six. Two fixtures now carry it, and they
+were chosen for the harder of the two key shapes:
+
+| fixture | what it holds |
+| --- | --- |
+| `map-element-keyed-disjoint-keys` | two puts at different **element** keys — soft merge, both survive |
+| `map-element-keyed-same-key-conflict` | two puts at the **same** element key — 1 decision, `PreferLocal` |
+
+The second is the one that pays. Key equality is over `ModelElementId` rather than over a string, so it is the
+only fixture that takes an element-keyed map through the *conflict detector*; the merge reports one decision,
+which a string-keyed fixture reaches by a different path.
+
+The base is seeded with an entry rather than starting empty, for two reasons that both come from how this gate
+works. The corpus compares the `base` encoding byte for byte as well as the merged one, so a pre-existing entry
+puts the element-key wire form on **both** sides of the comparison; and it gives the same-key scenario a non-null
+`oldValue`, which is the half of `MapOperation` a fresh insert never exercises.
+
+**Why an element key and not a string key.** A map *value* that is a reference is a `MapValue` — `{ref:"<id>"}`.
+A map *key* that is an element is a tagged **value** — `{k:"ref", v:"<id>"}` — because `WireCodec` encodes a key
+with `encodeValue`, where an element id is simply the `ref` kind. Two edge kinds, two shapes; confusing them is
+what left the Tier-WA integrity oracle unable to detect a dangling map key for its whole life. This corpus now
+holds the shape that tells them apart, through all five runners: **27/27 values, 27/27 bytes, 27/27 digests.**
+
+Falsified three ways. Corrupting the merged element key to a different (valid) id fails the value stage and the
+text stage. Corrupting only `mergedDigest` fails the digest stage at 26/27 while the other stages stay green —
+which is the stages doing different jobs, not one of them missing something: the digest stage compares the
+browser's hash against the JVM's recorded hash, so moving the project text does not move it. Deleting both
+fixtures leaves 25, comfortably over the count floor of 19, and the family clause names what went:
+
+```
+merge-parity corpus no longer spans every operation family — missing: map
+  (present: attribute, createDelete, featureMap, multiAttr, multiRef, singleRef)
+```
+
+The list is **not** all eleven families `WireCodec` encodes, and that is deliberate rather than an oversight left
+for someone to find. The three `move*` families and `composite` are driven in the browser torture tiers and have
+never been through this gate; naming them here would turn a floor into a wish. The constant is `REQUIRED_` and
+not `ALL_` for exactly that reason.
 
 ## 4. Freshness — the gate that stops a green describing code that is not in the tree
 
