@@ -15,6 +15,9 @@
  *   node vellum-engine-mergecore/parity/run-parity.mjs
  */
 import { loadMergeCoreBundle, loadFixtures, loadFixtureTexts, loadDigestFixtures } from "./load-bundle.mjs";
+// The browser torture tiers' own value-equality oracle, imported rather than reimplemented — the point of
+// stage five is to hold *that file* to the shipped canonicaliser, so a copy of it here would prove nothing.
+import { normalise } from "../../vellum-client-web/e2e/model-oracle.mjs";
 
 /**
  * Fixtures whose *text* the transpiled engine is known not to reproduce, with the measured reason.
@@ -285,6 +288,53 @@ function assertCrossOrderParity(rows) {
   }
 }
 
+/**
+ * Stage five: does the **browser torture oracle** mean the same thing by "the same model" as the digest?
+ *
+ * <p>WB and WC answer *are these replicas equal?* with `e2e/model-oracle.mjs`, which holds its own copy of the
+ * three canonicalisation rules. Two implementations of one definition is the thing this whole feature exists to
+ * detect, and the drift note's §9 kept the value comparison deliberately — but as a **cross-examination**, not
+ * as a second authority: two definitions of "the same model" disagreeing is itself a finding.
+ *
+ * <p>The cross-order corpus is exactly the right input, because it already contains pairs that must agree and
+ * pairs that must differ. The oracle has to reach the same verdict on every one. A pair where the digest says
+ * "different" and the oracle says "same" is the dangerous direction: it means the torture tiers would call a
+ * genuine divergence a convergence and pass.
+ */
+function runOracleCrossExamination(bundle, fixtures) {
+  const rows = [];
+  for (const fixture of fixtures) {
+    const digestSays = bundle.digestJson(JSON.stringify(fixture.left))
+      === bundle.digestJson(JSON.stringify(fixture.right));
+    const oracleSays = normalise(fixture.left) === normalise(fixture.right);
+    rows.push({
+      name: fixture.name,
+      ok: digestSays === oracleSays,
+      digestSays,
+      oracleSays,
+      rule: fixture.rule,
+    });
+  }
+  return rows;
+}
+
+function assertOracleCrossExamination(rows) {
+  const failed = rows.filter((r) => !r.ok);
+  if (failed.length > 0) {
+    const detail = failed
+      .map((r) => `  ${r.name} (${r.rule})\n      digest says ${r.digestSays ? "same" : "different"}; `
+        + `the browser torture oracle says ${r.oracleSays ? "same" : "different"}`
+        + (r.digestSays === false && r.oracleSays === true
+          ? "\n      — the dangerous direction: the torture tiers would call this divergence a convergence"
+          : ""))
+      .join("\n");
+    throw new Error(
+      `the browser torture oracle disagrees with the shipped canonicaliser on ${failed.length}/${rows.length} `
+        + `pairs:\n${detail}`,
+    );
+  }
+}
+
 const bundle = loadMergeCoreBundle();
 const raws = new Map();
 const engine = {
@@ -328,8 +378,13 @@ const crossOrderOk = crossOrderRows.filter((r) => r.ok).length;
 const controls = crossOrder.filter((f) => !f.expected.digestsEqual).length;
 console.log(
   `cross-order digest parity: ${crossOrderOk}/${crossOrderRows.length} pairs canonicalise alike `
-    + `(${crossOrder.length - controls} cross-order, ${controls} order-sensitive controls)`,
+    + `(${crossOrder.length - controls} must agree, ${controls} must not)`,
 );
+
+// Stage five cross-examines the browser torture oracle against the shipped canonicaliser.
+const oracleRows = runOracleCrossExamination(bundle, crossOrder);
+const oracleAgreeing = oracleRows.filter((r) => r.ok).length;
+console.log(`torture-oracle cross-examination: ${oracleAgreeing}/${oracleRows.length} pairs agree with the digest`);
 
 // Every stage reports, then the run fails once — rather than throwing at the first, which hides the rest.
 //
@@ -343,6 +398,7 @@ for (const assertion of [
   () => assertTextParity(textRows),
   () => assertDigestParity(digestRows),
   () => assertCrossOrderParity(crossOrderRows),
+  () => assertOracleCrossExamination(oracleRows),
 ]) {
   try {
     assertion();

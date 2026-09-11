@@ -27,6 +27,20 @@ const decoder = new TextDecoder();
 
 /** A scriptable in-memory server transport, recording the commit body it received. */
 class FakeEndpoint implements SyncEndpoint {
+
+  /**
+   * No snapshot here, so no digest — the honest answer for a fake that stores no versioned history.
+   *
+   * `null` is a real answer rather than a shrug: option B stores a digest only where a snapshot lands, so most
+   * versions legitimately have none, and `verifyAgainstServer` reports that as `unverified` rather than folding
+   * it into `agreed`. Required by `SyncEndpoint` rather than optional, which is how the compiler brought every
+   * fake in this package here by name the moment the method was added.
+   */
+  async stateDigest(): Promise<string | null> {
+    return this.serverDigest;
+  }
+  /** What the server claims for the base version; `null` is "no snapshot landed here", the common case. */
+  serverDigest: string | null = null;
   head = "v0";
   incoming: unknown = [];
   committed: { base: string; body: ChangePackageBody; log: WireLog } | null = null;
@@ -945,5 +959,76 @@ describe("WorkspaceHost — the optimistic push waits between attempts", () => {
     expect((patient.thrown as SyncNotConvergedError).attempts).toBeGreaterThan(
       (short.thrown as SyncNotConvergedError).attempts,
     );
+  });
+});
+
+describe("WorkspaceHost — drift detection against the server (option C, browser side)", () => {
+  /**
+   * The route-parity gap this closes read, for most of its life: *calling this route without a local digest to
+   * compare against would fetch an answer the browser cannot use*. The browser can compute one now, so what these
+   * tests pin is not that the call happens but that its **three outcomes stay three**.
+   */
+  it("agrees when the server's digest matches the locally computed one", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open("v0");
+    endpoint.serverDigest = host.baseDigest();
+
+    const check = await host.verifyAgainstServer();
+
+    expect(check.status).toBe("agreed");
+    expect(check.local).toBe(check.remote);
+    expect(check.version).toBe(host.baseVersion());
+  });
+
+  it("reports drift, and carries both digests so the report can be acted on", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open("v0");
+    endpoint.serverDigest = "fake:deadbeef";
+
+    const check = await host.verifyAgainstServer();
+
+    expect(check.status).toBe("drifted");
+    expect(check.remote).toBe("fake:deadbeef");
+    expect(check.local).not.toBe(check.remote);
+  });
+
+  /**
+   * **The assertion that keeps the whole thing honest.** Option B stores a digest only where a snapshot lands, so
+   * a server with none for this version is the common case rather than an error — and folding that into "agreed"
+   * would make the detector report success for versions it never checked. A check that did not run must not look
+   * like a check that found nothing wrong, which is the failure this feature exists to prevent; reproducing it in
+   * the feature's own result type would be the quietest possible way to do so.
+   */
+  it("reports unverified — not agreed — when the server holds no digest for the version", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open("v0");
+    endpoint.serverDigest = null;
+
+    const check = await host.verifyAgainstServer();
+
+    expect(check.status).toBe("unverified");
+    expect(check.remote).toBeNull();
+    expect(check.local).not.toBe("");
+  });
+
+  /**
+   * Pending work must not make an honest client look drifted.
+   *
+   * <p>The digest is taken over the **base** state, not the working project: the working project is base plus
+   * uncommitted local edits, which the server has never seen, so digesting that would report drift on every
+   * workspace with pending work. A detector that cries wolf on the normal case gets switched off, and then
+   * nothing is looking at all.
+   */
+  it("ignores uncommitted local edits, which the server has never seen", async () => {
+    const { host, endpoint } = makeHost();
+    await host.open("v0");
+    const beforeEdits = host.baseDigest();
+    await host.record([{ op: "attribute", element: "e", feature: "f", oldValue: null, newValue: "local" }]);
+
+    expect(host.hasPending()).toBe(true);
+    expect(host.baseDigest()).toBe(beforeEdits);
+
+    endpoint.serverDigest = beforeEdits;
+    expect((await host.verifyAgainstServer()).status).toBe("agreed");
   });
 });

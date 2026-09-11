@@ -480,7 +480,15 @@ same six-point structural contract (identity, type, features, containment, order
   sorting the whole document and **a corpus of only positive cases is passed by a canonicaliser that is wrong**.
   Injecting exactly that one-line sort fails both controls on the JVM and both in the browser, each naming
   rule 3, while every positive case keeps passing — which is the point. The gate now reports all four stages and
-  fails once, because the first stage to throw was masking the one that named the defect.
+  fails once, because the first stage to throw was masking the one that named the defect. **The two entries the
+  note said this would unlock are closed**, and the second one was hiding a defect: `ClientRouteParityTest`'s
+  browser `stateDigest` gap is gone (the browser computes a digest, calls the route and compares, with
+  `unverified` kept distinct from `agreed` because *a check that did not run must not look like a check that
+  found nothing wrong*), and cross-examining the browser torture oracle against the shipped canonicaliser found
+  it comparing id, attributes, references, multiAttributes and featureMaps — **omitting element `type` and
+  `maps`**. Two replicas whose elements had different types were reported as *equal* by the tiers whose whole job
+  is to notice a divergence. **That is the dangerous direction**: a convergence oracle with a false alarm wastes
+  an afternoon, one that reads a divergence as a convergence passes.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

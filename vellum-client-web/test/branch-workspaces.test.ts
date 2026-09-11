@@ -28,6 +28,18 @@ import { FakeBundle } from "./fake-engine.js";
 
 /** Enough of a server for two branches to be checked out and committed to independently. */
 class TwoBranchServer implements SyncEndpoint {
+
+  /**
+   * No snapshot here, so no digest — the honest answer for a fake that stores no versioned history.
+   *
+   * `null` is a real answer rather than a shrug: option B stores a digest only where a snapshot lands, so most
+   * versions legitimately have none, and `verifyAgainstServer` reports that as `unverified` rather than folding
+   * it into `agreed`. Required by `SyncEndpoint` rather than optional, which is how the compiler brought every
+   * fake in this package here by name the moment the method was added.
+   */
+  async stateDigest(): Promise<string | null> {
+    return null;
+  }
   private readonly heads = new Map<string, string>([[DEFAULT_BRANCH, "v0"], ["feature", "v0"]]);
   private seq = 0;
 

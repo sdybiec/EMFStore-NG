@@ -190,6 +190,26 @@ export class RepositoryEndpoint {
   }
 
   /**
+   * The server's state digest for one version (`GET /projects/{id}/stateDigest`), or `null` where option B stored
+   * none — a digest lands where a snapshot lands, so most versions legitimately have none.
+   *
+   * <p>Required by {@link SyncEndpoint} rather than optional, and the compiler is what found this: adding the
+   * method to that interface failed the build here by name. That is the intended shape. An endpoint silently
+   * missing a digest method would leave {@code verifyAgainstServer} inventing an answer, and the only answers
+   * available are "agreed", which is a lie, or "unverified" for a reason nobody asked about — so
+   * <b>"cannot compute a digest" would arrive looking exactly like "checked, and fine"</b>, which is the failure
+   * the drift feature exists to prevent, reproduced inside its own transport.
+   */
+  async stateDigest(projectId: string, version: string): Promise<string | null> {
+    const resp = await this.transport.request<{ stateDigest: string | null }>(
+      "GET",
+      `/projects/${seg(projectId)}/stateDigest`,
+      { query: { version } },
+    );
+    return resp.stateDigest ?? null;
+  }
+
+  /**
    * The **streaming** checkout (`GET /projects/{id}/checkout-stream`, spec §3.2) — the receiving counterpart of
    * {@link commitStream}, and the same wire the desktop client's `checkoutStream` reads. The response is NDJSON: one
    * header line (`{version, branch}`), then one encoded element per line, which this reassembles into the identical

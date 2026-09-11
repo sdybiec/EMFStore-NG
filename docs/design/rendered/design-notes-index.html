@@ -506,7 +506,13 @@
           <strong>two are negative controls that must digest differently</strong>. Without them the set would be
           passed by a canonicaliser that sorted the whole document, which would be blind to an ordering
           divergence in an indexed feature; injecting exactly that one-line sort fails both controls on both
-          sides while every positive case keeps passing.</p>
+          sides while every positive case keeps passing. <strong>The two entries this unlocked are closed</strong>,
+          and the second was hiding a defect: cross-examining the browser torture oracle against the shipped
+          canonicaliser found it comparing id, attributes, references, multiAttributes and featureMaps &mdash;
+          <strong>omitting element <code>type</code> and <code>maps</code></strong>, so two replicas whose
+          elements had different types were reported as <em>equal</em> by the tiers whose whole job is to notice
+          a divergence. <strong>The dangerous direction</strong>: a false alarm wastes an afternoon, a divergence
+          read as a convergence passes.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>

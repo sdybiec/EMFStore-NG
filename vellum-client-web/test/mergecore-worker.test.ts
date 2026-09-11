@@ -37,6 +37,11 @@ function fakeWorkerPair(): { scope: WorkerScope; worker: WorkerLike } {
 
 /** A scriptable in-memory server transport for the worker's sync loop. */
 class FakeEndpoint implements SyncEndpoint {
+
+  /** No snapshot here, so no digest — see the note in `fake-engine.ts`; `null` is a real answer, not a shrug. */
+  async stateDigest(): Promise<string | null> {
+    return null;
+  }
   head = "v0";
   incoming: unknown = [];
   committed: { base: string; body: ChangePackageBody; log: WireLog } | null = null;

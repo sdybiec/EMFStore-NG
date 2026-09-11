@@ -112,6 +112,25 @@ class CrossOrderDigestFixturesTest {
                 () -> tags("review", "urgent"),
                 false),
 
+            new Case("facet-sensitive-element-type",
+                "the digest covers every facet WireCodec.encodeElement emits (NEGATIVE CONTROL)",
+                "Two elements with the same id and different types. These digests MUST differ — and the pair is "
+                    + "here to cross-examine the browser torture oracle, whose own value-equality function "
+                    + "compared id, attributes, references, multiAttributes and featureMaps, and so could not "
+                    + "see a type change at all.",
+                () -> typed("Book"),
+                () -> typed("Booklet"),
+                false),
+
+            new Case("facet-sensitive-map-value",
+                "the digest covers every facet WireCodec.encodeElement emits (NEGATIVE CONTROL)",
+                "The same map feature holding different values. These digests MUST differ — the second facet the "
+                    + "browser oracle omitted, and the one it was least likely to notice, since no scenario it "
+                    + "runs uses maps.",
+                () -> mapped("first"),
+                () -> mapped("second"),
+                false),
+
             new Case("order-sensitive-multi-reference",
                 "3 — value-array order is preserved (NEGATIVE CONTROL)",
                 "The same two reference targets in opposite orders on an indexed multi-reference. Differs for the "
@@ -175,6 +194,22 @@ class CrossOrderDigestFixturesTest {
         for (String value : valuesInOrder) {
             e.attributeValues("tags").add(value);
         }
+        p.addElement(e);
+        return p;
+    }
+
+    private static Project typed(String type) {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement e = ModelElement.create(A, type);
+        e.setAttribute("title", "same");
+        p.addElement(e);
+        return p;
+    }
+
+    private static Project mapped(String value) {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement e = ModelElement.create(A, "Book");
+        e.mapValues("index").put("k", com.humanfactor.emf.repository.model.MapValue.datatype(value));
         p.addElement(e);
         return p;
     }

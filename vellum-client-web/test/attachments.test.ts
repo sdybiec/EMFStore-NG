@@ -44,6 +44,18 @@ class FakeBlobs implements BlobTransport {
 
 /** The minimal endpoint the host needs; nothing here exercises the sync path. */
 class QuietServer implements SyncEndpoint {
+
+  /**
+   * No snapshot here, so no digest — the honest answer for a fake that stores no versioned history.
+   *
+   * `null` is a real answer rather than a shrug: option B stores a digest only where a snapshot lands, so most
+   * versions legitimately have none, and `verifyAgainstServer` reports that as `unverified` rather than folding
+   * it into `agreed`. Required by `SyncEndpoint` rather than optional, which is how the compiler brought every
+   * fake in this package here by name the moment the method was added.
+   */
+  async stateDigest(): Promise<string | null> {
+    return null;
+  }
   head = "v0";
   async headOf(): Promise<string> {
     return this.head;

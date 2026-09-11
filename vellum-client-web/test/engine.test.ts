@@ -20,6 +20,26 @@ import { runMergeParity, assertParity } from "../src/parity/runner.js";
  * receives so the marshalling can be asserted.
  */
 class FakeMergeCoreBundle implements MergeCoreBundle {
+
+  /** A fake, deterministic digest — see `FakeBundle.digestJson`; the `fake:` prefix keeps it from passing as real. */
+  digestJson(projectJson: string): string {
+    const text = this.canonicalFormJson(projectJson);
+    let h = 0;
+    for (let i = 0; i < text.length; i++) {
+      h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+    }
+    return `fake:${(h >>> 0).toString(16).padStart(8, "0")}`;
+  }
+
+  canonicalFormJson(projectJson: string): string {
+    const sortKeys = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(sortKeys);
+      if (v === null || typeof v !== "object") return v;
+      const o = v as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])]));
+    };
+    return JSON.stringify(sortKeys(JSON.parse(projectJson)));
+  }
   readonly calls: Array<{ base: string; local: string; incoming: string; policy: string }> = [];
 
   mergeJson(baseJson: string, localJson: string, incomingJson: string, policy: string): string {
@@ -260,6 +280,13 @@ describe("write-lock discipline for the transpiled engine", () => {
       // verb is not one — a distinction the compiler makes only now that these files are typechecked at all.
       openSession: () => {
         throw new Error("this bundle is for the merge path; no test here opens a session");
+      },
+      // Same reasoning, and the same compiler pointing it out again when the digest verbs were added.
+      digestJson: () => {
+        throw new Error("this bundle is for the merge path; no test here digests");
+      },
+      canonicalFormJson: () => {
+        throw new Error("this bundle is for the merge path; no test here digests");
       },
     };
     // Wrap merge so we can observe interleaving through the lock.

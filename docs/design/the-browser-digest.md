@@ -13,6 +13,11 @@ was measured, found broken, and fixed (§3); the gate that was supposed to catch
 and the hash is written, pinned and running in both runtimes (§5). **The transpiled engine produces the identical
 digest** — `state-digest parity: 25/25 fixtures digest to the Java value`.
 
+**Every numbered item in §10's build order is now done, and the last one found a defect on its way out.** The
+route-parity gap is closed and the browser verifies itself against the server; cross-examining the browser
+torture oracle against the shipped canonicaliser showed it was blind to element `type` and to `maps` — reading a
+real divergence as a convergence, in the two tiers whose job is to notice one (§8).
+
 **And canonicalisation is now exercised rather than assumed.** The merge corpus proves the two engines write
 the same bytes, so a digest over it agrees for the same reason the bytes do. A second corpus, built the opposite
 way round, holds six pairs reached by different insertion orders — four that must digest alike and **two that
@@ -512,19 +517,54 @@ cross-order digest parity failed for 2/6 pairs:
     - two models differing in an INDEXED feature's order digested the same in the browser …
 ```
 
-## 8. What it unlocks, which is more than the browser
+## 8. What it unlocked, which was more than the browser
 
-Two things close that are currently open, and one gets stronger.
+Two things were open. Both are closed, and the second one was hiding a defect.
 
-**`ClientRouteParityTest.KNOWN_GAPS` closes.** The browser client is recorded there as unable to reach
-`stateDigest`, because fetching a server digest it cannot compare against is an answer it cannot use. With a
-browser digest the route is wired and the debt is paid.
+**`ClientRouteParityTest.KNOWN_GAPS` is closed.** Its entry said the browser could not use this route — *fetching
+a server digest it cannot compare against is an answer it cannot use* — and that it was "blocked on the
+transpiled-engine parity §4 requires, and closing that closes this." That parity now holds, so the browser
+computes its own digest, `RepositoryEndpoint.stateDigest` calls the route, and `WorkspaceHost.verifyAgainstServer`
+compares the two. The entry had to go: the list is asserted in **both** directions, so naming a route that is now
+reached fails the test.
 
-**Tier WA's oracle joins the definition.** The browser torture tier already runs the deep oracles — serial
-replay, reverse-cancellation, INV-1, the merge-algebra axiom, detector self-agreement — on the transpiled engine,
-and answers "are these the same model?" with `model-oracle.mjs`. That file holds the same three rules and is
-still a second implementation of them. With a transpiled digest it can assert through the shipped canonicaliser,
-exactly as the JVM oracle now does, and **"one canonicaliser" becomes literally true instead of nearly true.**
+The result type is three-valued, and keeping it that way is the point. `unverified` — the server holds no digest
+for this version, which option B makes the *common* case — is not a variant of `agreed`. **A check that did not
+run must not look like a check that found nothing wrong**, and reproducing that inside this feature's own result
+type would be the quietest possible way to do it.
+
+> One design decision is worth naming: the browser digests its **base** state, not its working project. The
+> working project is base plus uncommitted edits the server has never seen, so digesting *that* would report
+> drift on every workspace with pending work — and a detector that cries wolf on the normal case gets switched
+> off, after which nothing is looking at all.
+
+**The torture oracle now answers to the shipped canonicaliser — and doing that found a defect in it.**
+`e2e/model-oracle.mjs` is what WB and WC use to decide *are these replicas the same value?*, and it held its own
+copy of the three rules. Stage five of the parity gate now runs it and the digest over the cross-order corpus and
+fails when they disagree. The first time it ran, they did:
+
+| pair | digest says | the oracle said |
+|---|---|---|
+| `facet-sensitive-element-type` | different | **same** |
+| `facet-sensitive-map-value` | different | **same** |
+
+The oracle compared id, attributes, references, multiAttributes and featureMaps — **omitting `type` and
+`maps`**. So two replicas whose elements had different types, or whose map features held different values, were
+reported as equal by the tiers whose entire job is to notice a divergence.
+
+> That is the dangerous direction. A convergence oracle with a false *alarm* wastes an afternoon; one that reads
+> a real divergence as a convergence **passes**, and the run is green for the same reason it would have been if
+> everything were fine.
+
+Neither omission was deliberate — `maps` had no scenario exercising it, and `type` reads as identity rather than
+as content until you ask whether it can change. Both facets are in now, and the cross-examination is what keeps
+the list in step with `WireCodec.encodeElement`: a facet the digest covers and the oracle does not fails the gate
+by name.
+
+The oracle is still a second implementation, and that is now deliberate rather than unexamined. `ProjectDigest`
+is the authority; the oracle exists because **a divergence report has to be readable**, and a digest mismatch
+says only that two 64-character strings differ. So the two are held together instead of merged — *two
+definitions of "the same model" disagreeing is itself a finding*, which is exactly what it turned out to be.
 
 **The drift detector becomes available to the tier that needs it most.** §3 of the drift note argued the value of
 a detector is highest where confidence is lowest — a new binding, a new client tier, a new metamodel family. The
@@ -573,6 +613,7 @@ that cannot currently check itself.
    sorts the whole document. Injecting exactly that one-line "fix" fails both controls on both sides.
 6. **Do not make the digest asynchronous** to reach `crypto.subtle`. The convenience is real and the cost is a
    second API shape for a single definition.
-7. **Close the two open entries** — `ClientRouteParityTest.KNOWN_GAPS` and the browser oracle's
-   `model-oracle.mjs` — now that the thing they were blocked on exists. Both are described in §8 and neither is
-   done; leaving them is the "obligation half-paid in a way nobody can see" this list was written to prevent.
+7. ~~**Close the two open entries.**~~ **Done** (§8). The route-parity gap is gone and the browser verifies
+   against the server; the torture oracle is cross-examined against the shipped canonicaliser, **which found it
+   blind to two whole facets** — element `type` and `maps` — in the dangerous direction. Closing a debt is worth
+   doing for the debt; this one was also worth doing for what it turned up on the way.

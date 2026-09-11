@@ -29,6 +29,23 @@ export interface MergeCoreBundle {
    * `ProjectSpace`-backed local workspace at `baseVersion`, driven through the session's edit → reconcile verbs.
    */
   openSession(baseJson: string, projectId: string, baseVersion: string): WorkspaceSession;
+  /**
+   * The **state digest** of a project in `WireCodec` JSON — `sha256:` and 64 hex characters, byte-identical to
+   * what the server computes for the same model.
+   *
+   * Identical is the whole claim, and it is not free: the engine carries a transpiled SHA-256 rather than calling
+   * `crypto.subtle` (which is asynchronous, and would leave one definition with two API shapes), and the wire
+   * form had to stop depending on either runtime's number and date formatters before the two sides agreed at all.
+   * See `docs/design/the-browser-digest.md`.
+   */
+  digestJson(projectJson: string): string;
+  /**
+   * The canonical text the digest is taken over — the input, exposed so a mismatch is debuggable.
+   *
+   * A digest that differs and cannot be explained is worse than no digest: the first thing anyone needs is
+   * *which* part of the model the two sides disagree about.
+   */
+  canonicalFormJson(projectJson: string): string;
 }
 
 /**

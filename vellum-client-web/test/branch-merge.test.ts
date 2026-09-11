@@ -33,6 +33,18 @@ import { mockFetch } from "./support.js";
 
 /** A branching in-memory server: version chains per branch, and the four reads a merge needs. */
 class BranchingServer implements SyncEndpoint {
+
+  /**
+   * No snapshot here, so no digest — the honest answer for a fake that stores no versioned history.
+   *
+   * `null` is a real answer rather than a shrug: option B stores a digest only where a snapshot lands, so most
+   * versions legitimately have none, and `verifyAgainstServer` reports that as `unverified` rather than folding
+   * it into `agreed`. Required by `SyncEndpoint` rather than optional, which is how the compiler brought every
+   * fake in this package here by name the moment the method was added.
+   */
+  async stateDigest(): Promise<string | null> {
+    return null;
+  }
   /** version id → its first parent (null at the root). */
   private readonly parents = new Map<string, string | null>();
   private readonly heads = new Map<string, string>();

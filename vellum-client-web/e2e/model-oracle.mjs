@@ -5,6 +5,13 @@
  * answer it with a local `JSON.stringify`. That is two oracles, and they had already drifted: WB compared two
  * attributes, WC compared whole elements, and neither canonicalised anything. This is the one definition, so a
  * weakness found in one tier cannot survive in the other.
+ *
+ * <p><b>It is still a second implementation of the production canonicaliser, and that is now deliberate rather
+ * than unexamined.</b> `ProjectDigest` is the authority on "the same model"; this file exists because a
+ * divergence report has to be *readable*, and a digest mismatch says only that two 64-character strings differ.
+ * So the two are held together: stage five of the merge-parity gate runs both over the cross-order digest corpus
+ * and fails when they disagree. <b>Two definitions of "the same model" disagreeing is itself a finding</b> — and
+ * the first time that check ran it found one, in the dangerous direction. See `facets` below.
  */
 
 /**
@@ -29,11 +36,29 @@ export const canonical = (v) => {
   return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])]));
 };
 
-/** One element's whole value — every operation family's storage, keyed by id. */
+/**
+ * One element's whole value — **every facet `WireCodec.encodeElement` emits**, keyed by id.
+ *
+ * <p><b>This list was short by two, and the gate that found it did not exist when it was written.</b> It carried
+ * id, attributes, references, multiAttributes and featureMaps — omitting `type` and `maps` — so two replicas
+ * whose elements had *different types*, or whose map features held different values, were reported as equal.
+ * That is the dangerous direction for a convergence oracle: not a false alarm, but a real divergence read as a
+ * convergence, in the two tiers whose whole job is to notice one.
+ *
+ * <p>It was found by cross-examining this file against the shipped canonicaliser over the cross-order digest
+ * corpus (stage five of `run-parity.mjs`): the digest said "different", this said "same", and the gate named
+ * both pairs. Neither omission was deliberate — `maps` had no scenario exercising it, and `type` is the kind of
+ * field that reads as identity rather than as content until you ask whether it can change.
+ *
+ * <p>The list must stay in step with `WireCodec.encodeElement`, and the cross-examination is what keeps it there:
+ * a facet the digest covers and this does not now fails the parity gate by name.
+ */
 export const facets = (e) => canonical({
   id: e.id,
+  type: e.type,
   attributes: e.attributes,
   references: e.references,
+  maps: e.maps,
   multiAttributes: e.multiAttributes,
   featureMaps: e.featureMaps,
 });
@@ -65,7 +90,7 @@ export const divergences = (a, b) => {
       out.push(`${id}: present in only one replica (the ${ea ? "first" : "second"})`);
       continue;
     }
-    for (const facet of ["attributes", "references", "multiAttributes", "featureMaps"]) {
+    for (const facet of ["type", "attributes", "references", "maps", "multiAttributes", "featureMaps"]) {
       const [sa, sb] = [JSON.stringify(ea[facet]), JSON.stringify(eb[facet])];
       if (sa !== sb) out.push(`${id}.${facet}:\n      first  = ${sa}\n      second = ${sb}`);
     }

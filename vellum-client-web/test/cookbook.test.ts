@@ -61,6 +61,11 @@ const COOKBOOK_DOC = "docs/vellum-web-cookbook.md";
 
 /** A minimal in-memory {@link SyncEndpoint}: enough to check out, commit, and hand back incoming changes. */
 class ScriptedServer implements SyncEndpoint {
+
+  /** No snapshot here, so no digest — see the note in `fake-engine.ts`; `null` is a real answer, not a shrug. */
+  async stateDigest(): Promise<string | null> {
+    return null;
+  }
   head = "v0";
   incoming: unknown = [];
   private seq = 1;

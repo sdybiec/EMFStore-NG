@@ -47,6 +47,28 @@ export class RepositoryGateway {
     return resp.contentType ?? null;
   }
 
+  /**
+   * The server's state digest for one version (`GET /projects/{id}/stateDigest`).
+   *
+   * The version is required rather than defaulting to head, and the server enforces that too. A client checking
+   * for drift knows exactly which version it believes it is at, and a digest for a *different* version than the
+   * caller meant is a mismatch report about nothing — the most confusing answer a drift detector can give.
+   *
+   * This route was recorded as unreachable from the browser for most of its life, and the reason was not that
+   * nobody had got round to it: `ProjectDigest` hashed with `MessageDigest`, which J2CL does not transpile, so
+   * the browser had no local digest to compare a fetched one against. **Fetching an answer you cannot compare is
+   * worse than not fetching it**, because it looks like verification. The engine now ships a transpiled SHA-256
+   * and computes the identical digest, which is what made this method worth adding rather than merely possible.
+   */
+  async stateDigest(projectId: string, version: string): Promise<string | null> {
+    const resp = await this.transport.request<{ stateDigest: string | null }>(
+      "GET",
+      `/projects/${seg(projectId)}/stateDigest`,
+      { query: { version } },
+    );
+    return resp.stateDigest ?? null;
+  }
+
   /** The recorded metamodel id (ADR 0008), or null (`GET /projects/{id}/metamodel`). */
   async metamodelOf(projectId: string): Promise<string | null> {
     const resp = await this.transport.request<{ metamodel: string | null }>(

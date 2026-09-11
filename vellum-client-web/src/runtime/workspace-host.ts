@@ -58,6 +58,21 @@ export interface SyncEndpoint {
    * back to `headOf` + `getChanges`, which is what every caller did before and costs the same two round trips.
    */
   update?(projectId: string, branch: string, base: string): Promise<{ version: string; operations: unknown }>;
+  /**
+   * The server's state digest for one version, or `null` where no snapshot landed there.
+   *
+   * **Required rather than optional, unlike `update` above, and the difference is deliberate.** An optional
+   * method silently absent means {@link WorkspaceHost.verifyAgainstServer} would have to invent an answer, and
+   * the only answers available are "agreed" — which is a lie — or "unverified" for a reason the caller never
+   * asked about. The Java side made the same call the other way round for the same purpose: its endpoint default
+   * *throws* rather than returning an empty Optional, because **"cannot compute a digest" and "digests to
+   * nothing" must not arrive as the same value.** Here, requiring it means an endpoint that cannot answer fails
+   * to compile, which is the loudest and cheapest version of that.
+   *
+   * `null` is different again, and is a real answer: option B stores a digest only where a snapshot lands, so
+   * most versions legitimately have none.
+   */
+  stateDigest(projectId: string, version: string): Promise<string | null>;
   /** Materializes the full project state at head — `{ project, version }` — for a fresh checkout. */
   checkout(projectId: string, branch: string): Promise<{ project: unknown; version: string }>;
   /** Materializes the full project state at a specific past `version` — `{ project, version }`. */
@@ -117,6 +132,23 @@ export type MergeBranchOutcome =
 export type LockedSyncOutcome =
   | { phase: "update"; update: UpdateOutcome }
   | { phase: "commit"; update: UpdateOutcome; commit: CommitOutcome };
+
+/**
+ * The result of {@link WorkspaceHost.verifyAgainstServer} — three outcomes, and the third is not a variant of
+ * the first.
+ *
+ * `unverified` means the server holds no digest for this version, which option B makes the common case: a digest
+ * lands where a snapshot lands and nowhere else. Folding it into `agreed` would make the detector report success
+ * for versions it never checked — **a check that did not run must not look like a check that found nothing
+ * wrong**, which is the failure this whole feature was built to avoid, and which would be reproduced inside its
+ * own result type.
+ */
+export type DriftCheck = {
+  status: "agreed" | "drifted" | "unverified";
+  version: string;
+  local: string;
+  remote: string | null;
+};
 
 /** The result of an {@link WorkspaceHost.update}. */
 export type UpdateOutcome =
@@ -779,6 +811,48 @@ export class WorkspaceHost {
   /** The base version the workspace is anchored at. */
   baseVersion(): string {
     return this.require().baseVersion();
+  }
+
+  /**
+   * The state digest of this workspace's **base** state, computed locally by the transpiled engine.
+   *
+   * Deliberately not the working project: a digest is only comparable against a version the server also holds,
+   * and the working project is base plus uncommitted local edits, which the server has never seen. Digesting
+   * that and comparing it would report drift on every workspace with pending work — a detector that cries wolf
+   * on the normal case gets switched off, and then nothing is looking at all.
+   */
+  baseDigest(): string {
+    return this.deps.bundle.digestJson(this.require().baseProject());
+  }
+
+  /**
+   * **Option C in the browser**: compare the local base state against the server's digest for the same version.
+   *
+   * This is the method the route-parity gap was about. The browser could always *fetch* a digest; what it could
+   * not do was compute one to compare against, because `ProjectDigest` hashed with `MessageDigest` and J2CL does
+   * not transpile `java.security`. **Fetching an answer you cannot compare is worse than not fetching it, because
+   * it looks like verification.** Now the engine computes the identical digest and the comparison means
+   * something.
+   *
+   * <p>Returns a report rather than throwing, and does not repair. What to do about drift is a policy decision —
+   * log, refuse, or rebuild the base from the server — and the Java client keeps that behind a seam for the same
+   * reason: a detector whose false-positive rate is unknown in a given deployment must not be the thing that
+   * halts work on its first disagreement.
+   *
+   * <p>A server that returns no digest for the version is reported as `unverified`, **not** as agreement. Option
+   * B stores a digest only where a snapshot lands, so "no digest here" is a first-class and expected answer —
+   * and "could not check" arriving as "checked, fine" is precisely the failure this whole feature exists to
+   * avoid.
+   */
+  async verifyAgainstServer(): Promise<DriftCheck> {
+    const session = this.require();
+    const version = session.baseVersion();
+    const local = this.deps.bundle.digestJson(session.baseProject());
+    const remote = await this.deps.endpoint.stateDigest(this.deps.projectId, version);
+    if (remote === null || remote === "") {
+      return { status: "unverified", version, local, remote: null };
+    }
+    return { status: local === remote ? "agreed" : "drifted", version, local, remote };
   }
 
   /** Whether the workspace has uncommitted local edits. */

@@ -24,6 +24,38 @@ export class FakeBundle implements MergeCoreBundle {
   openSession(baseJson: string, _projectId: string, baseVersion: string): WorkspaceSession {
     return new FakeSession(JSON.parse(baseJson), baseVersion);
   }
+
+  /**
+   * A **fake** digest: deterministic, order-insensitive at the top level, and not SHA-256.
+   *
+   * <p>Deliberately not an attempt at the real thing. The real digest's correctness is a cross-boundary claim
+   * proven by the parity gate against the transpiled engine; a second approximation here could only drift from
+   * it, and would be the exact defect the digest exists to detect, reproduced in its own test double. What tests
+   * using this fake need is a *stable* value that changes when the model changes — enough to tell "agreed" from
+   * "drifted" — and that is all this provides.
+   *
+   * <p>The `fake:` prefix is load-bearing for the same reason `sha256:` is on the real one: a digest that lies
+   * about what produced it is worse than one with no prefix at all, and a `fake:` value appearing anywhere it
+   * should not is then obvious rather than plausible.
+   */
+  digestJson(projectJson: string): string {
+    const text = this.canonicalFormJson(projectJson);
+    let h = 0;
+    for (let i = 0; i < text.length; i++) {
+      h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+    }
+    return `fake:${(h >>> 0).toString(16).padStart(8, "0")}`;
+  }
+
+  canonicalFormJson(projectJson: string): string {
+    const sortKeys = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(sortKeys);
+      if (v === null || typeof v !== "object") return v;
+      const o = v as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])]));
+    };
+    return JSON.stringify(sortKeys(JSON.parse(projectJson)));
+  }
 }
 
 export class FakeSession implements WorkspaceSession {
