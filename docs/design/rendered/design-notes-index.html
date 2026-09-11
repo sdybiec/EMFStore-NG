@@ -307,6 +307,17 @@
           guard</strong>; and the durability story that was not one &mdash; a release tag that vanished when its
           node bounced, and the check derived from the tree that finds that whole family.</p>
         </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
+          <p><strong>A diff here is not computed, it is read.</strong> The store holds operations rather than
+          successive snapshots, so the difference between two versions already exists and asking what changed is a
+          fetch &mdash; which means a move stays a move, attribution needs no matching heuristic, and the real
+          design work is presentation. Also the one snapshot differ in the tree and what its existence says about
+          when that approach is needed; why preview computes exactly what apply computes and simply does not
+          apply; why a single call <em>narrows</em> a staleness window rather than closing it; and the
+          version-graph geometry kept outside the paint callbacks so every row draws independently and the layout
+          is testable without a display.</p>
+        </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../history-audit-projection.md">History / audit projection</a></span><span class="src">history-audit-projection.md</span></div>
           <p>A history/audit read-model projection — a first CQRS query side.</p>

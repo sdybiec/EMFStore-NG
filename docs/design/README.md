@@ -263,6 +263,18 @@ same six-point structural contract (identity, type, features, containment, order
   confirmations; tags as labels rather than governance, and the durability story that was not one — a release tag
   that vanished when its node bounced, the third store found behind a promise like that, and the check derived
   from the tree that finds them all; and what is absent, since branches are never deleted.
+- **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
+  here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
+  difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a
+  compare is a read of a span, a move stays a move rather than becoming a delete plus an add, and attribution
+  needs no matching heuristic — so the real design work is presentation, not diffing; the one snapshot differ in
+  the tree and why it exists (a file edited outside any client, matched by identity rather than position, correct
+  but deliberately coarser) as a statement of when that approach is needed and when it is not; why preview
+  computes **exactly what apply computes** and simply does not apply, and the two limits stated rather than
+  hidden; why an update's two round trips became one, and the care taken to say that a single call *narrows* a
+  staleness window rather than closing it; the version-graph geometry kept as a pure reduction outside the paint
+  callbacks, so every row draws independently and the layout is testable without a display; why the inspector
+  shows both a semantic rendering and the raw wire bytes; and why a history export carries its own metamodel.
 - **[history-audit-projection.md](history-audit-projection.md)** — a history/audit read-model projection (a
   first CQRS query side).
 
