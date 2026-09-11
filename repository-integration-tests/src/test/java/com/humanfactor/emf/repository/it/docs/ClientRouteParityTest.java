@@ -102,7 +102,15 @@ class ClientRouteParityTest {
      */
     private static final Map<String, Map<String, String>> KNOWN_GAPS = Map.of(
             "Java client", Map.of(),
-            "browser client", Map.of());
+            "browser client", Map.of(
+                    "stateDigest",
+                    "Drift detection (docs/design/detecting-model-drift.md, option C) needs the client to digest "
+                            + "its own model and compare, and the browser cannot: ProjectDigest hashes with "
+                            + "MessageDigest, which J2CL does not transpile — the same obstacle that kept the "
+                            + "digest out of Snapshot. Calling this route without a local digest to compare "
+                            + "against would fetch an answer the browser cannot use. A debt rather than a "
+                            + "decision: it is blocked on the transpiled-engine parity §4 of that note requires, "
+                            + "and closing that closes this."));
 
     private record Client(String label, List<Path> sources, int minimumReached) { }
 

@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
 import com.humanfactor.emf.repository.change.ChangePackage;
@@ -114,7 +115,7 @@ public final class VersioningEngine {
             }
             VersionId id = VersionId.of("v0");
             Version root = new Version(id, Branch.DEFAULT, 0, null, null,
-                    new ChangePackage(List.of(), log), Snapshot.of(initial));
+                    new ChangePackage(List.of(), log), Snapshot.of(initial, ProjectDigest.of(initial)));
             provider.createProject(projectId, root);
             return root;
         });
@@ -182,7 +183,8 @@ public final class VersioningEngine {
         if (snapshotHere) {
             Project state = resolve(projectId, base.id());
             changePackage.apply(state);
-            snapshot = Snapshot.of(state);
+            // Option B: the state is already materialised here, so the digest costs only the hash.
+            snapshot = Snapshot.of(state, ProjectDigest.of(state));
         }
 
         Version version = new Version(id, branch.name(), seq, base.id(), mergedFrom,
@@ -353,7 +355,7 @@ public final class VersioningEngine {
             int seq = provider.versionCount(projectId);
             VersionId id = VersionId.of("v" + seq);
             Version version = new Version(id, branch.name(), seq, base.id(), null,
-                    new ChangePackage(List.of(), log), Snapshot.of(migratedState));
+                    new ChangePackage(List.of(), log), Snapshot.of(migratedState, ProjectDigest.of(migratedState)));
             provider.append(projectId, version);
             provider.setBranchHead(projectId, branch.name(), id);
             return version;

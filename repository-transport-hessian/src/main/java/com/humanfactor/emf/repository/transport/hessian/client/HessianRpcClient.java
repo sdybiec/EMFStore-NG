@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.api.LockToken;
+import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.version.Version;
@@ -114,6 +115,26 @@ public final class HessianRpcClient implements RepositoryEndpoint {
     public Version commit(String projectId, String branch, VersionId expectedBase,
                           ChangePackage changePackage, LogMessage log, String owner, CommitToken token) {
         return proxy.commit(projectId, branch, expectedBase, changePackage, log, owner, token);
+    }
+
+    /**
+     * Drift detection's on-demand digest, forwarded to the server rather than inherited.
+     *
+     * <p>{@link RepositoryEndpoint#stateDigest} has a default body that throws, which is right for an endpoint
+     * that genuinely cannot materialise state and wrong for this one: inheriting it would mean a Hessian client
+     * with drift detection switched on fails at the first check, or — worse, had the default been permissive —
+     * verifies nothing while reporting success. The surface test that caught this names the precedent: the commit
+     * idempotency token was silently dropped over Hessian in exactly this way.
+     */
+    @Override
+    public String stateDigest(String projectId, VersionId version) {
+        return proxy.stateDigest(projectId, version);
+    }
+
+    /** The checkout a drift repair rebuilds a corrupt base from — forwarded for the same reason. */
+    @Override
+    public CheckoutResult checkoutVersion(String projectId, VersionId version) {
+        return proxy.checkoutVersion(projectId, version);
     }
 
     @Override

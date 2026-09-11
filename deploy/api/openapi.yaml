@@ -347,6 +347,24 @@ paths:
       responses:
         "200": { description: The versions, oldest first. }
 
+  /projects/{projectId}/stateDigest:
+    get:
+      summary: The digest of a version's state, for drift detection
+      description: >
+        Computed on demand (docs/design/detecting-model-drift.md, option C), or returned from storage when the
+        version already carries one because a snapshot landed there (option B). A client compares it with the
+        digest of its own model to find a replica that has silently diverged — a failure no other check catches,
+        because the commit validator checks a package against the base rather than the client's own state. The
+        version is required rather than defaulting to head: a digest for a different version than the caller
+        meant is a mismatch report about nothing.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "{ stateDigest: \"sha256:…\" }" }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "503": { $ref: '#/components/responses/Unavailable' }
+
   /projects/{projectId}/branches:
     get:
       summary: The branches of a project

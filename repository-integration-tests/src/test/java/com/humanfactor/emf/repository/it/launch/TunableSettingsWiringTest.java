@@ -599,7 +599,7 @@ class TunableSettingsWiringTest {
         try (ServerLauncher.Node node = ServerLauncher.launch(
                 config(url, Map.of("VELLUM_STORE_REENCODE_ON_READ", "true")), ds)) {
             assertNotNull(client(node).checkout("aged", Branch.DEFAULT));
-            assertEquals(2, formatByte(ds, "aged"),
+            assertEquals(3, formatByte(ds, "aged"),
                     "the blob is still in the old format after a read: vellum.store.reencode-on-read does not "
                             + "reach the store, so a format rollout converges on nothing");
         }

@@ -257,8 +257,10 @@ class BinaryVersionCodecTest {
         snapshot.addElement(lib);
         snapshot.addElement(writer("w1", "Jacob"));
 
+        // Captured WITH a digest, as the versioning engine captures every snapshot — the format lock below is
+        // about FORMAT_3, whose whole difference from FORMAT_2 is that field.
         return new Version(VersionId.of("v3"), "main", 3, VersionId.of("v2"), VersionId.of("v1"),
-                cp, Snapshot.of(snapshot));
+                cp, Snapshot.of(snapshot, com.humanfactor.emf.repository.drift.ProjectDigest.of(snapshot)));
     }
 
     private static ModelElement book(String id, String title) {

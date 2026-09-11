@@ -1,6 +1,5 @@
 package com.humanfactor.emf.repository.version;
 
-import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.model.Project;
 
 import java.io.Serializable;
@@ -9,20 +8,22 @@ import java.io.Serializable;
  * A full project state attached to some versions for fast checkout (spec §4.3, §6.2).
  * The state is deep-copied in and out so a snapshot never aliases live project state.
  *
- * <h2>Every captured snapshot carries its state digest</h2>
- * This is where <b>option B</b> of {@code docs/design/detecting-model-drift.md} lands: the snapshot policy already
- * decides where full state exists, so digesting here costs a canonicalise-and-hash over state that is <em>already
- * in hand</em> and adds nothing to the commit critical section — the per-project row every node serialises on.
+ * <h2>A snapshot can carry its state digest, and this class never computes one</h2>
+ * <b>Option B</b> of {@code docs/design/detecting-model-drift.md} digests where snapshots land, because the
+ * snapshot policy has already decided full state exists there — so the cost is a canonicalise-and-hash over state
+ * already in hand, and nothing lands on the commit critical section.
  *
- * <p>It is computed in {@link #of} rather than offered as a separate call on purpose. A digest that a caller has
- * to remember to attach is a digest that is missing wherever somebody forgot, and "some snapshots have one" is a
- * far worse contract than either "all do" or "none do". A snapshot captured by this class cannot exist without
- * one.
+ * <p>The digest is <b>supplied</b> rather than computed here, and the reason is a hard constraint rather than a
+ * preference. This class is copied into the browser build and transpiled by J2CL, which has no
+ * {@code MessageDigest}: a {@code Snapshot} that hashed its own state could not exist in the browser tier at all.
+ * The first version of this did compute it here, on the argument that a digest a caller must remember to attach
+ * is one that will be missing wherever somebody forgot — and {@code BrowserSourceClosureTest} refused it, which
+ * is the same parity obligation §4 of that note describes, arriving as a build failure instead of a paragraph.
  *
- * <p>{@link #restored} is the exception, and the only one: a snapshot read back from storage keeps the digest that
- * was stored beside it, and blobs written before this existed have none. {@link #stateDigest()} is therefore
- * {@code null} for those, which is a fact about the stored history rather than a failure — and it is why a client
- * that wants a digest for an old version asks the server to compute one (option C) instead of trusting a blank.
+ * <p>So the invariant moved rather than being abandoned: every snapshot <em>the versioning engine captures</em>
+ * carries a digest, which is asserted where the engine is. Here, {@code null} is a legitimate answer and means
+ * exactly one thing — nobody attached one — which is why a client wanting a digest for such a version asks the
+ * server to compute one (option C) instead of reading a blank as agreement.
  */
 public final class Snapshot implements Serializable {
 
@@ -36,10 +37,21 @@ public final class Snapshot implements Serializable {
         this.stateDigest = stateDigest;
     }
 
-    /** Captures a snapshot from the given project (deep-copied), digesting the copy that is kept. */
+    /** Captures a snapshot from the given project (deep-copied), with no state digest attached. */
     public static Snapshot of(Project project) {
-        Project captured = project.copy();
-        return new Snapshot(captured, ProjectDigest.of(captured));
+        return new Snapshot(project.copy(), null);
+    }
+
+    /**
+     * Captures a snapshot and attaches the digest of the state being captured.
+     *
+     * <p>The caller computes it because this module cannot: see the class note. The engine is the one production
+     * caller, and it passes {@code ProjectDigest.of} over the same state it is capturing — so "the digest
+     * describes the state stored beside it" is a property of that one call site, and is asserted there rather
+     * than assumed here.
+     */
+    public static Snapshot of(Project project, String stateDigest) {
+        return new Snapshot(project.copy(), stateDigest);
     }
 
     /**
@@ -56,7 +68,8 @@ public final class Snapshot implements Serializable {
     }
 
     /**
-     * The digest of this snapshot's state, or {@code null} when it was restored from a blob that predates them.
+     * The digest of this snapshot's state, or {@code null} when none was attached — a snapshot captured without
+     * one, or one restored from a blob written before digests existed.
      *
      * <p>Never recomputed lazily. A getter that quietly did a canonicalise-and-hash would turn a history listing
      * of a long-lived project into one hash per snapshotted version, on a path whose whole purpose is to be

@@ -227,9 +227,17 @@ this value?" is already solved there and already tested, with a **kind tag so a 
 round-trips** on both transports. A second answer to that question is the thing that drifts, and this feature
 exists to detect drift — reproducing it inside the detector would have been a poor start.
 
-**B.** `Snapshot.of` computes the digest at capture, so a snapshot cannot exist without one; `Version.stateDigest()`
-and `VersionSummary.stateDigest` carry it; the version codec gained `FORMAT_3`, which is `FORMAT_2`'s framing plus
-one field, still reading every older format. The commit path is untouched — the state was already in hand.
+**B.** The versioning engine attaches the digest at every snapshot capture; `Version.stateDigest()` and
+`VersionSummary.stateDigest` carry it; the version codec gained `FORMAT_3`, which is `FORMAT_2`'s framing plus one
+field, still reading every older format. The commit path is untouched — the state was already in hand.
+
+> **The digest was originally computed inside `Snapshot.of`, and the browser build refused it.** That placement
+> was the better invariant — a snapshot that cannot exist without a digest beats one a caller must remember to
+> attach — and it is unavailable: `Snapshot` is copied into the browser closure and transpiled, and J2CL has no
+> `MessageDigest`. `BrowserSourceClosureTest` failed the moment the import appeared. So the invariant moved to the
+> engine rather than being abandoned, and is asserted there. **§4's parity obligation is not a future concern; it
+> is already a constraint on where this code can live**, and it arrived as a build failure rather than as a
+> paragraph.
 
 **C.** `RepositoryEndpoint.stateDigest` computes on demand, returning the stored value where B already paid for
 it. `SynchronizationController.withDriftDetection(policy)` verifies after `update`, and `verifyNoDrift()` is public
@@ -261,6 +269,10 @@ instead, naming the compatibility surface §4 warns about.
 - **The transpiled engine does not produce an identical digest.** §4 requires that before the browser tier can
   verify, and nothing here makes it true. The merge-parity corpus compares bytes on fixtures that do not exercise
   cross-order feature insertion, so it would not currently notice.
+- **The browser client cannot verify, and the route parity list says so.** `stateDigest` is reachable from the
+  Java client and the Hessian port and is recorded in `ClientRouteParityTest.KNOWN_GAPS` as a debt for the
+  browser — fetching a server digest it has no local digest to compare against would be an answer it cannot use.
+  Closing the transpiled-digest obligation closes this entry.
 - **The browser oracle is still its own definition.** `model-oracle.mjs` holds the same three rules, which is
   where they came from — but it is a second implementation until the transpiled digest exists, which is the
   condition this note's §6 set and the one thing about "one canonicaliser" that is not yet literally true.
