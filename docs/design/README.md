@@ -271,6 +271,21 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
+- **[the-storage-durability-spi.md](the-storage-durability-spi.md)** — *The storage-durability SPI.* The seam
+  the forcing filesystem plugs into, and the part that outlives the mechanism. It exists to protect a
+  portability claim nothing else was guarding — adding one H2 import to `repository-server` would have broken no
+  build and failed no test, because **a dependency is the quietest place for an architectural commitment to
+  die**. Why `enableFor` returns a *URL* rather than being a `void install()`: the effect stays visible, and the
+  signature happens to carry SQLite's `PRAGMA synchronous=FULL`, which is a connection setting rather than a
+  filesystem — a seam designed around one implementation survives a second only because its return type
+  describes what the caller needs. Why `supports` must be narrow, since breadth converts a loud failure into a
+  silent one. Then the four `ServiceLoader` SPIs here and what each does when nothing is found, which is not the
+  same answer: **the right response to a missing provider is decided by whether its absence is observable** —
+  durability being the one where a node with no provider runs perfectly and diverges once, later, on a power
+  cut. Also why idempotence is in the contract rather than the implementation (it fails at the *second* node
+  only, so it reaches production by construction); why there is deliberately no durability *level*; and **an
+  edge the current design gets wrong** — `force-writes=true` against PostgreSQL refuses to start, because
+  `supports` conflates "nothing can do this" with "the engine already does it".
 - **[the-forcing-filesystem.md](the-forcing-filesystem.md)** — *The forcing filesystem.* Making a database
   durable from underneath, after the measurement that H2 issues no `fsync` while committing. A `FilePath` layer
   sees bytes at offsets, not transactions, so **the only policy expressible at that seam is fsync after every

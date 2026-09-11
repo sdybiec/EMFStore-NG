@@ -319,6 +319,21 @@
           is portable across the engines it was measured on</strong>.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-storage-durability-spi.md">The storage-durability SPI</a></span><span class="src">the-storage-durability-spi.md</span> <span class="v built">built</span></div>
+          <p>The seam the forcing filesystem plugs into &mdash; the part that outlives the mechanism. It exists
+          to protect a portability claim nothing else guarded: adding one H2 import to the server would have
+          broken no build and failed no test, because <strong>a dependency is the quietest place for an
+          architectural commitment to die</strong>. Why <code>enableFor</code> returns a URL rather than being a
+          <code>void install()</code>, and how that accident lets the same signature carry SQLite's connection
+          pragma; why <code>supports</code> must be narrow, since breadth turns a loud failure into a silent
+          one; and the four ServiceLoader SPIs here, which answer a missing provider differently on purpose
+          &mdash; <strong>the right response is decided by whether the absence is observable</strong>, and
+          durability is the one where a node with no provider runs perfectly and diverges once, later. Ends with
+          an edge the current design gets wrong: forced writes on PostgreSQL refuse to start, because
+          <code>supports</code> conflates &ldquo;nothing can do this&rdquo; with &ldquo;the engine already
+          does&rdquo;.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../the-forcing-filesystem.md">The forcing filesystem</a></span><span class="src">the-forcing-filesystem.md</span> <span class="v built">built</span></div>
           <p>Making a database durable from underneath, after the measurement that H2 issues no
           <code>fsync</code> while committing. A <code>FilePath</code> layer sees bytes at offsets, not
