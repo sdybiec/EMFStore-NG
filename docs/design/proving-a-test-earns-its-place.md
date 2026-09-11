@@ -96,6 +96,33 @@ runs. A vacuous version of it is a guard against unrun tests that is, in effect,
 Each now carries a floor keyed to the count that existed when it was written — additions never trip it, a scan
 that silently stops finding things does — and each floor was then falsified.
 
+### The same shape one level up: a *selector* that matches nothing
+
+Everything above is about a guard whose corpus is empty. The identical failure exists one level up, in the
+command that chooses which tests run, and it is worse because no artefact in the repository records it.
+
+Surefire's `-Dtest` takes class-name and path patterns, not package globs, so
+`-Dtest='com.humanfactor.emf.repository.it.docs.*'` matches **nothing**. Surefire says so — *"No tests matching
+pattern … were executed!"* — and that message is the guard. It can be switched off:
+`-Dsurefire.failIfNoSpecifiedTests=false` turns the refusal into `BUILD SUCCESS` in seven seconds.
+
+That flag was added to this repository's working commands to quiet the complaint, and for several turns the
+result was read as a passing run. The counts came from `target/surefire-reports/`, which a *previous* full
+reactor build had populated — **stale reports, reported as a fresh measurement.** The numbers happened to be
+right, which is the worst case: nothing about the output looked wrong, and the correct pattern
+(`-Dtest='com/humanfactor/emf/repository/it/docs/*Test.java'`) produces the same 123.
+
+Three rules come out of it, and the third is the general one:
+
+- **Read the count from the run, not from the directory.** A report file outlives the run that wrote it. `Tests
+  run: N` on stdout is a measurement; the same N parsed out of `surefire-reports` is an artefact of unknown age.
+- **A `-D…=false` that silences a complaint is a guard being disabled**, whatever it is named. This one is
+  literally called `failIfNoSpecifiedTests`; switching it off is switching off *the check that tests were
+  specified*.
+- **A green from a selector is a claim about the selector too.** Falsification and vacuity checks both assume the
+  suite ran. When the thing that failed is the *selection*, every assertion inside is untouched and innocent —
+  and every one of them is silent.
+
 ### What a probe is worth: it beats reading the code, including your own
 
 These eleven were probed after a code-reading sweep had already sorted them into "no size assertion, so probably

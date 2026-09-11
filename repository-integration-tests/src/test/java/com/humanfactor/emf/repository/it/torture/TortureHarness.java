@@ -27,6 +27,8 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 /**
  * Wires the Tier-A spine together and runs one scenario end to end (design note §"Recommended shape"): share a
  * seeded model on one in-process server, check out N {@link ClientActor}s, execute the seeded
@@ -187,6 +189,20 @@ final class TortureHarness {
         ConvergenceOracle.assertConverged(service, PROJECT_ID, baseVersion, actors);
 
         int commits = actors.stream().mapToInt(ClientActor::commits).sum();
+        // Anti-vacuity, and it belongs HERE rather than in each test. Convergence is trivially true of a run that
+        // committed nothing — every replica sits on the shared base, so the oracle agrees with itself and the run
+        // is green. Every always-on test guards against that by asserting something of its own about the Result;
+        // the gated soaks discard the Result entirely and assert nothing, so they were relying on an oracle that
+        // cannot distinguish "everyone agreed after a hard workload" from "nobody did anything". Those are the
+        // runs nobody watches — 50 seeds, unattended, in the slowest tier — which is exactly where the difference
+        // matters and exactly where it would never have been noticed.
+        //
+        // The record above already applies this reasoning to the optional fault axes: a power cut that never fires
+        // makes a run "pass while testing nothing new". It was applied to the three axes that are off by default
+        // and not to the workload that is always on, because a workload that does nothing is not a configuration
+        // anyone chose — it is a defect, and a defect is precisely what a guard is for.
+        assertTrue(commits > 0, "the scenario committed nothing, so convergence is trivially true: "
+                + "every replica is still on the shared base. spec=" + spec);
         int rebases = actors.stream().mapToInt(ClientActor::rebases).sum();
         int recoveries = actors.stream().mapToInt(ClientActor::recoveries).sum();
         int powerCuts = actors.stream().mapToInt(ClientActor::powerCuts).sum();
