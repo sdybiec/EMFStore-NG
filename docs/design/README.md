@@ -263,6 +263,17 @@ same six-point structural contract (identity, type, features, containment, order
   confirmations; tags as labels rather than governance, and the durability story that was not one — a release tag
   that vanished when its node bounced, the third store found behind a promise like that, and the check derived
   from the tree that finds them all; and what is absent, since branches are never deleted.
+- **[detecting-model-drift.md](detecting-model-drift.md)** — *Detecting model drift* (**analysis and proposal —
+  not built**, status dated in the note). EMFStore checksums a client's project state against the server's after
+  an update; Vellum has no equivalent, and this says precisely what it has instead. The gap is narrow and real:
+  the commit validator checks **the package against the base**, not the client's own model, so a client whose
+  state silently diverged but still emits *applicable* operations commits and propagates the divergence. The
+  property is already specified — as a **test oracle** that runs on five substrates and never in production, and
+  four of the five defects the torture harness found were exactly this class. Argues that canonicalisation, not
+  hashing, is the whole problem, with the three rules already derived in the harness and the trap in the third
+  (canonicalising everything would blind the digest to a real ordering divergence); scores four options, including
+  why a hash chain over history is the attractive wrong answer — **a history digest is not a state digest**; and
+  records the repair path Vellum can offer that EMFStore cannot, since base state and pending edits are separate.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

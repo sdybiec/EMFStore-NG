@@ -308,6 +308,17 @@
           node bounced, and the check derived from the tree that finds that whole family.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../detecting-model-drift.md">Detecting model drift</a></span><span class="src">detecting-model-drift.md</span> <span class="v prop">analysis</span></div>
+          <p>EMFStore checksums a client&rsquo;s project state against the server&rsquo;s; Vellum has no
+          equivalent. The gap is narrow and real &mdash; the commit validator checks <em>the package against the
+          base</em>, not the client&rsquo;s own model, so a client that silently diverged but still emits
+          applicable operations commits and propagates it. The property is already specified as a <strong>test
+          oracle</strong> that runs on five substrates and never in production. Argues that canonicalisation
+          rather than hashing is the whole problem, with the three rules already derived and the trap in the
+          third; scores four options, including why a hash chain over history is the attractive wrong answer
+          &mdash; <strong>a history digest is not a state digest</strong>.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
           <p><strong>A diff here is not computed, it is read.</strong> The store holds operations rather than
           successive snapshots, so the difference between two versions already exists and asking what changed is a
