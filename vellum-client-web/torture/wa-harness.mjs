@@ -344,8 +344,9 @@ function genIntent(rng, spec, counters) {
       const target = pick(rng, victimIds(spec));
       return { kind: "mapPut", element, key: `m-${target}`, target };
     }
-    if (roll < 0.90) return { kind: "moveTag", element, ...moveIntent(rng) };
-    if (roll < 0.94) return { kind: "moveRef", element, ...moveIntent(rng) };
+    if (roll < 0.89) return { kind: "mapPutKeyed", element, keyTarget: pick(rng, victimIds(spec)), value: `kv${counters.mapValue++}` };
+    if (roll < 0.92) return { kind: "moveTag", element, ...moveIntent(rng) };
+    if (roll < 0.95) return { kind: "moveRef", element, ...moveIntent(rng) };
     if (roll < 0.97) return { kind: "moveContent", element, ...moveIntent(rng) };
     return { kind: "composite", element, shape: rng() < 0.5 ? "rename+tag" : "recount+note", counter: counters.composite++ };
   }
@@ -356,7 +357,8 @@ function genIntent(rng, spec, counters) {
   if (roll < 0.54) return { kind: "addRef", element, target: pick(rng, ids) };
   if (roll < 0.64) return { kind: "tag", element, value: `g${counters.tag++}` };
   if (roll < 0.74) return { kind: "content", element, value: `c${counters.content++}` };
-  if (roll < 0.82) return { kind: "mapPut", element, key: `k${counters.mapKey++ % 4}`, value: `v${counters.mapValue++}` };
+  if (roll < 0.78) return { kind: "mapPut", element, key: `k${counters.mapKey++ % 4}`, value: `v${counters.mapValue++}` };
+  if (roll < 0.82) return { kind: "mapPutKeyed", element, keyTarget: pick(rng, ids), value: `kv${counters.mapValue++}` };
   if (roll < 0.86) return { kind: "moveTag", element, ...moveIntent(rng) };
   if (roll < 0.90) return { kind: "moveRef", element, ...moveIntent(rng) };
   if (roll < 0.94) return { kind: "moveContent", element, ...moveIntent(rng) };
@@ -430,6 +432,19 @@ function realize(host, intent, faultMode) {
     }
     if (existing && JSON.stringify(existing.value) === JSON.stringify(newValue)) return []; // already that value
     return [{ op: "map", element: el.id, feature: "index", key: { k: "s", v: intent.key },
+              oldValue: existing ? existing.value : null, newValue }];
+  }
+  if (intent.kind === "mapPutKeyed") {
+    // A map keyed by an ELEMENT. The model permits it (EMF `EObject` keys), and it is the one edge kind that does
+    // not look like a reference until you remember keys can be edges at all. The key's wire form is a tagged
+    // VALUE — `{k:"ref", v:"<id>"}` — not a `MapValue`, so it is shaped differently from the `{ref:"<id>"}` a
+    // reference-valued entry carries. Held in its own feature so the two key kinds never share a map here.
+    const entries = el.maps?.byElement ?? [];
+    if (!project.elements.some((e) => e.id === intent.keyTarget)) return []; // don't key by an absent element
+    const existing = entries.find((e) => e.key?.k === "ref" && e.key?.v === intent.keyTarget) ?? null;
+    const newValue = { dat: { k: "s", v: intent.value } };
+    if (existing && JSON.stringify(existing.value) === JSON.stringify(newValue)) return [];
+    return [{ op: "map", element: el.id, feature: "byElement", key: { k: "ref", v: intent.keyTarget },
               oldValue: existing ? existing.value : null, newValue }];
   }
   if (intent.kind === "moveTag") {
@@ -537,10 +552,13 @@ function realize(host, intent, faultMode) {
       if (src.id === victim.id) continue;
       for (const [feature, entries] of Object.entries(src.maps ?? {})) {
         for (const entry of entries ?? []) {
-          // A keyed map holds an edge in its VALUE and can hold one in its KEY. Only the value case arises here,
-          // because this generator never produces an element-valued key; the referential-integrity oracle checks
-          // both, so a generator that starts producing them fails loudly rather than passing silently.
-          if (entry?.value?.ref === victim.id) {
+          // A keyed map holds an edge in its VALUE and can hold one in its KEY, and BOTH are scrubbed here. The
+          // key case was added when the generator learned to produce element-valued keys; removing an entry by
+          // key is the same operation either way — put `null` at that key — so the two branches differ only in
+          // what they match on.
+          const valueEdge = entry?.value?.ref === victim.id;
+          const keyEdge = entry?.key?.k === "ref" && entry.key.v === victim.id;
+          if (valueEdge || keyEdge) {
             ops.push({ op: "map", element: src.id, feature, key: entry.key, oldValue: entry.value, newValue: null });
           }
         }
@@ -601,7 +619,23 @@ const converged = (a, b) => normalizeProject(a) === normalizeProject(b);
  * packages that dangle — the one place a stricter-than-production server would have caught the production defect,
  * had it not shared the blind spot.
  *
- * <p>A keyed map's **key** is an edge too: the model permits element-valued keys.
+ * <p>A keyed map's **key** is an edge too: the model permits element-valued keys. That clause was written at the
+ * same time as the others and was **structurally unable to fire** until the generator learned to produce such a
+ * key. It read `entry.key.ref`, which is `undefined` for every key there has ever been: a map VALUE is a
+ * `MapValue` (`{ref:"<id>"}` or `{dat:…}`), but a map KEY is a tagged VALUE (`{k:"ref", v:"<id>"}`), because
+ * `WireCodec` encodes it with `encodeValue`, where an element id is simply the `ref` kind. Two edge kinds, two
+ * shapes, one reader — so the check that existed to catch a dangling key could not see one.
+ *
+ * <p>It was found the way the comment on the delete scrub said it would be: the generator started emitting
+ * element-valued keys, and the promise that this would "fail loudly rather than pass silently" was tested. It
+ * did not. 19/19 base and 59/59 soak stayed green over 177 and 2,218 committed key edges respectively, **two of
+ * them dangling** — accepted by the simulated server, which validates with this very function. Reading the shape
+ * correctly turns those two into named failures.
+ *
+ * <p>The reason it survived is worth keeping, because it is the general case: with the delete scrub in place
+ * nothing dangles, so a blind clause and a correct one behave identically. Reverting this fix while keeping the
+ * scrub is green — **a wrong check is observable only where the defect it looks for actually occurs**, and a
+ * codebase that never produces that defect preserves the wrong check indefinitely.
  */
 function referentialIntegrity(project) {
   const present = new Set(project.elements.map((e) => e.id));
@@ -618,7 +652,12 @@ function referentialIntegrity(project) {
     for (const [feature, entries] of Object.entries(el.maps ?? {})) {
       for (const entry of entries ?? []) {
         if (absent(entry?.value?.ref)) return `${el.id}.${feature} map value references absent ${entry.value.ref}`;
-        if (absent(entry?.key?.ref)) return `${el.id}.${feature} map key references absent ${entry.key.ref}`;
+        // A map KEY and a map VALUE are shaped differently on the wire, and reading them the same way is how this
+        // clause spent its whole life unable to fire. A value is a `MapValue` — `{ref:"<id>"}` or `{dat:…}`. A key
+        // is a tagged VALUE — `{k:"ref", v:"<id>"}` — because `WireCodec` encodes it with `encodeValue`, where an
+        // element id is just the `ref` kind. The original clause read `entry.key.ref`, which is `undefined` for
+        // every key there has ever been, so it was a dangling-edge check that could not detect a dangling edge.
+        if (entry?.key?.k === "ref" && absent(entry.key.v)) return `${el.id}.${feature} map key references absent ${entry.key.v}`;
       }
     }
   }

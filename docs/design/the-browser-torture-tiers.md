@@ -249,6 +249,37 @@ fixed — so this was never a production defect. **The harness's simulated clien
 than the real one**, which is its own kind of finding: a simulation that models a *worse* client than production
 makes every oracle above it weaker, and nothing says so.
 
+#### The same promise, made a second time, and this one was false
+
+The scrub carried a new version of the old sentence: keys went unscrubbed *only because the generator never
+produces an element-valued key*, and the referential-integrity oracle "checks both, so a generator that starts
+producing them fails loudly rather than passing silently". The generator now produces them — a map keyed by a
+victim, in its own `byElement` feature — and **the promise did not hold.**
+
+19/19 base and 59/59 soak stayed green, over **177** committed element-keyed entries at base scale and **2,218**
+under soak, **two of them dangling**: a map key pointing at an element the same package deleted, accepted by the
+simulated server, which validates with that very oracle.
+
+The clause could not fire. A map **value** is a `MapValue` — `{ref:"<id>"}` — and a map **key** is a tagged
+*value* — `{k:"ref", v:"<id>"}` — because `WireCodec` encodes a key with `encodeValue`, where an element id is
+just the `ref` kind. The oracle read `entry.key.ref` for both. **Two edge kinds, two shapes, one reader**, so
+the check written to catch a dangling key was structurally incapable of seeing one.
+
+Reading the key's real shape turns those two into named failures
+(`e2.byElement map key references absent victim-0`); scrubbing keys as well as values on delete turns them green
+again. Both halves were falsified separately — drop the key branch of the scrub and the same two scenarios go
+red by name.
+
+> The third injection is the one that explains the whole history. **Revert the oracle to the broken shape but
+> keep the scrub, and the suite is green.** A wrong check is observable only where the defect it looks for
+> actually occurs, so a codebase that never produces that defect preserves the wrong check indefinitely — and
+> the check reads as rigorous the entire time.
+
+Production was never wrong here either: `ApiChangeRecorder.inboundMapEntries` matches `viaKey || viaValue`, and
+the Java `ReferentialIntegrityConstraint` tests `getKey() instanceof ModelElementId`. Both halves of this finding
+are about the simulation, which is the second time in two turns that the harness modelled a client and an oracle
+weaker than the ones it stands in for.
+
 ### A floor must not read the flag the defect corrupts
 
 The family assertion catches an empty run, but it cannot see a run that quietly stopped soaking: the nineteen
