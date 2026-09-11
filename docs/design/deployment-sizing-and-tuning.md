@@ -78,10 +78,23 @@ it as a durability guarantee against a machine losing power.
 
 **If you need power-loss durability on H2, set `vellum.db.force-writes=true`.** It binds a filesystem that
 forces every write, and preserves every acknowledged commit across a cut at **every** write position swept,
-where the unforced store loses data at 37 of them — at a cost of about **3.2 fsyncs per commit**, so budget a
-few milliseconds of commit latency rather than a throughput hit. It needs the `repository-h2` artifact on the
-classpath (the stock distribution ships it) and **refuses to start without it**. See
-[the-forcing-filesystem.md](the-forcing-filesystem.md).
+where the unforced store loses data at 37 of them — at a cost of about **3.2 fsyncs per commit**. It needs the
+`repository-h2` artifact on the classpath (the stock distribution ships it) and **refuses to start without
+it**. See [the-forcing-filesystem.md](the-forcing-filesystem.md).
+
+**Budget it as a throughput cost, not a latency one.** That is a correction: this guide previously said "a few
+milliseconds of commit latency rather than a throughput hit", reasoning from the sync count alone. Timed on real
+hardware by `ForcedWriteCostBenchmarkTest` (`-Dvellum.bench=true`), forced commits run **flat at roughly
+900–1,200 a second at every client count**, while the same store unforced runs 2,000–2,600 and scales with
+clients. An fsync serializes on the store file, so concurrency stops buying throughput — call it a steady
+**~2.4x** whatever your client count. Per-commit latency is the smaller effect (roughly +0.4 ms on a device
+whose fsync is 0.25 ms).
+
+**Size it for your disk, not from these numbers.** The sync *count* is the portable part; the milliseconds are
+not. Multiply ~3.2 by your device's fsync latency for a commit's floor, and divide your fsync rate by ~3.2 for
+its ceiling. On network block storage (0.5–2 ms) that is a ~2–6 ms floor; on a spinning disk (5–10 ms),
+~16–32 ms, which is not an interactive workload. A benchmark host whose fsync is far below a millisecond is
+very probably not carrying a barrier to physical media, which is the one condition this setting exists for.
 
 This matters more in Vellum than it would elsewhere. The client fsyncs its pending log per record and the suite
 carries a whole power-cut torture axis for the client half. A server that acknowledges a commit and then discards
