@@ -486,7 +486,18 @@
           (including the correlation id that joins a browser report to a server trace), and why the mapping is a
           registry table rather than a chain of checks.</p>
         </div>
-        <div class="note">
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../sync-and-rebase.md">Sync, and the rebase loop</a></span><span class="src">sync-and-rebase.md</span></div>
+          <p>What a rebase actually does &mdash; rewind, apply incoming, re-apply kept, with rejected operations
+          dropping <em>transitively</em> &mdash; and why a third phase exists because a delete is authoritative
+          across elements. Then the two traps a reasonable implementation falls into. <strong>Commit
+          first</strong>: the durable token deduplicates an already-committed change <em>before</em> an update
+          could double-apply it, a failure invisible for idempotent operations that corrupts a bag add, so
+          update-then-commit recovery works in testing and not in production. And <strong>not every refusal wants
+          an update</strong>: a lock means the head has not moved, so updating cannot change the answer while
+          looking like progress in a log.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../sync-retry-backoff.md">How a Vellum client waits</a></span><span class="src">sync-retry-backoff.md</span></div>
           <p><code>SyncRetry</code>, the waiting policy for a refused sync, and why it belongs in the SDK rather
           than in every adopter&rsquo;s retry loop: all three of its decisions were made badly in the benchmark

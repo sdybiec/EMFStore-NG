@@ -484,6 +484,20 @@ same six-point structural contract (identity, type, features, containment, order
   `WorkspaceBusyError`'s own documentation that was really an admission, what the wire form carries now
   (including the correlation id, which is what lets a browser error report be joined to a server trace), and why
   the mapping is a registry table rather than a chain of checks.
+- **[sync-and-rebase.md](sync-and-rebase.md)** — *Sync, and the rebase loop.* Pushing to a server someone else is
+  writing to is one loop with four decisions; the waiting is in the note below and the disagreement is in the
+  conflict inbox, so this covers the two where a reasonable implementation is wrong in ways nothing reports.
+  What a rebase actually does — rewind, apply incoming, re-apply kept, with rejected operations dropping
+  *transitively*; why a third phase exists because **a delete is authoritative across elements**, and why the
+  rebased package must be server-valid or the client and the server disagree about what a valid package is. Then
+  the two traps: **commit first**, because the durable token deduplicates an already-committed change *before* an
+  update could double-apply it — a failure that is invisible for idempotent operations and corrupts a bag add,
+  so update-then-commit recovery works in testing and not in production. And **not every refusal wants an
+  update**: a lock means the head has not moved, so updating is a round trip that cannot change the answer and
+  looks like progress in a log; *already exists* and *last admin* are answers rather than contention, and
+  retrying them turns a clear failure into a timeout. Ends with the three policies and their three different
+  owners, and why *rejected* and *invalid* must stay distinct — one is "try again", the other is "this will never
+  work".
 - **[sync-retry-backoff.md](sync-retry-backoff.md)** — *How a Vellum client waits.* `SyncRetry`, the waiting
   policy for a refused sync, and why it belongs in the SDK rather than in every adopter's retry loop: all three
   of its decisions were made badly in the benchmark suite first, and the wrong answers read as findings about
