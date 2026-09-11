@@ -863,7 +863,8 @@ The reference Tier A frontend. This family has its own sub-index:
   the one-line one; and three anti-vacuity findings that generalise — a suite whose five soundness claims were all
   true and all about two thirds of the operation set; a scenario-count floor that must not read the same flag
   the defect corrupts; and a third instance hiding in the word *six* itself, since the engine encodes **eleven**
-  families — all three tiers now drive all of them (WB 40/40, WC 22/22, WA 19/19 and 59/59 soak), renamed before
+  families — all three tiers now drive all of them (WB 42/42 and 55/55 soak, WC 22/22, WA 19/19 and 59/59 soak,
+  the counts having since grown again for element-keyed map keys), renamed before
   widened so the missing half stayed visible while it was missing. Widening WA is where the two sharpest lessons
   are: it needed a change to the seed **model**, not to the generator's probabilities (a move over a one-entry
   list is a no-op that still reports as driven), and the **soak overturned a measurement the base run had

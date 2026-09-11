@@ -177,7 +177,8 @@ The two tiers were fixed differently, on purpose:
 
 - **WB and WC were widened.** Their scenarios now build change packages from all eleven families — in WB's
   convergence, cross-tab recovery and branch-isolation checks, and in WC's per-process edits on both trunk and a
-  non-default branch. **WB 40/40, WC 22/22**, and under `--soak` **WB 52/52, WC 22/22**. Two construction details
+  non-default branch. **WB 40/40, WC 22/22**, and under `--soak` **WB 52/52, WC 22/22** (later 42/42 and 55/55
+  once element-keyed maps joined them). Two construction details
   carry the weight: every indexed feature holds two values, because *a move over a one-entry feature is a no-op
   that still reports as driven*; and every actor edits a disjoint feature, because two actors writing one indexed
   feature converge by merge policy, which would make the assertion a test of the policy instead of the families.
@@ -203,7 +204,7 @@ the soak was not, and `40/40 ✓` is what a half-widened tier looks like from th
 The soak workload now carries all eleven, and the two families that add nothing needed oracles of their own:
 `map` is additive with a fresh key per round, so it takes the same exactly-R form as the lists; the three move
 families each reorder their own per-round seeded pair, so the oracle is that all R reorderings survived. The
-floor moved with the suite — 34→40 and 43→52 — and the stale value is worth noting for how it failed: it still
+floor moved with the suite — 34→40→42 and 43→52→55 — and the stale value is worth noting for how it failed: it still
 caught the case it was written for (a `--soak` that does not take effect lands on 40, under the old 43), but its
 margin had become slack worth 9 clauses. *A floor is a claim about the size of the suite, so it goes stale
 exactly when the suite grows.*
@@ -279,6 +280,30 @@ Production was never wrong here either: `ApiChangeRecorder.inboundMapEntries` ma
 the Java `ReferentialIntegrityConstraint` tests `getKey() instanceof ModelElementId`. Both halves of this finding
 are about the simulation, which is the second time in two turns that the harness modelled a client and an oracle
 weaker than the ones it stands in for.
+
+#### The same key shape then went through WB and WC
+
+Every `map` op the browser tiers drove used a **string** key, so the shape that distinguishes a map key from a
+map value had crossed the browser boundary in no tier at all. It does now, in every scenario both tiers run:
+WB's convergence check (A), its cross-tab recovery check (B), its branch-isolation check (D) and its soak; WC's
+trunk and branch contention, per process. **WB 42/42 base and 55/55 soak; WC 22/22 base and soak.**
+
+Two choices carry it. **The key names an element the same package creates** — `note${i}` in WC, and in WB's soak
+the round's own `note-${i}-${r}` — so each package holds a map entry keyed by something that does not exist until
+that package is applied, which is the case a rebase is most likely to get wrong. And **the assertions read both
+halves of the key**:
+
+```js
+(maps[feature] ?? []).find((e) => e?.key?.k === "ref" && e?.key?.v === keyTarget)
+```
+
+Checking `v` alone would pass on a key that had decayed into a plain string, carrying the right id under the
+wrong tag — which is the failure this whole section is about, rebuilt inside the check that exists to catch it.
+
+Four injections, each naming its own clause. Dropping the op reddens A and B in WB and both "all eleven families"
+clauses in WC; dropping round 2's put reddens the soak's accumulation clause. **The sharpest is the second:
+changing only the key's tag from `ref` to `s` — same feature, same id, same value — fails A and B**, which is the
+evidence that these assertions are about the shape and not merely about the entry being present.
 
 ### A floor must not read the flag the defect corrupts
 

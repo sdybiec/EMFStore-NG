@@ -75,6 +75,11 @@ const mixedFamilyEdit = (i) => [
   // discipline the six above follow — a shared indexed feature reordered by two processes at once is a genuine
   // ordering conflict, and this scenario is about whether the families survive the trip, not about resolving one.
   { op: "map", element: "doc", feature: `m${i}`, key: { k: "s", v: `u${i}-key` }, oldValue: null, newValue: { dat: { k: "s", v: `u${i}-mapped` } } },
+  // The same family keyed by an ELEMENT rather than a string, keyed by the element this package itself creates.
+  // A map key is encoded by WireCodec.encodeValue, so it travels as a tagged value — {k:"ref", v:"<id>"} — and
+  // not as the {ref:"<id>"} a reference-valued map ENTRY carries. Every `map` op these tiers drove used a string
+  // key, so the shape that distinguishes the two had never crossed a browser process boundary.
+  { op: "map", element: "doc", feature: `bye${i}`, key: { k: "ref", v: `note${i}` }, oldValue: null, newValue: { dat: { k: "s", v: `u${i}-by-note` } } },
   { op: "multiAttr", element: "doc", feature: `own${i}`, isAdd: true, index: 0, values: [{ k: "s", v: "first" }, { k: "s", v: "second" }], unique: true },
   { op: "moveAttr", element: "doc", feature: `own${i}`, value: { k: "s", v: "first" }, oldIndex: 0, newIndex: 1 },
   { op: "moveRef", element: "doc", feature: `links${i}`, value: "anchor", oldIndex: 0, newIndex: 1 },
@@ -96,6 +101,7 @@ const featureEdit = (i) => [
   { op: "featureMap", element: "doc", feature: `fcontent${i}`, isAdd: true, index: 0, entryFeature: "borrowed", entryValue: { ref: "anchor" } },
   { op: "featureMap", element: "doc", feature: `fcontent${i}`, isAdd: true, index: 0, entryFeature: "loaned", entryValue: { ref: "doc" } },
   { op: "map", element: "doc", feature: `fm${i}`, key: { k: "s", v: `f${i}-key` }, oldValue: null, newValue: { dat: { k: "s", v: `f${i}-mapped` } } },
+  { op: "map", element: "doc", feature: `fbye${i}`, key: { k: "ref", v: `fnote${i}` }, oldValue: null, newValue: { dat: { k: "s", v: `f${i}-by-note` } } },
   { op: "multiAttr", element: "doc", feature: `fown${i}`, isAdd: true, index: 0, values: [{ k: "s", v: "first" }, { k: "s", v: "second" }], unique: true },
   { op: "moveAttr", element: "doc", feature: `fown${i}`, value: { k: "s", v: "first" }, oldIndex: 0, newIndex: 1 },
   { op: "moveRef", element: "doc", feature: `flinks${i}`, value: "anchor", oldIndex: 0, newIndex: 1 },
@@ -280,6 +286,11 @@ const attrs = (p) => byId(p, "doc")?.attributes ?? {};
 const refs = (p) => byId(p, "doc")?.references ?? {};
 const feats = Array.from({ length: users }, (_, i) => `a${i}`);
 const asList = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
+/** An element-keyed map entry, read by the key's REAL wire shape: `{k:"ref", v:"<id>"}`, not `{ref:"<id>"}`.
+ *  Both halves are checked, because a key that decayed into a plain string would still carry the right `v`. */
+const keyedByElement = (p, feature, keyTarget) =>
+  (byId(p, "doc")?.maps?.[feature] ?? []).find((e) => e?.key?.k === "ref" && e?.key?.v === keyTarget) ?? null;
+
 /** Did user i's whole mixed-family package survive the merge? */
 const userSurvived = (p, i) =>
   attrs(p)[`a${i}`]?.v === i + 1
@@ -295,7 +306,10 @@ const userSurvived = (p, i) =>
   && attrs(p)[`c${i}`]?.v === 7
   && (byId(p, "doc")?.multiAttributes?.[`own${i}`] ?? []).map((x) => x?.v ?? x)[0] === "second"
   && asList(refs(p)[`links${i}`])[0] === "doc"
-  && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? [])[0]?.feature === "borrowed";
+  && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? [])[0]?.feature === "borrowed"
+  // The element-keyed map entry, keyed by the element this same package created — so it also proves a map key
+  // naming something that did not exist at the base survived the rebase with its key still a ref.
+  && keyedByElement(p, `bye${i}`, `note${i}`)?.value?.dat?.v === `u${i}-by-note`;
 
 /** The same question on the `feature` branch: did user i's whole branch package survive the branch merge? */
 const featureSurvived = (p, i) =>
@@ -309,7 +323,8 @@ const featureSurvived = (p, i) =>
   && attrs(p)[`fc${i}`]?.v === 9
   && (byId(p, "doc")?.multiAttributes?.[`fown${i}`] ?? []).map((x) => x?.v ?? x)[0] === "second"
   && asList(refs(p)[`flinks${i}`])[0] === "doc"
-  && (byId(p, "doc")?.featureMaps?.[`fcontent${i}`] ?? [])[0]?.feature === "borrowed";
+  && (byId(p, "doc")?.featureMaps?.[`fcontent${i}`] ?? [])[0]?.feature === "borrowed"
+  && keyedByElement(p, `fbye${i}`, `fnote${i}`)?.value?.dat?.v === `f${i}-by-note`;
 
 const checks = [
   [`all ${users} users (separate browser processes) checked out the shared base`, bases.every((b) => b === baseVersion)],

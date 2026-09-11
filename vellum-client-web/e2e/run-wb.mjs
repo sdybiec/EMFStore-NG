@@ -68,6 +68,13 @@ const createOp = (id, type) => ({ op: "createDelete", isDelete: false, elements:
 // whose own round-trip is the thing under test.
 const mapOp = (feature, key, value) =>
   ({ op: "map", element: "book", feature, key: { k: "s", v: key }, oldValue: null, newValue: { dat: { k: "s", v: value } } });
+// The same family with an ELEMENT for its key. Not a variant for completeness' sake: a map key is encoded by
+// `WireCodec.encodeValue`, so an element key is a tagged VALUE — `{k:"ref", v:"<id>"}` — where a reference-valued
+// map ENTRY is a `MapValue`, `{ref:"<id>"}`. Two edge kinds, two shapes, and reading them the same way is what
+// left Tier WA's referential-integrity oracle unable to detect a dangling map key for its whole life. Every
+// `map` op these tiers drove used a string key, so that shape had never crossed the browser boundary.
+const mapOpKeyedByElement = (feature, keyTarget, value) =>
+  ({ op: "map", element: "book", feature, key: { k: "ref", v: keyTarget }, oldValue: null, newValue: { dat: { k: "s", v: value } } });
 const moveAttrOp = (feature, k, v, oldIndex, newIndex) =>
   ({ op: "moveAttr", element: "book", feature, value: { k, v }, oldIndex, newIndex });
 const moveRefOp = (feature, value, oldIndex, newIndex) =>
@@ -94,6 +101,7 @@ const mixedFamilyEdit = (tag) => [
   featureMapOp("content", "borrowed", "author"),
   featureMapOp("content", "loaned", "book"),
   mapOp("index", `${tag}-key`, `${tag}-mapped`),
+  mapOpKeyedByElement("byElement", "author", `${tag}-by-author`),
   moveAttrOp("tags", "s", `${tag}-tag`, 0, 1),
   moveRefOp("shelf", "book", 0, 1),
   moveFeatureMapOp("content", "loaned", "book", 0, 1),
@@ -147,7 +155,8 @@ const result = await runHarness({
       attrOp("title", "s", "u1-title", "orig"),                        // attribute
       singleRefOp("writtenBy", "author"),                               // singleRef
       multiAttrOp("tags", [{ k: "s", v: "u1-tag" }, { k: "s", v: "u1-tag2" }]), // multiAttr
-      mapOp("index", "u1-key", "u1-mapped"),                            // map
+      mapOp("index", "u1-key", "u1-mapped"),                            // map (string key)
+      mapOpKeyedByElement("byElement", "author", "u1-by-author"),       // map (ELEMENT key)
       moveAttrOp("tags", "s", "u1-tag", 0, 1),                          // moveAttr
     ]);
     await wb2("edit", "u2", [
@@ -352,6 +361,12 @@ const result = await runHarness({
         ({ op: "featureMap", element: "n", feature, isAdd: true, index, entryFeature: "borrowed", entryValue: { ref } });
       const sMap = (feature, key, v) =>
         ({ op: "map", element: "n", feature, key: { k: "s", v: key }, oldValue: null, newValue: { dat: { k: "s", v } } });
+      // An element-keyed put whose KEY is the element this same round's createDelete makes — so each package
+      // carries a map entry keyed by something that does not exist until the package is applied, which is the
+      // case a rebase is most likely to get wrong. It is also the only way to accumulate one element-keyed entry
+      // per round: an element key must name a real element, and the round's own creation is the only fresh one.
+      const sMapKeyed = (feature, keyTarget, v) =>
+        ({ op: "map", element: "n", feature, key: { k: "ref", v: keyTarget }, oldValue: null, newValue: { dat: { k: "s", v } } });
       // Each round swaps its OWN seeded pair, 0 -> 1, so after the run every one of the R pairs must be reversed.
       // A move adds nothing, so it has no count to be off by; what stands in for the accumulating families'
       // exactly-R oracle is that all R of these independent reorderings survived the rebases.
@@ -384,6 +399,7 @@ const result = await runHarness({
         sMultiRef(`links${i}`, [`note-${i}-${r}`], r - 1),
         sFeatureMap(`content${i}`, anchorFor(r), r - 1),
         sMap(`m${i}`, `k-${r}`, `u${i}-r${r}`),
+        sMapKeyed(`bye${i}`, `note-${i}-${r}`, `u${i}-r${r}`),
         sMoveAttr(`mv${i}r${r}`, `${i}-x`),
         sMoveRef(`mvr${i}r${r}`, "anchor"),
         sMoveFeatureMap(`mvc${i}r${r}`, "anchor"),
@@ -467,6 +483,12 @@ const tagsOf = (p) => (byId(p, "book")?.multiAttributes?.tags ?? []).map((x) => 
 const shelfOf = (p) => byId(p, "lib")?.references?.shelf ?? [];
 const contentOf = (p) => byId(p, "lib")?.featureMaps?.content ?? [];
 const mapOf = (p, feature) => byId(p, "book")?.maps?.[feature] ?? [];
+// Read an ELEMENT-keyed entry by its key, using the key's real wire shape. `{k:"ref", v:"<id>"}` — not
+// `{ref:"<id>"}`, which is what a reference-valued map ENTRY looks like. Writing this helper the wrong way would
+// make every assertion below pass vacuously on `undefined === undefined`, which is exactly how the equivalent
+// check in Tier WA spent its whole life unable to fire.
+const mapEntryKeyedBy = (p, feature, keyTarget) =>
+  mapOf(p, feature).find((e) => e?.key?.k === "ref" && e?.key?.v === keyTarget) ?? null;
 const subtitleOf = (p) => byId(p, "book")?.attributes?.subtitle?.v;
 
 const checks = [
@@ -485,6 +507,9 @@ const checks = [
   // The five families across the CONVERGENCE check, not just the recovery ones: these had never been part of a
   // two-user divergence in a browser at all, so nothing had ever asked whether they survive a rebase.
   ["A: map survived the merge and the rebase (book.maps.index)", mapOf(A.u1Project, "index").length === 1],
+  ["A: an ELEMENT-keyed map entry survived the merge, key shape intact ({k:\"ref\"}, not {ref})",
+    mapEntryKeyedBy(A.u1Project, "byElement", "author")?.value?.dat?.v === "u1-by-author"
+      && mapEntryKeyedBy(A.u2Project, "byElement", "author")?.value?.dat?.v === "u1-by-author"],
   ["A: composite survived the merge (its sub-operation's effect is in the converged head)",
     subtitleOf(A.u1Project) === "u2-sub"],
   ["A: the three move families' orderings survived the merge, on both replicas",
@@ -507,6 +532,8 @@ const checks = [
   // the wrong place is exactly what an op-count check cannot see.
   ["B: the recovered state carries `map` (an op family no browser scenario had ever driven)",
     mapOf(B.t2Recovered, "index").length === 1],
+  ["B: an ELEMENT-keyed map entry survived OPFS + IndexedDB recovery with its key still a ref",
+    mapEntryKeyedBy(B.t2Recovered, "byElement", "author")?.value?.dat?.v === "tab1-by-author"],
   ["B: the recovered state carries `composite` (its sub-operation's effect survived the wrapper)",
     subtitleOf(B.t2Recovered) === "tab1-sub"],
   ["B: the three move families reordered INDEXED features, and the order survived recovery",
@@ -547,6 +574,7 @@ const checks = [
       && byId(D.dFeatureProject, "trunk-parked-note") === undefined
       && contentOf(D.dFeatureProject).length === 0
       && mapOf(D.dFeatureProject, "index").length === 0
+      && mapOf(D.dFeatureProject, "byElement").length === 0
       && subtitleOf(D.dFeatureProject) === undefined],
 ];
 
@@ -583,6 +611,12 @@ if (S) {
   const keyedMapAccumulated = users.every((i) =>
     JSON.stringify(listOf(head, "maps", `m${i}`).map((e) => e?.key?.v))
       === JSON.stringify(Array.from({ length: R }, (_, r) => `k-${r + 1}`)));
+  // The element-keyed map accumulates the same way, and its oracle reads BOTH halves of the key: the tag must
+  // still be `ref` (a key that decayed into a string would otherwise pass on its `v` alone) and the id must name
+  // the element that round created.
+  const elementKeyedMapAccumulated = users.every((i) =>
+    JSON.stringify(listOf(head, "maps", `bye${i}`).map((e) => `${e?.key?.k}:${e?.key?.v}`))
+      === JSON.stringify(Array.from({ length: R }, (_, r) => `ref:note-${i}-${r + 1}`)));
   // The move families add nothing, so there is no count to be off by. Each round reorders its OWN seeded pair, so
   // the standing-in oracle is that all R independent reorderings survived: every pair must end up reversed, and a
   // single dropped move leaves exactly one pair in seed order and names it.
@@ -611,6 +645,8 @@ if (S) {
     [`SOAK: multiRef accumulated exactly ${R} links per user, in round order`, linksAccumulated],
     [`SOAK: featureMap accumulated exactly ${R} entries per user`, mapsAccumulated],
     [`SOAK: map accumulated exactly ${R} keyed entries per user, in round order`, keyedMapAccumulated],
+    [`SOAK: the ELEMENT-keyed map accumulated ${R} entries per user, each keyed by that round's created element`,
+      elementKeyedMapAccumulated],
     [`SOAK: the three move families reversed all ${R} of each user's per-round seeded pairs`, movesSettled],
     [`SOAK: composite landed BOTH sub-operations every round (attribute + ${R} accumulated tags)`, compositesLanded],
   );
@@ -626,26 +662,26 @@ for (const [name, ok] of checks) {
 /**
  * Anti-vacuity floor. This tier reports `${checks.length}/${checks.length}`, so a list that got shorter still
  * prints a green — and the two ways it can get shorter are both silent. A truncated build or an early return
- * drops clauses; and `--soak` failing to take effect drops the twelve SOAK clauses while the run still says
- * "52/52"-shaped success at 40. Neither is hypothetical now that this runs unattended in CI: nobody reads the
+ * drops clauses; and `--soak` failing to take effect drops the thirteen SOAK clauses while the run still says
+ * "55/55"-shaped success at 42. Neither is hypothetical now that this runs unattended in CI: nobody reads the
  * count.
  *
  * <p>Both numbers moved when the tiers widened from six operation families to eleven, and the floor had gone
- * STALE rather than wrong: base grew 34 -> 40 and soak 43 -> 52, so the old `43` was satisfied by a soak run
- * missing nine of its clauses. A floor that is not moved with the suite degrades into a floor under nothing.
+ * STALE rather than wrong: base grew 34 -> 40 -> 42 and soak 43 -> 52 -> 55, so the original `43` was satisfied
+ * by a soak run missing nine of its clauses. A floor that is not moved with the suite degrades into a floor under nothing.
  *
  * A floor rather than an exact match, so adding checks never breaks the guard — removing them has to be
  * deliberate enough to edit this line.
  *
- * The floor is keyed on the **command line**, deliberately not on `SOAK`. Writing `SOAK ? 52 : 40` was the first
- * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the twelve clauses
- * *and* lowers the floor to 40, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
+ * The floor is keyed on the **command line**, deliberately not on `SOAK`. Writing `SOAK ? 55 : 42` was the first
+ * attempt and it is worthless against the defect it exists for: forcing `SOAK` false drops the thirteen clauses
+ * *and* lowers the floor to 42, so the run passes. A guard that reads the same flag the defect corrupts cannot see that
  * defect. Read the request, and compare it against what actually ran.
  */
-const MINIMUM = process.argv.includes("--soak") ? 52 : 40;
+const MINIMUM = process.argv.includes("--soak") ? 55 : 42;
 if (checks.length < MINIMUM) {
   console.log(`\nFAILED: only ${checks.length} checks ran, expected at least ${MINIMUM}`
-    + (SOAK ? " for a --soak run (the 12 SOAK clauses may not have been added)" : ""));
+    + (SOAK ? " for a --soak run (the 13 SOAK clauses may not have been added)" : ""));
   exitCode = 1;
 }
 if (exitCode !== 0) {
