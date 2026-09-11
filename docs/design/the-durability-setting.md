@@ -1,6 +1,6 @@
 # The durability setting
 
-*One boolean out of seventy-eight, why it behaves unlike the rest of them, and the question its default is
+*One boolean out of seventy-three, why it behaves unlike the rest of them, and the question its default is
 quietly answering.*
 
 `vellum.db.force-writes` turns on the mechanism in [the forcing filesystem](the-forcing-filesystem.md), through
@@ -9,9 +9,9 @@ part an operator actually touches, and the only part most of them will ever see.
 
 ---
 
-## 1. A durability key is unlike the other seventy-seven
+## 1. A durability key is unlike the other seventy-two
 
-Vellum's config surface is 78 keys. Almost all of them change something an operator can observe: a port opens, a
+Vellum's config surface is 73 keys. Almost all of them change something an operator can observe: a port opens, a
 budget binds, a cache holds more, a campaign runs faster. Get one wrong and the system tells you, usually
 immediately and usually loudly.
 
@@ -41,13 +41,17 @@ Keeping the *key* binary while the *answer* has three cases is deliberate. An op
 should not have to know which engine needs what — that is the system's job, and encoding it in the key
 (`force-writes=filesystem|engine|none`) would make every deployment restate a fact the code already knows.
 
-The third row is the unusual one. Of 78 keys, three refuse to boot when they cannot be honoured, and this is
-one. The reasoning is [the SPI note](the-storage-durability-spi.md) §4: falling back would hand the operator the
+The third row is the unusual one. Refusing to boot rather than falling back is rare here: the only other
+settings that do it are `vellum.encryption.at-rest` without a keyring or a datastore,
+`vellum.db.migrate=verify` against a schema that is not exactly current, and an auth provider chain missing the
+companion keys its provider needs.
+
+The reasoning is [the SPI note](the-storage-durability-spi.md) §4: falling back would hand the operator the
 exact configuration they configured *against*, and the first evidence would be a power cut.
 
 ## 3. Why it is not hot-reloadable
 
-Seven of the 78 keys are mutable at runtime. This is not one, and should not become one.
+Seven of the 73 keys are mutable at runtime. This is not one, and should not become one.
 
 The forcing filesystem is selected by a scheme in the JDBC URL, which is read once when the datasource is built.
 Flipping the setting live would mean rebuilding the datasource and reopening the store underneath a running
@@ -93,6 +97,10 @@ disagree about whether an acknowledged edit should survive a power cut.
 The position this note takes: `false` is defensible as a *migration* stance and not as a destination. What it
 should not be is unexamined — which is what a default becomes the moment nobody writes down why it is what it
 is.
+
+[The durability default](the-durability-default.md) takes that argument further and reaches a different
+obstacle: the reason `false` cannot simply be flipped is not the latency, it is that this key refuses to boot
+when it cannot be honoured, and a default is not a request.
 
 ## 6. The banner announces which posture you are in
 

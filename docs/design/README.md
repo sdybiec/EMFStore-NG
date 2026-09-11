@@ -271,12 +271,12 @@ same six-point structural contract (identity, type, features, containment, order
   blockers, one of them the *prescribed* portable spelling, since **every portable spelling is portable across
   the engines it was measured on**), why `BYTEA` works there by accident, and why the durability premise should
   be measured before it is acted on.
-- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* One boolean out of 78,
+- **[the-durability-setting.md](the-durability-setting.md)** — *The durability setting.* One boolean out of 73,
   and why it behaves unlike the rest: **it changes a guarantee rather than a behaviour**, so a node with it on
   and one with it off are indistinguishable — same throughput, metrics and tests — until a machine loses
   power. Every design choice follows from having to make an invisible setting legible by other means. Covers why
-  the key stays binary while the answer has three cases (forced, already-durable no-op, refuse to boot — one of
-  only three keys here that refuse); why it is deliberately *not* hot-reloadable, since **a setting that reports
+  the key stays binary while the answer has three cases (forced, already-durable no-op, refuse to boot — which almost
+  nothing else here does); why it is deliberately *not* hot-reloadable, since **a setting that reports
   itself changed and is not is the only thing worse than one that cannot change**; and why the cost lives in the
   key's own description, because putting the price anywhere else means the person paying it reads the price
   after choosing. Then the honest problem that remains: the default is `false`, which is arguable rather than
@@ -287,6 +287,22 @@ same six-point structural contract (identity, type, features, containment, order
   it — derived from the URL the node actually opened rather than from the setting, because **a report that
   alters what it reports is not a report** and a banner that re-read the key could announce a setting that never
   took effect.
+- **[the-durability-default.md](the-durability-default.md)** — *The durability default.* Why
+  `vellum.db.force-writes` defaults to `false`, tested against the other 72 defaults in this schema. Opens with
+  a finding: **the default is written down twice and only one copy runs** — `Config.getBoolean(key, fallback)`
+  never consults the schema, so `ConfigKey`'s default is documentation and the effective default is the literal
+  at each call site. Measured by flipping the schema to `true` and booting: the node came up forcing nothing.
+  Then the house pattern (six boolean keys off, two on; 35 keys with no default at all — this system ships
+  permissive) and the rule already written into `vellum.request.max-bytes`'s own description: **a setting may
+  default to off when its absence is a neutral state, and must default to on when its absence is itself a choice
+  with a cost**. By that test `force-writes=false` fails, and so does `drain.timeout=0s`, whose description says
+  its default is "a client-visible failure on every node restart". The obstacle is not the latency the setting
+  note assumed: this key *refuses to boot* when it cannot be honoured, so **a setting that refuses to boot
+  cannot have a safe default until it can tell "the operator asked for this" from "nobody said otherwise"** —
+  which a boolean cannot. Sketches the three-valued shape that could, and notes that the startup banner built
+  for a different reason is what makes a safe `auto` possible: **you cannot safely degrade until you can
+  announce that you degraded**. Ends with what changing a default actually cost the one time it happened here —
+  documentation, not latency.
 - **[the-storage-durability-spi.md](the-storage-durability-spi.md)** — *The storage-durability SPI.* The seam
   the forcing filesystem plugs into, and the part that outlives the mechanism. It exists to protect a
   portability claim nothing else was guarding — adding one H2 import to `repository-server` would have broken no

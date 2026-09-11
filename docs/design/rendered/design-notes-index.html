@@ -320,7 +320,7 @@
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-durability-setting.md">The durability setting</a></span><span class="src">the-durability-setting.md</span> <span class="v built">built</span></div>
-          <p>One boolean out of 78, and why it behaves unlike the rest: <strong>it changes a guarantee rather
+          <p>One boolean out of 73, and why it behaves unlike the rest: <strong>it changes a guarantee rather
           than a behaviour</strong>, so a node with it on and one with it off are indistinguishable &mdash; same
           throughput, metrics and tests &mdash; until a machine loses power. Every choice follows from
           having to make an invisible setting legible by other means: why the key stays binary while the answer
@@ -331,6 +331,23 @@
           other finding has since been fixed: the startup banner said nothing about durability and now carries
           the posture beside the ports&rsquo; own, read from the URL the node actually opened rather than from
           the setting &mdash; <strong>a report that alters what it reports is not a report</strong>.</p>
+        </div>
+        <div class="note spot">
+          <div class="top"><span class="name"><a href="../the-durability-default.md">The durability default</a></span><span class="src">the-durability-default.md</span> <span class="v built">built</span></div>
+          <p>Why <code>vellum.db.force-writes</code> defaults to <code>false</code>, tested against the other 72
+          defaults in this schema. Opens with a finding: <strong>the default is written down twice and only one
+          copy runs</strong> &mdash; <code>Config.getBoolean(key, fallback)</code> never consults the schema, so
+          the schema&rsquo;s value is documentation and the effective default is the literal at each call site,
+          measured by flipping the schema to <code>true</code> and booting a node that came up forcing nothing.
+          Then the house pattern (six boolean keys off, two on; 35 keys with no default at all) and the rule
+          already written into <code>vellum.request.max-bytes</code>&rsquo;s own description: <strong>a setting
+          may default to off when its absence is a neutral state, and must default to on when its absence is
+          itself a choice with a cost</strong>. By that test this default fails, and so does
+          <code>drain.timeout=0s</code>. But the obstacle is not the latency: this key refuses to boot when it
+          cannot be honoured, and <strong>a setting that refuses to boot cannot have a safe default until it can
+          tell &ldquo;the operator asked for this&rdquo; from &ldquo;nobody said otherwise&rdquo;</strong>.
+          Sketches the three-valued shape that could, made possible by the banner built for another reason
+          &mdash; <strong>you cannot safely degrade until you can announce that you degraded</strong>.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-storage-durability-spi.md">The storage-durability SPI</a></span><span class="src">the-storage-durability-spi.md</span> <span class="v built">built</span></div>
