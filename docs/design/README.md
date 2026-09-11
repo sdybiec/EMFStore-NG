@@ -417,25 +417,29 @@ same six-point structural contract (identity, type, features, containment, order
   empty** — "cannot compute a digest" and "digests to nothing" must not arrive as the same value — and an
   upgraded old blob gains the format without gaining a digest, because recomputing one now and storing it as
   though it were taken at capture is the one claim a drift detector must not make about itself.
-- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest.* The one sentence the drift note left
-  unsatisfied — *the transpiled engine must produce the identical digest* — decomposed into the two problems it
-  actually is. The visible half is the missing hash, and it has already forced a design change rather than
-  waiting politely: `BrowserSourceClosureTest` refused the import the moment `ProjectDigest` touched `Snapshot`,
-  so **the parity obligation arrived as a build failure before it arrived as a paragraph**. The browser's own
-  `emu/UUID` hash is `h * 31 + b` rather than MD5 and says so, which is correct precisely because nothing
-  compares it across the boundary — and that makes it a precedent for *where* a browser hash lives and an
-  anti-precedent for *how faithful* it must be, since **a state digest is the one hash that cannot borrow that
-  tolerance, because being compared across the boundary is its entire definition**. The invisible half is the
-  finding: `WireCodec` has thirteen value kinds and the merge-parity corpus exercises **two** (67 strings, 12
-  integers, nothing else), while the canonical form renders a double through `Double.toString`, a J2CL emulation
-  whose output is not JavaScript's — so a floating-point divergence would produce different canonical text for
-  identical models, which is a *false* drift report, and nothing in the tree can see it: the corpus has no
-  fixture, no Java test sees a transpile, no vitest sees both engines. Then why `crypto.subtle` is the
-  attractive wrong answer (async, so the one definition that exists to be single acquires two API shapes);
-  three ways to have one hash, recommending a pure-Java SHA-256 pinned to published vectors *after* somebody
-  measures it; and why the existing corpus structurally cannot test this, since byte parity wants fixtures where
-  the two sides **agree** on serialisation and digest parity wants fixtures where they **disagree** — so the new
-  ones must assert digests equal *and* bytes unequal, or they cannot tell canonicalisation from coincidence.
+- **[the-browser-digest.md](the-browser-digest.md)** — *The browser digest* (**measured**). The one sentence the
+  drift note left unsatisfied — *the transpiled engine must produce the identical digest* — decomposed into the
+  two problems it actually is, and then both of them measured. The visible half is the missing hash, and it had
+  already forced a design change rather than waiting politely: `BrowserSourceClosureTest` refused the import the
+  moment `ProjectDigest` touched `Snapshot`, so **the parity obligation arrived as a build failure before it
+  arrived as a paragraph**. The browser's own `emu/UUID` hash is `h * 31 + b` rather than MD5 and says so, which
+  is correct precisely because nothing compares it across the boundary — making it a precedent for *where* a
+  browser hash lives and an anti-precedent for *how faithful* it must be, since **a state digest is the one hash
+  that cannot borrow that tolerance, because being compared across the boundary is its entire definition**. The
+  invisible half was the finding: thirteen `WireCodec` value kinds, two exercised by the corpus, and a canonical
+  form that renders doubles through `Double.toString` — a J2CL emulation whose output is not JavaScript's. A
+  fixture was added to find out and **the divergence is real**: `1.0` against `1`, `1.0E21` against `1e+21`,
+  `4.9E-324` against `5e-324`, four of six values differing, with the ordinary whole-number double the worst of
+  them. Then the larger finding, which came out of trying to measure the first: the gate printed `20/20 ✓`
+  anyway, because **every runner compares `JSON.parse`d values and parsing normalises exactly what could
+  differ** — so the "byte-for-byte" sentence quoted in four documents was never the claim the gate enforced. It
+  now runs a second, text-level stage with the divergence declared and checked in both directions. Also why
+  `crypto.subtle` is the attractive wrong answer (async, so the one definition that exists to be single acquires
+  two API shapes); three ways to have one hash, recommending a pure-Java SHA-256 pinned to published vectors
+  *after* somebody measures it; why digest fixtures need the opposite construction from parity fixtures — byte
+  parity wants the two sides to **agree** on serialisation and digest parity wants them to **disagree**, so new
+  ones must assert digests equal *and* bytes unequal; and the one decision the note deliberately leaves open,
+  since how `d` and `f` should render changes stored bytes.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a
@@ -774,7 +778,9 @@ The reference Tier A frontend. This family has its own sub-index:
   five progressively deeper runtime layers, so *which* one diverged is answerable; the two guards on the corpus
   itself, since every runner prints `N/N` and zero-of-zero reads as a tick; the freshness rule and why it moved to
   the loader every consumer calls (a tier once ran green against a bundle two rebuilds out of date); why this gate
-  compares bytes where the torture oracles compare values, and the brittleness that split will produce first; and
+  was quoted as comparing bytes where the torture oracles compare values — a claim §5 now records as false until
+  the text stage was added, since every runner compared parsed values — and the brittleness that split will
+  produce first, which is live for the first time now that something does compare text; and
   the diagonal nobody covers — no gate runs the corpus through the real TypeScript runtime and the real engine at
   once.
 - **[the-browser-torture-tiers.md](the-browser-torture-tiers.md)** — the built tiers behind the SPA design note
@@ -791,7 +797,8 @@ The reference Tier A frontend. This family has its own sub-index:
 - **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
   note + **Tier-WA spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).
-  The reframing fact: the SPA's merge engine **is** the Java engine transpiled by J2CL (parity-proven byte-for-byte), so
+  The reframing fact: the SPA's merge engine **is** the Java engine transpiled by J2CL (parity-proven by value on every
+  runner, and by text on the first — see [the browser digest](the-browser-digest.md) §6), so
   the goal is not re-deriving merge correctness in the browser but torturing what wraps it — the async **IndexedDB** /
   **OPFS** stores, the **Web Worker** / **Web Locks** boundary, `WorkspaceHost` crash-recovery, and the `fetch`
   transport. Options along the same axes (four browser substrate tiers W0/WA/WB/WC, the neutral edit-intent driver, the

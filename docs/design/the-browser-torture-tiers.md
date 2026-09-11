@@ -14,7 +14,9 @@ browser.
 
 The SPA's merge, conflict and algebra engine **is** the Java engine. `Merger`, `ProjectSpace` and
 `SynchronizationController` are transpiled by J2CL, and a parity gate proves the transpiled engine reproduces the
-server-validated Java merger **byte-for-byte** across golden fixtures, through every runtime layer.
+server-validated Java merger across golden fixtures, through every runtime layer — **by value on all five runners,
+and by text on the first**. This said *byte-for-byte*, which no runner enforced until
+[the browser digest](the-browser-digest.md) §6 found that out.
 
 So "apply the torture tests to the SPA" is not re-deriving merge correctness in a browser. That would mostly
 re-test J2CL fidelity, which the parity gate already covers. It is torturing everything **wrapped around** the

@@ -52,6 +52,7 @@ class MergeParityFixturesTest {
     private static final ModelElementId ITEM = ModelElementId.fromString("item");
     private static final ModelElementId LIB = ModelElementId.fromString("lib");
     private static final ModelElementId B1 = ModelElementId.fromString("b1");
+    private static final ModelElementId SENSOR = ModelElementId.fromString("sensor");
 
     /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
     private record Scenario(String name, String description, String policy,
@@ -150,7 +151,16 @@ class MergeParityFixturesTest {
                 "AbortOnHardConflict",
                 MergeParityFixturesTest::libraryAndBook,
                 () -> List.of(new FeatureMapOperation(LIB, "content", true, 0, FeatureMapEntry.ref("borrowed", B1))),
-                () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true)))
+                () -> List.of(new CreateDeleteOperation(ModelElement.create(B1, "Book"), true))),
+
+            new Scenario("attribute-double-formatting",
+                "An independent merge whose values are doubles, chosen where Java's and JavaScript's "
+                    + "number-to-string algorithms disagree — the fixture exists to make that divergence visible "
+                    + "to the parity gate rather than to exercise the merger.",
+                "PreferLocal",
+                MergeParityFixturesTest::reading,
+                () -> List.of(new AttributeOperation(SENSOR, "fraction", 0.1d, 0.30000000000000004d)),
+                () -> List.of(new AttributeOperation(SENSOR, "scale", 2.0d, 2.5d)))
         );
     }
 
@@ -184,6 +194,52 @@ class MergeParityFixturesTest {
     private static Project library() {
         InMemoryProject p = new InMemoryProject();
         p.addElement(ModelElement.create(LIB, "Library"));
+        return p;
+    }
+
+    /**
+     * The base for {@code attribute-double-formatting}, and the values are the whole point of it.
+     *
+     * <p>The canonical wire form is JSON <em>text</em>, and {@code Json.writeNumber} renders a double with
+     * {@code StringBuilder.append(double)} — that is, {@code Double.toString}, which J2CL <b>emulates</b>. If the
+     * emulation defers to JavaScript's number-to-string algorithm, the transpiled engine writes different bytes
+     * for the same model, and every consumer of this corpus is affected: the parity gate compares bytes, and the
+     * state digest defined over this same text would report drift between two replicas that agree.
+     *
+     * <p>So the attributes below are not arbitrary doubles. Each is a value where {@code Double.toString} and
+     * JavaScript's {@code String(x)} are known to differ, plus one control where they agree:
+     *
+     * <table><caption>chosen divergences</caption>
+     * <tr><th>attribute</th><th>Java</th><th>JavaScript</th></tr>
+     * <tr><td>{@code whole}</td><td>{@code 1.0}</td><td>{@code 1}</td></tr>
+     * <tr><td>{@code scale} (after merge, {@code 2.5})</td><td colspan="2">agree</td></tr>
+     * <tr><td>{@code exponentLarge}</td><td>{@code 1.0E21}</td><td>{@code 1e+21}</td></tr>
+     * <tr><td>{@code exponentSmall}</td><td>{@code 1.0E-7}</td><td>{@code 1e-7}</td></tr>
+     * <tr><td>{@code integralExponent}</td><td>{@code 1.0E7}</td><td>{@code 10000000}</td></tr>
+     * <tr><td>{@code subnormal}</td><td>{@code 4.9E-324}</td><td>{@code 5e-324}</td></tr>
+     * <tr><td>{@code fraction}</td><td colspan="2">{@code 0.1} — the control; both agree</td></tr>
+     * </table>
+     *
+     * <p>A fixture carrying one benign double would pass and prove nothing, which is the failure this whole line
+     * of work keeps finding: <b>a check that cannot fail looks exactly like a check that found nothing wrong.</b>
+     * The control is here for the opposite reason — if it ever diverges too, the problem is not formatting.
+     *
+     * <p>{@code scale} exists only to give the incoming side something to edit. The first draft had the incoming
+     * op edit {@code whole}, which replaced {@code 1.0} with {@code 2.5} in the merged project and so left the
+     * single most common divergence — a whole-number double, {@code 1.0} against {@code 1} — out of the output
+     * the gate compares. The fixture was carrying the interesting value and then overwriting it.
+     */
+    private static Project reading() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement r = ModelElement.create(SENSOR, "Reading");
+        r.setAttribute("whole", 1.0d);
+        r.setAttribute("scale", 2.0d);
+        r.setAttribute("exponentLarge", 1.0E21d);
+        r.setAttribute("exponentSmall", 1.0E-7d);
+        r.setAttribute("integralExponent", 1.0E7d);
+        r.setAttribute("subnormal", Double.MIN_VALUE);
+        r.setAttribute("fraction", 0.1d);
+        p.addElement(r);
         return p;
     }
 

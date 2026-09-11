@@ -141,6 +141,23 @@ function familiesIn(fixture) {
  * outcome. This is the one choke point all four fixture-driven gates share, so the check lives here rather than
  * four times over.
  */
+/**
+ * The committed fixture files as **raw text**, keyed by fixture name, in the same order `loadFixtures` returns.
+ *
+ * <p>Every comparison in every runner works on `JSON.parse`d values, which is the right shape for asking *did the
+ * two engines reach the same model?* — and is structurally unable to ask *did they write the same bytes?*, because
+ * parsing normalises away exactly the thing that could differ. `1.0E21` and `1e+21` parse to the same JavaScript
+ * number. So a harness that wants the byte question has to keep the text, and that is what this returns.
+ */
+export function loadFixtureTexts() {
+  const texts = new Map();
+  for (const f of readdirSync(fixturesDir).filter((n) => n.endsWith(".json")).sort()) {
+    const text = readFileSync(join(fixturesDir, f), "utf8");
+    texts.set(JSON.parse(text).name, text);
+  }
+  return texts;
+}
+
 export function loadFixtures() {
   const fixtures = readdirSync(fixturesDir)
     .filter((f) => f.endsWith(".json"))

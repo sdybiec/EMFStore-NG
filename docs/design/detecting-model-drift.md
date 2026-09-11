@@ -63,9 +63,12 @@ The honest case **for**:
 
 The honest case **against**:
 
-- The five were found and fixed. The engine they were in is now parity-proven byte-for-byte across two languages
-  and tortured on five substrates. A checksum's marginal yield today is lower than its yield would have been
-  two years ago.
+- The five were found and fixed. The engine they were in is parity-proven across two languages and tortured on
+  five substrates. A checksum's marginal yield today is lower than its yield would have been two years ago.
+  (This bullet said *byte-for-byte*, which was not true when it was written: every parity runner compared parsed
+  values, and a serialisation divergence was invisible to all five. Found by
+  [the browser digest](the-browser-digest.md) §6 and now partly closed — one runner compares text. The case
+  against is weaker than this bullet claimed, which is worth noting in the place the argument was made.)
 - It costs on the commit path, which is the one path every node serialises on per project.
 - It creates a permanent compatibility surface — see §4, which is the real cost.
 

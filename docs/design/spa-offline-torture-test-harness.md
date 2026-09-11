@@ -22,8 +22,10 @@ harness already has. The recommended first tier is **built** — see [§Prototyp
 The SPA's merge / conflict / algebra engine **is** the Java engine. `Merger`, `ProjectSpace`, and
 `SynchronizationController` are transpiled by J2CL into
 [`vellum-engine-mergecore`](../../vellum-engine-mergecore/), and the merge-algebra **parity gate** proves the transpiled
-engine reproduces the server-validated Java `Merger` **byte-for-byte** — 19 golden fixtures through every runtime layer
-(bare bundle, main↔worker RPC under the write lock, the stateful session loop, the async-store host). The Java torture
+engine reproduces the server-validated Java `Merger` — 20 golden fixtures through every runtime layer
+(bare bundle, main↔worker RPC under the write lock, the stateful session loop, the async-store host), by value on all
+five and **by text on the first**; this said *byte-for-byte* of all of them, which
+[the browser digest](the-browser-digest.md) §6 showed was never enforced. The Java torture
 harness tortures exactly those classes.
 
 So *"apply the torture tests to the SPA"* is **not** re-deriving merge correctness in the browser — that would mostly

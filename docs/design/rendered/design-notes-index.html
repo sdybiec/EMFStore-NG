@@ -452,7 +452,7 @@
           &mdash; <strong>a history digest is not a state digest</strong>.</p>
         </div>
         <div class="note spot">
-          <div class="top"><span class="name"><a href="../the-browser-digest.md">The browser digest</a></span><span class="src">the-browser-digest.md</span></div>
+          <div class="top"><span class="name"><a href="../the-browser-digest.md">The browser digest</a></span><span class="src">the-browser-digest.md</span> <span class="v built">measured</span></div>
           <p>The sentence the drift note left unsatisfied &mdash; <em>the transpiled engine must produce the
           identical digest</em> &mdash; is two problems, and only one was being counted. The visible half is the
           missing hash, which already forced a design change rather than waiting politely: the browser
@@ -461,14 +461,16 @@
           which is correct because nothing compares it across the boundary &mdash; making it a precedent for
           <em>where</em> a browser hash lives and an anti-precedent for <em>how faithful</em> it must be, since
           <strong>a state digest is the one hash that cannot borrow that tolerance, because being compared across
-          the boundary is its entire definition</strong>. The invisible half is the finding: thirteen
-          <code>WireCodec</code> value kinds, and the merge-parity corpus exercises <strong>two</strong> &mdash;
-          while doubles render through <code>Double.toString</code>, a J2CL emulation whose output is not
-          JavaScript&rsquo;s, so identical models could produce different canonical text and a <em>false</em>
-          drift report that nothing in the tree can currently see. Also why <code>crypto.subtle</code> is the
-          attractive wrong answer, and why the corpus structurally cannot test this: byte parity wants fixtures
-          where the two sides <strong>agree</strong> on serialisation and digest parity wants fixtures where they
-          <strong>disagree</strong>.</p>
+          the boundary is its entire definition</strong>. The invisible half was the finding: thirteen
+          <code>WireCodec</code> value kinds, two exercised, and doubles rendered through
+          <code>Double.toString</code>, a J2CL emulation whose output is not JavaScript&rsquo;s. A fixture was
+          added to find out and <strong>the divergence is real</strong> &mdash; <code>1.0</code> against
+          <code>1</code>, <code>4.9E-324</code> against <code>5e-324</code>, four of six values differing. Then
+          the larger finding, which came out of trying to measure the first: the gate printed
+          <code>20/20 &check;</code> anyway, because <strong>every runner compares <code>JSON.parse</code>d
+          values and parsing normalises exactly what could differ</strong>. The &ldquo;byte-for-byte&rdquo;
+          sentence quoted in four documents was never the claim the gate enforced; it now has a text stage that
+          checks the divergence in both directions.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>

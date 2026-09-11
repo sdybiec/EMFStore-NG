@@ -8,6 +8,10 @@ must produce the identical digest, or the browser tier cannot verify.* Options B
 is not satisfied. This note is about what satisfying it means — which turns out to be two problems, only one of
 which anybody has been counting.
 
+**Status: the second problem has since been measured, and it is worse than the estimate.** §3's *Measured*
+subsection has the numbers; §6 has the finding that came out of trying to measure them, which is that the gate
+which was supposed to catch this could not, and never could.
+
 ---
 
 ## 1. The obligation, decomposed
@@ -16,7 +20,7 @@ A digest is a canonical form and a hash over it. Both halves have to match, and 
 
 | Half | JVM | Browser | Status |
 |---|---|---|---|
-| Canonical form | `WireCodec.encodeProject` → sorted keys → `Json.write` | the same code, transpiled | **believed portable — §3 says why that belief is thinner than it looks** |
+| Canonical form | `WireCodec.encodeProject` → sorted keys → `Json.write` | the same code, transpiled | **not portable — measured, §3** |
 | Hash | `MessageDigest.getInstance("SHA-256")` | nothing | **absent** |
 
 The absent hash is the visible half and the easier one. It is also the half that has already forced a design
@@ -57,8 +61,8 @@ it has to be.
 Here is the part that was not on anyone's list.
 
 `WireCodec` encodes an attribute with a kind tag so its exact Java type round-trips. There are **thirteen** kinds:
-`s b i l d f sh by c bi bd t ref`. The merge-parity corpus — 19 fixtures, replayed through the transpiled engine
-by five Node runners, the thing that establishes byte-for-byte agreement — exercises **two** of them:
+`s b i l d f sh by c bi bd t ref`. The merge-parity corpus — then 19 fixtures, replayed through the transpiled
+engine by five Node runners, the thing quoted as establishing byte-for-byte agreement — exercised **two** of them:
 
 ```
 67 × "k":"s"      (String)
@@ -66,7 +70,8 @@ by five Node runners, the thing that establishes byte-for-byte agreement — exe
  0 × everything else
 ```
 
-No double. No float. No long, boolean, char, BigInteger, BigDecimal, or element-id-as-value.
+No double. No float. No long, boolean, char, BigInteger, BigDecimal, or element-id-as-value. (The corpus is now
+20 fixtures and three kinds, because of what follows; the other ten are still unexercised.)
 
 That matters here because the canonical form is *JSON text*, and `Json.writeNumber` renders a double with
 `StringBuilder.append(double)` — which is `Double.toString`. **`Double.toString` is a JRE emulation in J2CL, and
@@ -75,17 +80,42 @@ the extremes — exponent notation, the trailing `.0` Java writes and JS does no
 *different canonical text for identical models*, which is a false drift report: the loudest possible failure of a
 detector whose whole job is to be believed.
 
-This hazard exists **today**, independently of the digest, and nothing in the tree can see it:
+This hazard exists **today**, independently of the digest, and nothing in the tree could see it:
 
-- The parity corpus would catch it, and cannot, because no fixture contains a double.
+- The parity corpus would catch it, and could not, because no fixture contained a double.
 - No Java test can catch it, because it is a transpile-level divergence.
 - No vitest suite can catch it, because it needs both engines.
 
 > A byte-for-byte parity claim established over two of thirteen kinds is not wrong. It is **narrower than the
 > sentence people quote it as**, and the gap is invisible from either side.
 
-The first task of this work is therefore not to write a hash. It is to add one fixture with a double attribute
-and run the gate that already exists — five runners, two seconds — and find out.
+### Measured
+
+The first task was not to write a hash but to add one fixture with a double attribute and run the gate that
+already exists. That is `attribute-double-formatting`, and **the divergence is real**:
+
+| attribute | Java golden | transpiled engine |
+|---|---|---|
+| `whole` | `1.0` | `1` |
+| `exponentLarge` | `1.0E21` | `1e+21` |
+| `exponentSmall` | `1.0E-7` | `1e-7` |
+| `integralExponent` | `1.0E7` | `10000000` |
+| `subnormal` | `4.9E-324` | `5e-324` |
+| `scale`, `fraction` | `2.5`, `0.1`, `0.30000000000000004` | identical — the controls |
+
+Four of six differ, and the first row is the one that matters: **every whole-number double in every model
+serialises differently in the browser.** A `1.0` is not an exotic value, and the divergence is not at the
+extremes — it is at the most ordinary value a double can have.
+
+The fixture carries values chosen where the two algorithms are *known* to disagree, plus two controls, and that
+was deliberate. One benign double would have passed and been reported as "measured, no divergence" — which is
+the shape this repository keeps catching: **a check that cannot fail looks exactly like a check that found
+nothing wrong.** The first draft nearly made a subtler version of the same mistake: the incoming operation edited
+`whole`, replacing `1.0` with `2.5` in the merged project, so the single most common divergence was carried into
+the fixture and then overwritten before the gate saw it.
+
+The hazard is now recorded in the corpus rather than in a paragraph. §6 is about what happened when the gate was
+asked to look at it.
 
 ## 4. `crypto.subtle` is the attractive wrong answer
 
@@ -149,7 +179,37 @@ cheapest option is the one that quietly changes what was promised.**
 exercise; B is the version of A that keeps the bug, and C buys its cheapness by weakening a claim that is already
 in the stored format.
 
-## 6. The corpus cannot test this, and the reason is structural
+## 6. The gate could not see it, and that is the larger finding
+
+The double fixture went in, the gate ran, and it printed `20/20 fixtures agree with the Java goldens ✓`.
+
+That result is false, and the reason is worth more than the divergence it hid. **Every runner compares
+`JSON.parse`d values, not text.** `run-parity.mjs`, the worker runner, the session runner, the store runner and
+`runner.ts` all parse the engine's output and walk the two structures; the store runner's `jsonEqual` is
+`JSON.stringify(a) === JSON.stringify(b)`, which re-renders *both* sides with JavaScript's formatter and so
+agrees for the same reason. `1.0E21` and `1e+21` parse to the same JavaScript number.
+
+> **The parity gate has never compared bytes.** It compares values, and JSON parsing normalises away exactly the
+> thing that could differ. The strongest claim any runner has ever enforced is *the two engines reach the same
+> model* — a real and useful property, and not the one the sentence "byte-for-byte" asserts.
+
+That sentence is quoted in this note, in [the-merge-parity-gates.md](the-merge-parity-gates.md) §5, in the drift
+note, and in the module's own header. All of them were wrong in the same direction, and none of them could have
+been caught by reading the fixtures — the mistake was in the comparison, which nobody had cause to re-read.
+
+The gate now runs in two stages. Stage one compares values, exactly as before and as the other four runners
+still do. Stage two compares the engine's raw output text against the golden's `expected` text, sliced out of
+the committed file without parsing it. The divergence is recorded as a named entry in `KNOWN_TEXT_DIVERGENCE`
+with its measured reason, and the check **fails in both directions**: a listed fixture that starts agreeing means
+the divergence was fixed and the entry is stale, and an unlisted fixture that starts diverging is a new one. A
+one-directional version would let the gap widen silently — which is the failure the gap is itself an instance of.
+Both directions were injected and observed to fail, along with two more: mislocating the text slice, and deleting
+the fixture out from under its own entry.
+
+> A gate that says `20/20 ✓` over a comparison that cannot fail for the reason you care about is worse than no
+> gate, because it is quoted. **The corpus was not the weak half; the comparison was.**
+
+## 7. Digest fixtures need the opposite construction
 
 The obvious plan is to add an `expectedDigest` to each of the 19 fixtures and assert it in the five runners. It
 would pass immediately, and it would be worthless.
@@ -173,7 +233,7 @@ same vacuity one layer up — a test that cannot tell canonicalisation from coin
 That is also the fixture class the drift note said the corpus does not exercise, arriving as a concrete
 requirement: *cross-order feature insertion*.
 
-## 7. What it unlocks, which is more than the browser
+## 8. What it unlocks, which is more than the browser
 
 Two things close that are currently open, and one gets stronger.
 
@@ -192,12 +252,17 @@ a detector is highest where confidence is lowest — a new binding, a new client
 browser *is* the newest tier, running transpiled code over its own stores and sync loop, and it is the one tier
 that cannot currently check itself.
 
-## 8. Scope decisions
+## 9. Scope decisions
 
 - **The canonical form does not change.** Whatever the browser does, it must produce the text `ProjectDigest`
-  already produces, because digests are stored on versions. If §3's investigation finds a double that serialises
-  differently, the fix is in the *rendering of that value kind* — pinned on both sides — not in the canonical
-  form's shape.
+  already produces, because digests are stored on versions. §3's investigation *did* find doubles that serialise
+  differently, so this is now live rather than conditional: the fix belongs in the **rendering of the `d` and `f`
+  value kinds** — pinned on both sides — not in the canonical form's shape. It is the one decision this note
+  deliberately does not make, because it changes stored bytes and the options are not equivalent. Rendering a
+  double through a hand-written portable formatter keeps the wire form readable and is a real amount of code to
+  get exactly right; rendering it from `Double.doubleToLongBits` is trivially portable, exact, and turns every
+  double in the wire format into an opaque integer. Both are format migrations. Digests are days old and no
+  deployment has stored one, which is the cheapest this decision will ever be.
 - **The JVM stays authoritative.** Where the two disagree and neither is obviously wrong, the JVM's output is the
   definition, because it is what is already written into stored history.
 - **No new digest algorithm without a new prefix.** `sha256:` names what produced it; a stored value whose prefix
@@ -205,16 +270,22 @@ that cannot currently check itself.
 - **The browser verifies; it does not store.** Option B's stored digest is a server concern. The browser needs to
   compute one to compare, and nothing about this asks it to persist one.
 
-## 9. If you are building it
+## 10. If you are building it
 
-1. **Measure §3 first.** One fixture with a double attribute, through the five existing runners. Two seconds, and
-   it decides whether this is one problem or two.
-2. **Then widen the corpus by kind, not by count.** Eleven of thirteen value kinds have never crossed the
-   transpile boundary in a test. That is a parity claim waiting to be narrower than it sounds.
-3. **Write the hash once and pin it to published vectors**, so its correctness is decidable rather than asserted.
-4. **Build the cross-order fixtures deliberately**, and assert both halves — digests equal, bytes unequal. One
+1. ~~**Measure §3 first.**~~ **Done, and it found two things** — the divergence is real (§3, *Measured*) and the
+   gate could not see it (§6). Both are recorded in the corpus and in `run-parity.mjs` rather than here. The
+   general lesson is the one worth carrying: the measurement that was supposed to take two seconds took two
+   seconds, and then the *result* took an hour, because a green gate had to be disbelieved before it could be
+   read.
+2. **Decide the rendering of `d` and `f`** — the open decision named in §9, and the thing everything else waits
+   on. Until it is made, the browser cannot produce a matching digest no matter how good its hash is.
+3. **Then widen the corpus by kind, not by count.** Ten of thirteen value kinds have still never crossed the
+   transpile boundary in a test, and the one that just did was wrong. That is a parity claim waiting to be
+   narrower than it sounds — and now there is a text stage that can actually answer it.
+4. **Write the hash once and pin it to published vectors**, so its correctness is decidable rather than asserted.
+5. **Build the cross-order fixtures deliberately**, and assert both halves — digests equal, bytes unequal. One
    without the other is a check that cannot fail for its own reason.
-5. **Do not make the digest asynchronous** to reach `crypto.subtle`. The convenience is real and the cost is a
+6. **Do not make the digest asynchronous** to reach `crypto.subtle`. The convenience is real and the cost is a
    second API shape for a single definition.
-6. **Close the two open entries when it lands** — the route-parity gap and the browser oracle — rather than
+7. **Close the two open entries when it lands** — the route-parity gap and the browser oracle — rather than
    leaving the obligation half-paid in a way nobody can see.

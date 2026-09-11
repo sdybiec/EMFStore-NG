@@ -43,7 +43,7 @@ itself.
 ## 2. Five runners, because "the engine works" is not the claim
 
 The claim is that the engine works *where it actually runs*, and in the browser it runs behind several layers of
-machinery that could each break it. So the same 19 fixtures are replayed five times, each through more of the
+machinery that could each break it. So the same 20 fixtures are replayed five times, each through more of the
 stack:
 
 | Runner | Drives the engine | Adds |
@@ -97,10 +97,10 @@ Moving the rule beside the loader every consumer calls is what fixed it. An esca
 running against an old build, and it downgrades the refusal to a warning rather than removing it; it is not
 something to reach for to make a red go away.
 
-## 5. Byte equality here, semantic equality there
+## 5. Byte equality here, semantic equality there — and the correction
 
-The parity gate compares **bytes**. The torture oracles compare **values**. Both are right, and the difference is
-not sloppiness on either side.
+*This section said the parity gate compares bytes. It did not. The argument below is kept because it is the right
+argument; what changed is which half of it was true.*
 
 A golden fixture is a claim about a serialisation produced by a specific codec from a specific merge, so byte
 equality is the strongest available statement and the transpile is exactly the thing that might change it. A
@@ -108,11 +108,28 @@ converged replica, by contrast, legitimately differs byte-wise from another repl
 operations in a different order, because unordered feature-map key insertion order is apply-order-dependent —
 so comparing bytes there reports correct merges as divergences.
 
-There is a latent brittleness in that split, and it is worth writing down before it bites:
+**What was actually running was the value comparison on both sides.** Every runner — `run-parity.mjs`, the
+worker, session and store runners, and `runner.ts` — parses the engine's output with `JSON.parse` and walks the
+two structures; the store runner's `jsonEqual` is `JSON.stringify(a) === JSON.stringify(b)`, which re-renders
+both sides with JavaScript's formatter and agrees for the same reason. Parsing normalises number formatting, so
+`1.0E21` and `1e+21` compare equal. The gate was asserting *the two engines reach the same model*, which is real
+and useful, and is not what "byte-for-byte" says.
 
-> The parity corpus compares bytes and holds **only because its fixtures do not exercise cross-order feature
-> insertion.** A fixture that did would make the byte comparison fail on a correct engine. As the corpus grows,
-> that is the failure to expect first.
+It was found by [the browser digest note](the-browser-digest.md) §6, from the other direction: a fixture added to
+expose a `Double.toString` divergence produced visibly different text and the gate printed `20/20 ✓`. The
+divergence is real — `1.0` against `1`, `4.9E-324` against `5e-324` — and had been invisible for the whole life
+of the gate.
+
+`run-parity.mjs` now runs a **second stage** that compares the engine's raw output text against the golden's
+`expected` text, sliced from the file without parsing it, with the known divergence declared and checked in both
+directions. The other four runners still compare values only; that is a deliberate split, since they exist to
+exercise runtime layers rather than serialisation, and one text comparison is enough to hold the property.
+
+The latent brittleness the old text predicted is therefore live for the first time, and it was a good prediction:
+
+> The text stage holds **only because the fixtures do not exercise cross-order feature insertion.** A fixture
+> that did would make the text comparison fail on a correct engine. As the corpus grows, that is the failure to
+> expect first — and it now has a check that can actually produce it.
 
 ## 6. The mirror, and the diagonal nobody covers
 
@@ -125,10 +142,10 @@ That buys a real property. It also creates one nobody has closed. Lay out what r
 | | Real transpiled engine | Faithful fake engine |
 |---|---|---|
 | **Real TypeScript runtime** | Tiers WB / WC — real Chromium, but a handful of scenarios | The client-web unit suite — fine-grained, no real engine |
-| **Mirrored TypeScript runtime** | **The parity gates** — 19 fixtures, byte-exact | — |
+| **Mirrored TypeScript runtime** | **The parity gates** — 20 fixtures, value-exact on all five, text-exact on the first | — |
 
 Each cell is a real proof. The diagonal is what is missing: **no gate runs the 19-fixture corpus through the real
-TypeScript runtime and the real engine at once.** The parity harnesses buy byte-exactness at the cost of a
+TypeScript runtime and the real engine at once.** The parity harnesses buy exactness at the cost of a
 mirror; the browser tiers buy the real runtime at the cost of fixture granularity; the unit suite buys detail at
 the cost of the engine.
 

@@ -86,7 +86,9 @@ now exercise **all six operation families**: `attribute`, `singleRef`, `multiRef
 WB and WC drive those families through the real browser substrate — the OPFS pending log, the IndexedDB snapshot
 slot, the worker boundary, a live server. They used to push `attribute` operations only, in every scenario, while
 reporting convergence in general terms. The engine itself was never in doubt (the merge-parity corpus covers all
-six byte-for-byte), but the *browser* path had carried one family in six and nothing said so. Each family's
+six — by value on every runner, and by text on the first; see
+[the browser digest](the-browser-digest.md) §6 for why that distinction had to be discovered), but the *browser*
+path had carried one family in six and nothing said so. Each family's
 assertion was falsified by removing its operation and confirming the corresponding check, and only that check,
 goes red. See
 [the audit ledger](design-note-audit-ledger.md#the-oracle-that-compared-the-rendering-not-the-model).
