@@ -74,6 +74,22 @@ public final class PowerCutFileSystem extends FilePathWrapper {
     /** When true, {@code force()} is a no-op — the control arm, standing in for a filesystem that never fsyncs. */
     private static volatile boolean forceDisabled;
 
+    /**
+     * When true, every {@code write} promotes immediately — the <b>forcing filesystem</b>.
+     *
+     * <p>A {@code FilePath} layer sees bytes, not transactions, so this is the only thing "bind a forcing
+     * filesystem" can mean: fsync after every write. It is the strongest durability a filesystem can impose on
+     * a database that is not asking for it, and the interesting question is whether strongest is
+     * <em>sufficient</em> — a database can still be left mid-structure, and bytes being durable is not the same
+     * as the structure being recoverable.
+     */
+    private static volatile boolean forceEveryWrite;
+
+    /** Writes remaining before an armed cut fires, or {@code -1} when no cut is armed. */
+    private static final AtomicLong WRITES_UNTIL_CUT = new AtomicLong(-1);
+
+    private static final AtomicLong AUTO_FORCES = new AtomicLong();
+
     private static PowerCutFileSystem registered;
 
     public static synchronized void install() {
@@ -99,7 +115,10 @@ public final class PowerCutFileSystem extends FilePathWrapper {
         FORCES.set(0);
         BYTES_WRITTEN.set(0);
         BYTES_FORCED.set(0);
+        AUTO_FORCES.set(0);
+        WRITES_UNTIL_CUT.set(-1);
         forceDisabled = false;
+        forceEveryWrite = false;
     }
 
     /**
@@ -138,6 +157,34 @@ public final class PowerCutFileSystem extends FilePathWrapper {
      */
     public static void disableForce() {
         forceDisabled = true;
+    }
+
+    /** Turns on the forcing filesystem: every write is promoted to stable storage as it is made. */
+    public static void forceEveryWrite() {
+        forceEveryWrite = true;
+    }
+
+    /**
+     * Arms a cut that fires <b>after {@code writes} more writes</b>, wherever that lands.
+     *
+     * <p>A cut taken between operations only ever finds the store at rest, which is the easy case and the one a
+     * database is most likely to survive. This fires inside a write sequence — a chunk half-appended, a header
+     * not yet updated — which is where a durability claim is actually tested. It is the same arrangement the
+     * client-side power-cut axis uses, and for the same reason: the interesting states are the ones nobody
+     * thought to enumerate.
+     */
+    public static void armCutAfterWrites(long writes) {
+        WRITES_UNTIL_CUT.set(writes);
+    }
+
+    /** Whether an armed cut actually fired. A cut that never trips proves nothing. */
+    public static boolean armedCutFired() {
+        return WRITES_UNTIL_CUT.get() == 0;
+    }
+
+    /** How many promotions the forcing filesystem performed — the fsync count an operator would pay. */
+    public static long autoForceCount() {
+        return AUTO_FORCES.get();
     }
 
     public static long forceCount() {
@@ -260,16 +307,26 @@ public final class PowerCutFileSystem extends FilePathWrapper {
         @Override
         public int write(ByteBuffer src, long position) throws IOException {
             checkAlive();
+            int length;
             synchronized (image) {
-                int length = src.remaining();
+                length = src.remaining();
                 image.grow((int) position + length);
                 src.get(image.bytes, (int) position, length);
                 image.size = Math.max(image.size, (int) position + length);
                 image.dirtyLow = Math.min(image.dirtyLow, (int) position);
                 image.dirtyHigh = Math.max(image.dirtyHigh, (int) position + length);
                 BYTES_WRITTEN.addAndGet(length);
-                return length;
+                if (forceEveryWrite) {
+                    AUTO_FORCES.incrementAndGet();
+                    promote();
+                }
             }
+            // The armed cut fires *after* the write lands, so the state left behind is one H2 genuinely
+            // produced rather than one this harness invented by refusing a write it had already accepted.
+            if (WRITES_UNTIL_CUT.get() > 0 && WRITES_UNTIL_CUT.decrementAndGet() == 0) {
+                cutPower();
+            }
+            return length;
         }
 
         @Override
@@ -282,6 +339,31 @@ public final class PowerCutFileSystem extends FilePathWrapper {
             }
         }
 
+        /**
+         * Copies the dirty range of the image into the real file — the crossing from volatile to stable.
+         *
+         * <p>Caller holds the image monitor. Deliberately no {@code stable.force()}: what is under test is
+         * <em>when</em> the bytes cross, not whether this container's kernel really syncs, and performing the
+         * fsync as well measured the filesystem rather than H2.
+         */
+        private void promote() throws IOException {
+            int high = Math.min(image.dirtyHigh, image.size);
+            if (image.dirtyHigh >= 0 && image.dirtyLow < high) {
+                // wrap(array, offset, length) starts the buffer at offset, and the image is 1:1 with file
+                // offsets, so the buffer position is also the absolute file position.
+                ByteBuffer out = ByteBuffer.wrap(image.bytes, image.dirtyLow, high - image.dirtyLow);
+                while (out.hasRemaining()) {
+                    stable.write(out, out.position());
+                }
+                BYTES_FORCED.addAndGet(high - image.dirtyLow);
+            }
+            if (stable.size() > image.size) {
+                stable.truncate(image.size);
+            }
+            image.dirtyLow = Integer.MAX_VALUE;
+            image.dirtyHigh = -1;
+        }
+
         /** The only path from volatile to stable. This is the line a power cut cannot cross backwards. */
         @Override
         public void force(boolean metaData) throws IOException {
@@ -291,21 +373,7 @@ public final class PowerCutFileSystem extends FilePathWrapper {
                 return; // the control arm: acknowledged, not performed
             }
             synchronized (image) {
-                int high = Math.min(image.dirtyHigh, image.size);
-                if (image.dirtyHigh >= 0 && image.dirtyLow < high) {
-                    // wrap(array, offset, length) starts the buffer at offset, and the image is 1:1 with file
-                    // offsets, so the buffer position is also the absolute file position.
-                    ByteBuffer out = ByteBuffer.wrap(image.bytes, image.dirtyLow, high - image.dirtyLow);
-                    while (out.hasRemaining()) {
-                        stable.write(out, out.position());
-                    }
-                    BYTES_FORCED.addAndGet(high - image.dirtyLow);
-                }
-                if (stable.size() > image.size) {
-                    stable.truncate(image.size);
-                }
-                image.dirtyLow = Integer.MAX_VALUE;
-                image.dirtyHigh = -1;
+                promote();
             }
             // Deliberately no stable.force(). What is under test is *when H2 crosses the line* — which writes it
             // has decided are durable before it returns from a commit — not whether this machine's kernel really

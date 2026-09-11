@@ -7509,3 +7509,72 @@ recycler runs. "No setting ever forces" would have been a tidier claim and a wro
 That is why the anti-vacuity cases are not decoration here: one requires the harness to observe a force when H2
 genuinely flushes, and one requires cleanly-shut-down data to survive the cut. Without both, "zero forces" is
 indistinguishable from a counter nothing reaches.
+
+---
+
+## The remedy was measured too, and the sweep is why it can be believed
+
+Follow-on to [the durability measurement](#the-durability-claim-was-measured-and-it-was-too-strong). That entry
+established H2 issues no fsync while committing; this one tests the fourth option it put on the table — keep H2
+and bind a filesystem that forces underneath it, through the same `FilePath` SPI the measurement is built on.
+
+### The result
+
+It works, and the cost is modest.
+
+| | |
+|---|---|
+| Cut positions swept — every write in the workload | 61, all fired |
+| Positions with an acknowledged commit at stake | 35 |
+| **Forced: positions losing acknowledged data** | **0** |
+| **Unforced: positions losing acknowledged data** | **37** |
+| Cost | ~3.2 fsyncs per acknowledged commit |
+
+H2 recovers cleanly to the acknowledged point every time the bytes were on disk, which says MVStore's own
+crash-consistency was sound all along and what it lacked was only the flush.
+
+### Why the sweep, and not one cut
+
+The first version armed the cut at a single write index, got 7 acknowledged and 7 survived, and looked like an
+answer. It was the shape this ledger has recorded three times already:
+
+> **A sample of one satisfies every hypothesis about many.** One cut position says the store survived *that*
+> moment — the least interesting claim available about a durability mechanism, and the one most likely to be
+> true by luck.
+
+So the position is swept across every write, at single-write resolution, each on a fresh database: mid-chunk,
+between chunk and header, during a shrink. 61 positions, 35 of them with something to lose.
+
+### Why both arms run at every position
+
+Because the forced column is meaningless alone. If the unforced arm survived equally well, the cut would not be
+discriminating between the two configurations and a green sweep would be measuring its own gentleness. Running
+both at each position turns that from an assumption into the assertion `unforcedLosses > 0` — and it comes back
+37, which is what licenses reading 0 as a result rather than as an absence.
+
+### Three anti-vacuity guards, and two of them fired
+
+The guards on this sweep are not decoration; two caught real defects in it before it produced a number.
+
+**"The cut must actually fire."** The first budget was 120 writes and the entire workload is 68, so nothing was
+ever cut and the case was green. A durability test that never destroys anything passes trivially.
+
+**"A commit must be at stake."** Cuts armed early land while H2 is still creating the store, before anything has
+been acknowledged — a real power cut, carrying no durability claim. Those positions are counted separately and a
+floor requires enough positions that do carry one, so a sweep dominated by them cannot pass as coverage.
+
+**"The reopen must read the disk."** `DB_CLOSE_DELAY=-1` leaves the store cached in H2's engine, so without an
+explicit eviction every case reads back the in-memory state the cut was supposed to destroy. This one did not
+fire — it was carried over from the previous entry's second defect, which is the only reason it was written
+before it was needed.
+
+### The rule
+
+> **A remedy needs the same falsification discipline as the defect it fixes, and it is harder to apply, because
+> a remedy that works is the answer you were hoping for.** The defect measurement had three harness bugs, all
+> pushing toward "durable". This one had two, both pushing toward "the remedy works".
+
+What is deliberately *not* claimed is recorded beside the result: the model promotes bytes rather than issuing a
+real fsync, so it tests ordering and not a device that lies; it cannot tear a page, so MVStore's checksums are
+untested; the cost is counted rather than timed; and no production forcing filesystem has been built. The
+approach is measured sound. It is not shipped.

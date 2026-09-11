@@ -180,10 +180,38 @@ building, with one addition the measurement suggests — whatever engine goes in
 the whole reason this went unnoticed is that no test could see one. A remains a bigger change than it looks,
 and is worth its cost once there is a second engine anybody actually runs.
 
-A fourth option is now on the table that was not before: **keep H2 and make it flush.** No `WRITE_DELAY` setting
-does it, but H2 exposes its store through the same `FilePath` SPI this measurement is built on, so a deployment
-could bind a forcing filesystem and pay the fsync per commit. That is a smaller change than a new engine and it
-has not been measured — neither its cost nor whether H2's write ordering makes it sufficient on its own.
+A fourth option is now on the table that was not before, and it has since been **measured**: **keep H2 and make
+it flush.** No `WRITE_DELAY` setting does it, but H2 exposes its store through the same `FilePath` SPI the
+power-loss measurement is built on, so a deployment can bind a filesystem that forces underneath it.
+
+A `FilePath` layer sees bytes, not transactions, so the only thing it can do is fsync after *every* write — the
+strongest durability a filesystem can impose on a database that is not asking for it. The open question was
+whether strongest is *sufficient*, because **durable bytes are not a recoverable database**: a cut can land with
+a chunk half-appended or a header not yet pointing at it, and forcing every write makes that partial state
+durable rather than absent.
+
+It is sufficient. Measured in
+[`ForcingFilesystemDurabilityTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/durability/ForcingFilesystemDurabilityTest.java),
+sweeping the cut across **every write position** in the workload rather than one:
+
+| | |
+|---|---|
+| Cut positions swept (every write) | 61 — all fired |
+| Positions with an acknowledged commit at stake | 35 |
+| **Forced: positions losing acknowledged data** | **0** |
+| **Unforced: positions losing acknowledged data** | **37** |
+| Cost | **~3.2 fsyncs per acknowledged commit** |
+
+The unforced column is what makes the forced column mean anything: the same cut, at the same positions, destroys
+the unforced store 37 times. H2 recovers cleanly to the acknowledged point every time the bytes were there,
+which says MVStore's own crash-consistency is sound and that what it was missing was only the flush.
+
+**What this does not show.** The model promotes bytes rather than performing a real `fsync`, so it tests the
+*ordering* — did the bytes cross the line before the cut — and not a device whose write cache lies about a
+completed flush. It cannot tear a page, so MVStore's checksums are untested here. The cost is counted in syncs
+rather than timed, because syncs-per-commit is the portable half: what that becomes on a given disk is a
+multiplication anybody can do. And a production forcing `FilePath` has **not been built** — what is measured is
+that the approach is sound, not that it is shipped.
 
 ## 7. If you are adding an engine
 
