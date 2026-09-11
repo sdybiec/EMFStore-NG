@@ -8,9 +8,26 @@ package com.humanfactor.emf.repository.web.emu;
  * (see the module pom's {@code maven-antrun-plugin} step). It exists only in this browser module; the desktop/server
  * keep the real JDK {@code Instant}.
  *
- * <p>Backed by epoch seconds + nanos. The merge-algebra parity corpus carries no {@code Instant} values, so these
- * methods are linked but not executed by the gate; {@link #parse}/{@link #toString} use a self-consistent epoch form,
- * not ISO-8601.
+ * <p>Backed by epoch seconds + nanos. {@link #parse}/{@link #toString} use a self-consistent epoch form, not
+ * ISO-8601.
+ *
+ * <h2>That divergence was load-bearing, and it is not any more</h2>
+ * This class note used to say the parity corpus carried no {@code Instant} values, so these methods were "linked
+ * but not executed by the gate". Both halves were true and the conclusion drawn from them was wrong: the codec
+ * <em>did</em> call {@link #parse} on every {@code t} attribute it decoded, and it was handed ISO text by the
+ * server. **A project containing a date attribute could not be decoded in the browser at all** — the first
+ * {@code t} fixture ever added to the corpus made the merge core throw
+ * {@code Instant.parse: unsupported form in the browser merge core: 1970-01-01T00:00:00Z}.
+ *
+ * <p>The fix is in {@code WireCodec}, not here: an {@code Instant} now travels as
+ * {@code <epochSecond>:<nano>} — two integers and no calendar — so neither runtime's date formatter is on the
+ * wire. {@link #parse} and {@link #toString} are consequently no longer reached by the codec at all, which is
+ * what the old note claimed and is now actually true.
+ *
+ * <p>The lesson generalises past this class, and {@code web/emu/UUID} is the case to compare it against. That
+ * one's hash deliberately differs from MD5 and is safe, because nothing compares a UUID across the boundary.
+ * The test is not "is this emulation faithful?" but <b>"does anything carry this type's output across?"</b> —
+ * and for {@code Instant} the answer was yes, through a value kind nobody had put in a fixture.
  */
 public final class Instant implements Comparable<Instant> {
 

@@ -116,12 +116,54 @@ class WireCodecTest {
      * A blob written before this change still decodes — the half of a format change that is easy to forget and
      * expensive to get wrong, since every stored snapshot and every replayed operation is one of these.
      */
+    /**
+     * <b>The JVM half of the pin for {@code t}.</b> Two integers, no calendar.
+     *
+     * <p>An {@code Instant} used to travel as {@code Instant.toString()}, and the browser's hand-written
+     * {@code java.time} stand-in throws on ISO text — so a project with a date attribute could not be decoded
+     * there at all. The values below are the ones ISO-8601 prints differently, which is exactly what the wire
+     * form no longer depends on: each becomes the same two integers regardless.
+     */
+    @Test
+    void anInstantTravelsAsSecondsAndNanos() {
+        assertEquals("{\"k\":\"t\",\"v\":\"0:0\"}", Json.write(WireCodec.encodeValue(Instant.EPOCH)));
+        assertEquals("{\"k\":\"t\",\"v\":\"1:500000000\"}",
+                Json.write(WireCodec.encodeValue(Instant.ofEpochMilli(1_500))));
+        assertEquals("{\"k\":\"t\",\"v\":\"0:1\"}",
+                Json.write(WireCodec.encodeValue(Instant.ofEpochSecond(0, 1))));
+        assertEquals("{\"k\":\"t\",\"v\":\"-1:0\"}",
+                Json.write(WireCodec.encodeValue(Instant.ofEpochSecond(-1))));
+        assertEquals("{\"k\":\"t\",\"v\":\"253402300800:0\"}",
+                Json.write(WireCodec.encodeValue(Instant.ofEpochSecond(253_402_300_800L))));
+
+        for (Instant t : new Instant[] {
+                Instant.EPOCH, Instant.ofEpochSecond(-1, 1), Instant.ofEpochSecond(1_700_000_000L, 123_456_789),
+                Instant.ofEpochSecond(253_402_300_800L), Instant.MIN, Instant.MAX }) {
+            assertEquals(t, WireCodec.decodeValue(Json.parse(Json.write(WireCodec.encodeValue(t)))),
+                    "instant did not survive the wire form: " + t);
+        }
+    }
+
+    /** The same representation carries a log message's timestamp, so a change package has no ISO in it either. */
+    @Test
+    void aLogMessageTimestampUsesTheSameForm() {
+        LogMessage stamped = new LogMessage("scott", Instant.ofEpochSecond(1_700_000_000L, 5), "edit");
+        assertTrue(Json.write(WireCodec.encodeLog(stamped)).contains("\"timestamp\":\"1700000000:5\""),
+                Json.write(WireCodec.encodeLog(stamped)));
+        assertEquals(stamped, WireCodec.decodeLog(Json.parse(Json.write(WireCodec.encodeLog(stamped)))));
+        assertEquals(new LogMessage("scott", null, "edit"),
+                WireCodec.decodeLog(Json.parse(Json.write(WireCodec.encodeLog(new LogMessage("scott", null, "edit"))))));
+    }
+
     @Test
     void theLegacyNumberFormStillDecodes() {
         assertEquals(1.0d, WireCodec.decodeValue(Json.parse("{\"k\":\"d\",\"v\":1.0}")));
         assertEquals(39.95d, WireCodec.decodeValue(Json.parse("{\"k\":\"d\",\"v\":39.95}")));
         assertEquals(1.5f, WireCodec.decodeValue(Json.parse("{\"k\":\"f\",\"v\":1.5}")));
         assertEquals(42L, WireCodec.decodeValue(Json.parse("{\"k\":\"l\",\"v\":42}")));
+        assertEquals(Instant.EPOCH, WireCodec.decodeValue(Json.parse("{\"k\":\"t\",\"v\":\"1970-01-01T00:00:00Z\"}")));
+        assertEquals(Instant.ofEpochSecond(0, 1),
+                WireCodec.decodeValue(Json.parse("{\"k\":\"t\",\"v\":\"1970-01-01T00:00:00.000000001Z\"}")));
     }
 
     @Test

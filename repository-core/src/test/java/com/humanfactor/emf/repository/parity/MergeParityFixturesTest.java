@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -56,6 +57,8 @@ class MergeParityFixturesTest {
     private static final ModelElementId B1 = ModelElementId.fromString("b1");
     private static final ModelElementId SENSOR = ModelElementId.fromString("sensor");
     private static final ModelElementId LEDGER = ModelElementId.fromString("ledger");
+    private static final ModelElementId GAUGE = ModelElementId.fromString("gauge");
+    private static final ModelElementId SCHEDULE = ModelElementId.fromString("schedule");
 
     /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
     private record Scenario(String name, String description, String policy,
@@ -176,7 +179,27 @@ class MergeParityFixturesTest {
                 () -> List.of(new AttributeOperation(LEDGER, "balance",
                         new BigDecimal("1.10"), new BigDecimal("1.100"))),
                 () -> List.of(new AttributeOperation(LEDGER, "count",
-                        new BigInteger("1"), new BigInteger("123456789012345678901234567890"))))
+                        new BigInteger("1"), new BigInteger("123456789012345678901234567890")))),
+
+            new Scenario("attribute-float-narrowing",
+                "An independent merge over float values. Encoding widens a float to double and decoding narrows "
+                    + "it back, so this exists to hold J2CL's narrowing — implemented with Math.fround — to the "
+                    + "JVM's, at the boundaries where the two could disagree.",
+                "PreferLocal",
+                MergeParityFixturesTest::gauge,
+                () -> List.of(new AttributeOperation(GAUGE, "reading", 0.1f, 0.2f)),
+                () -> List.of(new AttributeOperation(GAUGE, "trim", 1.0f, 1.5f))),
+
+            new Scenario("attribute-instant-precision",
+                "An independent merge over Instant values, at each fractional-second width ISO-8601 prints "
+                    + "differently and on both sides of the epoch — the analogue of BigDecimal's scale rules, "
+                    + "and the one kind whose emulation might not exist at all.",
+                "PreferLocal",
+                MergeParityFixturesTest::schedule,
+                () -> List.of(new AttributeOperation(SCHEDULE, "startedAt",
+                        Instant.EPOCH, Instant.ofEpochSecond(1_700_000_000L, 123_456_789))),
+                () -> List.of(new AttributeOperation(SCHEDULE, "endedAt",
+                        Instant.ofEpochSecond(1), Instant.ofEpochMilli(1_500))))
         );
     }
 
@@ -309,6 +332,60 @@ class MergeParityFixturesTest {
         l.setAttribute("huge", new BigDecimal("123456789012345678901234567890.123456789"));
         l.setAttribute("signedZeroInteger", new BigInteger("-0"));
         p.addElement(l);
+        return p;
+    }
+
+    /**
+     * The base for {@code attribute-float-narrowing}.
+     *
+     * <p>A float's wire form is the bit pattern of the <em>double</em> it widens to, which is exact and shared
+     * with {@code d}. So the encoding half needs no separate check. What is untested is the <b>decode</b>: the
+     * {@code (float)} narrowing, which J2CL implements with {@code Math.fround}. The values below are the ones
+     * where a narrowing can differ if it is not exactly round-to-nearest-even in binary32 — the subnormal floor,
+     * the largest finite value, the normal/subnormal boundary, a decimal that is not exactly representable, and
+     * the signed zero and non-finites that carry no mantissa at all.
+     */
+    private static Project gauge() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement g = ModelElement.create(GAUGE, "Gauge");
+        g.setAttribute("reading", 0.1f);          // not exactly representable in binary32
+        g.setAttribute("trim", 1.0f);
+        g.setAttribute("smallest", Float.MIN_VALUE);    // 1.4E-45, subnormal
+        g.setAttribute("smallestNormal", Float.MIN_NORMAL);
+        g.setAttribute("largest", Float.MAX_VALUE);
+        g.setAttribute("negativeZero", -0.0f);
+        g.setAttribute("infinite", Float.NEGATIVE_INFINITY);
+        g.setAttribute("notANumber", Float.NaN);
+        p.addElement(g);
+        return p;
+    }
+
+    /**
+     * The base for {@code attribute-instant-precision}, and the kind with the most ways to go wrong.
+     *
+     * <p>{@code Instant.toString} is {@code DateTimeFormatter.ISO_INSTANT}, which prints the fractional second
+     * in <b>groups of three digits</b> — nothing, milli, micro or nano — chosen by the smallest group that
+     * represents the value exactly, and omits the fraction entirely when it is zero. That is the same shape of
+     * rule as {@code BigDecimal}'s scale, and it is decided by an emulation in the browser. Dates before the
+     * epoch and outside four-digit years add their own formatting branches.
+     *
+     * <p>It is also the kind most likely to be missing rather than wrong: {@code java.time} is emulated only in
+     * part by J2CL, and a stub that compiles and throws at runtime would leave a {@code t} attribute working on
+     * the server and failing in the browser — which no Java test could see.
+     */
+    private static Project schedule() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement s = ModelElement.create(SCHEDULE, "Schedule");
+        s.setAttribute("startedAt", Instant.EPOCH);                             // no fraction printed
+        s.setAttribute("endedAt", Instant.ofEpochSecond(1));
+        s.setAttribute("milli", Instant.ofEpochMilli(1_500));                   // 3 digits
+        s.setAttribute("micro", Instant.ofEpochSecond(0, 1_000));               // 6 digits
+        s.setAttribute("nano", Instant.ofEpochSecond(0, 1));                    // 9 digits
+        s.setAttribute("beforeEpoch", Instant.ofEpochSecond(-1));               // 1969-12-31T23:59:59Z
+        s.setAttribute("beforeEpochWithNanos", Instant.ofEpochSecond(-1, 1));
+        s.setAttribute("farFuture", Instant.ofEpochSecond(253_402_300_799L));   // 9999-12-31T23:59:59Z
+        s.setAttribute("beyondFourDigitYears", Instant.ofEpochSecond(253_402_300_800L));
+        p.addElement(s);
         return p;
     }
 

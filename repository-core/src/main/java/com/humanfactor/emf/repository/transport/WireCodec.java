@@ -309,7 +309,7 @@ public final class WireCodec {
             return Json.obj("k", "bd", "v", bd.toString());
         }
         if (v instanceof Instant t) {
-            return Json.obj("k", "t", "v", t.toString());
+            return Json.obj("k", "t", "v", instantToWire(t));
         }
         if (v instanceof ModelElementId ref) {
             return Json.obj("k", "ref", "v", ref.value()); // an EObject map key, carried as its element id
@@ -337,7 +337,7 @@ public final class WireCodec {
             case "c" -> ((String) v).charAt(0);
             case "bi" -> new BigInteger((String) v);
             case "bd" -> new BigDecimal((String) v);
-            case "t" -> Instant.parse((String) v);
+            case "t" -> instantFromWire((String) v);
             case "ref" -> ModelElementId.fromString((String) v);
             default -> throw new IllegalArgumentException("unknown value kind: " + k);
         };
@@ -366,6 +366,39 @@ public final class WireCodec {
         return v instanceof String s ? Double.longBitsToDouble(Long.parseLong(s)) : num(v).doubleValue();
     }
 
+    /**
+     * An {@link Instant} as {@code <epochSecond>:<nano>} — two integers, and no calendar.
+     *
+     * <p>This kind used to travel as {@code Instant.toString()}, which is ISO-8601, which means a calendar and a
+     * formatter with its own rules: the fraction is printed in groups of three digits chosen by the smallest
+     * group that is exact, omitted entirely when zero, and years outside four digits take a sign. **The browser
+     * does not have any of that.** {@code java.time} is not emulated by the J2CL JRE, so the merge core
+     * substitutes a hand-written {@code web/emu/Instant} whose {@code parse} accepts only its own
+     * {@code epoch:s:n} form and <b>throws on ISO</b> — which meant a project containing a date attribute could
+     * not be decoded in the browser at all. Measured, not inferred: the gate threw the first time a {@code t}
+     * fixture reached it.
+     *
+     * <p>So the same rule that moved doubles to bit patterns applies here, and for the same reason: <b>the wire
+     * form must not depend on a formatter the two runtimes do not share.</b> Seconds and nanos are integers,
+     * both sides already have {@code ofEpochSecond} / {@code getEpochSecond} / {@code getNano}, and no calendar
+     * is involved in either direction.
+     *
+     * <p>The legacy ISO form is still accepted on read, distinguished by the {@code T} that every ISO instant
+     * carries and this form never does. That branch keeps old blobs readable on the JVM; in the browser it
+     * throws exactly as it always has, which is no regression and is the reason the fix is in the writer.
+     */
+    private static String instantToWire(Instant t) {
+        return t.getEpochSecond() + ":" + t.getNano();
+    }
+
+    private static Instant instantFromWire(String s) {
+        if (s.indexOf('T') >= 0) {
+            return Instant.parse(s); // a blob written before the wire form changed
+        }
+        int sep = s.indexOf(':');
+        return Instant.ofEpochSecond(Long.parseLong(s.substring(0, sep)), Long.parseLong(s.substring(sep + 1)));
+    }
+
     // ---- ChangePackage / LogMessage --------------------------------------------
 
     public static Map<String, Object> encodeChangePackage(ChangePackage cp) {
@@ -382,14 +415,18 @@ public final class WireCodec {
     public static Map<String, Object> encodeLog(LogMessage log) {
         return Json.obj(
                 "author", log.author(),
-                "timestamp", log.timestamp() == null ? null : log.timestamp().toString(),
+                // Same representation as the `t` value kind, and for the same reason — a change package crossing
+                // to the browser would otherwise carry an ISO timestamp its Instant cannot parse. Latent rather
+                // than live today, because a browser-authored package leaves this null (measured), but it is the
+                // same defect one layer up and there is no reason to leave the two encodings different.
+                "timestamp", log.timestamp() == null ? null : instantToWire(log.timestamp()),
                 "message", log.message());
     }
 
     public static LogMessage decodeLog(Object json) {
         Map<String, Object> m = asMap(json);
         String ts = (String) m.get("timestamp");
-        return new LogMessage((String) m.get("author"), ts == null ? null : Instant.parse(ts),
+        return new LogMessage((String) m.get("author"), ts == null ? null : instantFromWire(ts),
                 (String) m.get("message"));
     }
 

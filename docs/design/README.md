@@ -450,8 +450,17 @@ same six-point structural contract (identity, type, features, containment, order
   adjusted-exponent threshold where the JDK switches to scientific notation — so that is a no-finding recorded
   because it ran. The first probe of those values reported two divergences and was wrong: it compared the
   engine's output against the *input* strings, flagging the two cases where the JDK itself rewrites its input.
-  **A check with a wrong oracle produces findings that look exactly like real ones.** Seven of thirteen kinds
-  have still never crossed the boundary, and the note says which to take next and why.
+  **A check with a wrong oracle produces findings that look exactly like real ones.** Then `f` and `t`: `f`
+  agrees (the `(float)` narrowing is `Math.fround` and it matches at subnormals, `MAX_VALUE`, `-0.0f`, infinity
+  and NaN), and **`t` could not run at all.** `java.time` is not emulated by J2CL, so the merge core substitutes
+  a hand-written `emu/Instant` whose `parse` accepts only its own `epoch:s:n` form — and `WireCodec` was writing
+  ISO-8601. **A project containing a date attribute threw on decode in the browser, and always had.** The class
+  had said *"the parity corpus carries no `Instant` values, so these methods are linked but not executed"*: both
+  clauses true, the conclusion false, because the codec called `parse` on every `t` it decoded. **A sentence
+  about the corpus was read as though it were about the code.** Fixed the same way as the doubles — an
+  `Instant` now travels as `<epochSecond>:<nano>`, two integers and no calendar. Six kinds have now crossed for
+  the first time and **three were broken**; five remain, and they are the ones with no formatter to disagree
+  about.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

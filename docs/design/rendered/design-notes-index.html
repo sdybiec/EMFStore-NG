@@ -480,7 +480,14 @@
           across all three of <code>BigDecimal.toString</code>&rsquo;s rules &mdash; a no-finding recorded
           because it ran. The first probe of those values reported two divergences and was wrong: it compared
           output against the <em>input</em> strings, flagging the two cases where the JDK itself rewrites its
-          input. <strong>A check with a wrong oracle produces findings that look exactly like real ones.</strong></p>
+          input. <strong>A check with a wrong oracle produces findings that look exactly like real ones.</strong>
+          Then <code>f</code> and <code>t</code>: <code>f</code> agrees, and <strong><code>t</code> could not run
+          at all</strong> &mdash; <code>java.time</code> is not emulated by J2CL, the merge core substitutes an
+          <code>emu/Instant</code> whose <code>parse</code> accepts only its own form, and the codec was writing
+          ISO-8601, so <strong>a project containing a date attribute threw on decode in the browser and always
+          had</strong>. Its javadoc had said the corpus carried no <code>Instant</code> values so those methods
+          were &ldquo;linked but not executed&rdquo; &mdash; true of the corpus, false of the code.
+          <strong>Six kinds have now crossed for the first time and three were broken.</strong></p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
