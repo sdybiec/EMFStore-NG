@@ -458,9 +458,14 @@ same six-point structural contract (identity, type, features, containment, order
   had said *"the parity corpus carries no `Instant` values, so these methods are linked but not executed"*: both
   clauses true, the conclusion false, because the codec called `parse` on every `t` it decoded. **A sentence
   about the corpus was read as though it were about the code.** Fixed the same way as the doubles — an
-  `Instant` now travels as `<epochSecond>:<nano>`, two integers and no calendar. Six kinds have now crossed for
-  the first time and **three were broken**; five remain, and they are the ones with no formatter to disagree
-  about.
+  `Instant` now travels as `<epochSecond>:<nano>`, two integers and no calendar. **All thirteen kinds cross
+  now** — the last five were predicted to be cheap and four of them were, but `c` shares `Json.writeString` with
+  the most-used kind in the corpus, and that turned up the sweep's quietest finding: **the 67 string values were
+  ten lowercase ASCII words** (`a b incoming local note old orig review same urgent`) — not one escape, not one
+  byte above `0x7f`, for the entire life of the gate. So a hand-written escaper with seven named cases and a
+  `\u` path had only ever run on `[a-z]`. It agrees, now that it has been asked. **Exercised often is not the
+  same as exercised widely, and a count is what hides the difference.** Eleven kinds newly checked, **three
+  broken**.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a

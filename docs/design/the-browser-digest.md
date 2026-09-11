@@ -14,11 +14,12 @@ that the gate supposed to catch this could not, and never could. **The canonical
 on both sides.** The hash — the half everyone was counting — is still absent, so the sentence at the top of this
 note remains unsatisfied; it is now unsatisfied for one reason instead of two.
 
-**Six of the thirteen value kinds have since been taken across the boundary for the first time, and three were
-broken.** `d` and `l` were wrong; `t` could not run at all — a project containing a date attribute threw on
-decode in the browser, and had always done so. `f`, `bd` and `bi` agree. All of it is in §3; the running lesson
-is that **a wire form must not depend on a formatter the two runtimes do not share**, and that the way to find
-out is to send a value through rather than to read the code.
+**All thirteen value kinds have since been taken across the boundary, eleven of them for the first time, and
+three were broken.** `d` and `l` were wrong; `t` could not run at all — a project containing a date attribute
+threw on decode in the browser, and had always done so. `f`, `bd`, `bi`, `b`, `sh`, `by`, `c` and `ref` agree.
+All of it is in §3. Two lessons run through it: **a wire form must not depend on a formatter the two runtimes do
+not share**, and **the way to find out is to send a value through rather than to read the code** — every one of
+the three defects was invisible to inspection and obvious on the first fixture.
 
 ---
 
@@ -84,8 +85,8 @@ engine by five Node runners, the thing quoted as establishing byte-for-byte agre
 ```
 
 No double. No float. No long, boolean, char, BigInteger, BigDecimal, or element-id-as-value. (The corpus is now
-23 fixtures and eight kinds — `s i d l f t bd bi` — because of what follows; five remain unexercised. **Three of
-the six added were found broken**, which is the part of this section worth carrying forward.)
+**25 fixtures and all thirteen kinds**, because of what follows. **Three of the eleven added were found
+broken**, which is the part of this section worth carrying forward.)
 
 That matters here because the canonical form is *JSON text*, and `Json.writeNumber` renders a double with
 `StringBuilder.append(double)` — which is `Double.toString`. **`Double.toString` is a JRE emulation in J2CL, and
@@ -257,6 +258,56 @@ be emulated. Legacy ISO is still read on the JVM, distinguished by the `T` the n
 > tally — both are formatter-dependent too, and both agree, because J2CL's emulation of them is faithful. The
 > hazard is not "emulation", it is *unverified* emulation on a value that crosses.
 
+### The last five, and the one that was not cheap
+
+`b`, `sh`, `by`, `c` and `ref` were filed as the cheap ones — *a JSON boolean, two small integers, a
+one-character string and an id string, none with a formatter to disagree about.* Four of those five were exactly
+that, and checking them was worth the twenty minutes: `sh` and `by` are narrowing casts, `(short)` and `(byte)`
+two's-complement truncations that J2CL implements with bit operations rather than the JVM's, so they were
+pinned at `MIN_VALUE`, `MAX_VALUE` and `-1` rather than at a spread of ordinary numbers. All agree.
+
+**`c` was not cheap, and the reason is the most reusable thing in this section.** A char is written by
+`Json.writeString` — the same hand-written escaper every `s` value goes through — and:
+
+> **The corpus's 67 string values were ten lowercase ASCII words**: `a b incoming local note old orig review
+> same urgent`. Not one escape. Not one byte above `0x7f`. In the most-used kind in the corpus, across every
+> fixture, for the entire life of the gate.
+
+So `Json.writeString` — seven named escapes, a `\u` path for everything below `0x20` built from
+`Integer.toHexString` with hand-rolled zero-padding, and raw pass-through above it — had never been executed on
+anything but `[a-z]` by the gate that exists to prove the transpile faithful. `attribute-text-escaping` now
+covers all seven escapes, `NUL`, the last control character, `DEL` (which is *not* escaped, being above the
+threshold), Latin-1, CJK and an astral code point as a surrogate pair, as both `s` and `c`. **All agree.**
+
+> A kind is cheap when its *representation* is simple. `c` has the simplest representation of the thirteen —
+> one character — and the most complicated **encoder**, shared with the kind nobody thought to look at because
+> it was already the most exercised. **Exercised often is not the same as exercised widely**, and a count is
+> what hides the difference.
+
+One value is deliberately absent. A Java `char` can hold an unpaired surrogate, and that is not a portability
+question: `Files.writeString` throws `UnmappableCharacterException`, because the wire form is UTF-8 text and a
+lone surrogate has no UTF-8 encoding. It fails loudly on the JVM long before anything reaches a browser, and a
+fixture cannot carry it.
+
+The fixture trap from the doubles also repeated itself, which is worth admitting rather than quietly fixing: the
+first draft had the incoming operation edit `smallestShort`, so `Short.MIN_VALUE` was carried into the fixture
+and overwritten with `32767` before the gate compared anything. Both operations now edit attributes that exist
+only to be edited. **The same mistake, in the same shape, three fixtures later.**
+
+And the tree caught the author, which is the happiest way for a section about escaping to end. Writing a fixture
+full of control characters put **raw** `0x00`, `0x1f` and `0x7f` bytes into the generator source and into this
+repository's own audit ledger — because a ` ` written into an editing tool arrives as the character, not
+as the six-character escape. `SourceIsTextTest.noTextFileContainsARawControlByte` failed the build and named
+both files and both offsets:
+
+> *a raw control byte makes grep, code search, linters and review tools treat the whole file as binary and skip
+> it silently.*
+
+The fix is `(char) 0x00` rather than `' '`, which also avoids a second trap: Java processes `\uXXXX`
+escapes **before** tokenising, so the obvious spelling is not a char literal containing NUL but a source file
+containing NUL. The goldens were byte-identical afterwards, since the values never changed — only how the
+source says them.
+
 ## 4. `crypto.subtle` is the attractive wrong answer
 
 The browser has SHA-256 natively, audited and fast, in `crypto.subtle.digest`. It is the obvious answer and it
@@ -425,12 +476,11 @@ that cannot currently check itself.
 2. ~~**Decide the rendering of `d` and `f`.**~~ **Done** — bit patterns as decimal strings, §3 *Fixed*, pinned on
    both sides, and it took `l` with it. The canonical form is portable; **the hash is now the only thing between
    here and a browser that can verify.**
-3. **Then widen the corpus by kind, not by count.** ~~`bd`, then `f`, then `t`.~~ Done — `bd`, `bi` and `f`
-   agree; **`t` could not run at all** (§3). Three of the eight kinds now checked were broken, so the prior is
-   emphatically not that the rest are fine. **Five have still never crossed the boundary**: `b sh by c ref`.
-   They are the cheap ones — `b` is a JSON boolean, `sh` and `by` are small integers, `c` is a one-character
-   string and `ref` is an id string — so none has a formatter to disagree about, and that is a reason to expect
-   them to pass rather than a reason to skip them. The expensive kinds are done.
+3. ~~**Then widen the corpus by kind, not by count.**~~ **Done — all thirteen kinds cross now**, and three of
+   the eleven newly checked were broken (§3). The prediction that the last five were "cheap" was right about
+   four of them and wrong about `c`, which shares `Json.writeString` with the most-used kind in the corpus and
+   found that 67 string values had been ten lowercase ASCII words. If you add a kind, add the values its
+   *encoder* branches on, not a value of its type.
 4. **Write the hash once and pin it to published vectors**, so its correctness is decidable rather than asserted.
 5. **Build the cross-order fixtures deliberately**, and assert both halves — digests equal, bytes unequal. One
    without the other is a check that cannot fail for its own reason.

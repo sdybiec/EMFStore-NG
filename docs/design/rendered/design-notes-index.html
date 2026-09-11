@@ -487,7 +487,12 @@
           ISO-8601, so <strong>a project containing a date attribute threw on decode in the browser and always
           had</strong>. Its javadoc had said the corpus carried no <code>Instant</code> values so those methods
           were &ldquo;linked but not executed&rdquo; &mdash; true of the corpus, false of the code.
-          <strong>Six kinds have now crossed for the first time and three were broken.</strong></p>
+          <strong>All thirteen kinds cross now; eleven were newly checked and three were broken.</strong> The
+          last five were predicted cheap and four were &mdash; but <code>c</code> shares
+          <code>Json.writeString</code> with the most-used kind in the corpus, which turned up the quietest
+          finding of the sweep: <strong>the 67 string values were ten lowercase ASCII words</strong>, not one
+          escape and not one byte above <code>0x7f</code>, for the entire life of the gate. <strong>Exercised
+          often is not the same as exercised widely, and a count is what hides the difference.</strong></p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>

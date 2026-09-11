@@ -59,6 +59,8 @@ class MergeParityFixturesTest {
     private static final ModelElementId LEDGER = ModelElementId.fromString("ledger");
     private static final ModelElementId GAUGE = ModelElementId.fromString("gauge");
     private static final ModelElementId SCHEDULE = ModelElementId.fromString("schedule");
+    private static final ModelElementId DIALS = ModelElementId.fromString("dials");
+    private static final ModelElementId TEXT = ModelElementId.fromString("text");
 
     /** One merge scenario. Suppliers hand out fresh instances so each run (determinism check) is independent. */
     private record Scenario(String name, String description, String policy,
@@ -199,7 +201,26 @@ class MergeParityFixturesTest {
                 () -> List.of(new AttributeOperation(SCHEDULE, "startedAt",
                         Instant.EPOCH, Instant.ofEpochSecond(1_700_000_000L, 123_456_789))),
                 () -> List.of(new AttributeOperation(SCHEDULE, "endedAt",
-                        Instant.ofEpochSecond(1), Instant.ofEpochMilli(1_500))))
+                        Instant.ofEpochSecond(1), Instant.ofEpochMilli(1_500)))),
+
+            new Scenario("attribute-scalar-kinds",
+                "An independent merge over the remaining scalar kinds — boolean, short, byte and "
+                    + "element-id-as-value — at the boundaries where a narrowing cast could disagree.",
+                "PreferLocal",
+                MergeParityFixturesTest::dials,
+                () -> List.of(new AttributeOperation(DIALS, "editedFlag", Boolean.TRUE, Boolean.FALSE)),
+                () -> List.of(new AttributeOperation(DIALS, "editedShort",
+                        (short) 1, (short) 2))),
+
+            new Scenario("attribute-text-escaping",
+                "An independent merge over strings and chars that exercise Json.writeString — every escape in "
+                    + "its table, the control characters below 0x20 it spells as \\u, and non-ASCII it emits "
+                    + "raw. The corpus's 67 string values were ten lowercase ASCII words, so none of that code "
+                    + "had ever crossed the boundary.",
+                "PreferLocal",
+                MergeParityFixturesTest::text,
+                () -> List.of(new AttributeOperation(TEXT, "editedLocal", "a", "a\"b")),
+                () -> List.of(new AttributeOperation(TEXT, "editedIncoming", "b", "a\\b")))
         );
     }
 
@@ -386,6 +407,77 @@ class MergeParityFixturesTest {
         s.setAttribute("farFuture", Instant.ofEpochSecond(253_402_300_799L));   // 9999-12-31T23:59:59Z
         s.setAttribute("beyondFourDigitYears", Instant.ofEpochSecond(253_402_300_800L));
         p.addElement(s);
+        return p;
+    }
+
+    /**
+     * The base for {@code attribute-scalar-kinds} — {@code b}, {@code sh}, {@code by} and {@code ref}.
+     *
+     * <p>These are the kinds with no formatter to disagree about: a boolean is a JSON literal, a short and a
+     * byte are small integers that fit a double exactly, and an element id is carried as its own string. What
+     * is left to check is the <b>narrowing on decode</b> — {@code (short)} and {@code (byte)} are two's
+     * complement truncations, which J2CL implements with bit operations rather than with the JVM's — so the
+     * values below are the wrap points and the signed extremes rather than a spread of ordinary numbers.
+     */
+    private static Project dials() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement d = ModelElement.create(DIALS, "Dials");
+        d.setAttribute("flagOn", Boolean.TRUE);
+        d.setAttribute("flagOff", Boolean.FALSE);
+        // Separate targets for the two operations, so no boundary value below is overwritten before the gate
+        // compares it — the mistake the double fixture made on its first draft and this one repeated.
+        d.setAttribute("editedFlag", Boolean.TRUE);
+        d.setAttribute("editedShort", (short) 1);
+        d.setAttribute("smallestShort", Short.MIN_VALUE);
+        d.setAttribute("largestShort", Short.MAX_VALUE);
+        d.setAttribute("negativeShort", (short) -1);
+        d.setAttribute("smallestByte", Byte.MIN_VALUE);
+        d.setAttribute("largestByte", Byte.MAX_VALUE);
+        d.setAttribute("negativeByte", (byte) -1);
+        d.setAttribute("pointsAt", ModelElementId.fromString("some-other-element"));
+        p.addElement(d);
+        return p;
+    }
+
+    /**
+     * The base for {@code attribute-text-escaping}, which is the fixture this sweep did not expect to need.
+     *
+     * <p>{@code c} was filed with the cheap kinds — "a one-character string, nothing to disagree about". That
+     * was wrong in an interesting way: a char is written by {@code Json.writeString}, the same hand-written
+     * escaper every {@code s} value goes through, and <b>the corpus's 67 string values were ten lowercase ASCII
+     * words</b>. Not one escape, not one byte above {@code 0x7f}, in the most-used kind in the corpus. So the
+     * escaper — seven named escapes, a {@code \\u} path for everything below {@code 0x20} built from
+     * {@code Integer.toHexString} with manual zero-padding, and raw pass-through above it — had never been
+     * executed on anything but {@code [a-z]} by the gate that exists to prove the transpile faithful.
+     *
+     * <p>Deliberately excluded: an unpaired surrogate. A Java {@code char} can hold one, and it is not a
+     * portability question at all — {@code Files.writeString} throws {@code UnmappableCharacterException},
+     * because the wire form is UTF-8 text and a lone surrogate has no UTF-8 encoding. That is a property of the
+     * format, it fails loudly on the JVM before anything reaches a browser, and a fixture cannot carry it.
+     */
+    private static Project text() {
+        InMemoryProject p = new InMemoryProject();
+        ModelElement t = ModelElement.create(TEXT, "Text");
+        t.setAttribute("quote", "\"");
+        t.setAttribute("backslash", "\\");
+        t.setAttribute("editedLocal", "a");       // the two operations get their own targets, so every
+        t.setAttribute("editedIncoming", "b");    // value listed here survives into the merged project
+        t.setAttribute("allSevenEscapes", "\"\\\n\r\t\b\f");
+        t.setAttribute("nul", String.valueOf((char) 0x00));
+        t.setAttribute("unitSeparator", String.valueOf((char) 0x1f));
+        t.setAttribute("del", String.valueOf((char) 0x7f));                 // 0x7f is NOT escaped — above the < 0x20 branch
+        t.setAttribute("latin1", "café");
+        t.setAttribute("cjk", "中文");
+        t.setAttribute("astral", "😀");        // one code point, two chars
+        t.setAttribute("charQuote", '"');
+        t.setAttribute("charBackslash", '\\');
+        t.setAttribute("charNewline", '\n');
+        t.setAttribute("charNul", (char) 0x00);
+        t.setAttribute("charUnitSeparator", (char) 0x1f);
+        t.setAttribute("charDel", (char) 0x7f);
+        t.setAttribute("charLatin1", 'é');
+        t.setAttribute("charCjk", '中');
+        p.addElement(t);
         return p;
     }
 
