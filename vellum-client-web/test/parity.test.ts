@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { loadFixtures as sharedLoadFixtures } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 import {
   assertParity,
   jsonEqual,
@@ -20,8 +21,21 @@ function fixtureNames(): string[] {
     .sort();
 }
 
+/**
+ * The corpus, loaded through the **shared** loader rather than a local re-read.
+ *
+ * <p>This file had its own `loadFixtures` — `readdirSync` plus `JSON.parse` — and the only thing it asserted
+ * about the result was `length > 0`. The Node-side runners load the same directory through
+ * `load-bundle.mjs`, which requires at least 19 fixtures, all eleven operation families, all thirteen value
+ * kinds, and the two named facet controls. So two consumers of one corpus disagreed about what a corpus is,
+ * and this one would have passed over a single fixture.
+ *
+ * <p>Not vacuous — `> 0` is a real floor — but a weaker duplicate of a definition that already exists, which is
+ * how the two browser tiers' `JSON.stringify` equality checks drifted apart before they were consolidated into
+ * `model-oracle.mjs`. One definition, imported, so the floors cannot diverge again by being maintained twice.
+ */
 function loadFixtures(): MergeFixture[] {
-  return fixtureNames().map((name) => JSON.parse(readFileSync(`${FIXTURE_DIR}${name}.json`, "utf8")) as MergeFixture);
+  return sharedLoadFixtures() as MergeFixture[];
 }
 
 const fixtures = loadFixtures();

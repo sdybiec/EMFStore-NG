@@ -4,17 +4,23 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
 
 import com.humanfactor.emf.repository.chaos.FaultInjectingPersistenceProvider;
+import com.humanfactor.emf.repository.server.persistence.BoundedSnapshotCache;
+import com.humanfactor.emf.repository.server.persistence.CachingPersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.JdbcPersistenceProvider;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
@@ -58,7 +64,61 @@ class CatalogStorageParityTest {
 
     private static List<PersistenceProvider> shippedProviders() {
         return List.of(new InMemoryPersistenceProvider(), jdbc(),
-                new FaultInjectingPersistenceProvider(new InMemoryPersistenceProvider()));
+                new FaultInjectingPersistenceProvider(new InMemoryPersistenceProvider()),
+                // The caching decorator was missing from this list, under a method name and four test names that
+                // all say "every shipped provider". Four implement PersistenceProvider; this named three, and
+                // nothing reconciled the list against the implementations — see
+                // theShippedListNamesEveryImplementation below, which now fails the day a fifth is written.
+                //
+                // It is the omission that mattered most, for two reasons. It is the only provider whose failure
+                // mode is STALENESS rather than absence, so `repointingANamespaceAtNewBytes…` and
+                // `theCatalogGarbageCollects…` are precisely the behaviours a cache can get wrong while every
+                // method is present and delegating. And it is the one provider that has actually committed the
+                // defect `everyCatalogMethodIsOverriddenByEveryShippedProvider` exists to catch: wrapping the
+                // provider once dropped per-project metamodel content and the whole catalog — seven
+                // capabilities, no compiler error, no warning. `CachingProviderDelegationTest` covers that
+                // structurally; nothing covered its catalog BEHAVIOUR.
+                new CachingPersistenceProvider(new InMemoryPersistenceProvider(), new BoundedSnapshotCache(1 << 20)));
+    }
+
+    /**
+     * The list above is a completeness claim — {@code shippedProviders}, and four test names that say "on every
+     * provider" — so it is reconciled against the implementations rather than maintained by hand and trusted.
+     *
+     * <p>It was maintained by hand and trusted, and it was wrong: four classes implement
+     * {@code PersistenceProvider} and the list named three. Nothing reconciled them, so
+     * {@code everyCatalogMethodIsOverriddenByEveryShippedProvider} — whose whole job is to catch a provider
+     * inheriting the interface default that "stores nothing and reports success" — was making that claim about
+     * three quarters of the providers, under a name that read as all of them.
+     *
+     * <p>A source scan rather than a classpath scan, because the question is about what the repository
+     * <em>declares</em>, and a classpath scan answers only for the jars this module happens to resolve.
+     */
+    @Test
+    void theShippedListNamesEveryImplementation() throws IOException {
+        Path root = Path.of(System.getProperty("user.dir")).toAbsolutePath().getParent();
+        List<String> declared = new ArrayList<>();
+        try (Stream<Path> tree = Files.walk(root)) {
+            for (Path java : tree.filter(f -> f.toString().endsWith("PersistenceProvider.java"))
+                    .filter(f -> f.toString().replace('\\', '/').contains("/src/main/java/"))
+                    .filter(f -> !f.toString().replace('\\', '/').contains("/target/"))
+                    .toList()) {
+                String body = Files.readString(java, StandardCharsets.UTF_8);
+                String name = java.getFileName().toString().replace(".java", "");
+                if (body.contains("implements PersistenceProvider") || body.contains(", PersistenceProvider")) {
+                    declared.add(name);
+                }
+            }
+        }
+        assertTrue(declared.size() >= 3,
+                "the source scan found " + declared.size() + " PersistenceProvider implementation(s), so this "
+                        + "reconciliation read almost nothing — check the walk before believing it");
+        List<String> named = shippedProviders().stream().map(p -> p.getClass().getSimpleName()).sorted().toList();
+        List<String> missing = declared.stream().filter(d -> !named.contains(d)).sorted().toList();
+        assertEquals(List.of(), missing,
+                "these PersistenceProvider implementations are not in shippedProviders(), so every check in this "
+                        + "class that says \"on every provider\" silently excludes them: " + missing
+                        + " (named: " + named + ")");
     }
 
     /** Publish, read back, and read the hash — the whole point of the catalog, on each provider in turn. */

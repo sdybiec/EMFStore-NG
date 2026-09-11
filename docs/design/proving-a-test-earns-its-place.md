@@ -164,6 +164,37 @@ that yields 33 candidates, of which the benchmarks and the `List.of(…)`-litera
 of the four remaining were already safe because a *sibling* method in the same class floors the same source —
 which is fine, and worth knowing: the floor has to fail the same run, not live in the same method.
 
+**Run the scan over the whole tree, and check afterwards that you did.** The first pass was reported as covering
+"the Java doc guards, the conformance tests, the vitest suites"; the glob was one module, so 422 Java test files
+and 53 TypeScript ones had never been looked at. Widened, it found two more — including a list called
+`shippedProviders()` that named three of the four classes implementing the interface.
+
+### A `List.of(…)` literal is safe from emptiness and not from being wrong
+
+The literal-loop candidates discard for *vacuity* and not for *completeness*. A hand-maintained list cannot
+silently become empty, but nothing stops it being short — and a list is usually named for what it claims to be,
+so the name goes on being true-sounding while the contents fall behind.
+
+`shippedProviders()` is the worked example: four classes implement `PersistenceProvider`, the list held three,
+and the guard reading it asserts that **every shipped provider** overrides the catalog methods rather than
+inheriting a default that "stores nothing and reports success". The one it omitted is the one that had actually
+committed that defect.
+
+> So the question to ask of a hand list is not "can it be empty?" but **"what is it a list *of*, and what
+> reconciles it against that?"** The repair is the same shape every time: derive the real set — here a source
+> scan for implementations — and assert the hand list covers it, so the next addition fails on the day it is
+> written rather than at the next audit.
+
+### Two consumers of one corpus must not each define what a corpus is
+
+`parity.test.ts` read the fixture directory itself and asserted `length > 0`; the Node runners read the same
+directory through a loader requiring ≥19 fixtures, eleven operation families, thirteen value kinds and two named
+controls. Neither was vacuous. They simply disagreed, and the weaker one would have passed over a corpus of one.
+
+This is the same drift the two browser tiers had when each answered "are these replicas equal?" with its own
+`JSON.stringify`. **A second implementation of a floor is a second definition of the thing it floors**, and the
+fix is to import the first rather than to raise the second.
+
 ### The floor is the weak form. Prefer a content assertion.
 
 A count floor is satisfied by padding. Where you can state what the corpus must *contain*, do that instead — it
