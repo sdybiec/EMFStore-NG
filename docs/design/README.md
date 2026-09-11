@@ -491,12 +491,21 @@ same six-point structural contract (identity, type, features, containment, order
   an afternoon, one that reads a divergence as a convergence passes. **Both tiers were then run** — WB 34/34 and
   WC 22/22 in real Chromium against a live server — and the note is careful about what that proves: the widening
   did not break them (a real risk: had one replica omitted the `maps` key where another carried `{}`, every
-  convergence check would have failed), but it does **not** show the tiers now catch a `type` or `maps`
-  divergence, because their scenarios produce neither — no browser scenario drives the `map` family at all. That
+  convergence check would have failed), but it did **not** show the tiers now catch a `type` or `maps`
+  divergence, because their scenarios produced neither — no browser scenario drove the `map` family at all. That
   question turned up one more overstatement: the oracle exported `ALL_FAMILIES` for six families when the engine
   encodes **eleven**, so a "spans all six families" assertion was a breadth claim over 6 of 11 under a name that
-  sounded exhaustive. Renamed. **A constant called `ALL_` is a completeness claim, and it should be one or be
-  called something else.**
+  sounded exhaustive. **A constant called `ALL_` is a completeness claim, and it should be one or be called
+  something else.** Renaming was the cheap half; **the other five families were then actually driven** —
+  `map`, `moveAttr`, `moveRef`, `moveFeatureMap` and `composite` now appear in WB's convergence, cross-tab and
+  branch checks and in WC's per-process edits on both trunk and a branch, **WB 40/40, WC 22/22** — which makes
+  `maps` a facet these runs could genuinely report a divergence in, and leaves `type` inert for a structural
+  reason worth stating rather than papering over: no operation family changes an element's type, so converged
+  replicas cannot differ in it. Two construction details carry the widening: every indexed feature holds two
+  values, because *a move over a one-entry feature is a no-op that still reports as driven*, and every actor
+  edits a disjoint feature, or the assertion tests merge policy instead of families. Tier WA's identical
+  `OP_FAMILIES` claim was renamed to `GENERATED_FAMILIES` and **not** widened — that needs five new families in
+  the harness's own model — and is recorded as owed rather than hidden behind a name.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a
@@ -848,9 +857,11 @@ The reference Tier A frontend. This family has its own sub-index:
   Chromium for cross-tab shared-store recovery and a writer-lock identity with no Java analog; WC in a browser
   *process* per user, which is what makes presence stageable as a real process death. Also the two mid-commit
   crash scenarios and why one mechanism cannot cover both; semantic-not-byte equality and why the narrow fix beat
-  the one-line one; and two anti-vacuity findings that generalise — a suite whose five soundness claims were all
-  true and all about two thirds of the operation set, and a scenario-count floor that must not read the same flag
-  the defect corrupts.
+  the one-line one; and three anti-vacuity findings that generalise — a suite whose five soundness claims were all
+  true and all about two thirds of the operation set; a scenario-count floor that must not read the same flag
+  the defect corrupts; and a third instance hiding in the word *six* itself, since the engine encodes **eleven**
+  families, which WB and WC were widened to drive (40/40 and 22/22) and WA was only renamed for, because renaming
+  is the cheap half and is what keeps the owed half visible.
 - **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
   note + **Tier-WA spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).

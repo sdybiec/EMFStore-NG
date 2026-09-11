@@ -111,7 +111,7 @@ last-write-wins on a scalar is idempotent under repetition.
 
 One qualifier on all of it: every convergence check named above runs on **`trunk`**. WC also runs its whole
 contention exercise a second time on a non-default branch — each process opens a second workspace on `feature`,
-diverges across all six families, contends, and drains — so a rebase path that assumed the default branch has
+diverges across all eleven families, contends, and drains — so a rebase path that assumed the default branch has
 somewhere to fail. Trunk's head must be untouched by any of it, and each process's still-open trunk workspace must
 be unchanged. This is not a port of WB's check D: that one is about a project's OPFS slot, IndexedDB slot and Web
 Lock all being named from the branch as well as the project, and it needs two branches inside *one* browser to

@@ -164,10 +164,35 @@ one family in six through the browser stack, so cross-process convergence was *p
 writes and *assumed* for everything a real editor does. Each family's clause was then falsified by dropping its
 operation and confirming that check, and only that check, went red.
 
+### And a third instance, in the word "six" itself
+
+Both fixes above were stated against a set of six families, and **the set was wrong**. `WireCodec` encodes
+**eleven**: those six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and `composite`. So WA's constant was
+`OP_FAMILIES`, documented as *"the six operation families the engine defines"*, and its summary line read *"a
+committed workload spanning all 6 operation families (asserted, not assumed)"* — asserted, not assumed, and a
+breadth claim over 6 of 11 that read as exhaustive because of the word *all*. WB's oracle carried the identical
+claim under a constant called `ALL_FAMILIES`.
+
+The two tiers were fixed differently, on purpose:
+
+- **WB and WC were widened.** Their scenarios now build change packages from all eleven families — in WB's
+  convergence, cross-tab recovery and branch-isolation checks, and in WC's per-process edits on both trunk and a
+  non-default branch. **WB 40/40, WC 22/22.** Two construction details carry the weight: every indexed feature
+  holds two values, because *a move over a one-entry feature is a no-op that still reports as driven*; and every
+  actor edits a disjoint feature, because two actors writing one indexed feature converge by merge policy, which
+  would make the assertion a test of the policy instead of the families.
+- **WA was only renamed**, to `GENERATED_FAMILIES`, and its summary line now says which six of the eleven it
+  generates and where the other five are driven. Widening it means teaching this harness's own model five new
+  families rather than adding five entries to a list, and **it is recorded as not done rather than implied by a
+  name.**
+
+> **A constant called `ALL_` is a completeness claim, and it should be one or be called something else.** Renaming
+> is the cheap half and it is not the fix; it is what makes the missing half visible while the fix is owed.
+
 ### A floor must not read the flag the defect corrupts
 
 The family assertion catches an empty run, but it cannot see a run that quietly stopped soaking: the nineteen
-base scenarios cover all six families on their own, so a `--soak` whose forty extra specs failed to be added
+base scenarios cover all six generated families on their own, so a `--soak` whose forty extra specs failed to be added
 would report `19/19 scenarios converged ✓` and exit zero. Nobody reads the count on an unattended run.
 
 So there is a floor — and it is keyed on the **command line**, not on the parsed flag:

@@ -102,16 +102,23 @@ export const divergences = (a, b) => {
 export const familiesIn = (ops) => [...new Set((ops ?? []).map((o) => o?.op))].sort();
 
 /**
- * The six operation families **the browser tiers drive**, in the order `familiesIn` returns them.
+ * The operation families **the browser tiers drive**, in the order `familiesIn` returns them — now all eleven
+ * that `WireCodec` encodes.
  *
- * <p>This was called `ALL_FAMILIES` and documented as "the six operation families the engine defines". That is
- * not true: `WireCodec` encodes **eleven** — these six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and
- * `composite`. So a WB assertion reading *"the parked log spans all six families, so its survival means
- * something"* was a breadth claim over 6 of 11, with a constant name that made it sound exhaustive.
+ * <p>This was called `ALL_FAMILIES` and held six, documented as "the six operation families the engine defines".
+ * That was false in the way worth recording: `WireCodec` encodes eleven, so a WB assertion reading *"the parked
+ * log spans all six families, so its survival means something"* was a breadth claim over 6 of 11 under a name
+ * that made it sound exhaustive. It was renamed first — the list was accurate about what the scenarios did, and
+ * the <em>name</em> was the part that overstated — and the scenarios were widened afterwards.
  *
- * <p>Renamed rather than extended, because the list is correct about what these scenarios actually do and the
- * name was the part that overstated it. Widening the tiers to drive the other five — the three move operations,
- * map, and composite — is real work on the browser scenarios and is not done. <b>A constant called ALL_ is a
- * completeness claim, and it should be one or be called something else.</b>
+ * <p>The order matters and is not alphabetical by accident: `familiesIn` sorts, so this list is compared against
+ * a sorted set and must be sorted too. A mismatch here fails WB by name rather than by a confusing set diff.
+ *
+ * <p><b>A constant called <code>ALL_</code> is a completeness claim, and it should be one or be called something
+ * else.</b> This one is now named for what it is either way, so a family the engine gains and the tiers do not
+ * drive cannot hide behind the name again.
  */
-export const DRIVEN_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];
+export const DRIVEN_FAMILIES = [
+  "attribute", "composite", "createDelete", "featureMap", "map",
+  "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
+];

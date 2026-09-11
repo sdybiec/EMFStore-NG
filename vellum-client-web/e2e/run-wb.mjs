@@ -62,6 +62,20 @@ const multiRefOp = (feature, values) =>
 const featureMapOp = (feature, entryFeature, ref) =>
   ({ op: "featureMap", element: "lib", feature, isAdd: true, index: 0, entryFeature, entryValue: { ref } });
 const createOp = (id, type) => ({ op: "createDelete", isDelete: false, elements: [el(id, type)] });
+// The five families the browser tiers never drove. Wire shapes taken from WireCodec.encodeOp, same as the six
+// above — `map` writes a keyed map entry, the three `move*` ops reposition a value inside an INDEXED feature
+// (so each needs two values present first, which is why the adds below carry two), and `composite` is a wrapper
+// whose own round-trip is the thing under test.
+const mapOp = (feature, key, value) =>
+  ({ op: "map", element: "book", feature, key: { k: "s", v: key }, oldValue: null, newValue: { dat: { k: "s", v: value } } });
+const moveAttrOp = (feature, k, v, oldIndex, newIndex) =>
+  ({ op: "moveAttr", element: "book", feature, value: { k, v }, oldIndex, newIndex });
+const moveRefOp = (feature, value, oldIndex, newIndex) =>
+  ({ op: "moveRef", element: "lib", feature, value, oldIndex, newIndex });
+const moveFeatureMapOp = (feature, entryFeature, ref, oldIndex, newIndex) =>
+  ({ op: "moveFeatureMap", element: "lib", feature, entryFeature, entryValue: { ref }, oldIndex, newIndex });
+const compositeOp = (label, subOperations, representative = "book") =>
+  ({ op: "composite", representative, label, subOperations });
 
 /**
  * One edit touching all six operation families, tagged so two scenarios can use it without colliding. Checks B and
@@ -72,10 +86,18 @@ const createOp = (id, type) => ({ op: "createDelete", isDelete: false, elements:
 const mixedFamilyEdit = (tag) => [
   attrOp("title", "s", `${tag}-title`, "orig"),
   singleRefOp("writtenBy", "author"),
-  multiAttrOp("tags", [{ k: "s", v: `${tag}-tag` }]),
+  // Two values, because the move below needs something to move. An indexed feature with one entry cannot
+  // express a reordering at all, so a move op over it would be a no-op that still reports as driven.
+  multiAttrOp("tags", [{ k: "s", v: `${tag}-tag` }, { k: "s", v: `${tag}-tag2` }]),
   createOp(`${tag}-note`, "Note"),
-  multiRefOp("shelf", ["book"]),
+  multiRefOp("shelf", ["book", "author"]),
   featureMapOp("content", "borrowed", "author"),
+  featureMapOp("content", "loaned", "book"),
+  mapOp("index", `${tag}-key`, `${tag}-mapped`),
+  moveAttrOp("tags", "s", `${tag}-tag`, 0, 1),
+  moveRefOp("shelf", "book", 0, 1),
+  moveFeatureMapOp("content", "loaned", "book", 0, 1),
+  compositeOp(`${tag} grouped edit`, [attrOp("subtitle", "s", `${tag}-sub`, null)]),
 ];
 
 // Gated soak (the design note's analog of `-Dvellum.torture=true`): out of the always-on fast path.
@@ -122,15 +144,21 @@ const result = await runHarness({
     // nothing but `attribute` through OPFS, the worker boundary and the live server, so five families had never
     // made that trip even though the parity corpus proves the engine encodes them all.
     await wb1("edit", "u1", [
-      attrOp("title", "s", "u1-title", "orig"),          // attribute
-      singleRefOp("writtenBy", "author"),                 // singleRef
-      multiAttrOp("tags", [{ k: "s", v: "u1-tag" }]),     // multiAttr
+      attrOp("title", "s", "u1-title", "orig"),                        // attribute
+      singleRefOp("writtenBy", "author"),                               // singleRef
+      multiAttrOp("tags", [{ k: "s", v: "u1-tag" }, { k: "s", v: "u1-tag2" }]), // multiAttr
+      mapOp("index", "u1-key", "u1-mapped"),                            // map
+      moveAttrOp("tags", "s", "u1-tag", 0, 1),                          // moveAttr
     ]);
     await wb2("edit", "u2", [
       attrOp("pages", "i", 42, 0),                        // attribute
       createOp("note", "Note"),                           // createDelete (create)
-      multiRefOp("shelf", ["book"]),                      // multiRef
+      multiRefOp("shelf", ["book", "author"]),            // multiRef
       featureMapOp("content", "borrowed", "author"),      // featureMap
+      featureMapOp("content", "loaned", "book"),          // featureMap (a second, so a move has somewhere to go)
+      moveRefOp("shelf", "book", 0, 1),                   // moveRef
+      moveFeatureMapOp("content", "loaned", "book", 0, 1), // moveFeatureMap
+      compositeOp("u2 grouped edit", [attrOp("subtitle", "s", "u2-sub", null)]), // composite
     ]);
     // Contend: u1 wins the race; u2's first commit is stale → it rebases (update merges u1's title) → retries.
     const u1Commit = await wb1("commitWithRebase", "u1", "u1 edits title");
@@ -384,6 +412,8 @@ const refOf = (p, feature) => {
 const tagsOf = (p) => (byId(p, "book")?.multiAttributes?.tags ?? []).map((x) => x?.v ?? x);
 const shelfOf = (p) => byId(p, "lib")?.references?.shelf ?? [];
 const contentOf = (p) => byId(p, "lib")?.featureMaps?.content ?? [];
+const mapOf = (p, feature) => byId(p, "book")?.maps?.[feature] ?? [];
+const subtitleOf = (p) => byId(p, "book")?.attributes?.subtitle?.v;
 
 const checks = [
   // Check A — multi-user convergence over real, isolated browser stores.
@@ -397,7 +427,17 @@ const checks = [
   ["A: multiAttr survived the merge (book.tags carries u1-tag)", tagsOf(A.u1Project).includes("u1-tag")],
   ["A: createDelete survived the merge (element 'note' exists)", byId(A.u1Project, "note") !== undefined],
   ["A: multiRef survived the merge (lib.shelf -> book)", JSON.stringify(shelfOf(A.u1Project)).includes("book")],
-  ["A: featureMap survived the merge (lib.content has one entry)", contentOf(A.u1Project).length === 1],
+  ["A: featureMap survived the merge (lib.content has two entries)", contentOf(A.u1Project).length === 2],
+  // The five families across the CONVERGENCE check, not just the recovery ones: these had never been part of a
+  // two-user divergence in a browser at all, so nothing had ever asked whether they survive a rebase.
+  ["A: map survived the merge and the rebase (book.maps.index)", mapOf(A.u1Project, "index").length === 1],
+  ["A: composite survived the merge (its sub-operation's effect is in the converged head)",
+    subtitleOf(A.u1Project) === "u2-sub"],
+  ["A: the three move families' orderings survived the merge, on both replicas",
+    tagsOf(A.u1Project)[0] === "u1-tag2"
+      && shelfOf(A.u1Project)[0] === "author"
+      && contentOf(A.u1Project)[0]?.feature === "borrowed"
+      && JSON.stringify(tagsOf(A.u2Project)) === JSON.stringify(tagsOf(A.u1Project))],
   ["A: both replicas equal at the converged head, across every family", normFull(A.u1Project) === normFull(A.u2Project)],
   // Check B — cross-tab shared-store recovery + single-writer lock identity.
   ["B: tab-1 committed to the live server", B.t1Commit?.status === "COMMITTED"],
@@ -407,7 +447,18 @@ const checks = [
       && tagsOf(B.t2Recovered).includes("tab1-tag")
       && byId(B.t2Recovered, "tab1-note") !== undefined
       && JSON.stringify(shelfOf(B.t2Recovered)).includes("book")
-      && contentOf(B.t2Recovered).length === 1],
+      && contentOf(B.t2Recovered).length === 2],
+  // The five families that had never crossed the browser boundary in any form. Asserted by their EFFECT on the
+  // recovered state rather than by their presence in the log, because a family that serialises and replays into
+  // the wrong place is exactly what an op-count check cannot see.
+  ["B: the recovered state carries `map` (an op family no browser scenario had ever driven)",
+    mapOf(B.t2Recovered, "index").length === 1],
+  ["B: the recovered state carries `composite` (its sub-operation's effect survived the wrapper)",
+    subtitleOf(B.t2Recovered) === "tab1-sub"],
+  ["B: the three move families reordered INDEXED features, and the order survived recovery",
+    tagsOf(B.t2Recovered)[0] === "tab1-tag2"
+      && shelfOf(B.t2Recovered)[0] === "author"
+      && contentOf(B.t2Recovered)[0]?.feature === "borrowed"],
   ["B: recovered base == tab-1's committed head", B.t2BaseAfterRecover === B.t1Commit?.version],
   ["B: tab-2 committed on top (COMMITTED)", B.t2Commit?.status === "COMMITTED" && B.t2Commit.version !== B.t1Commit?.version],
   ["B: both tabs' edits reached the server head", titleOf(B.t2Project) === "tab1-title" && pagesOf(B.t2Project) === 99 && B.headB?.version === B.t2Commit?.version],
@@ -434,13 +485,15 @@ const checks = [
   // equal. This is that anti-vacuity floor, and it is the specific claim the browser tiers could not make before —
   // an UNCOMMITTED change package of every family, serialised into OPFS, surviving another workspace's entire
   // lifecycle beside it, and read back unchanged.
-  ["D: the parked log spans the six families these tiers drive (of the engine's eleven), so its survival means something",
+  ["D: the parked log spans ALL ELEVEN operation families the engine encodes, so its survival means something",
     JSON.stringify(familiesIn(D.dTrunkPendingBefore)) === JSON.stringify(DRIVEN_FAMILIES)],
   ["D: the feature branch adopted none of trunk's parked families, not just none of its title",
     refOf(D.dFeatureProject, "writtenBy").length === 0
       && tagsOf(D.dFeatureProject).length === 0
       && byId(D.dFeatureProject, "trunk-parked-note") === undefined
-      && contentOf(D.dFeatureProject).length === 0],
+      && contentOf(D.dFeatureProject).length === 0
+      && mapOf(D.dFeatureProject, "index").length === 0
+      && subtitleOf(D.dFeatureProject) === undefined],
 ];
 
 // Gated soak assertions (only when --soak): N users × R rounds must all converge to one head carrying every user's

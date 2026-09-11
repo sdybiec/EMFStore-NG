@@ -15,8 +15,9 @@
  * is uniquely placed to test — each peer is a different account holding its own WebSocket in its own OS process, so
  * a peer leaving can be staged as a real process death rather than a polite close.
  *
- * <p>Each user's divergence spans **all six operation families** — attribute, singleRef, multiRef, multiAttr,
- * featureMap and createDelete — not just an attribute. The narrower version of this scenario passed for months while
+ * <p>Each user's divergence spans **all ELEVEN operation families** the engine encodes — attribute,
+ * singleRef, multiRef, multiAttr, featureMap, createDelete, map, the three move families, and composite — not
+ * just an attribute. The narrower version of this scenario passed for months while
  * exercising one family in six through the browser stack: cross-process convergence was proven for scalar attribute
  * writes and merely assumed for everything a real editor does. Each family's clause was falsified by dropping its
  * operation and confirming this check, and only this check, goes red.
@@ -67,8 +68,18 @@ const mixedFamilyEdit = (i) => [
   { op: "singleRef", element: "doc", feature: `ref${i}`, bidirectional: false, opposite: null, oldValue: null, newValue: "anchor" },
   { op: "multiAttr", element: "doc", feature: "tags", isAdd: true, index: 0, values: [{ k: "s", v: `u${i}-tag` }], unique: true },
   { op: "createDelete", isDelete: false, elements: [el(`note${i}`, "Note")] },
-  { op: "multiRef", element: "doc", feature: `links${i}`, bidirectional: false, opposite: null, isAdd: true, index: 0, values: ["anchor"], unique: true },
+  { op: "multiRef", element: "doc", feature: `links${i}`, bidirectional: false, opposite: null, isAdd: true, index: 0, values: ["anchor", "doc"], unique: true },
   { op: "featureMap", element: "doc", feature: `content${i}`, isAdd: true, index: 0, entryFeature: "borrowed", entryValue: { ref: "anchor" } },
+  { op: "featureMap", element: "doc", feature: `content${i}`, isAdd: true, index: 0, entryFeature: "loaned", entryValue: { ref: "doc" } },
+  // The five families no browser scenario drove until now. Each stays on this process's OWN feature, the same
+  // discipline the six above follow — a shared indexed feature reordered by two processes at once is a genuine
+  // ordering conflict, and this scenario is about whether the families survive the trip, not about resolving one.
+  { op: "map", element: "doc", feature: `m${i}`, key: { k: "s", v: `u${i}-key` }, oldValue: null, newValue: { dat: { k: "s", v: `u${i}-mapped` } } },
+  { op: "multiAttr", element: "doc", feature: `own${i}`, isAdd: true, index: 0, values: [{ k: "s", v: "first" }, { k: "s", v: "second" }], unique: true },
+  { op: "moveAttr", element: "doc", feature: `own${i}`, value: { k: "s", v: "first" }, oldIndex: 0, newIndex: 1 },
+  { op: "moveRef", element: "doc", feature: `links${i}`, value: "anchor", oldIndex: 0, newIndex: 1 },
+  { op: "moveFeatureMap", element: "doc", feature: `content${i}`, entryFeature: "loaned", entryValue: { ref: "doc" }, oldIndex: 0, newIndex: 1 },
+  { op: "composite", representative: "doc", label: `u${i} grouped`, subOperations: [attrN(`c${i}`, 7, 0)] },
 ];
 
 /**
@@ -81,8 +92,15 @@ const featureEdit = (i) => [
   { op: "singleRef", element: "doc", feature: `fref${i}`, bidirectional: false, opposite: null, oldValue: null, newValue: "anchor" },
   { op: "multiAttr", element: "doc", feature: "tags", isAdd: true, index: 0, values: [{ k: "s", v: `f${i}-tag` }], unique: true },
   { op: "createDelete", isDelete: false, elements: [el(`fnote${i}`, "Note")] },
-  { op: "multiRef", element: "doc", feature: `flinks${i}`, bidirectional: false, opposite: null, isAdd: true, index: 0, values: ["anchor"], unique: true },
+  { op: "multiRef", element: "doc", feature: `flinks${i}`, bidirectional: false, opposite: null, isAdd: true, index: 0, values: ["anchor", "doc"], unique: true },
   { op: "featureMap", element: "doc", feature: `fcontent${i}`, isAdd: true, index: 0, entryFeature: "borrowed", entryValue: { ref: "anchor" } },
+  { op: "featureMap", element: "doc", feature: `fcontent${i}`, isAdd: true, index: 0, entryFeature: "loaned", entryValue: { ref: "doc" } },
+  { op: "map", element: "doc", feature: `fm${i}`, key: { k: "s", v: `f${i}-key` }, oldValue: null, newValue: { dat: { k: "s", v: `f${i}-mapped` } } },
+  { op: "multiAttr", element: "doc", feature: `fown${i}`, isAdd: true, index: 0, values: [{ k: "s", v: "first" }, { k: "s", v: "second" }], unique: true },
+  { op: "moveAttr", element: "doc", feature: `fown${i}`, value: { k: "s", v: "first" }, oldIndex: 0, newIndex: 1 },
+  { op: "moveRef", element: "doc", feature: `flinks${i}`, value: "anchor", oldIndex: 0, newIndex: 1 },
+  { op: "moveFeatureMap", element: "doc", feature: `fcontent${i}`, entryFeature: "loaned", entryValue: { ref: "doc" }, oldIndex: 0, newIndex: 1 },
+  { op: "composite", representative: "doc", label: `f${i} grouped`, subOperations: [attrN(`fc${i}`, 9, 0)] },
 ];
 
 const result = await runHarness({
@@ -269,7 +287,15 @@ const userSurvived = (p, i) =>
   && (byId(p, "doc")?.multiAttributes?.tags ?? []).some((t) => (t?.v ?? t) === `u${i}-tag`)
   && byId(p, `note${i}`) !== undefined
   && asList(refs(p)[`links${i}`]).includes("anchor")
-  && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? []).length === 1;
+  && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? []).length === 2
+  // The five families that had never crossed a browser boundary, asserted by their EFFECT: the map entry
+  // exists, the composite's sub-operation landed, and each of the three indexed features carries the order the
+  // move put it in. A move that serialised but replayed as a no-op would pass an op-count check and fail here.
+  && (byId(p, "doc")?.maps?.[`m${i}`] ?? []).length === 1
+  && attrs(p)[`c${i}`]?.v === 7
+  && (byId(p, "doc")?.multiAttributes?.[`own${i}`] ?? []).map((x) => x?.v ?? x)[0] === "second"
+  && asList(refs(p)[`links${i}`])[0] === "doc"
+  && (byId(p, "doc")?.featureMaps?.[`content${i}`] ?? [])[0]?.feature === "borrowed";
 
 /** The same question on the `feature` branch: did user i's whole branch package survive the branch merge? */
 const featureSurvived = (p, i) =>
@@ -278,13 +304,18 @@ const featureSurvived = (p, i) =>
   && (byId(p, "doc")?.multiAttributes?.tags ?? []).some((t) => (t?.v ?? t) === `f${i}-tag`)
   && byId(p, `fnote${i}`) !== undefined
   && asList(refs(p)[`flinks${i}`]).includes("anchor")
-  && (byId(p, "doc")?.featureMaps?.[`fcontent${i}`] ?? []).length === 1;
+  && (byId(p, "doc")?.featureMaps?.[`fcontent${i}`] ?? []).length === 2
+  && (byId(p, "doc")?.maps?.[`fm${i}`] ?? []).length === 1
+  && attrs(p)[`fc${i}`]?.v === 9
+  && (byId(p, "doc")?.multiAttributes?.[`fown${i}`] ?? []).map((x) => x?.v ?? x)[0] === "second"
+  && asList(refs(p)[`flinks${i}`])[0] === "doc"
+  && (byId(p, "doc")?.featureMaps?.[`fcontent${i}`] ?? [])[0]?.feature === "borrowed";
 
 const checks = [
   [`all ${users} users (separate browser processes) checked out the shared base`, bases.every((b) => b === baseVersion)],
   [`all ${users} users drained to the same server head`, heads.every((h) => h === serverHead?.version)],
   ["converged head carries every user's edit", feats.every((f, i) => attrs(projects[0])[f]?.v === i + 1)],
-  ["converged head carries every user's edit in ALL SIX families, not just the attribute",
+  ["converged head carries every user's edit in ALL ELEVEN families, not just the attribute",
     Array.from({ length: users }, (_, i) => i).every((i) => userSurvived(projects[0], i))],
   [`all ${users} cross-process replicas are value-equal`, projects.every((p) => norm(p) === norm(projects[0]))],
   ["identical bytes uploaded from separate browser processes land on ONE address",
@@ -302,7 +333,7 @@ const checks = [
     branch.bases?.length === users && branch.bases.every((b) => b === branch.created?.head)],
   [`all ${users} processes contended and drained on a NON-DEFAULT branch`,
     branch.heads?.every((h) => h === branch.featureHead?.version)],
-  ["the branch head carries every process's edit in all six families",
+  ["the branch head carries every process's edit in all eleven families",
     Array.from({ length: users }, (_, i) => i).every((i) => featureSurvived(branch.projects?.[0], i))],
   [`all ${users} cross-process replicas of the branch are value-equal`,
     branch.projects?.every((p) => norm(p) === norm(branch.projects[0]))],

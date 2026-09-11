@@ -491,14 +491,23 @@ function inv1(history) {
 }
 
 /**
- * The six operation families the engine defines. Every oracle in this harness is a statement about the ops a run
- * actually produced, so each is exactly as broad as the generator feeding it — and a generator that never emits a
- * family makes all of them narrower without making any of them fail.
+ * The operation families **this harness's generator emits** — six of the eleven `WireCodec` encodes. Every oracle
+ * here is a statement about the ops a run actually produced, so each is exactly as broad as the generator feeding
+ * it, and a generator that never emits a family makes all of them narrower without making any of them fail.
  *
- * <p>That is not hypothetical. This harness ran for its whole life emitting four families of six: `featureMap` was
+ * <p>That is not hypothetical. This harness ran for its whole life emitting four of these six: `featureMap` was
  * never generated at all and `multiAttr` only inside one hand-written scenario, while the summary line claimed the
  * accepted history was "serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound" without
  * qualification. All five claims were true, and all five were about two thirds of the operation set.
+ *
+ * <p>The docstring then made the identical mistake one level up. It opened *"the six operation families the engine
+ * defines"* — but `WireCodec` encodes eleven: these six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and
+ * `composite`. So the summary line's *"spanning all 6 operation families (asserted, not assumed)"* was asserted
+ * and not assumed and was a breadth claim over 6 of 11, reading as exhaustive because of the word *all*. The
+ * browser tiers WB and WC carried the same claim under a constant called `ALL_FAMILIES`; there it was fixed by
+ * renaming first and then widening the scenarios to all eleven. **Here only the renaming is done.** Widening this
+ * generator means teaching the harness's own model the five missing families, not adding five entries to a list,
+ * and it is recorded as not done rather than implied by a name.
  *
  * <p>Coverage is asserted **across the suite** rather than per scenario, and the distinction is deliberate. Which
  * families a single seeded run emits is a property of that interleaving: two of the nineteen fixed seeds genuinely
@@ -507,7 +516,7 @@ function inv1(history) {
  * seeds, so this is a real assertion and not a softened one — and the per-scenario counts printed beside it keep a
  * future narrowing visible instead of silent.
  */
-const OP_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];
+const GENERATED_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];
 
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */
 function algebraAxiom(bundle, allOps) {
@@ -884,7 +893,7 @@ if (soak) {
 
 let failures = 0;
 /** How many seeded scenarios actually committed each op family — the subject the oracles above ran over. */
-const familyScenarios = new Map(OP_FAMILIES.map((f) => [f, 0]));
+const familyScenarios = new Map(GENERATED_FAMILIES.map((f) => [f, 0]));
 for (const spec of specs) {
   let result;
   try {
@@ -897,9 +906,9 @@ for (const spec of specs) {
   const ok = result.problems.length === 0;
   if (!ok) failures++;
   for (const f of result.families ?? []) familyScenarios.set(f, (familyScenarios.get(f) ?? 0) + 1);
-  // A scenario that missed a family is not a failure — see OP_FAMILIES — but it is named, so a workload quietly
+  // A scenario that missed a family is not a failure — see GENERATED_FAMILIES — but it is named, so a workload quietly
   // narrowing to a subset cannot pass as a full-coverage run.
-  const missed = OP_FAMILIES.filter((f) => !(result.families ?? []).includes(f) && !(f === "createDelete" && !spec.victims));
+  const missed = GENERATED_FAMILIES.filter((f) => !(result.families ?? []).includes(f) && !(f === "createDelete" && !spec.victims));
   const detail = ok
     ? `${result.versions} versions, ${result.elements} elements converged${missed.length ? `; no ${missed.join("/")}` : ""}`
     : result.problems.join("; ");
@@ -909,10 +918,10 @@ for (const spec of specs) {
 // Suite-wide op-family coverage: every oracle above is only as broad as the ops it ran over, so assert what those
 // ops actually were. Deterministic given the fixed seed list.
 {
-  const uncovered = OP_FAMILIES.filter((f) => familyScenarios.get(f) === 0);
+  const uncovered = GENERATED_FAMILIES.filter((f) => familyScenarios.get(f) === 0);
   const ok = uncovered.length === 0;
   if (!ok) failures++;
-  const counts = OP_FAMILIES.map((f) => `${f}=${familyScenarios.get(f)}`).join(" ");
+  const counts = GENERATED_FAMILIES.map((f) => `${f}=${familyScenarios.get(f)}`).join(" ");
   console.log(`${ok ? "PASS" : "FAIL"}  every op family reached the oracles  (${ok ? counts : `never committed: ${uncovered.join(", ")}; ${counts}`})`);
 }
 
@@ -947,8 +956,9 @@ for (const spec of specs) {
  * Anti-vacuity floor on the scenario count.
  *
  * The suite-wide family assertion above already catches an *empty* spec list — no families committed, so it
- * fails — but it cannot see a run that quietly stopped soaking: the 19 base specs cover all six families on
- * their own, so a `--soak` that failed to take effect would report `19/19 scenarios converged ✓` and exit 0.
+ * fails — but it cannot see a run that quietly stopped soaking: the 19 base specs cover all six generated
+ * families on their own, so a `--soak` that failed to take effect would report `19/19 scenarios converged ✓`
+ * and exit 0.
  * Nobody reads the count on an unattended run.
  *
  * Keyed on the **command line**, not on `soak`: a floor written as `soak ? 59 : 19` reads the same flag the
@@ -973,7 +983,8 @@ if (failures === 0) {
       "recovery — drained to a single head, every\n" +
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
-      `over a committed workload spanning all ${OP_FAMILIES.length} operation families (asserted, not assumed) ✓`,
+      `over a committed workload spanning the ${GENERATED_FAMILIES.length} operation families this harness generates,\n` +
+      "of the 11 the engine encodes (asserted, not assumed; the other 5 are driven in tiers WB and WC) ✓",
   );
 } else {
   console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);

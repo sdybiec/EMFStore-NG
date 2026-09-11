@@ -568,17 +568,17 @@ definitions of "the same model" disagreeing is itself a finding*, which is exact
 
 ### What running the tiers afterwards did and did not prove
 
-WB (34/34) and WC (22/22) both pass in real Chromium against a live server with the widened oracle. That is
-worth having and is a narrower result than it sounds:
+WB (34/34 at the time) and WC (22/22) both passed in real Chromium against a live server with the widened
+oracle. That was worth having and was a narrower result than it sounded:
 
-- **It proves the widening did not break them**, which was a real risk rather than a formality. A wider
+- **It proved the widening did not break them**, which was a real risk rather than a formality. A wider
   comparison can start reporting legitimate differences as divergences, and this one nearly could: had one
   replica carried `maps` as `{}` and another omitted the key, `JSON.stringify` would render the two differently
   and every convergence check would have failed. It does not, because `WireCodec.encodeElement` always emits all
   seven keys — which these runs demonstrate at real-browser scale rather than by inspection.
-- **It does not prove the tiers now catch a `type` or `maps` divergence**, because their scenarios produce
-  neither. No browser scenario drives the `map` operation family at all, and converged replicas hold the same
-  element types, so both added facets are **inert** in these runs. The fix is proven by stage five, in Node,
+- **It did not prove the tiers now catch a `type` or `maps` divergence**, because their scenarios produced
+  neither. No browser scenario drove the `map` operation family at all, and converged replicas hold the same
+  element types, so both added facets were **inert** in those runs. The fix is proven by stage five, in Node,
   against fixtures built to differ.
 
 > Reporting "both tiers green" as evidence the fix works would be the same error the fix was for: **a check that
@@ -591,8 +591,37 @@ And asking that question turned up one more overstatement. The oracle exported `
 survival means something"* was a breadth claim over 6 of 11, under a constant name that made it sound
 exhaustive. Renamed to `DRIVEN_FAMILIES` and the assertions relabelled, because the list is right about what
 these scenarios do and the *name* was the part that overstated it. **A constant called `ALL_` is a completeness
-claim, and it should be one or be called something else.** Widening the tiers to drive the other five is real
-work on the browser scenarios and is not done.
+claim, and it should be one or be called something else.**
+
+### Then the other five families were driven, and half the inertia went away
+
+The rename left a true statement and an undone job. Both tiers now build their change packages from **all
+eleven** families: `map`, `moveAttr`, `moveRef` and `moveFeatureMap` and `composite` joined the six that were
+already there, in WB's convergence check (A), its cross-tab recovery check (B) and its branch-isolation check
+(D), and in WC's per-process edits across two browser processes. **WB 40/40, WC 22/22.**
+
+Two construction details are the whole difficulty, and both are the same anti-vacuity problem in different
+clothes:
+
+- **Every indexed feature in the scenarios carries two values**, because a move needs something to move. An
+  indexed feature with one entry cannot express a reordering at all, so a move operation over it is a no-op
+  that still reports as driven — the family would appear in `familiesIn(ops)` and prove nothing. The assertions
+  check the **post-move order**, not the presence of the op.
+- **Every process and every replica edits a disjoint feature** (`m${i}`, `own${i}`, `c${i}`, …), because two
+  actors writing the same indexed feature converge by merge policy rather than by carrying both edits, and an
+  assertion that both survived would then be testing the policy instead of the families.
+
+The additions were falsified before being believed: removing the three move operations fails B's ordering
+assertion and D's eleven-family spanning check; removing `map` and `composite` fails their two named B
+assertions plus D. Both injections restored and re-run green.
+
+What this changes about the paragraph above: **`maps` is no longer inert in either tier.** WC's converged heads
+carry real map entries from every process, and WB's A, B and D checks all assert on them, so a `maps` divergence
+between browser replicas is now something these runs could actually report. **`type` is still inert**, and
+structurally so: no operation family changes an element's type, so converged replicas cannot differ in it and no
+browser scenario can produce that divergence by editing. That facet's coverage lives in stage five, against a
+fixture built to differ, and saying so is more useful than widening a scenario until the sentence sounds
+complete.
 
 **The drift detector becomes available to the tier that needs it most.** §3 of the drift note argued the value of
 a detector is highest where confidence is lowest — a new binding, a new client tier, a new metamodel family. The

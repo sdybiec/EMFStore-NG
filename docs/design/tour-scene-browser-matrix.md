@@ -42,14 +42,14 @@ be guarded; the *enumeration* is mechanical and is.
 | 2 | Two users check out into write-through workspaces | `ws.checkout()` | ✅ | `run-wb.mjs` (A), `run-wc.mjs` |
 | 3 | Go offline and edit, colliding and disjoint | `ws.edit(ops)` over the OPFS pending log | ✅ | `run-wb.mjs`, `run-wc.mjs` |
 | 4 | Optimistic commit with rebase, then drain to one head | `ws.commit` / `commitWithRebase` / `drain` | ✅ | `run-live-loop.mjs`, `run-wc.mjs` |
-| 4b | The trickier EMF metamodeling features through the sync loop | the six operation families over the neutral model | ◐ | WB/WC/parity cover all six families; the browser has **no EMF binding** — no `EObject`, no write-through `EPackage`. The families are the wire, not the metamodel. |
+| 4b | The trickier EMF metamodeling features through the sync loop | the eleven operation families over the neutral model | ◐ | WB and WC drive **all eleven** families `WireCodec` encodes; the Java parity corpus requires six and WA's generator emits six, so the other five cross the boundary in the browser tiers only. The browser has **no EMF binding** — no `EObject`, no write-through `EPackage`. The families are the wire, not the metamodel. |
 | 5 | Conflict detection and resolution | `ws.conflicts()` / `ws.resolve(policy)` | ✅ | `run-spa-conflict.mjs`, `run-parity-conflicts.mjs` |
 | 6 | Live auto-update over SSE | `VersionEventStream` + `AutoUpdater` | ✅ | `run-spa-two-client.mjs`, `run-realtime-contract.mjs` |
 | 7 | Do / undo through an EMF.Edit command stack | — | ⬜ | No command stack in any browser package. `ws.revertLocal` is "discard my local changes", which is a different verb: it drops the pending log wholesale rather than stepping an edit history. |
 | 8 | Attachments (content-addressed blobs) | `AttachmentService` over `client.blobs` | ✅ | `run-blob-contract.mjs` (9), `run-wc.mjs` (4 clauses) |
 | 9 | History, tags, and revert | `client.history` | ✅ | `run-gateway-contract.mjs`, `run-tags.mjs` |
 | 10 | Presence ("also here") over a WebSocket | `PresenceSession` | ✅ | `run-spa-presence.mjs`, `run-realtime-contract.mjs`, `run-wc.mjs` |
-| 11 | Rich-metamodel breadth (FeatureMap, no-opposite cross-ref, unsettable enum) | the six families | ◐ | Same qualifier as 4b: the *operations* round-trip, the EMF constructs that motivate them have no browser representation. |
+| 11 | Rich-metamodel breadth (FeatureMap, no-opposite cross-ref, unsettable enum) | the eleven families | ◐ | Same qualifier as 4b: the *operations* round-trip, the EMF constructs that motivate them have no browser representation. |
 | 12 | Access control (READER/WRITER/ADMIN, revocation, last-admin) | `client.acl` | ✅ | `run-gateway-contract.mjs`, `run-wc.mjs` (grants) |
 | 13 | Branch and merge | `ws.createBranch` / `ws.mergeFrom` | ✅ | `run-wb.mjs` (D), `run-wc.mjs` (branch contention), `run-endpoint-contract.mjs` |
 | 14 | Interactive conflict inbox — walk decisions, choose per element | `ws.conflicts()` → per-decision resolve | ✅ | `run-parity-conflicts.mjs` (18 checks over the transpiled engine) |

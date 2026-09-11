@@ -513,12 +513,20 @@
           elements had different types were reported as <em>equal</em> by the tiers whose whole job is to notice
           a divergence. <strong>The dangerous direction</strong>: a false alarm wastes an afternoon, a divergence
           read as a convergence passes. Both tiers were then run &mdash; WB 34/34, WC 22/22 in real Chromium
-          against a live server &mdash; and the note is careful about what that proves: the widening did not
-          break them, but it does <em>not</em> show they now catch a <code>type</code> or <code>maps</code>
-          divergence, since their scenarios produce neither. That question found one more overstatement: the
+          against a live server &mdash; and the note is careful about what that proved: the widening did not
+          break them, but it did <em>not</em> show they now catch a <code>type</code> or <code>maps</code>
+          divergence, since their scenarios produced neither. That question found one more overstatement: the
           oracle exported <code>ALL_FAMILIES</code> for six families when the engine encodes <strong>eleven</strong>.
           <strong>A constant called <code>ALL_</code> is a completeness claim, and it should be one or be called
-          something else.</strong></p>
+          something else.</strong> Renaming was the cheap half, so <strong>the other five families were then
+          driven</strong> &mdash; <code>map</code>, <code>moveAttr</code>, <code>moveRef</code>,
+          <code>moveFeatureMap</code> and <code>composite</code>, in WB's convergence, cross-tab and branch checks
+          and in WC's per-process edits on trunk and a branch, <strong>WB 40/40, WC 22/22</strong>. That makes
+          <code>maps</code> a facet these runs could genuinely report a divergence in and leaves <code>type</code>
+          inert for a structural reason worth stating: no operation family changes an element's type. Every
+          indexed feature now holds two values, because <em>a move over a one-entry feature is a no-op that still
+          reports as driven</em>. Tier WA's identical claim was renamed to <code>GENERATED_FAMILIES</code> and
+          <strong>not</strong> widened, and is recorded as owed.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
@@ -813,9 +821,12 @@
           multi-tab. Three built tiers and what each alone can see: WA in Node, the only <em>deterministic</em>
           one and therefore where a WB or WC failure gets shrunk back to; WB in real Chromium for cross-tab
           shared-store recovery; WC in a browser <em>process</em> per user, which is what makes presence stageable
-          as a real process death. Plus two anti-vacuity findings that generalise &mdash; a suite whose five
-          soundness claims were all true and all about two thirds of the operation set, and a floor that must not
-          read the same flag the defect corrupts.</p>
+          as a real process death. Plus three anti-vacuity findings that generalise &mdash; a suite whose five
+          soundness claims were all true and all about two thirds of the operation set; a floor that must not
+          read the same flag the defect corrupts; and a third hiding in the word <em>six</em> itself, since the
+          engine encodes <strong>eleven</strong> operation families. WB and WC were widened to drive all eleven
+          (40/40 and 22/22); WA was only renamed, because renaming is the cheap half and is what keeps the owed
+          half visible.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-torture-harness.md">Using the torture harness</a></span><span class="src">the-torture-harness.md</span></div>
