@@ -114,6 +114,13 @@ public final class RepositoryHttpServer {
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** Which domain outcome a 409 carries, since more than one maps to that status. */
     private static final String CONFLICT_KIND_HEADER = "X-Vellum-Conflict";
+    /**
+     * Which kind of unavailability a 503 carries: {@code draining}, {@code overloaded} or
+     * {@code event-stream-capacity}. The same device as {@link #CONFLICT_KIND_HEADER} and for the same reason —
+     * a client cannot reconstruct three outcomes from one status, and these three call for different client
+     * behaviour: leave this node, or wait and come back to it.
+     */
+    private static final String UNAVAILABLE_KIND_HEADER = "X-Vellum-Unavailable";
     /** DoS backstop: cap the operations accepted from one streamed commit (spec §14.1/§14.7). */
     private static final int DEFAULT_MAX_STREAMED_OPS = 5_000_000;
     /** Route sentinel: the handler already wrote a (streamed) response; dispatch must not respond again. */
@@ -748,6 +755,7 @@ public final class RepositoryHttpServer {
             // cannot exhaust the worker pool. Shed fast with 503 rather than queue unbounded.
             if (loadShedder != null && !loadShedder.tryAcquire()) {
                 exchange.setResponseHeader("Retry-After", "1");
+                exchange.setResponseHeader(UNAVAILABLE_KIND_HEADER, "overloaded");
                 respond(exchange, 503, Json.obj("error", "server overloaded; retry"));
                 return;
             }
@@ -771,6 +779,10 @@ public final class RepositoryHttpServer {
             String conflictKind = conflictKind(e);
             if (conflictKind != null) {
                 exchange.setResponseHeader(CONFLICT_KIND_HEADER, conflictKind);
+            }
+            if (e instanceof NodeDrainingException) {
+                // Says WHICH 503 this is, so a client can tell "leave this node" from "wait and retry here".
+                exchange.setResponseHeader(UNAVAILABLE_KIND_HEADER, "draining");
             }
             if (e instanceof LockUnavailableException refused && refused.hasRemainingLease()) {
                 // Retry-After is seconds by RFC, and this value is seconds-scale (a lease), so the unit fits.
@@ -1258,6 +1270,7 @@ public final class RepositoryHttpServer {
         if (!streamPermits.tryAcquire()) {
             rejectedEventStreams.incrementAndGet();
             ex.setResponseHeader("Retry-After", "5");
+            ex.setResponseHeader(UNAVAILABLE_KIND_HEADER, "event-stream-capacity");
             respond(ex, 503, Json.obj("error", "event-stream capacity reached; retry"));
             return;
         }
@@ -1761,7 +1774,7 @@ public final class RepositoryHttpServer {
             ex.setResponseHeader("Access-Control-Allow-Headers",
                     "X-Session-Id, X-Idempotency-Key, Content-Type, X-Correlation-Id, traceparent");
             ex.setResponseHeader("Access-Control-Expose-Headers",
-                    "X-Quota-Scope, X-Vellum-Conflict, X-Correlation-Id, Retry-After");
+                    "X-Quota-Scope, X-Vellum-Conflict, X-Vellum-Unavailable, X-Correlation-Id, Retry-After");
             ex.setResponseHeader("Access-Control-Max-Age", "600");
         }
     }

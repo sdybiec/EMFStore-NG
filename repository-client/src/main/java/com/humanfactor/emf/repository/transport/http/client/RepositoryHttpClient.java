@@ -36,6 +36,7 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.transport.http.NodeDrainingException;
+import com.humanfactor.emf.repository.transport.http.NodeOverloadedException;
 import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 import com.humanfactor.emf.repository.transport.http.RateLimitedException;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
@@ -82,6 +83,8 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     private static final String QUOTA_SCOPE_HEADER = "X-Quota-Scope";
     /** Which domain outcome a 409 carries; absent from a server that predates it. */
     private static final String CONFLICT_KIND_HEADER = "X-Vellum-Conflict";
+    /** Which kind of unavailability a 503 carries; absent from a server that predates it. */
+    private static final String UNAVAILABLE_KIND_HEADER = "X-Vellum-Unavailable";
     /** Above this operation count a commit is streamed as NDJSON instead of one buffered body. */
     private static final int DEFAULT_STREAM_THRESHOLD = 1024;
 
@@ -673,9 +676,16 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             resp = sendStream(builder);
         }
         if (resp.statusCode() / 100 != 2) {
-            drain(resp);
-            throw mapError(resp.statusCode(), "version-event stream unavailable", null, null,
-                    LockUnavailableException.UNKNOWN_LEASE);
+            // Read the refusal rather than draining it. This is the path the event-stream follower budget
+            // refuses, so the server's message ("event-stream capacity reached") and its X-Vellum-Unavailable
+            // are exactly what a caller needs — and this path used to discard both and substitute a literal,
+            // which made a full budget indistinguishable from a draining node.
+            String reason = errorBody(resp, "version-event stream unavailable");
+            throw mapError(resp.statusCode(), reason,
+                    resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
+                    resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
+                    resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
+                    retryAfterMillis(resp));
         }
         BufferedReader in = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8));
         String first;
@@ -1095,8 +1105,11 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 String body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, Object> json = body.isEmpty() ? Map.of() : Json.parseObject(body);
                 throw mapError(resp.statusCode(),
-                        String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())), null,
-                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null), retryAfterMillis(resp));
+                        String.valueOf(json.getOrDefault("error", "HTTP " + resp.statusCode())),
+                        resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
+                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
+                        resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
+                        retryAfterMillis(resp));
             }
             in.transferTo(sink);
         } catch (IOException e) {
@@ -1123,7 +1136,13 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                      resp.body(), resp.headers().firstValue("content-encoding").orElse(null));
              BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
             if (resp.statusCode() / 100 != 2) {
-                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()), null, null,
+                // The discriminating headers are read here too, not passed as nulls. This path used to drop
+                // them, so a streamed checkout refused by a shed node reported the wrong 503 even on a server
+                // that said which one it was.
+                throw mapError(resp.statusCode(), errorMessage(reader, resp.statusCode()),
+                        resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null),
+                        resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null),
+                        resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null),
                         LockUnavailableException.UNKNOWN_LEASE);
             }
             Map<String, Object> header = Json.parseObject(reader.readLine());
@@ -1363,6 +1382,25 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     /** Discards a response body we are not going to read (a 401 we are about to retry), best-effort. */
+    /**
+     * The {@code error} field of a JSON error body, or {@code fallback} when there is nothing readable.
+     *
+     * <p>Consumes the body, so it replaces {@link #drain} on a path that is about to throw — the body is not
+     * being discarded there, it is the only place the server explains itself.
+     */
+    private static String errorBody(HttpResponse<InputStream> resp, String fallback) {
+        try (InputStream body = resp.body()) {
+            String text = new String(body.readAllBytes(), StandardCharsets.UTF_8);
+            if (text.isBlank()) {
+                return fallback;
+            }
+            Object error = Json.parseObject(text).get("error");
+            return error == null ? fallback : String.valueOf(error);
+        } catch (RuntimeException | IOException unreadable) {
+            return fallback;
+        }
+    }
+
     private static void drain(HttpResponse<InputStream> resp) {
         try (InputStream body = resp.body()) {
             body.readAllBytes();
@@ -1381,8 +1419,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
         String quotaScope = resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null);
         String conflictKind = resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null);
+        String unavailableKind = resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null);
         throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope,
-                conflictKind, retryAfterMillis(resp));
+                conflictKind, unavailableKind, retryAfterMillis(resp));
     }
 
     /**
@@ -1467,7 +1506,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     private static RuntimeException mapError(int status, String message, String quotaScope,
-            String conflictKind, long retryAfterMillis) {
+            String conflictKind, String unavailableKind, long retryAfterMillis) {
         return switch (status) {
             case 401 -> new AuthenticationException(message);
             case 402 -> switch (quotaScope == null ? "identity" : quotaScope) {
@@ -1500,7 +1539,16 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             case 422 -> new ValidationException(message);
             case 423 -> new LockUnavailableException(message, retryAfterMillis);
             case 429 -> new RateLimitedException(message);
-            case 503 -> new NodeDrainingException();
+            // 503 is two opposite instructions behind one status, told apart by X-Vellum-Unavailable.
+            // Draining says LEAVE THIS NODE; overloaded says WAIT AND COME BACK — a client that answers an
+            // overload by moving to a peer redistributes the load it was asked to relieve. Absent (an older
+            // server) keeps the historical type, which is the same call the 409 mapping above makes: a stale
+            // client keeps its old behaviour rather than acquiring a new one it was never tested with.
+            case 503 -> switch (unavailableKind == null ? "draining" : unavailableKind) {
+                case "overloaded", "event-stream-capacity" ->
+                        new NodeOverloadedException(message, retryAfterMillis);
+                default -> new NodeDrainingException(message);
+            };
             case 400, 404 -> new IllegalArgumentException(message);
             default -> new TransportException("server error " + status + ": " + message);
         };

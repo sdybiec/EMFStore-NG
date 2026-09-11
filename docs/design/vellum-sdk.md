@@ -128,7 +128,15 @@ example gallery; the architecture and the low-level path were already in place.
   of 1 ms against a 30 s lease, so sleeping the lease out would be ~30,000x worse than backing off. `syncWhenFree`
   uses it to cap a backoff — never to extend one — and to say who blocked it when it gives up. The lease itself is
   now `vellum.sync.lock-lease`, sized to the slowest legitimate hold rather than the median: shortening it speeds
-  recovery from a client that died mid-sync and risks expiring under a live one.
+  recovery from a client that died mid-sync and risks expiring under a live one. **503 is the same shape and was
+  missed for longer**: a node that is draining and a node that is shedding load both answer 503, and the remedies
+  are opposites — leave this node, versus wait and come back to it. The client mapped every 503 to
+  `NodeDrainingException`, so a shed request reported a drain that was not happening and dropped both the
+  server's message and its `Retry-After`; a caller acting on it answers an overload by spreading it across a
+  fleet that is usually just as busy. The response now tags `X-Vellum-Unavailable` (`draining`, `overloaded`,
+  `event-stream-capacity`) and the client rebuilds `NodeDrainingException` or `NodeOverloadedException` from it,
+  the latter carrying `retryAfterMillis()`. An absent header keeps the historical type, for the same reason a
+  missing `X-Vellum-Conflict` does.
 - **Auth / TLS / session.** `ClientSession` state machine with transparent re-auth, a `CredentialStore` SPI (in-memory
   / encrypted-file / keychain), `Tls.fromKeyStore` → `SSLContext`. All headless already.
 - **Realtime.** Remote commits over SSE (`RepositoryHttpClient.subscribeVersionEvents` → `SseCommitNotifier` →

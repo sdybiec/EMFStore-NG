@@ -56,7 +56,18 @@ components:
       description: Rejected by the edge rate limiter (429); Retry-After indicates the window.
       headers:
         Retry-After: { schema: { type: integer } }
-    Draining: { description: Node is draining; retry against another node (503) }
+    Unavailable:
+      description: >
+        Unavailable (503). X-Vellum-Unavailable says which kind, because the two call for opposite remedies:
+        "draining" means this node is leaving rotation, so retry against another node; "overloaded" (the edge
+        load-shedder) and "event-stream-capacity" (the follower budget) mean this node is at capacity right now,
+        so wait out Retry-After and come back rather than moving the load to a peer that is usually just as busy.
+        A client that cannot read the header should treat the response as draining, which is what one predating
+        the header does.
+      headers:
+        X-Vellum-Unavailable:
+          schema: { type: string, enum: [draining, overloaded, event-stream-capacity] }
+        Retry-After: { schema: { type: integer } }
 
 security:
   - sessionId: []
@@ -188,7 +199,7 @@ paths:
         "200": { description: The created root version. }
         "403": { $ref: '#/components/responses/Forbidden' }
         "402": { $ref: '#/components/responses/QuotaExceeded' }
-        "503": { $ref: '#/components/responses/Draining' }
+        "503": { $ref: '#/components/responses/Unavailable' }
 
   /projects/{projectId}/checkout:
     get:
@@ -283,7 +294,7 @@ paths:
         "422": { $ref: '#/components/responses/Unprocessable' }
         "423": { $ref: '#/components/responses/Locked' }
         "429": { $ref: '#/components/responses/RateLimited' }
-        "503": { $ref: '#/components/responses/Draining' }
+        "503": { $ref: '#/components/responses/Unavailable' }
 
   /projects/{projectId}/commit-stream:
     post:
@@ -300,7 +311,7 @@ paths:
         "200": { description: The created version. }
         "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
-        "503": { $ref: '#/components/responses/Draining' }
+        "503": { $ref: '#/components/responses/Unavailable' }
 
   /projects/{projectId}/changes:
     get:
