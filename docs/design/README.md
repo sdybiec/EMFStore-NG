@@ -85,6 +85,18 @@ same six-point structural contract (identity, type, features, containment, order
   four client-side pieces and why the store copies a schema and its siblings rather than remembering a path; why
   "skip when unbound" was a hole shaped like the framework's own absence; and the browser's two endpoints, whose
   differing permissions are the design rather than an accident.
+- **[operation-capture.md](operation-capture.md)** — *Operation capture.* The layer below the recorder chooser:
+  what *any* recorder has to get right, whichever backend you pick. Vellum versions operations rather than
+  snapshots, so merge, rebase, undo, diff and convergence are all consequences of the operations being right —
+  and **right is stronger than "produces the correct new state"**. Covers the three-sentence contract, including
+  why a miss must be a *no-op rather than a failure* (merge and replay routinely apply operations to states that
+  have moved); what a recorder must capture beyond the new value — the old value, or there is no reverse, and the
+  **index faithfully**, since removal is positional and a value-only record cancels the wrong occurrence when a
+  value repeats, which is a family of defects the torture harness actually found; why uniqueness is metadata the
+  *merge* reads and never changes what apply does; the six families, and why every claim about the algebra is a
+  claim about the families it ran over; the two scope questions, and why a vocabulary that cannot say "all of it"
+  gets lied to; canonization as three reductions that each correspond to something a user did, semantics-preserving
+  and run to a fixpoint; and why a new recorder is a new *observer* rather than a new algebra.
 - **[do-undo-redo.md](do-undo-redo.md)** — *Do, undo, redo.* Undo in an ordinary EMF editor is a stack operation;
   undo in an **offline-first** one is not, because the edit being undone is already in a durable pending log and
   may already have been sent. Everything here follows from that. Why the recorder demands a
