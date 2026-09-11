@@ -93,7 +93,7 @@ class ForcingFilesystemDurabilityTest {
 
     private String url(String dbName) {
         return "jdbc:h2:file:" + PowerCutFileSystem.SCHEME + ":" + dir.resolve(dbName).toAbsolutePath()
-                + ";DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1;WRITE_DELAY=0";
+                + ";DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1;WRITE_DELAY=0;TRACE_LEVEL_FILE=0";
     }
 
     private static JdbcDataSource dataSourceFor(String url) {

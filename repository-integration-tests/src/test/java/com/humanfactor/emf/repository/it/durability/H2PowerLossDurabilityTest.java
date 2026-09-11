@@ -101,7 +101,7 @@ class H2PowerLossDurabilityTest {
 
     private String url(String dbName, String settings) {
         return "jdbc:h2:file:" + PowerCutFileSystem.SCHEME + ":" + dir.resolve(dbName).toAbsolutePath()
-                + ";DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1" + settings;
+                + ";DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1;TRACE_LEVEL_FILE=0" + settings;
     }
 
     private static JdbcDataSource dataSourceFor(String url) {
