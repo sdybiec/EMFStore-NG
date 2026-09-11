@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>repository-h2</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Vellum (H2 storage durability)</name>
+  <description>The optional H2 durability binding: a filesystem interposed on H2's FilePath SPI that fsyncs every
+    write, so a file-backed H2 node survives a power cut rather than only a process crash. H2 issues no fsync
+    while committing at any WRITE_DELAY (measured: docs/design/the-forcing-filesystem.md), and the only seam that
+    can change that is H2's own storage SPI — which means compiling against H2. repository-server deliberately
+    does not, carrying H2 at runtime scope because it also serves PostgreSQL, so the implementation lives here
+    and is found through the StorageDurability SPI via META-INF/services. A deployment opts in with
+    vellum.db.force-writes=true and this module on the classpath; nothing in the server tier depends back on
+    it.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-server</artifactId>
+    </dependency>
+
+    <!-- The one module that is allowed to see H2 at compile scope: interposing on org.h2.store.fs.FilePath is
+         the entire point of it, and isolating that here is what lets repository-server keep its java.sql-only
+         invariant while still shipping a durable embedded deployment. -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

@@ -160,6 +160,14 @@
       <artifactId>h2</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- The H2 durability binding, so the power-cut harness can drive the *production* forcing filesystem
+         rather than a copy of it. Test scope: nothing in this module ships. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-h2</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.eclipse.transformer</groupId>
       <artifactId>org.eclipse.transformer.cli</artifactId>

@@ -67,6 +67,7 @@ limit under abuse, drop the admission cap under an OOM risk, then revert.
 | `vellum.db.user` | no | `sa` | no | no | Database username |
 | `vellum.db.password` | yes | — | yes | no | Database password |
 | `vellum.db.pool.size` | no | `10` | no | no | Max pooled connections on the fleet path (0 = unpooled) |
+| `vellum.db.force-writes` | no | `false` | no | no | fsync every store write so a power cut cannot lose an acknowledged commit. H2 does not fsync on commit at any WRITE_DELAY, so a file-backed node is process-crash durable and not power-loss durable without this. Costs ~3.2 fsyncs per commit; needs a StorageDurability provider on the classpath (repository-h2 for H2) and refuses to start without one |
 | `vellum.repository.port` | no | `8080` | no | no | Client-facing repository HTTP(S) port (0 = ephemeral) |
 | `vellum.admin.port` | no | `8081` | no | no | Operator admin HTTP(S) port (0 = ephemeral) |
 | `vellum.hessian.port` | no | — | no | no | Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only) |

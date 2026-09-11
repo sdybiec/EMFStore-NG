@@ -25,6 +25,17 @@
   <dependencies>
     <!-- The server tier and, transitively, repository-core + slf4j-api + the h2 driver (h2 is runtime-scoped in
          repository-server so it reaches this distribution's classpath). -->
+    <!-- The H2 durability binding, so vellum.db.force-writes=true can be honoured by a stock distribution.
+         Runtime scope: the launcher finds it through the StorageDurability SPI and never names it, so this is a
+         classpath decision rather than a code one. Without it a node configured for forced writes refuses to
+         start — which is the intended behaviour, and a poor default for a distribution whose whole point is
+         that a file-backed deployment works out of the box. -->
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-h2</artifactId>
+      <version>${project.version}</version>
+      <scope>runtime</scope>
+    </dependency>
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-server</artifactId>

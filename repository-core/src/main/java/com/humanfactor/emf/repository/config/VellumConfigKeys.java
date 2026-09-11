@@ -115,6 +115,7 @@ public final class VellumConfigKeys {
     public static final String CAMPAIGN_MAX_ATTEMPTS = "vellum.campaign.max-attempts";
     public static final String STORE_REENCODE_ON_READ = "vellum.store.reencode-on-read";
     public static final String SYNC_LOCK_LEASE = "vellum.sync.lock-lease";
+    public static final String DB_FORCE_WRITES = "vellum.db.force-writes";
 
     /** The full schema — validate against this on boot; render this into the config reference doc. */
     public static final ConfigSchema SCHEMA = new ConfigSchema(List.of(
@@ -122,6 +123,12 @@ public final class VellumConfigKeys {
             ConfigKey.optional(DB_USER, "sa", "Database username"),
             ConfigKey.secret(DB_PASSWORD, "Database password"),
             ConfigKey.optional(DB_POOL_SIZE, "10", "Max pooled connections on the fleet path (0 = unpooled)"),
+            ConfigKey.optional(DB_FORCE_WRITES, "false",
+                    "fsync every store write so a power cut cannot lose an acknowledged commit. H2 does not "
+                            + "fsync on commit at any WRITE_DELAY, so a file-backed node is process-crash "
+                            + "durable and not power-loss durable without this. Costs ~3.2 fsyncs per commit; "
+                            + "needs a StorageDurability provider on the classpath (repository-h2 for H2) and "
+                            + "refuses to start without one"),
             ConfigKey.optional(REPOSITORY_PORT, "8080", "Client-facing repository HTTP(S) port (0 = ephemeral)"),
             ConfigKey.optional(ADMIN_PORT, "8081", "Operator admin HTTP(S) port (0 = ephemeral)"),
             ConfigKey.optional(HESSIAN_PORT, null, "Legacy Hessian binary-RPC port on embedded Jetty (omit to disable; internal/trusted network only)"),

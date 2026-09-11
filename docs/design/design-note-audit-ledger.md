@@ -7579,3 +7579,69 @@ What is deliberately *not* claimed is recorded beside the result: the model prom
 real fsync, so it tests ordering and not a device that lies; it cannot tear a page, so MVStore's checksums are
 untested; the cost is counted rather than timed; and no production forcing filesystem has been built. The
 approach is measured sound. It is not shipped.
+
+---
+
+## Shipping the remedy, and the stale artifact that reported success
+
+The [previous entry](#the-remedy-was-measured-too-and-the-sweep-is-why-it-can-be-believed) measured that forcing
+every write makes H2 power-loss durable and recorded that no production forcing filesystem existed. It does now:
+`repository-h2`, behind `vellum.db.force-writes=true`.
+
+### The layering decision, which was the whole design
+
+Interposing on H2's `FilePath` SPI means compiling against H2 — and `repository-server` carries H2 at **runtime**
+scope on purpose, with a pom comment saying the code touches only `java.sql`, because the same module serves
+PostgreSQL. Making it compile-depend on H2 would have been the quiet end of that claim.
+
+So the shape is the one the Hessian transport already uses: a `StorageDurability` SPI in the server, an
+implementation in its own module, `META-INF/services` in between. Verified rather than assumed — H2 is
+compile-visible in exactly one production module, and the launcher names no H2 type.
+
+> **Privileging one engine at compile time is how a portability claim stops being true**, and it never announces
+> itself: everything still builds, the second engine still works, and the only evidence is a dependency nobody
+> re-reads.
+
+### Absence is an error
+
+A node configured for forced writes with no provider on the classpath **refuses to start**. The alternative was
+to fall back to unforced, which would give the operator the exact configuration they had explicitly configured
+against, and the first evidence would be a power cut.
+
+> A durability setting that can be silently ignored is worse than one that does not exist, because it also
+> removes the operator's reason to look.
+
+### The defect this turn produced, and what hid it
+
+The shipped class is driven through the same 61-position sweep as the design experiment, stacked over the
+power-cut model. The first run reported:
+
+```
+positions where the cut fired    0
+SHIPPED  positions losing data   0
+forced writes performed          0
+```
+
+Zero losses — and zero of everything else. `mvn test` had compiled a constructor-visibility fix into
+`target/classes` without reinstalling the jar, so the integration tests resolved the **previous** artifact, whose
+private constructor made H2 fail to open every database. The forced arm did nothing at all 61 positions.
+
+It passed the loss assertion because a swallowed exception returned `0` acknowledged, and `0 == 0` survived.
+**The sweep reported that nothing broke because nothing ran.**
+
+Two things were wrong and both are fixed: the stale artifact (reinstall), and the swallow. An open failure is
+now only tolerated when the armed cut has actually fired; any other failure to open is raised, because it is a
+defect and not a simulated power loss.
+
+### The rule
+
+The counters that caught it were there for a different reason — `positionsThatCut` and `forcedWrites` exist to
+prove the harness is engaged, not to catch a build-ordering mistake.
+
+> **An anti-vacuity counter earns its keep on the failure you did not anticipate.** The assertion that was
+> supposed to carry this run — zero acknowledged commits lost — passed. What failed was the question "did
+> anything happen?", which is worth asking of every run precisely because it is not specific to any hypothesis.
+
+That is the third time in this line of work that a result pushed toward *durable* for a reason that had nothing
+to do with durability, and the second time the thing that caught it was a count rather than an assertion about
+data.

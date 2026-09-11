@@ -76,11 +76,12 @@ So the rule stands and its old justification — *this is correctness, not tunin
 `WRITE_DELAY=0`: it is strictly better than the default and costs nothing you can recover elsewhere. Do not read
 it as a durability guarantee against a machine losing power.
 
-**If you need power-loss durability on H2, there is a measured remedy.** Binding a filesystem that forces every
-write through H2's `FilePath` SPI preserves every acknowledged commit across a cut at **every** write position
-swept, where the unforced store loses data at 37 of them — at a cost of about **3.2 fsyncs per commit**. It is
-not built, and it is a small change; see
-[adding-a-backend-database.md](adding-a-backend-database.md) §6.
+**If you need power-loss durability on H2, set `vellum.db.force-writes=true`.** It binds a filesystem that
+forces every write, and preserves every acknowledged commit across a cut at **every** write position swept,
+where the unforced store loses data at 37 of them — at a cost of about **3.2 fsyncs per commit**, so budget a
+few milliseconds of commit latency rather than a throughput hit. It needs the `repository-h2` artifact on the
+classpath (the stock distribution ships it) and **refuses to start without it**. See
+[the-forcing-filesystem.md](the-forcing-filesystem.md).
 
 This matters more in Vellum than it would elsewhere. The client fsyncs its pending log per record and the suite
 carries a whole power-cut torture axis for the client half. A server that acknowledges a commit and then discards

@@ -90,6 +90,7 @@ import com.humanfactor.emf.repository.server.tag.JdbcTagStore;
 import com.humanfactor.emf.repository.server.lock.JdbcLockStore;
 import com.humanfactor.emf.repository.server.lock.LockManager;
 import com.humanfactor.emf.repository.server.persistence.CachingProviderFactory;
+import com.humanfactor.emf.repository.server.persistence.StorageDurability;
 import com.humanfactor.emf.repository.server.persistence.SnapshotCache;
 import com.humanfactor.emf.repository.observability.CacheStatsSource;
 import com.humanfactor.emf.repository.observability.PerformanceMetrics;
@@ -683,7 +684,7 @@ public final class ServerLauncher {
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
                     cfg.getInt(VellumConfigKeys.HESSIAN_PORT, -1), // absent ⇒ off (opt-in, internal transport)
-                    cfg.find(VellumConfigKeys.DB_URL).orElse(null),
+                    forceWritesIfRequested(cfg, cfg.find(VellumConfigKeys.DB_URL).orElse(null)),
                     cfg.find(VellumConfigKeys.DB_USER).orElse(null),
                     secretOrPlain(cfg, VellumConfigKeys.DB_PASSWORD),
                     users,
@@ -1905,6 +1906,36 @@ public final class ServerLauncher {
             });
         }
         return runtime;
+    }
+
+    /**
+     * Routes the JDBC URL through a {@link StorageDurability} provider when {@code vellum.db.force-writes} is on.
+     *
+     * <p>H2 issues no {@code fsync} while committing at any {@code WRITE_DELAY}, so a file-backed node is
+     * process-crash durable and not power-loss durable: it acknowledges a commit whose bytes are in the page
+     * cache and nowhere else. Turning this on interposes a filesystem that fsyncs every write, at a measured
+     * ~3.2 fsyncs per commit. See {@code docs/design/the-forcing-filesystem.md}.
+     *
+     * <p><b>Refuses to start when it cannot honour the setting.</b> If forced writes are requested and no
+     * provider on the classpath handles this URL, {@link StorageDurability#required} throws rather than falling
+     * back. Starting unforced would give the operator the configuration they asked against, silently, and the
+     * first evidence would be a power cut — so this is one of the few places where failing to boot is the
+     * kinder outcome.
+     */
+    private static String forceWritesIfRequested(com.humanfactor.emf.repository.config.Config cfg, String jdbcUrl) {
+        if (!cfg.getBoolean(VellumConfigKeys.DB_FORCE_WRITES, false)) {
+            return jdbcUrl;
+        }
+        if (jdbcUrl == null) {
+            throw new IllegalStateException(
+                    "vellum.db.force-writes is on but no " + VellumConfigKeys.DB_URL + " is set. A standalone "
+                            + "in-memory node has nothing to fsync, so this setting cannot be honoured and is "
+                            + "more likely a misconfiguration than a no-op worth ignoring.");
+        }
+        // No log line: this class reports through its startup banner rather than a logger, and the setting is
+        // observable where it matters — the provider's own forced-write counter, which distinguishes "enabled"
+        // from "engaged".
+        return StorageDurability.required(jdbcUrl).enableFor(jdbcUrl);
     }
 
     /** How long a borrow blocks for a pooled connection before failing when all are checked out. */

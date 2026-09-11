@@ -106,14 +106,23 @@ efficient at buying the same thing. That is the price of not being able to see a
 knowing where a commit ends. A filesystem could batch on a timer, but a timer-bounded loss window is exactly
 what `WRITE_DELAY` already is, and it is what this exists to escape.
 
-## 6. What shipping one would take
+## 6. What shipping one took
 
-The harness version is a test fixture. A production one is a small change, and these are the parts that are not
-free:
+**It is built.** `repository-h2` supplies `H2ForcingFileSystem` and a `StorageDurability` provider; a deployment
+turns it on with `vellum.db.force-writes=true`. These were the parts that were not free:
 
-- **Registration is a JVM-wide static.** `FilePath.register` mutates a global registry. A server that installs
-  a forcing scheme installs it for every H2 database in the process — including any the RCP local server or a
-  test opens. That is acceptable for a server process and is a real hazard in an embedded one.
+- **Registration is a JVM-wide static.** `FilePath.register` mutates a global registry. Bounded by making the
+  scheme opt-in *per URL* rather than a blanket interception: registering it changes nothing until a URL asks
+  for it, so an embedded host that shares its JVM is not silently affected.
+- **H2 had to stay out of `repository-server`.** Interposing on `FilePath` means compiling against H2, and the
+  server module carries H2 at *runtime* scope on purpose, because it also serves PostgreSQL. So the seam is a
+  `StorageDurability` SPI in the server and the implementation is a separate module found by `ServiceLoader` —
+  the same shape the Hessian transport uses. **Privileging one engine at compile time is how a portability
+  claim quietly stops being true**, and this is the change that would have done it.
+- **Absence had to be an error.** A node configured for forced writes with no provider on the classpath
+  refuses to start. Falling back to unforced would give the operator the configuration they explicitly
+  configured against, and the first evidence would be a power cut. *A durability setting that can be silently
+  ignored is worse than one that does not exist,* because it also removes the reason to look.
 - **The scheme lives in the URL.** `jdbc:h2:file:forcing:/path/db;WRITE_DELAY=0` is operator-visible
   configuration, which means every documented URL acquires a second token it must carry. There is already a
   guard asserting that every file-backed H2 URL in the documentation carries `;WRITE_DELAY=0`; a second
@@ -128,8 +137,18 @@ free:
 - **It does not replace `WRITE_DELAY=0`.** The two are orthogonal: `WRITE_DELAY` governs when H2 hands bytes to
   the filesystem, the forcing layer governs what the filesystem does with them. Forcing a store that is still
   buffering writes internally just syncs less, later.
-- **Decide sync-each or nothing, explicitly.** §5 rules out group commit at this seam. Write that down rather
-  than leaving the next reader to rediscover it.
+- **Decide sync-each or nothing, explicitly.** §5 rules out group commit at this seam, so the shipped
+  filesystem forces on every write and says so.
+
+### Verified as the shipped class, not as the idea
+
+The design sweep in §3 used the harness's own forcing — three lines written for the experiment. That answers
+the design question and says nothing about the code a deployment runs, so the shipped class is driven through
+the same sweep, stacked over the power-cut model (`jdbc:h2:file:vellumsync:powercut:/path;WRITE_DELAY=0`, since
+H2's schemes nest). **61 positions, 34 with a commit at stake, 0 losses against 37 unforced, 2,013 real forced writes.**
+
+That arrangement is harsher than the design sweep, not gentler: the cut fires inside the model's `write`, which
+is *before* the production layer gets to force it, so every cut lands between a write and its fsync.
 
 ## 7. What it still does not buy
 

@@ -210,8 +210,12 @@ which says MVStore's own crash-consistency is sound and that what it was missing
 *ordering* — did the bytes cross the line before the cut — and not a device whose write cache lies about a
 completed flush. It cannot tear a page, so MVStore's checksums are untested here. The cost is counted in syncs
 rather than timed, because syncs-per-commit is the portable half: what that becomes on a given disk is a
-multiplication anybody can do. And a production forcing `FilePath` has **not been built** — what is measured is
-that the approach is sound, not that it is shipped.
+multiplication anybody can do.
+
+**It is now built** — `repository-h2`, behind `vellum.db.force-writes=true`, and driven through the same
+61-position sweep as the shipped class rather than as an idea. See
+[the-forcing-filesystem.md](the-forcing-filesystem.md). That changes the standing of option B: SQLite was
+attractive because the embedded profile had no power-loss durability, and it now has some.
 
 ## 7. If you are adding an engine
 
