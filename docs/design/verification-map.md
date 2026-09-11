@@ -100,9 +100,18 @@ over two thirds of the operation set while claiming no such qualifier.
 
 WA now asserts that about itself. Each of those oracles is a statement about the operations a seeded run actually
 committed, so the suite additionally checks **which families those were** and prints the distribution. Coverage
-is asserted across the suite rather than per scenario — two of the nineteen fixed seeds do not reach every family, and
-tuning the generator until they did would fit the workload to the seed list. Each scenario line names any family
-it missed, so a silently narrowing generator cannot pass as a full-coverage run.
+is asserted across the suite rather than per scenario — several of the nineteen fixed seeds do not reach every
+family, and tuning the generator until they did would fit the workload to the seed list. Each scenario line names
+any family it missed, so a silently narrowing generator cannot pass as a full-coverage run.
+
+That assertion was itself narrower than it read for a while: its set held **six** families and `WireCodec` encodes
+**eleven**, so the deep oracles were proved over 6 of 11 under a constant named `OP_FAMILIES`. The set is now
+`GENERATED_FAMILIES` and holds all eleven — the generator emits `map`, three move families and `composite` as
+well — so the five oracles above run over the whole operation set. **19/19 base and 59/59 under `--soak`**, every
+family reaching the oracles at both scales. Getting there needed a change to the seed *model* rather than to the
+generator's probabilities (an indexed feature holding fewer than two entries cannot express a reordering, so a
+move over it is a no-op that still reports as driven), and the soak then reversed a conclusion the base run had
+reached — see [the browser torture tiers](the-browser-torture-tiers.md) §6.
 
 WB's gated soak is mixed-family for a reason the one-shot checks cannot cover: it is the only path that rebases
 the same user's package repeatedly, and the additive families accumulate, so a rebase that dropped or replayed a

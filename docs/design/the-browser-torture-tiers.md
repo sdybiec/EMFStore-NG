@@ -181,18 +181,59 @@ The two tiers were fixed differently, on purpose:
   holds two values, because *a move over a one-entry feature is a no-op that still reports as driven*; and every
   actor edits a disjoint feature, because two actors writing one indexed feature converge by merge policy, which
   would make the assertion a test of the policy instead of the families.
-- **WA was only renamed**, to `GENERATED_FAMILIES`, and its summary line now says which six of the eleven it
-  generates and where the other five are driven. Widening it means teaching this harness's own model five new
-  families rather than adding five entries to a list, and **it is recorded as not done rather than implied by a
-  name.**
+- **WA was renamed first**, to `GENERATED_FAMILIES`, and widened afterwards. Doing it in that order is the point:
+  a rename makes the missing half visible while it is still missing, where a widening under the old name would
+  have gone from one true-sounding claim straight to another with nothing in between to say which you were
+  reading. The generator now emits all eleven too — **19/19 base, 59/59 soak.**
 
 > **A constant called `ALL_` is a completeness claim, and it should be one or be called something else.** Renaming
-> is the cheap half and it is not the fix; it is what makes the missing half visible while the fix is owed.
+> is the cheap half and it is not the fix; it is what keeps the missing half visible while the fix is owed.
+
+#### Widening WA needed a change to the model, not to the probabilities
+
+The three move families reached the oracles in **2–3 of 19** scenarios on the first widened run, because every
+indexed feature started empty and `moveWithin` returns `null` — emitting nothing — for a list of fewer than two
+entries. Raising their roll probability would have bought more *attempts* at a list still too short. What fixed
+it was seeding the genesis model with two entries in every indexed feature, after which they reach **13–16 of
+19**. Seeding is also what makes a move meaningful under contention, which is the only kind this tier is for: two
+actors can reorder a list that exists at the shared base; they cannot both reorder one that one of them is still
+creating.
+
+Each of the five new families was falsified by dropping its generation and confirming the coverage assertion
+names that family and only that family. One existing oracle had to change with the model: the token-crash
+scenario asserted `tags.length !== 1`, which was really an assertion about genesis and went red the moment
+genesis seeded the indexed features — reporting a double-apply that had not happened. It now counts occurrences
+of the added value, which is what the scenario means and is immune to the baseline moving.
+
+#### And the soak overturned a measurement the base run had already settled
+
+The adversarial workload now writes **victim-valued keyed-map entries**, which put a long-standing comment to
+the test: keyed maps went unscrubbed in the harness's delete path *only because nothing produced one*, and the
+comment promised that a future generator producing them would fail loudly rather than pass silently.
+
+A scrub was written, and then the 19 base scenarios were run with it and without it. Fourteen committed packages
+carried a ref-valued map entry, nine deletes were committed against a head already holding one, and **zero
+states dangled either way**. Zero-either-way reads as unfalsifiable code, so the scrub came out — and the removal
+survived exactly as long as it took to run `--soak`, where three of the forty extra scenarios died naming the
+exact edge: `server rejected an invalid change package (e0.index map value references absent victim-0)`.
+
+> **A measurement over a workload is a claim about that workload.** "Removing it changed no outcome" was true of
+> the 19 base scenarios and false of the suite, and from inside the smaller run the two are indistinguishable.
+> Telling them apart is what the wider workload is *for*.
+
+What clears the edge in the easy cases is the **merge** path — a rebased package carries the `map … newValue:
+null` the merger re-recorded — and the soak's longer divergences produce deletes that never take it. Two facts
+sit either side of that. Raw `applyOps` of a bare `createDelete` does **not** remove an inbound keyed-map edge,
+measured directly against the bundle, so the client really is responsible for the scrub. And the production
+client, `ApiChangeRecorder.delete`, has scrubbed keyed maps (key *and* value) since the feature-map omission was
+fixed — so this was never a production defect. **The harness's simulated client was simply less well-behaved
+than the real one**, which is its own kind of finding: a simulation that models a *worse* client than production
+makes every oracle above it weaker, and nothing says so.
 
 ### A floor must not read the flag the defect corrupts
 
 The family assertion catches an empty run, but it cannot see a run that quietly stopped soaking: the nineteen
-base scenarios cover all six generated families on their own, so a `--soak` whose forty extra specs failed to be added
+base scenarios cover all eleven generated families on their own, so a `--soak` whose forty extra specs failed to be added
 would report `19/19 scenarios converged ✓` and exit zero. Nobody reads the count on an unattended run.
 
 So there is a floor — and it is keyed on the **command line**, not on the parsed flag:

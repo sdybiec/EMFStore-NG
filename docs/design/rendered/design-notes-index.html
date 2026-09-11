@@ -525,8 +525,9 @@
           <code>maps</code> a facet these runs could genuinely report a divergence in and leaves <code>type</code>
           inert for a structural reason worth stating: no operation family changes an element's type. Every
           indexed feature now holds two values, because <em>a move over a one-entry feature is a no-op that still
-          reports as driven</em>. Tier WA's identical claim was renamed to <code>GENERATED_FAMILIES</code> and
-          <strong>not</strong> widened, and is recorded as owed.</p>
+          reports as driven</em>. Tier WA's identical claim was renamed to <code>GENERATED_FAMILIES</code> and its
+          generator widened in turn (<strong>19/19 base, 59/59 soak</strong>) &mdash; renamed first on purpose, so
+          the missing half stayed visible while it was missing.</p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../history-and-diffing.md">History and diffing</a></span><span class="src">history-and-diffing.md</span></div>
@@ -824,9 +825,13 @@
           as a real process death. Plus three anti-vacuity findings that generalise &mdash; a suite whose five
           soundness claims were all true and all about two thirds of the operation set; a floor that must not
           read the same flag the defect corrupts; and a third hiding in the word <em>six</em> itself, since the
-          engine encodes <strong>eleven</strong> operation families. WB and WC were widened to drive all eleven
-          (40/40 and 22/22); WA was only renamed, because renaming is the cheap half and is what keeps the owed
-          half visible.</p>
+          engine encodes <strong>eleven</strong> operation families. All three tiers now drive all of them
+          (WB 40/40, WC 22/22, WA 19/19 and 59/59 soak), renamed before widened so the missing half stayed visible
+          while it was missing. Widening WA carries the two sharpest lessons: it needed a change to the seed
+          <strong>model</strong>, not to the generator's probabilities, and the <strong>soak overturned a
+          measurement the base run had settled</strong> &mdash; a keyed-map delete scrub that changed no outcome
+          across 19 scenarios, with it or without it, was named by three of the next forty.
+          <em>A measurement over a workload is a claim about that workload.</em></p>
         </div>
         <div class="note spot">
           <div class="top"><span class="name"><a href="../the-torture-harness.md">Using the torture harness</a></span><span class="src">the-torture-harness.md</span></div>

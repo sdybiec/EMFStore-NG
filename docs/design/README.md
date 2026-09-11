@@ -504,8 +504,11 @@ same six-point structural contract (identity, type, features, containment, order
   replicas cannot differ in it. Two construction details carry the widening: every indexed feature holds two
   values, because *a move over a one-entry feature is a no-op that still reports as driven*, and every actor
   edits a disjoint feature, or the assertion tests merge policy instead of families. Tier WA's identical
-  `OP_FAMILIES` claim was renamed to `GENERATED_FAMILIES` and **not** widened — that needs five new families in
-  the harness's own model — and is recorded as owed rather than hidden behind a name.
+  `OP_FAMILIES` claim was renamed to `GENERATED_FAMILIES` and then **its generator widened too** (19/19 base,
+  59/59 soak) — the rename first on purpose, so the missing half stayed visible while it was missing. Widening
+  WA needed a change to the seed *model* rather than to the probabilities, and the soak then overturned a
+  measurement the base run had settled: see the torture-tiers note for both, and for the keyed-map scrub that
+  looked like unfalsifiable code over 19 scenarios and was named by three of the next forty.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
   here is not computed, it is read**: the store holds operations rather than successive snapshots, so the
   difference between two versions already exists and asking what changed is a fetch. Covers what that buys — a
@@ -860,8 +863,12 @@ The reference Tier A frontend. This family has its own sub-index:
   the one-line one; and three anti-vacuity findings that generalise — a suite whose five soundness claims were all
   true and all about two thirds of the operation set; a scenario-count floor that must not read the same flag
   the defect corrupts; and a third instance hiding in the word *six* itself, since the engine encodes **eleven**
-  families, which WB and WC were widened to drive (40/40 and 22/22) and WA was only renamed for, because renaming
-  is the cheap half and is what keeps the owed half visible.
+  families — all three tiers now drive all of them (WB 40/40, WC 22/22, WA 19/19 and 59/59 soak), renamed before
+  widened so the missing half stayed visible while it was missing. Widening WA is where the two sharpest lessons
+  are: it needed a change to the seed **model**, not to the generator's probabilities (a move over a one-entry
+  list is a no-op that still reports as driven), and the **soak overturned a measurement the base run had
+  settled** — a keyed-map delete scrub that changed no outcome across 19 scenarios, with it or without it, was
+  named by three of the next forty. *A measurement over a workload is a claim about that workload.*
 - **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
   note + **Tier-WA spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).

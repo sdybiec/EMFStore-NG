@@ -46,9 +46,43 @@ function shuffle(rng, arr) {
 function newElement(id) {
   return { id, type: "Node", attributes: { title: { k: "s", v: id }, count: { k: "i", v: 0 } }, references: {}, maps: {}, featureMaps: {}, multiAttributes: {} };
 }
+
+/**
+ * The genesis model, with **two entries seeded into every indexed feature**.
+ *
+ * <p>This is the one change the move families needed, and it is a change to the *model* rather than to the
+ * generator's probabilities. Every indexed feature used to start empty, so a move intent realized in an early
+ * round found a list of length 0 or 1 and emitted nothing — `moveWithin` returns `null` there on purpose. The
+ * move families therefore reached the oracles in a handful of late scenarios and were absent from the rest, and
+ * raising their roll probability would have papered over that: it would buy more *attempts* at a list that is
+ * still too short, not more moves.
+ *
+ * <p>Seeding is also what makes a move meaningful under contention, which is the only kind of move this tier is
+ * for. Two actors can reorder a list that already exists at the shared base; they cannot both reorder a list one
+ * of them is still in the middle of creating.
+ *
+ * <p>References are seeded only between the stable `e*` elements and never to or from a victim: a victim's
+ * inbound edges are the adversarial scenarios' subject, and pre-wiring some of them at genesis would mean every
+ * such run starts with the delete-scrub case already half-set-up instead of reaching it through concurrent edits.
+ */
 function genesis(spec) {
   const elements = [];
-  for (let i = 0; i < spec.elements; i++) elements.push(newElement(`e${i}`));
+  for (let i = 0; i < spec.elements; i++) {
+    const el = newElement(`e${i}`);
+    el.multiAttributes.tags = [{ k: "s", v: `seed-${i}a` }, { k: "s", v: `seed-${i}b` }];
+    el.featureMaps.content = [
+      { feature: "note", value: { dat: { k: "s", v: `seed-note-${i}a` } } },
+      { feature: "note", value: { dat: { k: "s", v: `seed-note-${i}b` } } },
+    ];
+    elements.push(el);
+  }
+  if (spec.elements >= 3) {
+    for (let i = 0; i < spec.elements; i++) {
+      // Two distinct targets, neither the element itself, so `refs` can express a reordering at genesis and stays
+      // reference-unique.
+      elements[i].references.refs = [`e${(i + 1) % spec.elements}`, `e${(i + 2) % spec.elements}`];
+    }
+  }
   for (let i = 0; i < (spec.victims ?? 0); i++) elements.push(newElement(`victim-${i}`));
   return { elements };
 }
@@ -256,28 +290,77 @@ async function commitWithRebase(host) {
 }
 
 // ---- the seeded workload: abstract edit intents, realized against each actor's live state --------------------------
+/**
+ * A move intent carries two **fractions**, not two indices.
+ *
+ * <p>An index generated here would be generated against the spec rather than against the actor's live state, and
+ * every actor's list is a different length by the time the intent is realized — so a fixed index would either
+ * fall off the end (realizing as a no-op, which is the silent-narrowing failure this file exists to avoid) or
+ * pin every move to the front of the list. The fractions are drawn from the seeded PRNG at plan time, so the run
+ * stays a pure function of its seed; `moveWithin` turns them into a valid, non-identity pair against whatever
+ * list the actor actually holds.
+ */
+const moveIntent = (rng) => ({ pickFrom: rng(), pickTo: rng() });
+
+/**
+ * Two distinct indices into a list of `length`, or `null` when the list cannot express a reordering at all.
+ *
+ * <p>The `null` matters more than the arithmetic. **A move over a list of fewer than two entries is a no-op that
+ * still reports as driven**: it would encode as a well-formed `moveAttr` with `oldIndex === newIndex`, appear in
+ * the run's family set, and prove nothing about ordering. Returning `null` makes `realize` emit no op at all, so
+ * the family is counted only when a real reordering was committed.
+ */
+function moveWithin(length, intent) {
+  if (length < 2) return null;
+  const oldIndex = Math.min(length - 1, Math.floor(intent.pickFrom * length));
+  let newIndex = Math.min(length - 2, Math.floor(intent.pickTo * (length - 1)));
+  if (newIndex >= oldIndex) newIndex++; // skip the identity move — a move that moves nothing is not a move
+  return { oldIndex, newIndex };
+}
+
 function genIntent(rng, spec, counters) {
   const ids = elementIds(spec);
   const element = pick(rng, ids);
   if (spec.victims) {
     // Adversarial: reference and delete a shared pool of victims, so concurrent runs collide on delete-vs-reference
-    // and double-delete on every sync.
+    // and double-delete on every sync. The victim-referencing families are `content` (a feature-map entry) and
+    // `mapPut` (a keyed-map value) as well as `refVictim`, so the delete scrub is exercised over all three edge
+    // kinds rather than over references alone.
     const roll = rng();
-    if (roll < 0.25) return { kind: "refVictim", element, target: pick(rng, victimIds(spec)) };
-    if (roll < 0.45) return { kind: "deleteVictim", target: pick(rng, victimIds(spec)) };
-    if (roll < 0.6) return { kind: "title", element, value: `t${counters.title++}` };
-    if (roll < 0.72) return { kind: "count", element, value: Math.floor(rng() * 1000) };
-    if (roll < 0.85) return { kind: "link", element, target: pick(rng, ids) };
-    if (roll < 0.93) return { kind: "tag", element, value: `g${counters.tag++}` };
-    return { kind: "content", element, target: pick(rng, victimIds(spec)) };
+    if (roll < 0.20) return { kind: "refVictim", element, target: pick(rng, victimIds(spec)) };
+    if (roll < 0.36) return { kind: "deleteVictim", target: pick(rng, victimIds(spec)) };
+    if (roll < 0.46) return { kind: "title", element, value: `t${counters.title++}` };
+    if (roll < 0.54) return { kind: "count", element, value: Math.floor(rng() * 1000) };
+    if (roll < 0.62) return { kind: "link", element, target: pick(rng, ids) };
+    if (roll < 0.70) return { kind: "tag", element, value: `g${counters.tag++}` };
+    if (roll < 0.78) return { kind: "content", element, target: pick(rng, victimIds(spec)) };
+    if (roll < 0.86) {
+      // Keyed on the victim, not on the rotating key space the non-adversarial branch uses. With a shared four-key
+      // space a later put on the same key REPLACES the victim edge, so the edge rarely survived to the delete and
+      // the map scrub below was never actually needed — measured, not assumed: with the rotating key the run stayed
+      // green whether the scrub was there or not, which is unfalsifiable code. One key per victim means the edge
+      // survives until something deletes it, so the scrub is on the path. Replacement (a non-null `oldValue`) is
+      // still exercised, in the non-adversarial branch, where it is not competing with the delete case.
+      const target = pick(rng, victimIds(spec));
+      return { kind: "mapPut", element, key: `m-${target}`, target };
+    }
+    if (roll < 0.90) return { kind: "moveTag", element, ...moveIntent(rng) };
+    if (roll < 0.94) return { kind: "moveRef", element, ...moveIntent(rng) };
+    if (roll < 0.97) return { kind: "moveContent", element, ...moveIntent(rng) };
+    return { kind: "composite", element, shape: rng() < 0.5 ? "rename+tag" : "recount+note", counter: counters.composite++ };
   }
   const roll = rng();
-  if (roll < 0.3) return { kind: "title", element, value: `t${counters.title++}` };
-  if (roll < 0.5) return { kind: "count", element, value: Math.floor(rng() * 1000) };
-  if (roll < 0.65) return { kind: "link", element, target: pick(rng, ids) };
-  if (roll < 0.8) return { kind: "addRef", element, target: pick(rng, ids) };
-  if (roll < 0.9) return { kind: "tag", element, value: `g${counters.tag++}` };
-  return { kind: "content", element, value: `c${counters.content++}` };
+  if (roll < 0.20) return { kind: "title", element, value: `t${counters.title++}` };
+  if (roll < 0.32) return { kind: "count", element, value: Math.floor(rng() * 1000) };
+  if (roll < 0.42) return { kind: "link", element, target: pick(rng, ids) };
+  if (roll < 0.54) return { kind: "addRef", element, target: pick(rng, ids) };
+  if (roll < 0.64) return { kind: "tag", element, value: `g${counters.tag++}` };
+  if (roll < 0.74) return { kind: "content", element, value: `c${counters.content++}` };
+  if (roll < 0.82) return { kind: "mapPut", element, key: `k${counters.mapKey++ % 4}`, value: `v${counters.mapValue++}` };
+  if (roll < 0.86) return { kind: "moveTag", element, ...moveIntent(rng) };
+  if (roll < 0.90) return { kind: "moveRef", element, ...moveIntent(rng) };
+  if (roll < 0.94) return { kind: "moveContent", element, ...moveIntent(rng) };
+  return { kind: "composite", element, shape: rng() < 0.5 ? "rename+tag" : "recount+note", counter: counters.composite++ };
 }
 
 /** Realize an intent as a neutral wire op **list** against the actor's *current* state (so oldValue / index / the
@@ -331,6 +414,61 @@ function realize(host, intent, faultMode) {
     }
     return [{ op: "featureMap", element: el.id, feature: "content", isAdd: true, index: content.length, entryFeature: "note", entryValue: { dat: { k: "s", v: intent.value } } }];
   }
+  if (intent.kind === "mapPut") {
+    // Keyed map put. A map feature is keyed, not indexed: putting the same key twice replaces rather than appends,
+    // so `oldValue` has to be read from live state or the reverse is wrong. Keys repeat on purpose (the generator
+    // cycles a small key space), because a key space wide enough that every put is a fresh insert would never
+    // exercise replacement, which is the only case where a map's `oldValue` can be non-null.
+    const entries = el.maps?.index ?? [];
+    const existing = entries.find((e) => e.key?.v === intent.key) ?? null;
+    let newValue;
+    if (intent.target) {
+      if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
+      newValue = { ref: intent.target };
+    } else {
+      newValue = { dat: { k: "s", v: intent.value } };
+    }
+    if (existing && JSON.stringify(existing.value) === JSON.stringify(newValue)) return []; // already that value
+    return [{ op: "map", element: el.id, feature: "index", key: { k: "s", v: intent.key },
+              oldValue: existing ? existing.value : null, newValue }];
+  }
+  if (intent.kind === "moveTag") {
+    const tags = el.multiAttributes?.tags ?? [];
+    const at = moveWithin(tags.length, intent);
+    if (!at) return [];
+    return [{ op: "moveAttr", element: el.id, feature: "tags", value: tags[at.oldIndex], oldIndex: at.oldIndex, newIndex: at.newIndex }];
+  }
+  if (intent.kind === "moveRef") {
+    const refs = el.references?.refs ?? [];
+    const at = moveWithin(refs.length, intent);
+    if (!at) return [];
+    return [{ op: "moveRef", element: el.id, feature: "refs", value: refs[at.oldIndex], oldIndex: at.oldIndex, newIndex: at.newIndex }];
+  }
+  if (intent.kind === "moveContent") {
+    const content = el.featureMaps?.content ?? [];
+    const at = moveWithin(content.length, intent);
+    if (!at) return [];
+    const entry = content[at.oldIndex];
+    return [{ op: "moveFeatureMap", element: el.id, feature: "content", entryFeature: entry.feature, entryValue: entry.value,
+              oldIndex: at.oldIndex, newIndex: at.newIndex }];
+  }
+  if (intent.kind === "composite") {
+    // A composite over two sub-operations on **disjoint features** of one element. Disjoint is not a simplification
+    // for its own sake: `realize` reads the actor's state once, so a second sub-operation on the same feature would
+    // record an `oldValue` or an index taken from before the first one applied. The wrapper is what is under test
+    // here — that a composite rebases, inverts and converges as a unit — and a sub-operation pair that has to be
+    // sequenced to be correct would be testing this function's bookkeeping instead.
+    const subOperations = intent.shape === "rename+tag"
+      ? [
+          { op: "attribute", element: el.id, feature: "title", oldValue: el.attributes.title ?? null, newValue: { k: "s", v: `x${intent.counter}` } },
+          { op: "multiAttr", element: el.id, feature: "tags", isAdd: true, index: (el.multiAttributes?.tags ?? []).length, values: [{ k: "s", v: `xg${intent.counter}` }], unique: true },
+        ]
+      : [
+          { op: "attribute", element: el.id, feature: "count", oldValue: el.attributes.count ?? null, newValue: { k: "i", v: 500 + intent.counter } },
+          { op: "featureMap", element: el.id, feature: "content", isAdd: true, index: (el.featureMaps?.content ?? []).length, entryFeature: "note", entryValue: { dat: { k: "s", v: `xc${intent.counter}` } } },
+        ];
+    return [{ op: "composite", representative: el.id, label: intent.shape, subOperations }];
+  }
   if (intent.kind === "deleteVictim") {
     const victim = project.elements.find((e) => e.id === intent.target);
     if (!victim) return []; // already gone locally
@@ -338,10 +476,36 @@ function realize(host, intent, faultMode) {
     // see, then remove the element — so the committed change package is dangling-free. The concurrent cases
     // (delete-vs-reference where another actor added the edge, and double-delete) are the Merger's job.
     //
-    // "Every inbound edge" includes feature-map entries, which the Java scrub omitted until it was fixed; this
-    // models the fixed client. Keyed maps are not scrubbed here only because this generator never produces one —
-    // a scrub for an edge kind nothing creates would be unfalsifiable code, and the oracle above covers the case
-    // regardless, so a future generator that does produce them fails loudly rather than passing silently.
+    // "Every inbound edge" includes feature-map entries, which the Java scrub omitted until it was fixed, and
+    // KEYED MAP entries, which this scrub omitted until the generator learned to create them. The old comment
+    // said keyed maps went unscrubbed only because nothing produced one, that a scrub for an edge kind nothing
+    // creates would be unfalsifiable code, and that a future generator producing them would "fail loudly rather
+    // than pass silently". The generator now produces them — adversarial `mapPut` writes a victim-valued entry,
+    // keyed on the victim so a later put cannot quietly replace it — so the promise stopped being a promise.
+    //
+    // IT WAS NEARLY THROWN AWAY ON A MEASUREMENT, AND THAT IS THE PART WORTH KEEPING. The scrub was written, and
+    // then the 19 base scenarios were run with it and without it:
+    //
+    //   ref-valued map entries in committed packages          14
+    //   deletes committed against a head already holding one   9
+    //   committed states that dangled through a map            0   (with the scrub AND without it)
+    //
+    // Zero either way reads as unfalsifiable code, so it was removed — and the removal held for exactly as long
+    // as it took to run `--soak`, where three of the forty extra scenarios died on
+    // `server rejected an invalid change package (e0.index map value references absent victim-0)`. The scrub is
+    // load-bearing; the base workload simply never reaches the interleaving that needs it, because what clears
+    // the edge in the easy cases is the MERGE path (a rebased package carries the `map … newValue: null` the
+    // merger re-recorded) and the soak's longer divergences produce deletes that never take that path.
+    //
+    // A MEASUREMENT OVER A WORKLOAD IS A CLAIM ABOUT THAT WORKLOAD. "Removing it changed no outcome" was true of
+    // the 19 base scenarios and false of the suite, and the two are indistinguishable from inside the smaller
+    // run. The wider workload is what tells them apart, which is the whole reason `--soak` exists.
+    //
+    // One thing the base run did establish, and it is independent of the above: raw `applyOps` of a bare
+    // `createDelete` does NOT remove an inbound keyed-map edge — measured directly against the bundle — so the
+    // client is genuinely responsible for this scrub, and the server-side referential-integrity check (which
+    // covers map values and map keys) is what catches a client that shirks it. That check is what turned this
+    // from a silent corruption into three named failures.
     const ops = [];
     for (const src of project.elements) {
       if (src.id === victim.id) continue;
@@ -365,6 +529,19 @@ function realize(host, intent, faultMode) {
           const entry = entries[i];
           if (entry?.value?.ref === victim.id) {
             ops.push({ op: "featureMap", element: src.id, feature, isAdd: false, index: i, entryFeature: entry.feature, entryValue: entry.value });
+          }
+        }
+      }
+    }
+    for (const src of project.elements) {
+      if (src.id === victim.id) continue;
+      for (const [feature, entries] of Object.entries(src.maps ?? {})) {
+        for (const entry of entries ?? []) {
+          // A keyed map holds an edge in its VALUE and can hold one in its KEY. Only the value case arises here,
+          // because this generator never produces an element-valued key; the referential-integrity oracle checks
+          // both, so a generator that starts producing them fails loudly rather than passing silently.
+          if (entry?.value?.ref === victim.id) {
+            ops.push({ op: "map", element: src.id, feature, key: entry.key, oldValue: entry.value, newValue: null });
           }
         }
       }
@@ -491,32 +668,40 @@ function inv1(history) {
 }
 
 /**
- * The operation families **this harness's generator emits** — six of the eleven `WireCodec` encodes. Every oracle
- * here is a statement about the ops a run actually produced, so each is exactly as broad as the generator feeding
- * it, and a generator that never emits a family makes all of them narrower without making any of them fail.
+ * The operation families **this harness's generator emits** — now all eleven `WireCodec` encodes. Every oracle here
+ * is a statement about the ops a run actually produced, so each is exactly as broad as the generator feeding it,
+ * and a generator that never emits a family makes all of them narrower without making any of them fail.
  *
- * <p>That is not hypothetical. This harness ran for its whole life emitting four of these six: `featureMap` was
- * never generated at all and `multiAttr` only inside one hand-written scenario, while the summary line claimed the
- * accepted history was "serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound" without
- * qualification. All five claims were true, and all five were about two thirds of the operation set.
+ * <p>That is not hypothetical, and it happened at two levels. This harness ran for its whole life emitting four
+ * families: `featureMap` was never generated at all and `multiAttr` only inside one hand-written scenario, while
+ * the summary line claimed the accepted history was "serial-replay- / reverse-cancellation- / INV-1- / algebra- /
+ * detector-sound" without qualification. All five claims were true, and all five were about two thirds of the
+ * operation set. Then the docstring that recorded that fix made the identical mistake one level up: it opened
+ * *"the six operation families the engine defines"*, and `WireCodec` encodes eleven. So the summary line's
+ * *"spanning all 6 operation families (asserted, not assumed)"* was asserted and not assumed, and was a breadth
+ * claim over 6 of 11 that read as exhaustive because of the word *all*.
  *
- * <p>The docstring then made the identical mistake one level up. It opened *"the six operation families the engine
- * defines"* — but `WireCodec` encodes eleven: these six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and
- * `composite`. So the summary line's *"spanning all 6 operation families (asserted, not assumed)"* was asserted
- * and not assumed and was a breadth claim over 6 of 11, reading as exhaustive because of the word *all*. The
- * browser tiers WB and WC carried the same claim under a constant called `ALL_FAMILIES`; there it was fixed by
- * renaming first and then widening the scenarios to all eleven. **Here only the renaming is done.** Widening this
- * generator means teaching the harness's own model the five missing families, not adding five entries to a list,
- * and it is recorded as not done rather than implied by a name.
+ * <p>The constant was renamed first, because the list was accurate about what the generator did and the name was
+ * the part that overstated; the generator was widened afterwards. **Doing it in that order is the point.** A rename
+ * makes the missing half visible while it is still missing, and a widening done under the old name would have gone
+ * from one true-sounding claim to another with nothing in between to tell you which one you were reading.
+ *
+ * <p>Widening needed one change to the seed MODEL rather than to the probabilities: see `genesis`. Every indexed
+ * feature now starts with two entries, because a move over a list of fewer than two is a no-op that still reports
+ * as driven. Before that change the three move families reached the oracles in 2–3 of the 19 scenarios; after it,
+ * 13–16 — and turning up their roll probability instead would have bought more attempts at a list still too short.
  *
  * <p>Coverage is asserted **across the suite** rather than per scenario, and the distinction is deliberate. Which
- * families a single seeded run emits is a property of that interleaving: two of the nineteen fixed seeds genuinely
- * do not reach every family, and raising the generator's probabilities until they happened to would be fitting the
- * workload to the seed list rather than verifying anything. The suite-wide union is deterministic given fixed
- * seeds, so this is a real assertion and not a softened one — and the per-scenario counts printed beside it keep a
- * future narrowing visible instead of silent.
+ * families a single seeded run emits is a property of that interleaving: several of the nineteen fixed seeds
+ * genuinely do not reach every family, and raising the generator's probabilities until they happened to would be
+ * fitting the workload to the seed list rather than verifying anything. The suite-wide union is deterministic given
+ * fixed seeds, so this is a real assertion and not a softened one — and the per-scenario counts printed beside it
+ * keep a future narrowing visible instead of silent.
  */
-const GENERATED_FAMILIES = ["attribute", "createDelete", "featureMap", "multiAttr", "multiRef", "singleRef"];
+const GENERATED_FAMILIES = [
+  "attribute", "composite", "createDelete", "featureMap", "map",
+  "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
+];
 
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */
 function algebraAxiom(bundle, allOps) {
@@ -551,7 +736,7 @@ function detectorSelfAgreement(bundle, allOps) {
  */
 async function runScenario(bundle, spec, stepsOverride) {
   const rng = rngFor(spec.seed);
-  const counters = { title: 0, tag: 0, content: 0 };
+  const counters = { title: 0, tag: 0, content: 0, mapKey: 0, mapValue: 0, composite: 0 };
   const seedModel = genesis(spec);
   const server = makeServer(bundle, seedModel);
   const endpoint = {
@@ -785,7 +970,12 @@ async function commitCrashTokenScenario(bundle) {
   }
   const head = server.checkoutHead();
   const tags = head.elements.find((e) => e.id === "e0")?.multiAttributes?.tags ?? [];
-  if (tags.length !== 1) problems.push(`bag "tags" holds ${tags.length} values after recovery, expected exactly 1 (double-applied)`);
+  // Count occurrences of the added value, not the list's total length. The length form read `tags.length !== 1`
+  // and was really an assertion about the genesis model — it went red the moment genesis seeded the indexed
+  // features, reporting a double-apply that had not happened. **The property under test is that this one value
+  // appears once**, and stating it that way is both what the scenario means and immune to the baseline moving.
+  const added = tags.filter((t) => t?.v === "x").length;
+  if (added !== 1) problems.push(`bag "tags" holds "x" ${added} times after recovery, expected exactly 1 (double-applied)`);
   if (actor.host.hasPending()) problems.push("actor still has pending after recovery");
   if (!converged(actor.host.project(), head)) problems.push("actor diverged from head after recovery");
   return { problems };
@@ -956,7 +1146,7 @@ for (const spec of specs) {
  * Anti-vacuity floor on the scenario count.
  *
  * The suite-wide family assertion above already catches an *empty* spec list — no families committed, so it
- * fails — but it cannot see a run that quietly stopped soaking: the 19 base specs cover all six generated
+ * fails — but it cannot see a run that quietly stopped soaking: the 19 base specs cover all eleven generated
  * families on their own, so a `--soak` that failed to take effect would report `19/19 scenarios converged ✓`
  * and exit 0.
  * Nobody reads the count on an unattended run.
@@ -983,8 +1173,8 @@ if (failures === 0) {
       "recovery — drained to a single head, every\n" +
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
-      `over a committed workload spanning the ${GENERATED_FAMILIES.length} operation families this harness generates,\n` +
-      "of the 11 the engine encodes (asserted, not assumed; the other 5 are driven in tiers WB and WC) ✓",
+      `over a committed workload spanning all ${GENERATED_FAMILIES.length} operation families the engine encodes\n` +
+      "(asserted, not assumed — and the constant is named for the generator, not for the engine) ✓",
   );
 } else {
   console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);
