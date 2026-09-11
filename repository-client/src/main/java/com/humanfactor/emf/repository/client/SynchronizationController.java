@@ -137,6 +137,16 @@ public final class SynchronizationController {
     }
 
     /**
+     * Sets how often {@code sync} renews its lease while inside the critical section; see
+     * {@link #renewLeaseEvery}. {@code ZERO} or a negative duration disables renewal, leaving the lease to run
+     * exactly as granted.
+     */
+    public SynchronizationController withLeaseRenewalEvery(Duration interval) {
+        this.renewLeaseEvery = Objects.requireNonNull(interval, "interval");
+        return this;
+    }
+
+    /**
      * Installs an opt-in <b>pre-commit conformance gate</b> (ADR 0013 step 3): before a commit is sent, the workspace
      * {@code Project} is validated and, if it has any {@link Violation}, the commit is <b>rejected locally</b>
      * ({@link CommitResult.Status#INVALID}) with the violations attached — nothing reaches the server and the pending
@@ -157,16 +167,6 @@ public final class SynchronizationController {
      * names a collaborator is a claim about the code, and it decays exactly like a test does: silently, and while
      * everything still compiles.</b>
      */
-    /**
-     * Sets how often {@code sync} renews its lease while inside the critical section; see
-     * {@link #renewLeaseEvery}. {@code ZERO} or a negative duration disables renewal, leaving the lease to run
-     * exactly as granted.
-     */
-    public SynchronizationController withLeaseRenewalEvery(Duration interval) {
-        this.renewLeaseEvery = Objects.requireNonNull(interval, "interval");
-        return this;
-    }
-
     public SynchronizationController withPreCommitValidator(ModelValidator validator) {
         this.preCommitValidator = validator;
         return this;

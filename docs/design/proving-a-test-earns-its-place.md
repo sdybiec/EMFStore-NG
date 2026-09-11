@@ -136,7 +136,8 @@ subsumes the count and survives the padding:
 ### A positive assertion needs no anti-vacuity guard at all
 
 `assertEquals(1, blobFileCount(dir))` cannot pass on an empty discovery — zero is not one. Scanning this
-reactor's 613 Java test sources for the vacuity shape and probing what it found, every sound result was sound for
+reactor's Java test sources for the vacuity shape (613 of them at the time; the corpus has grown since) and
+probing what it found, every sound result was sound for
 one of exactly two reasons: the assertion was **positive**, or the two sides were **independently derived**. No
 floor was involved in either. Floors have been the fix of choice throughout this audit only because the guards
 being fixed had neither property. **Reach for a floor third.**
@@ -267,8 +268,8 @@ been probed, and so has tier 5: seventeen guards, runners and assertions passed 
 their claim, all seventeen fixed and every fix falsified.
 
 Tier 5 was the interesting one, because it is the only tier where the *selection* was the work. Scoring all 613
-Java test sources against the ledger's five-criterion rule refuted the ledger's own summary — 145 tests score two
-or more, not none — and showed that among the four criteria a scan can actually decide, one carries the signal:
+Java test sources then in the reactor against the ledger's five-criterion rule refuted the ledger's own summary
+— 145 tests score two or more, not none — and showed that among the four criteria a scan can actually decide, one carries the signal:
 "the subject is **discovered** rather than enumerated" fires on 1% of the corpus and accounts for every vacuity
 defect recorded here. That scan yielded five new candidates and one defect. **A selection rule should be measured
 for its fire rate before it is trusted to prioritise anything.**

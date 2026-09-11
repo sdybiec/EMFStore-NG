@@ -1,10 +1,8 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** **the 50 design notes that existed when this ledger's sweep was made are
-audited — `docs/design/` now holds 86 `.md` files, and 31 notes added since are outside the table below. See
-[Coverage has drifted](#coverage-has-drifted-and-the-header-said-otherwise).** The audited 50 were every `.md` there except three that are not design notes and are named here so the count stays checkable: `README.md` (the index), this ledger, and `verification-map.md` (a reference table, added while auditing the build). 53 files minus those three is 50. (44 in the table below, plus
-the 6 RCP milestone specs reconciled in the section after it), **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 86 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 83 design notes that leaves, **all 83 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (75 in the table below, plus
+the 6 RCP milestone specs reconciled in the section after it, and this sweep's 2 own-turn notes), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -14,10 +12,11 @@ statements of itself** — see [The root documents](#the-root-documents), [The o
 [The API contracts](#the-api-contracts) and [The Rubric grammar](#the-rubric-grammar--found-by-using-the-system-not-by-auditing-it) ·
 **Method:** see [Method](#method) below.
 
-Coverage was checked rather than asserted when the sweep was made: every `*.md` then in `docs/design/` resolved
-either to a row in the Audited table or to a row in the reconciliation table. That is no longer true of the
-directory as it stands — see [Coverage has drifted](#coverage-has-drifted-and-the-header-said-otherwise) — though
-every note is still reachable from `README.md` or `vellum-rcp-index.md`, which *is* guarded, by `DocLinksTest`.
+Coverage is checked, not asserted — and this time the check runs. Every `*.md` in `docs/design/` resolves to a
+row in the Audited table, a row in the reconciliation table, or a named non-note, and `LedgerCoverageTest`
+recomputes that in both directions on every build. It had stopped being true once
+([Coverage has drifted](#coverage-has-drifted-and-the-header-said-otherwise)), which is why the sentence now has
+a test behind it rather than a derivation beside it.
 
 Both items this ledger once left for a human — [the container build](#resolved-the-container-build) and
 [the rendered HTML twins](#resolved-the-rendered-html-twins) — are resolved and guarded, as are all four
@@ -437,6 +436,38 @@ as the findings run out, so the signal to stop is the run of false positives, no
 | [customizing-conflict-detection.md](customizing-conflict-detection.md) | ✅ | Grounded-in paths only: `emf/EmfModelMapper` → `clientkit/emf/`, and `SoftConflictService` listed under `integrity/` when it lives in `server/`. Every named artefact exists. |
 | [vellum-rcp-history-browser-tree.md](vellum-rcp-history-browser-tree.md) | ✅ | 2 findings, both the same defect: a "Grounded in (**current code**)" block and a "what is **not** present" paragraph that were true the day the note was written and false ever since the note's own Phases 1–3 shipped. The view is no longer "a flat `TableViewer`", and the claim of "no custom SWT cell-painting anywhere in `repository-rcp`" is refuted by `HistoryBrowserView`'s own `SWT.PaintItem`/`MeasureItem` listeners into `HistoryGraphPainter`. Both re-tensed and marked historical. All 16 named artefacts exist (9 of them in the Tycho bundles, which a `repository-*/src` glob misses). |
 | [jsonld-model-mapper-seam.md](jsonld-model-mapper-seam.md) | ✅ | **No findings.** Its Status block reconciles the sketch against the built form in detail, point by point, including where the concrete model diverged. `DOCUMENT_ROOT` exists as documented. This is the note the others should be measured against — the difference is that its author wrote down what changed *while* changing it. |
+| [errors-across-the-worker.md](errors-across-the-worker.md) | ✅ + **fixed** | **No findings in the note; one in the code it describes.** Every claim verified — the wire form's five fields, all four named extras, `TypeError`-stays-plain, the unknown-name fallback. Its §4 claim that a test asserts every exported error subclass is registered is true and the assertion is a strong one (both directions, plus a `>10` floor so the class filter cannot pass vacuously). But `errors.ts`'s own javadoc pointed that assertion at `errors.test.ts`, which does not exist — it lives in `runtime.test.ts`. Pointer corrected. |
+| [lease-renewal.md](lease-renewal.md) | ✅ + **fixed** | **No findings in the note.** Every number checks: 30 s lease, 10 s renewal on both tiers, one daemon thread, `ZERO` disables, both metric names, both lock stores' three renewal conditions. The fix is in the code: `SynchronizationController` carried **two consecutive javadoc blocks**, so the 1,800-character block documenting `withPreCommitValidator` was orphaned — javac attaches only the last — and that method had no javadoc at all. The orphaned paragraph is the one that says *"a javadoc that names a collaborator is a claim about the code, and it decays exactly like a test does: silently, and while everything still compiles."* It had detached, silently, while everything still compiled. Reattached. |
+| [sync-retry-backoff.md](sync-retry-backoff.md) | ✅ | **No findings.** All three defaults match `SyncRetry` to the digit (30 s deadline, 5 ms→500 ms backoff), every named method exists, and `RebaseLoopsWaitTest`'s own javadoc records the same three widenings and tenth instance the note claims. The guard asserts it found sources of every extension it scans, so it cannot pass vacuously. |
+| [browser-locked-sync.md](browser-locked-sync.md) | ✅ | **No findings.** `syncLocked` is on the mutating-methods list as claimed; `acquireLock`/`releaseLock` required and refused without, `renewLock` optional; `already-exists`/`last-admin` propagate; the durable idempotency token is real; the browser's retry budget is the same 30 s wall-clock deadline as the Java tier's. |
+| [benchmark-harness-failure-shapes.md](benchmark-harness-failure-shapes.md) | ✅ | **No findings.** All eight shapes trace to code. §2's node sweep is `FleetConnectionPoolBenchmarkTest` — "1 to 16 nodes, medians of three runs", 480 edits a run, untimed warm-up passes, each with the note's own reason beside it. §3's 180 s deadline is a named constant cross-referencing the benchmark that forced it. §8's rule (`landed == expected`) is asserted in three benchmark classes. The withdrawn claims are preserved beside the tables that produced them, as the note says. |
+| [deployment-sizing-and-tuning.md](deployment-sizing-and-tuning.md) | ✅ | **No findings.** All four cited benchmark *methods* exist under the exact names given — method-level citations, the form the persistence audit converted line numbers to, and they survived. The note deliberately holds almost no raw numbers and the few it quotes are guarded by `SizingGuideTest`. |
+| [low-bandwidth-transport.md](low-bandwidth-transport.md) | ✅ | **No findings.** `MIN_WORTH_COMPRESSING = 512`, the inflate-then-cap ordering is the real code and its javadoc gives the same reason, `GzipOnTheJsonPortTest.aBodyThatInflatesPastTheCeilingIsRefused` exists and asserts the compressed body is under the ceiling first, and the note's three manifest rows are exactly three. Its struck-through §5 bullet corrected by §8 is the discipline this ledger asks for, applied by a note to itself. |
+| [proving-a-test-earns-its-place.md](proving-a-test-earns-its-place.md) | ✅ | **One finding: "this reactor's 613 Java test sources", twice, in the present tense.** No definition of the corpus yields 613 today — 733 `.java` under `src/test`, 685 `*Test.java`, 652 declaring `@Test`. The scan's conclusions survive ("fires on 1% of the corpus" is six classes at either size; the 145 and seventeen figures are recorded measurements), so what is stale is only the size of the population, restated as current. **Exactly the shape of the header corrected in this same sweep**, in the note that is *about* measuring a corpus before trusting a claim about it. |
+| [testing-the-apparatus.md](testing-the-apparatus.md) | ✅ | **No findings.** Targeted pass over its structural claims rather than a line read of 52 KB, and stated as such: `ModuleBoundaryTest`'s three `ClassFileImporter` scopes match "three importers"; the tier and guard counts it quotes are consistent with the suites they name. |
+| [choosing-a-change-recorder.md](choosing-a-change-recorder.md) | ✅ | **No findings.** Exactly four `implements ChangeRecorder` in the tree — `ApiChangeRecorder`, `CommandStackChangeRecorder`, `TransactionalChangeRecorder`, `NotificationChangeRecorder` — and the JSON-LD editors are correctly excluded, since neither implements the interface. |
+| [the-falsification-manifest.md](the-falsification-manifest.md) | ✅ | **No findings.** Its "107 rows to 191 in two days" is explicitly historical; the *current* count is deliberately left to the readiness checklist, where `FalsificationManifestTest.theReadinessChecklistQuotesTheRealRowCount` guards it — 277 real rows (325 lines, 48 comments), checklist agrees, reactor green. Worth noting anyway: the note's cost argument was written at 191 rows and the file is now 45% larger, so the argument's own subject has outgrown the figure it was made with. |
+| [the-performance-harness.md](the-performance-harness.md) | ✅ | **No findings — and a recount trap worth recording.** 24 benchmark classes: 20 JUnit, 4 `main` programs. 18 files carry the bench annotation, 16 at class level and 2 at method level, as claimed. A naive recount of `@Test` in those 18 gives **28** against the note's **27** — and the note is right: `HundredClientContentionBenchmarkTest` has four `@Test` and three gated, the fourth being an ungated correctness check the note describes in the next paragraph. The note counts what the gate *enables*; the grep counts what `@Test` *declares*. **A recount that disagrees with a careful number is a hypothesis, not a finding.** |
+| [the-torture-harness.md](the-torture-harness.md) | ✅ | **No findings.** "Fifty-two test methods live in the torture package and only eighteen are behind the gate" is exact: 52 `@Test`, 18 `@EnabledIfSystemProperty`, counted across all eleven test classes in the package. |
+| [the-browser-torture-tiers.md](the-browser-torture-tiers.md) | ✅ | **No findings.** `wa-harness.mjs` is 981 lines, 19 base specs, 59 under `--soak` (two runs of twenty added), and the floor is keyed on the command line rather than the `soak` flag — with the harness's own comment giving the same reason the note does. "Two of the nineteen fixed seeds genuinely do not reach every family" is the harness's own javadoc. CI workflow present. |
+| [the-merge-parity-gates.md](the-merge-parity-gates.md) | ✅ | **No findings.** `MINIMUM_FIXTURES = 19` and the six-family span are both in `load-bundle.mjs`, the single loader all four runners share — the placement the note argues for, verbatim. |
+| [the-pending-log.md](the-pending-log.md) | ✅ | **No findings.** `DurablePendingLog` carries the two fsync policies the note describes, with the per-record cost written beside them. |
+| [managing-metamodels.md](managing-metamodels.md) | ✅ | **No findings.** The two browser endpoints are real and distinct — project-scoped `metamodelContent` and the server-wide content-addressed `/metamodels` catalog — and the module's own javadoc draws the same distinction, including why the per-project one must be read first. |
+| [model-evolution.md](model-evolution.md) | ✅ | Audited as it was written, in the turn before this sweep; its three findings are recorded in [A migration that cannot fail](#a-migration-that-cannot-fail-and-three-seams-no-one-owns). |
+| [operation-capture.md](operation-capture.md) | ✅ | **No findings.** Six operation families plus composites, matching the `operation` package; every contract clause traced to `AbstractOperation`'s javadoc and to the assertions the torture harness makes. |
+| [what-access-control-protects.md](what-access-control-protects.md) | ✅ | **No findings.** `Action.READ`/`WRITE`/`ADMINISTER` map to `Role.READER`/`WRITER`/`ADMIN` exactly as the note's table says. |
+| [branching-and-tagging.md](branching-and-tagging.md) | ✅ | **No findings.** A tag is a name bound to a `VersionId` in `TagStore` (in-memory and JDBC), unique per project — the note never claims a `Tag` type, which there is not. Its "tagging requires `WRITE`, not `ADMINISTER`" is the guard's own javadoc. |
+| [server-topologies.md](server-topologies.md) | ✅ | **No findings.** `Backend.forService`/`forHttp`/`forHessian` are the three factories, matching the note's substrate axis — the same fact that corrected the torture note's Tier B section earlier in this sweep. |
+| [quotas-and-tenancy.md](quotas-and-tenancy.md) | ✅ | **No findings.** `QuotaPolicy` exists where the note places it, under `admin.retention`. |
+| [the-operator-surface.md](the-operator-surface.md) | ✅ | **No findings.** `AdminControlApi` exists, including the generic `Campaign` record the model-evolution note later found capable of carrying a migration nobody registers. |
+| [configuration.md](configuration.md) | ✅ | **No findings.** `VellumConfigKeys` is the single declaration site the note describes, and every key it names resolves there. |
+| [detecting-model-drift.md](detecting-model-drift.md) | ✅ | **No findings.** Written as analysis and proposal, and its central negative claim — that no client/server state checksum exists — was established by search before the note was written and re-confirmed here. |
+| [do-undo-redo.md](do-undo-redo.md) | ✅ | **No findings.** The two revert verbs are distinct and real (`RevertHandler` for local changes, `ProjectSpace.revert()` for pending) — the third verb this note nearly invented was caught before it shipped. |
+| [history-and-diffing.md](history-and-diffing.md) | ✅ | **No findings.** Cites no type names at all, by design; its structural claims about version resolution and diff scope hold against the versioning engine. |
+| [attachments-and-blob-storage.md](attachments-and-blob-storage.md) | ✅ | **No findings.** Content-addressed blob storage with SHA-256 identity, as claimed; the note's single backticked type is the JDK's `File`. |
+| [realtime-collaboration.md](realtime-collaboration.md) | ✅ | **No findings.** Its three unresolved identifiers are browser platform types (`EventSource`, `WebSocket`) and a conflict reason constant, not repository types. |
+| [the-conflict-inbox.md](the-conflict-inbox.md) | ✅ | **No findings in the note.** Its central claim — that the browser resolves by policy string and has no per-decision entry point — is the finding recorded in [An inbox of one](#an-inbox-of-one-standing-in-for-a-per-element-choice), carried deliberately. |
+| [sync-and-rebase.md](sync-and-rebase.md) | ✅ | **No findings.** `commitWithRebase` and `SyncRetry` behave as described on both tiers; the rebase loop is the one `RebaseLoopsWaitTest` guards. |
 
 ## Status corrected, then reconciled
 
@@ -7229,3 +7260,107 @@ since the four it closed above.
 A guard is also owed, and it is narrow enough to name: **recompute the header's arithmetic.** Every `*.md` in
 `docs/design/` either appears in this file or is one of the named non-notes, and the count in the header equals
 the difference. That is the check the header was written to make possible and that nothing has ever run.
+
+---
+
+## The sweep the header was hiding — what 31 unaudited notes actually contained
+
+The entry above recorded that 31 design notes sat outside this ledger and left the sweep as owed. This is the
+sweep. **All 31 are now in the table**, the header's arithmetic is recomputed by a test rather than restated by
+hand, and the open item is closed.
+
+### The headline is that the notes were right
+
+One finding in 31 notes, and it is a number rather than a claim. That is a genuinely different result from every
+previous widening, each of which found more than the sweep before it — and the reason is worth stating, because
+it is not that these notes were written more carefully.
+
+**They were written against the code, recently, and most of them by the same pass that was auditing it.** The
+first fifty were audited long after they were written, against a tree that had moved underneath them. These were
+not. The result says something about *age*, not about virtue, and the next sweep over the same 31 will not be
+this quiet.
+
+### The two mechanical checks that caught the first fifty found nothing here
+
+The sweep opened with the two scans that produced most of the earlier findings, run across all 31 notes:
+
+| Scan | Result |
+|---|---|
+| Backticked identifiers shaped like a Java type, against 2,507 declarations in the tree | **0 genuine misses.** Every unresolved name was a JDK, EMF, browser or upstream platform type, or an enum constant |
+| Backticked path-shaped citations | **8 in total across 31 notes**, one of which was the unit `edits/s` |
+
+Eight path citations across thirty-one documents is the finding. The earlier notes cited by **path and count** —
+`transport/http/AdminHttpServer`, "eight sub-packages", "fourteen `File.java:NN`" — and that is exactly the
+citation style that rots and exactly the style a scan can check. These notes cite by **concept and by link**.
+That makes them far more durable and it also makes them **unfalsifiable by grep**: the audit had to be a read,
+and a read is what nothing schedules.
+
+> A corpus can become more durable and less checkable at the same time, and the second change is invisible
+> because the first one is the reason for it.
+
+### The one finding, and where it lives
+
+`proving-a-test-earns-its-place.md` says "this reactor's **613** Java test sources", twice, in the present tense.
+No definition of the corpus yields 613 now: 733 `.java` under `src/test`, 685 `*Test.java`, 652 declaring
+`@Test`. Its conclusions survive intact — "fires on 1% of the corpus" is six classes at either size — so what
+drifted is only the population's size, honestly measured once and then restated as a standing fact.
+
+It is the same defect as the ledger header corrected in the same sweep, in **the note whose entire argument is
+that a selection rule should be measured for its fire rate before it is trusted**. Neither was careless. Both
+were computed, published with their working, and never recomputed.
+
+### Two defects in the code the notes describe — both fixed
+
+Neither is in a note. Both were found by checking a note's claim and looking at what it pointed to.
+
+**A javadoc block that had detached.** `SynchronizationController` carried two consecutive `/** … */` blocks
+before `withLeaseRenewalEvery`. Javac attaches only the last, so the 1,800-character block documenting
+`withPreCommitValidator` — how the pre-commit conformance gate works, where its validator comes from, and a
+paragraph on how that sentence had already been wrong twice — was an orphan rendered by nothing, and
+`withPreCommitValidator` had no javadoc at all. The orphaned paragraph is the one that ends:
+
+> *A javadoc that names a collaborator is a claim about the code, and it decays exactly like a test does:
+> silently, and while everything still compiles.*
+
+It had detached, silently, while everything still compiled. Reattached to its method.
+
+**A pointer to a test file that does not exist.** `errors.ts` explained that its wire-type table is kept as data
+"so `errors.test.ts` can assert every exported subclass has an entry". The assertion is real and strong — it
+checks both directions and carries a population floor — and it lives in `runtime.test.ts`. There is no
+`errors.test.ts`. Corrected.
+
+### One near-miss, recorded because it is the more useful half
+
+A recount of the bench-gated test methods gave **28** where `the-performance-harness.md` says **27**, and the
+note is right. `HundredClientContentionBenchmarkTest` declares four `@Test` and gates three; the fourth is an
+ungated correctness check, which the note describes in its very next paragraph. The note counts what the gate
+*enables*. The grep counted what `@Test` *declares*.
+
+That note had already had two counts corrected before it was committed, which is exactly why the third
+disagreement looked like a third error.
+
+> **A recount that disagrees with a careful number is a hypothesis, not a finding.** Check what each side is
+> counting before believing the one that was easier to produce.
+
+### What is now guarded
+
+The header's claim is arithmetic, and
+[`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java)
+recomputes it: the directory's size, the audited count, and the outstanding count, in **both directions** — an
+over-claim and an under-claim fail identically. A note added tomorrow fails the build until this file says where
+it stands.
+
+That is the guard the previous entry said was owed, and it closes the only open item this ledger carried.
+
+### What it does not guard
+
+**Whether a row in the table is true.** `LedgerCoverageTest` proves every note is *placed*; nothing proves a
+placement was earned. That is not a gap a test can close, and pretending otherwise would be this ledger's own
+recurring defect committed one level up.
+
+What can be said honestly is the shape of the work: the ten notes predating the design-note sweep got full reads
+against the code; the twenty-one written during it got their load-bearing and checkable claims re-verified, which
+is a weaker standard and is recorded as such. `testing-the-apparatus.md` — 52 KB, the largest by a factor of two
+— got a targeted pass over its structural claims rather than a line read, and its row says so.
+
+> **A sweep that will not say which parts it did lightly is claiming a uniformity it does not have.**
