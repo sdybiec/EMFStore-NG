@@ -265,7 +265,7 @@ public final class SynchronizationController {
      * lose.
      */
     private boolean verifyAfterUpdate(VersionId describes, String pushed) {
-        if (driftPolicy == null || comparingWouldBeMeaningless()) {
+        if (driftPolicy == null) {
             return true;
         }
         if (pushed == null) {
@@ -274,29 +274,6 @@ public final class SynchronizationController {
         return verifyIfFree(describes, pushed);
     }
 
-    /**
-     * Whether the working copy currently holds uncommitted edits, which makes a state digest unanswerable.
-     *
-     * <p>The digest being compared is of {@link ProjectSpace#project()} — the working copy — against the server's
-     * digest for the version this space is <em>based on</em>. With pending operations recorded, those two are
-     * supposed to differ: the local model is the base plus the user's uncommitted work. Comparing them anyway
-     * reports drift, names the element the user is editing, and is wrong every time.
-     *
-     * <p>This is not hypothetical and it is not new. One ordinary recorded edit followed by {@code verifyNoDrift()}
-     * produces a drift report today; the automatic path mostly escaped it only because the default
-     * {@code AlwaysConflictDetection} makes {@code update()} return a conflict before it ever verifies. A
-     * deployment with real conflict detection, editing offline and then updating — the flow the feature is for —
-     * walks straight into it.
-     *
-     * <p>So the automatic checks decline rather than lie. <b>Declining is not free of the vacuity problem</b> — a
-     * skipped check and a passed check return the same value here — which is why this is scoped to the automatic
-     * callers and why the public {@link #verifyNoDrift()} is deliberately left alone: a caller who asks directly
-     * gets the answer the comparison actually produces, rather than this class quietly deciding the question was
-     * not worth putting.
-     */
-    private boolean comparingWouldBeMeaningless() {
-        return projectSpace.hasPendingOperations();
-    }
 
     /**
      * Verifies against a digest the server has <b>already handed over</b>, and does nothing at all without one.
@@ -306,7 +283,7 @@ public final class SynchronizationController {
      * resolve would be a cost nobody asked for in exchange for a check nobody requested. Free means free.
      */
     private boolean verifyIfFree(VersionId describes, String pushed) {
-        if (driftPolicy == null || pushed == null || comparingWouldBeMeaningless()) {
+        if (driftPolicy == null || pushed == null) {
             return true;
         }
         VersionId at = projectSpace.baseVersion();
@@ -316,25 +293,55 @@ public final class SynchronizationController {
         // The pushed digest describes the head the span named. Comparing it against a workspace sitting on some
         // other version reports drift on two consistent replicas that are merely at different points in history.
         //
-        // NOT currently load-bearing, and saying so is the point of the comment. Disabling this line fails no
-        // test. The case it was written for — `resolve` aborting a merge and leaving the workspace on its old
-        // base while the span's digest describes head — is already covered by the pending-edits guard above, and
-        // unavoidably so: a merge with nothing pending has no decisions to abort on, so an abort implies pending
-        // edits. The reasoning that produced this guard was right about the hazard and wrong about which check
-        // was stopping it.
+        // Load-bearing, and only since the base-state fix. While the check declined whenever edits were
+        // pending, this line prevented nothing — `resolve` aborting leaves the workspace on its old base, but an
+        // abort implies pending edits, so the earlier guard already declined first and disabling this failed no
+        // test. Removing that workaround took the cover away and left this holding the case on its own:
+        // `anAbortedResolveIsNotReportedAsDrift` now fails without it.
         //
-        // Kept because it makes the pairing explicit at a seam whose callers must otherwise each get it right by
-        // hand, and the cost is one comparison. Not kept as a claim that it prevents a live defect — <b>a guard
-        // nothing can falsify is documentation, and should be labelled as documentation</b> rather than counted
-        // among the checks that hold this together.
+        // Worth keeping as a record of how it read at each stage. The same line was, in order: a defensive
+        // invariant written for a hazard the author had correctly identified; documentation, once injection
+        // showed another guard was doing the work; and a real check, once that other guard was deleted for being
+        // the wrong fix. <b>Whether a guard is load-bearing is a property of the code around it, not of the
+        // guard</b> — so it is worth re-asking after every change that removes one of its neighbours.
         if (!at.equals(describes)) {
             return true;
         }
         return compareAgainst(at, pushed);
     }
 
+    /**
+     * The state this workspace is <b>based on</b> — the working copy with its uncommitted edits undone.
+     *
+     * <p>This is the thing a state digest is a statement about, and comparing anything else was the defect. The
+     * working copy is the base <em>plus</em> whatever the user has recorded and not yet committed, so digesting it
+     * against the server's digest for the base version reported drift for every client with unsaved work, naming
+     * the element they were editing. Uncommitted work is not divergence; it is the entire point of a workspace.
+     *
+     * <p>Reconstructed rather than stored, using the {@code reverse()} cancellation contract every operation
+     * already owes ({@code apply(o)} then {@code apply(o.reverse())} restores the prior state) — the same walk
+     * {@link ProjectSpace#revert()} performs, on a copy, so nothing is destroyed by asking.
+     *
+     * <p><b>Costs a full model copy, and only when there is something to undo.</b> With no pending operations the
+     * working copy already <em>is</em> the base state and is returned directly, which is the common case and the
+     * one the automatic checks hit. That matters: this method is on the path of a check that runs after every
+     * update, and a deep copy per update would be the client-side twin of the server-side resolve this whole
+     * line of work removed.
+     */
+    private Project baseState() {
+        List<AbstractOperation> pending = projectSpace.pendingOperations();
+        if (pending.isEmpty()) {
+            return projectSpace.project();
+        }
+        Project base = projectSpace.project().copy();
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            pending.get(i).reverse().apply(base);
+        }
+        return base;
+    }
+
     private boolean compareAgainst(VersionId at, String expected) {
-        String actual = ProjectDigest.of(projectSpace.project());
+        String actual = ProjectDigest.of(baseState());
         if (expected.equals(actual)) {
             return true;
         }
@@ -368,7 +375,7 @@ public final class SynchronizationController {
     private List<String> differencesAgainstServer(VersionId at) {
         try {
             Project theirs = server.checkoutVersion(projectSpace.projectId(), at).project();
-            return ProjectDigest.differences(theirs, projectSpace.project(), 20);
+            return ProjectDigest.differences(theirs, baseState(), 20);
         } catch (RuntimeException cannotExplain) {
             return List.of("the server's state could not be fetched to explain the difference: "
                     + cannotExplain.getMessage());

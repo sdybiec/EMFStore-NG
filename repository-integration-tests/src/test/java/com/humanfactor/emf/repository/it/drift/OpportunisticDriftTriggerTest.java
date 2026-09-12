@@ -320,16 +320,19 @@ class OpportunisticDriftTriggerTest {
      * the return — compares those two and reports drift on a replica whose only condition is being behind, which
      * is the normal state of every client between updates.
      *
-     * <p><b>What actually prevents it is the pending-edits guard, not the version-pairing one</b> — and that was
-     * established by injection, because the reasoning said otherwise. {@code verifyIfFree} is told which version
-     * the digest describes and declines on a mismatch, which looks like the thing saving this case; disabling
-     * that line fails no test. An abort implies pending edits (a merge with nothing pending has no decisions to
-     * abort on), so the workspace is declined for having uncommitted work before the version is ever consulted.
+     * <p>What prevents it is the version pairing: {@code verifyIfFree} is told which version the digest describes
+     * and declines when the workspace is not at it. Disabling that line fails this test.
      *
-     * <p>The distinction matters for what this test is evidence of. It shows the outcome is right; it does not
-     * show the version guard works, and an earlier draft of this comment claimed it did. <b>A test that passes
-     * for a different reason than its name gives is still green, and still misleading</b> — which is the same
-     * failure as an injection that fails for the wrong reason, arriving from the other direction.
+     * <p><b>It did not always.</b> While the check declined whenever edits were pending, that earlier guard
+     * covered this case first — an abort implies pending edits, since a merge with nothing pending has no
+     * decisions to abort on — and injection showed the version pairing prevented nothing. An earlier draft of
+     * this comment credited it anyway, which made a green test evidence for a claim it could not support.
+     * Deleting that workaround, once base-state comparison made it unnecessary, left the version pairing holding
+     * this case alone.
+     *
+     * <p>Worth stating because the conclusion reversed twice without the line changing: <b>whether a guard is
+     * load-bearing is a property of the code around it, not of the guard</b>, so it is worth re-asking after any
+     * change that removes one of its neighbours.
      */
     @Test
     void anAbortedResolveIsNotReportedAsDrift() {

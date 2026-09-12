@@ -8158,3 +8158,48 @@ it was right about the hazard and wrong about the remedy.
 `resolve` now declines on three of its four outcomes for reasons that are each correct — aborted (pending edits),
 merged-and-rebased (pending edits), merged-trivially (nothing pending: compared) — and the one that compares is
 falsified by `resolveChecksTheCleanOutcome`.
+
+## Fixing the comparison, and a guard that changed status twice without changing
+
+Asked to fix `verifyNoDrift` properly: compare the **base state** rather than the working copy.
+
+The working copy is the base plus whatever the user has recorded and not yet committed, so digesting it against
+the server's digest for the base version reported drift for every client with unsaved work. The previous entry's
+fix declined the comparison whenever edits were pending — which removed the false alarms and removed the
+detector with them, for the population that matters most.
+
+> **Suppressing a check that lies is not the same as making it tell the truth.** A client holding a draft open is
+> the normal condition of an editor, and it was the condition under which nothing was checked.
+
+`baseState()` reconstructs the base by undoing the pending operations on a copy, using the `reverse()`
+cancellation contract every operation already owes — the same walk `ProjectSpace.revert()` performs, on a copy,
+so nothing is destroyed by asking. One model copy, paid only when something is pending; a clean workspace already
+*is* its base state and is used directly, which is the case the automatic checks hit.
+
+### The test that decides it
+
+`corruptionIsStillCaughtWhileEditsArePending` — a replica corrupted behind the operation layer, held by a client
+that also has an ordinary uncommitted edit. Both previous behaviours pass their own tests and fail this one in
+opposite directions: comparing the working copy reports drift here *and* for a healthy client; declining reports
+nothing here *and* for a healthy client.
+
+> **A detector is characterised by the pair of answers it gives, never by either one alone.** Each of the two
+> wrong versions looked correct on the half of the evidence it was tested against.
+
+### The same line, three different statuses
+
+The version-pairing guard in `verifyIfFree` — decline when the digest describes a version the workspace is not
+at — has now been, in order:
+
+1. **a defensive invariant**, written for a hazard correctly identified in `resolve` (an aborted merge leaves the
+   workspace on its old base while the span's digest describes head);
+2. **documentation**, after injection showed the pending-edits guard was covering that case first and disabling
+   this line failed no test — and after a comment and a test name had both credited it anyway;
+3. **a real check**, once the pending-edits guard was deleted for being the wrong fix, leaving this one holding
+   the abort case alone. `anAbortedResolveIsNotReportedAsDrift` now fails without it.
+
+The line never changed. Its neighbours did.
+
+> **Whether a guard is load-bearing is a property of the code around it, not of the guard.** So the question is
+> worth re-asking after any change that removes one of its neighbours — and a "not load-bearing" comment is as
+> perishable as the count of checks it was written to correct.

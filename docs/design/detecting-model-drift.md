@@ -315,18 +315,31 @@ overload a caller picks is a statement about how conflicts should be handled, no
 checked*, and nothing made that difference visible. All three outcomes now check, and the merged one needs no
 special handling: a rebase leaves the merged operations pending, and the check declines while edits are pending.
 
-That guard is load-bearing rather than decorative, which is easy to miss because what it prevents is a **false**
-positive. Without it, two entirely healthy situations are reported as corruption:
+### What a drift check compares, and the two wrong answers before the right one
 
-- **an ordinary uncommitted edit** — the digest compared is of the working copy, against the server's digest for
-  the version that copy is *based on*, so a user's unsaved draft is named back to them as a divergence;
-- **every successful merge** — after a rebase the working copy is head *plus* the merged local edits, and is
-  meant to differ.
+A digest check asks whether this workspace's **base state** matches what the server says that version is. The
+code compared the **working copy** — the base *plus* whatever the user has recorded and not yet committed — so
+two entirely healthy situations were reported as corruption: an ordinary uncommitted edit (the user's unsaved
+draft, named back to them as a divergence) and every successful merge (after a rebase the working copy is head
+plus the merged local edits, and is *meant* to differ).
 
-> A detector that fires on the happy path is not a strict detector; it is one that gets switched off. The
-> `verifyNoDrift()` public method still misreads pending edits this way, pinned by a test that says so in its own
-> name and asks to be deleted when the method is fixed — **a test asserting a defect is a debt marker, not a
-> specification.**
+The first fix declined the comparison whenever edits were pending. It removed the false alarms and took the
+detector with them: a client holding a draft open — the normal condition of an editor — was never checked at all.
+
+> **Suppressing a check that lies is not the same as making it tell the truth**, and the gap between the two is
+> exactly the population the feature exists to protect.
+
+The real fix reconstructs the base state by undoing the pending operations on a copy, using the `reverse()`
+cancellation contract every operation already owes. The comparison is then meaningful in every state, and the
+case that decides it is the one no previous arrangement could see: **a corrupted replica held by a client that
+also has uncommitted work**. Comparing the working copy reported that — and reported a healthy client the same
+way; declining reported nothing — including for a client that was genuinely corrupt. Only the two answers
+together separate a detector from a coin.
+
+The cost is one model copy, paid only when something is pending; with a clean workspace the working copy already
+*is* the base state and is used directly, which is the case the automatic checks hit.
+
+> **A detector is characterised by the pair of answers it gives, never by either one alone.**
 
 ### The diagnostic gap: a next step nobody could take
 

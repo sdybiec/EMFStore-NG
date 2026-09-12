@@ -29,22 +29,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * <b>Uncommitted work is not drift, and the automatic checks must not say it is.</b>
+ * <b>Uncommitted work is not drift — and a replica that is genuinely corrupt is still caught while it holds
+ * uncommitted work.</b>
  *
- * <p>The digest a drift check compares is of the <em>working copy</em>, against the server's digest for the
- * version that copy is <em>based on</em>. With pending operations recorded those two are supposed to differ — the
- * local model is the base plus the user's uncommitted edits — so comparing them reports drift, names the element
- * being edited, and is wrong every time.
+ * <p>A drift check asks whether this workspace's <em>base state</em> matches what the server says that version
+ * is. It used to digest the <em>working copy</em>, which is the base plus whatever the user has recorded and not
+ * yet committed, so it reported drift for every client with unsaved work and named the element they were editing.
  *
- * <p>This was found by probe, not by reasoning, and the reasoning had been wrong in both directions first: the
- * automatic path looked safe because a recorded edit plus an update produced no report at all, which turned out
- * to be the default {@code AlwaysConflictDetection} returning a conflict <em>before</em> the check ran. The check
- * was not passing; it was not happening. A deployment with real conflict detection — editing offline, then
- * updating, which is the flow the whole feature exists for — reaches it.
+ * <p>The first fix for that was to decline the comparison whenever edits were pending. It removed the false
+ * alarms and took the detector with them: a client that keeps a draft open — the normal condition of an
+ * editor — was never checked at all. <b>Suppressing a check that lies is not the same as making it tell the
+ * truth</b>, and the gap between those two is exactly the population this feature was built to protect.
  *
- * <p>So these two tests pin opposite things, and both are needed: the automatic path declines to compare while
- * edits are pending, and the direct call still answers honestly, because a skipped check returning "agreed" is
- * the vacuity this area is written against and must not spread further than it has to.
+ * <p>{@code SynchronizationController} now reconstructs the base state by undoing the pending operations on a
+ * copy, using the {@code reverse()} cancellation contract every operation already owes. So the third test here is
+ * the one that matters most: corruption <em>and</em> uncommitted work at the same time, which no previous
+ * arrangement of this code could detect.
  */
 class PendingEditsAreNotDriftTest {
 
@@ -63,8 +63,6 @@ class PendingEditsAreNotDriftTest {
                            SynchronizationController sync, List<String> reports) { }
 
     private static Fixture fixture() {
-        // Interval 1, so every version stores a digest and the span always carries one — the configuration in
-        // which the opportunistic check actually runs, which is where a false positive would land.
         RepositoryService server = new RepositoryService(
                 new VersioningEngine(new InMemoryPersistenceProvider(), 1));
         InMemoryProject p = new InMemoryProject();
@@ -118,24 +116,43 @@ class PendingEditsAreNotDriftTest {
     }
 
     /**
-     * The direct call still answers what the comparison produces, and what it produces is a false positive.
+     * <b>The case no previous arrangement could see.</b>
      *
-     * <p>Asserted rather than fixed, because it is a live defect in a public method and this records it precisely:
-     * {@code verifyNoDrift()} compares a working copy against a base version and cannot distinguish "this replica
-     * is corrupt" from "this user has unsaved work". The automatic callers now decline that comparison; a caller
-     * who invokes it directly gets the truthful — and wrong — answer rather than this class quietly deciding the
-     * question was not worth putting. <b>If this test ever starts failing because the method was fixed, delete it
-     * and say so</b>; a test asserting a defect is a debt marker, not a specification.
+     * <p>A replica corrupted behind the operation layer, held by a client that also has an ordinary uncommitted
+     * edit. Comparing the working copy reported drift here — for the wrong reason, and equally for a healthy
+     * client. Declining while edits were pending reported nothing — for a client that is genuinely corrupt.
+     *
+     * <p>Both previous behaviours are indistinguishable from correct on their own test; only holding the two
+     * situations side by side separates them. That is what these three tests do together, and why the false-alarm
+     * pair above is not sufficient evidence on its own: <b>a detector is characterised by the pair of answers it
+     * gives, never by either one alone.</b>
      */
     @Test
-    void theDirectCallStillMisreadsUncommittedWorkAsDrift() {
+    void corruptionIsStillCaughtWhileEditsArePending() {
+        Fixture f = fixture();
+        editLocally(f.space());
+        f.space().project().element(BOOK).setAttribute("rogue", "corrupt"); // no operation produced this
+
+        f.server().commit("P", Branch.DEFAULT,
+                new ChangePackage(List.of(new AttributeOperation(BOOK, "pages", null, 100)), LOG), LOG);
+        f.sync().update();
+
+        assertEquals(1, f.space().pendingOperations().size(),
+                "the edit must still be pending, or this is the already-covered clean case");
+        assertFalse(f.reports().isEmpty(),
+                "a corrupted replica went unreported because the client happened to have unsaved work — which is "
+                        + "the normal condition of an open editor, so the detector would be off precisely when it "
+                        + "is needed");
+    }
+
+    /** The direct call agrees with the automatic ones, because they now ask the same question of the same state. */
+    @Test
+    void theDirectCallAgreesWithTheAutomaticOnes() {
         Fixture f = fixture();
         editLocally(f.space());
 
-        assertFalse(f.sync().verifyNoDrift(),
-                "verifyNoDrift() no longer misreads pending edits as drift — if that was fixed deliberately, "
-                        + "this test has served its purpose and should be removed along with the guard in "
-                        + "SynchronizationController.comparingWouldBeMeaningless()");
-        assertFalse(f.reports().isEmpty(), "the policy was not reached at all, so this test proves nothing");
+        assertTrue(f.sync().verifyNoDrift(),
+                "verifyNoDrift() still misreads uncommitted work as drift: " + f.reports());
+        assertTrue(f.reports().isEmpty(), "a report was produced for a healthy workspace: " + f.reports());
     }
 }
