@@ -613,6 +613,7 @@ public final class SynchronizationController {
         UpdateSpan span = server.update(projectId, branch, base);
         VersionId head = span.head();
         if (head.equals(base)) {
+            verifyIfFree(span.headDigest()); // free only, exactly as the plain update's idle path
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -620,6 +621,11 @@ public final class SynchronizationController {
         if (pending.isEmpty()) { // no real local change (possibly an edit-then-undo that nets to nothing)
             applyRaw(raw);
             projectSpace.setBaseVersion(head);
+            // The clean case: nothing local to merge, so this is the plain update, and it is checked like one.
+            // It was not before — a client that happened to route through the merge overload got no drift check
+            // at all, on the same code path it would have been checked on had it called update(). Which overload
+            // a caller picks is a statement about conflict handling, not about whether its replica is verified.
+            verifyAfterUpdate(span.headDigest());
             return updated(head);
         }
         applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
@@ -638,6 +644,13 @@ public final class SynchronizationController {
         // which is a reasonable thing to want, and was tried — makes the recorder live across the merge and this
         // swap starts losing edits. Whoever does that must scope these two the way doCommit is scoped.
         rebaseOnto(head, result);
+        // After a rebase the working copy is head plus the merged re-expression of the local edits, so it is
+        // *supposed* to differ from head — comparing it against the server's digest would report drift on a
+        // successful merge, every time. Nothing special is needed to avoid that: the rebase leaves those merged
+        // operations pending, and the check declines while edits are pending for exactly this reason. Calling it
+        // here is therefore safe and not pointless — a merge whose result nets to nothing leaves no pending
+        // operations, and that case is an ordinary clean update that deserves the same check as any other.
+        verifyAfterUpdate(span.headDigest());
         return merged(head);
     }
 

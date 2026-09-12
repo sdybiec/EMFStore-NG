@@ -8076,3 +8076,40 @@ integration-tests; `repository-transport-hessian` was not among them, and it is 
 > **A green build is evidence about what it executed, and the list of what it executed is rarely the list you
 > were thinking about** — recorded again, because the last time this principle appeared the lesson taken was
 > about stale artifacts, and this time nothing was stale. The module simply was not in the command.
+
+## The check that depended on which overload you called
+
+Asked to add the drift check to `update(HeadlessMergePolicy)`, which had none on any of its three outcomes.
+
+> **Which overload a caller picks is a statement about how conflicts should be handled, not about whether its
+> replica is verified** — and nothing in the tree made that difference visible. A client that routed through the
+> merge overload was unchecked on the same code path the plain `update()` would have checked.
+
+The clean branch (no local change to merge) is an ordinary update and is now checked like one. The up-to-date
+branch checks only when free, matching the plain overload. The merged branch needed no special handling, and
+working out *why* was the substance of the change rather than a detail.
+
+### The trap: the check that fires on the happy path
+
+After a rebase the working copy is head **plus** the merged re-expression of the local edits, so it is supposed
+to differ from the server's head. A check that compared anyway would fire on every successful merge.
+
+Nothing special was needed, because the pending-edits guard added in the previous entry already covers it: a
+rebase leaves the merged operations pending, and the check declines while edits are pending. What that means is
+that a guard introduced to prevent one false positive turned out to prevent a second one nobody had looked for —
+so it was falsified in both directions rather than assumed.
+
+Disabling it (`return false`) fails three tests at once, and all three are false positives on healthy states:
+
+```
+aSuccessfulMergeIsNotReportedAsDrift        — a successful merge reported as model drift
+anUpdateWithUncommittedEditsDoesNotReportDrift — a user's unsaved draft named back as corruption
+anIdlePollWithUncommittedEditsDoesNotReportDrift — the same, on a poll that says nothing changed
+```
+
+> **A detector that fires on the happy path is not a strict detector; it is one that gets switched off.** The
+> failure mode of a guard against false positives is invisible in a green build — nothing fails when it is
+> present — so the only way to know it is load-bearing is to remove it and watch what breaks.
+
+And separately, removing the new check from the clean branch fails
+`theMergeOverloadChecksTheCleanUpdateItPerforms` by name, so the addition is not decoration either.

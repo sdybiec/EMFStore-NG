@@ -309,6 +309,25 @@ deployment's "checked after every update" into "checked occasionally" without an
 The up-to-date path is the one exception, and deliberately: it verifies only when free, in both modes. Turning an
 idle poll into a server-side resolve would be a cost nobody asked for in exchange for a check nobody requested.
 
+**Both update overloads check.** `update(HeadlessMergePolicy)` had no drift check on any of its three outcomes, so
+a client routed through it was unverified on paths where the plain `update()` would have verified — *which
+overload a caller picks is a statement about how conflicts should be handled, not about whether its replica is
+checked*, and nothing made that difference visible. All three outcomes now check, and the merged one needs no
+special handling: a rebase leaves the merged operations pending, and the check declines while edits are pending.
+
+That guard is load-bearing rather than decorative, which is easy to miss because what it prevents is a **false**
+positive. Without it, two entirely healthy situations are reported as corruption:
+
+- **an ordinary uncommitted edit** — the digest compared is of the working copy, against the server's digest for
+  the version that copy is *based on*, so a user's unsaved draft is named back to them as a divergence;
+- **every successful merge** — after a rebase the working copy is head *plus* the merged local edits, and is
+  meant to differ.
+
+> A detector that fires on the happy path is not a strict detector; it is one that gets switched off. The
+> `verifyNoDrift()` public method still misreads pending edits this way, pinned by a test that says so in its own
+> name and asks to be deleted when the method is fixed — **a test asserting a defect is a debt marker, not a
+> specification.**
+
 ### The diagnostic gap: a next step nobody could take
 
 EMFStore's checksum errors are the reason this feature exists, and the complaint about them was never that the

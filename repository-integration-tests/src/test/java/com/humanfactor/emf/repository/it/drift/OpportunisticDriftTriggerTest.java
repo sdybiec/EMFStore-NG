@@ -4,10 +4,13 @@ import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.drift.DriftPolicy;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeChoice;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -57,6 +60,9 @@ class OpportunisticDriftTriggerTest {
 
     private static final LogMessage LOG = new LogMessage("alice", Instant.ofEpochSecond(1_700), "edit");
     private static final ModelElementId BOOK = ModelElementId.fromString("b1");
+
+    /** Any total policy will do here; these tests are about whether the check runs, not how it merges. */
+    private static final HeadlessMergePolicy PREFER_INCOMING = decision -> MergeChoice.ACCEPT_INCOMING;
 
     private static Project library(String title) {
         InMemoryProject p = new InMemoryProject();
@@ -208,6 +214,75 @@ class OpportunisticDriftTriggerTest {
                                 + "update and would go on believing it was");
             }
         }
+    }
+
+    /**
+     * <b>The merge overload is checked too — it used to be checked not at all.</b>
+     *
+     * <p>{@code update(HeadlessMergePolicy)} had no drift check on any of its three outcomes, so a client that
+     * routed through it was unverified on code paths where the plain {@code update()} would have verified. Which
+     * overload a caller picks is a statement about how conflicts should be handled, not about whether its replica
+     * is checked, and nothing made that difference visible.
+     *
+     * <p>This is the clean branch: no local edits to merge, so the merge overload is doing an ordinary update and
+     * is asserted to catch an ordinary corruption.
+     */
+    @Test
+    void theMergeOverloadChecksTheCleanUpdateItPerforms() {
+        RepositoryService server = everyVersionDigested();
+        server.share("P", library("Dune"), LOG);
+        CheckoutResult checkout = server.checkout("P");
+        ProjectSpace space = new ProjectSpace("P", checkout.project(), checkout.version());
+
+        List<String> reports = new ArrayList<>();
+        SynchronizationController sync = new SynchronizationController(server, space)
+                .withDriftDetection(DriftPolicy.log(reports::add));
+
+        space.project().element(BOOK).setAttribute("rogue", "corrupt");
+        serverCommits(server, "Dune", "Dune Messiah");
+        sync.update(PREFER_INCOMING);
+
+        assertTrue(space.pendingOperations().isEmpty(),
+                "this test means to exercise the no-local-change branch of the merge overload");
+        assertFalse(reports.isEmpty(),
+                "the merge overload applied a span to a corrupted replica and checked nothing — the drift check "
+                        + "is still tied to which update method the caller happened to call");
+    }
+
+    /**
+     * <b>And a successful merge is not reported as drift.</b>
+     *
+     * <p>The trap in adding a check here: after a rebase the working copy is head <em>plus</em> the merged
+     * re-expression of the local edits, so it is supposed to differ from the server's head. A check that compared
+     * anyway would fire on every successful merge — turning a feature that finds corrupted replicas into one that
+     * cries wolf on the ordinary happy path, which is how a detector gets switched off for good.
+     *
+     * <p>It does not need special handling, and this test is the claim that it does not: the rebase leaves the
+     * merged operations pending, and the check declines while edits are pending.
+     */
+    @Test
+    void aSuccessfulMergeIsNotReportedAsDrift() {
+        RepositoryService server = everyVersionDigested();
+        server.share("P", library("Dune"), LOG);
+        CheckoutResult checkout = server.checkout("P");
+        ProjectSpace space = new ProjectSpace("P", checkout.project(), checkout.version());
+
+        List<String> reports = new ArrayList<>();
+        SynchronizationController sync = new SynchronizationController(server, space)
+                .withDriftDetection(DriftPolicy.log(reports::add));
+
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(space);
+        recorder.setAttribute(BOOK, "pages", 100); // a local edit on a feature the incoming span does not touch
+        serverCommits(server, "Dune", "Dune Messiah");
+
+        sync.update(PREFER_INCOMING);
+
+        assertFalse(space.pendingOperations().isEmpty(),
+                "this test means to exercise the merged branch, which leaves the rebased edits pending");
+        assertTrue(reports.isEmpty(),
+                "a successful merge was reported as model drift: " + reports + " — the working copy is head plus "
+                        + "the merged local edits and is meant to differ, so this fires on every happy-path merge");
     }
 
     /**
