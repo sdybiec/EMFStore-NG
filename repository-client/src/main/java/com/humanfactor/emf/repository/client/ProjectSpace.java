@@ -43,6 +43,25 @@ public final class ProjectSpace implements EditSessionSpace {
     // The option D history chain this space has folded to, or null until it is seeded from the server. Tracked
     // beside baseVersion because it advances with it: a span that moves the base also extends the chain.
     private String historyChain;
+
+    /**
+     * The chain at each version this space has actually landed on, oldest first — what makes a divergence
+     * searchable rather than merely detectable.
+     *
+     * <p><b>Necessarily sparse.</b> A client folds forward to the heads it lands on, so an update spanning
+     * v10 → v15 records v10 and v15 and nothing between: a span arrives as a flat operation list with no version
+     * boundaries in it. This record therefore bounds a divergence to the update that carried it, not to a commit.
+     *
+     * <p><b>Bounded, because an offline-first client's history is not.</b> Past {@link #CHAIN_RECORD_LIMIT} the
+     * oldest entry is evicted, which means a search can only reach as far back as the window — a limit worth
+     * stating rather than discovering during an incident, and the reason
+     * {@code HistoryDivergence.isBounded()} exists to say when the answer ran out of record rather than out of
+     * history.
+     */
+    private final java.util.LinkedHashMap<VersionId, String> chainByVersion = new java.util.LinkedHashMap<>();
+
+    /** How many (version, chain) pairs to keep. ~71 bytes each, so this is a small, bounded cost. */
+    public static final int CHAIN_RECORD_LIMIT = 256;
     private PendingLog log; // null unless durability enabled (a filesystem or, in the browser, an IndexedDB impl)
     private boolean closed; // set by close(); a closed space refuses changes rather than making them nowhere
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
@@ -89,6 +108,37 @@ public final class ProjectSpace implements EditSessionSpace {
      */
     public void setHistoryChain(String historyChain) {
         this.historyChain = historyChain;
+    }
+
+    /**
+     * Records the chain this space folded to at {@code version}, and makes it the current value.
+     *
+     * <p>Insertion-ordered and bounded: the oldest pair is evicted past {@link #CHAIN_RECORD_LIMIT}. Re-recording
+     * a version already present overwrites it and keeps its original position, which is correct — a client that
+     * lands on the same version twice folded the same operations to get there, and moving it would corrupt the
+     * ordering a search depends on.
+     */
+    public void recordHistoryChain(VersionId version, String chain) {
+        this.historyChain = chain;
+        if (version == null || chain == null) {
+            return;
+        }
+        chainByVersion.put(version, chain);
+        while (chainByVersion.size() > CHAIN_RECORD_LIMIT) {
+            java.util.Iterator<VersionId> oldest = chainByVersion.keySet().iterator();
+            oldest.next();
+            oldest.remove();
+        }
+    }
+
+    /** The chain this space folded to at {@code version}, or null if it never landed there (or it was evicted). */
+    public String chainAt(VersionId version) {
+        return chainByVersion.get(version);
+    }
+
+    /** Every version this space has a recorded chain for, oldest first — the search space for a divergence. */
+    public List<VersionId> recordedChainVersions() {
+        return List.copyOf(chainByVersion.keySet());
     }
 
     public void setBaseVersion(VersionId baseVersion) {

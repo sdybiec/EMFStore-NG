@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.drift.DriftReport;
 import com.humanfactor.emf.repository.drift.HistoryChain;
 import com.humanfactor.emf.repository.drift.HistoryChainMismatch;
+import com.humanfactor.emf.repository.drift.HistoryDivergence;
 import com.humanfactor.emf.repository.drift.DriftPolicy;
 import com.humanfactor.emf.repository.drift.DriftDetectedException;
 import com.humanfactor.emf.repository.drift.DriftAction;
@@ -276,9 +277,13 @@ public final class SynchronizationController {
             if (from == null) {
                 return;
             }
+            // The seeded value belongs to the version it describes. Recording it is what gives a later search a
+            // lower bound: without it the oldest entry would be the first version this client *advanced* to, and
+            // a divergence present at checkout would look like one that predates the window.
+            projectSpace.recordHistoryChain(before, from);
         }
         String folded = applied ? HistoryChain.fold(from, span.operations()) : from;
-        projectSpace.setHistoryChain(folded);
+        projectSpace.recordHistoryChain(span.head(), folded);
         if (!folded.equals(span.headChain())) {
             historySink.accept(new HistoryChainMismatch(
                     projectSpace.projectId(), span.head(), span.headChain(), folded));
@@ -300,6 +305,68 @@ public final class SynchronizationController {
         } catch (RuntimeException cannotSeed) {
             return null; // an endpoint with no notion of chains; nothing to verify against
         }
+    }
+
+    /**
+     * Narrows a history divergence to the span that introduced it, by binary search over this space's own record.
+     *
+     * <p>Returns null when every recorded version agrees with the server — which is the answer for a healthy
+     * client and also, importantly, for one whose record is empty because it has never verified.
+     *
+     * <h2>What licenses a binary search here</h2>
+     * The chain is a fold, so <b>agreement at a version implies agreement at every recorded version before
+     * it</b>: a divergence entering earlier would have changed the value at that version too. That monotonicity
+     * is what makes the predicate searchable rather than merely testable, and it is an assumption worth naming —
+     * it is exactly what a hash collision would break, which is the one way this search can mislead.
+     *
+     * <h2>What it costs, and what it cannot do</h2>
+     * O(log n) server calls over the record, counted into the result so the claim is observable rather than
+     * asserted. It localises to a <em>span</em> between two versions this client landed on, never to a single
+     * commit — see {@link HistoryDivergence} for why that is a property of the wire format and not of the
+     * search.
+     */
+    public HistoryDivergence bisectHistory() {
+        List<VersionId> recorded = projectSpace.recordedChainVersions();
+        if (recorded.isEmpty()) {
+            return null;
+        }
+        String projectId = projectSpace.projectId();
+        int calls = 0;
+
+        // Invariant: everything at or below `low` agrees; `high` is the first index not yet known to agree.
+        int low = -1;
+        int high = recorded.size();
+        String disagreeingServerChain = null;
+        while (low + 1 < high) {
+            int mid = low + (high - low) / 2;
+            VersionId at = recorded.get(mid);
+            String theirs;
+            try {
+                theirs = server.historyChain(projectId, at);
+                calls++;
+            } catch (RuntimeException cannotAsk) {
+                return null; // an endpoint with no notion of chains; nothing to narrow against
+            }
+            // A version the server has no chain for cannot decide the predicate, so it is treated as agreeing
+            // and the search moves on. Treating it as a disagreement would report a divergence whose only
+            // evidence is that one side predates chains.
+            if (theirs == null || theirs.equals(projectSpace.chainAt(at))) {
+                low = mid;
+            } else {
+                high = mid;
+                disagreeingServerChain = theirs;
+            }
+        }
+        if (high >= recorded.size()) {
+            return null; // every recorded version agrees
+        }
+        VersionId firstDisagreed = recorded.get(high);
+        return new HistoryDivergence(projectId,
+                low < 0 ? null : recorded.get(low),
+                firstDisagreed,
+                disagreeingServerChain,
+                projectSpace.chainAt(firstDisagreed),
+                calls);
     }
 
     /**

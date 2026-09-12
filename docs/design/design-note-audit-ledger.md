@@ -8316,3 +8316,57 @@ Re-anchoring a falsification after the change failed to compile in the replay sa
 ones. `git add` was enough. Recorded because the symptom — a compile error naming a class that plainly exists —
 reads like a broken tool rather than a new file, and this is the fifth time in this ledger that a verification
 step was looking at a tree different from the one on disk.
+
+## Narrowing a history divergence, and the resolution it cannot have
+
+Asked to build the per-version chain record and the bisection it enables — turning a chain mismatch from "a bit
+is wrong somewhere in your history" into "it entered during this update".
+
+### The resolution is bounded by the wire, not by the search
+
+A client folds forward only to the heads it lands on. An update spanning v10 → v15 records **v10 and v15 and
+nothing between**, because `UpdateSpan.operations()` is a flat list with no version boundaries in it — the same
+constraint that forced the fold to be per-operation in the first place. So the search localises to the *span* the
+client applied in one update, never to a single commit.
+
+> **Calling it a bisection invites the reader to assume per-commit precision.** So the limit is a test, not a
+> caveat: `aMultiCommitSpanNarrowsToTheSpanAndNoFurther` drives three commits and one update, asserts the record
+> can only contain `[v0, v3]`, and requires the answer to be that whole span. A future change claiming finer
+> precision has to break it.
+
+### What licenses a binary search at all
+
+The chain is a fold, so **agreement at a version implies agreement at every recorded version before it** — a
+divergence entering earlier would have changed the later value too. That monotonicity is what makes the predicate
+searchable rather than merely testable, and it is worth naming because it is exactly what a hash collision would
+break. It is the one way this search can mislead, and it is written down where the search is.
+
+### A test that asserted an unreachable state
+
+The unbounded case — "no recorded version agrees" — was first written by corrupting the transport from the very
+first update. It failed, and correctly: the seed is fetched from the server, so v0 agrees *by construction* and
+bounds the span from below.
+
+> **A seeded client always has a lower bound.** The only way to lose it is for the bounded window to roll past
+> the agreeing prefix, which is what a long-running client looks like after the record's limit of versions have
+> gone by. That is a property of the design that only surfaced because a test asserted its negation and lost.
+
+The test now builds that state directly rather than patching the assertion to match what happened.
+
+### The cost claim is the only thing separating this from a linear scan
+
+Replacing the midpoint with `low + 1` — a linear scan — leaves **six of the seven tests passing**, because a
+linear scan finds the same answer. Only `theSearchIsLogarithmicNotLinear` fails, and it fails by name: *"the
+search took 5 round trips over 9 versions, which is a linear scan wearing a binary search's name."*
+
+> **A complexity claim is invisible to every test that only checks the answer.** The round-trip count is carried
+> on the result for exactly this reason, and asserted against the calls the transport actually observed — a
+> counter nothing compares is decoration.
+
+### A guard that caught the test, not the code
+
+`RebaseLoopsWaitTest` failed on the new fixture's `commit; update;` loop: that shape — a fixed number of
+immediate retries — was measured leaving 98 of 100 contending clients landing nothing, and the tree requires any
+such loop to use `SyncRetry` or declare why it cannot race. This one cannot: it commits server-side and updates a
+single client on one thread, with no contending writer and so no rejected commit to retry. Declared rather than
+exempted, which is what the guard asks for and the reason it accepts a note at all.
