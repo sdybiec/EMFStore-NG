@@ -264,14 +264,14 @@ public final class SynchronizationController {
      * server-side resolve removed with it — and the only behaviour anyone can lose is behaviour they asked to
      * lose.
      */
-    private boolean verifyAfterUpdate(String pushed) {
+    private boolean verifyAfterUpdate(VersionId describes, String pushed) {
         if (driftPolicy == null || comparingWouldBeMeaningless()) {
             return true;
         }
         if (pushed == null) {
             return driftChecksOnlyWhenFree || verifyNoDrift();
         }
-        return verifyIfFree(pushed);
+        return verifyIfFree(describes, pushed);
     }
 
     /**
@@ -305,13 +305,30 @@ public final class SynchronizationController {
      * client polling an unchanged project used to do no work, and turning every idle poll into a server-side
      * resolve would be a cost nobody asked for in exchange for a check nobody requested. Free means free.
      */
-    private boolean verifyIfFree(String pushed) {
+    private boolean verifyIfFree(VersionId describes, String pushed) {
         if (driftPolicy == null || pushed == null || comparingWouldBeMeaningless()) {
             return true;
         }
         VersionId at = projectSpace.baseVersion();
         if (at == null) {
             throw new IllegalStateException("drift cannot be verified before a base version is established");
+        }
+        // The pushed digest describes the head the span named. Comparing it against a workspace sitting on some
+        // other version reports drift on two consistent replicas that are merely at different points in history.
+        //
+        // NOT currently load-bearing, and saying so is the point of the comment. Disabling this line fails no
+        // test. The case it was written for — `resolve` aborting a merge and leaving the workspace on its old
+        // base while the span's digest describes head — is already covered by the pending-edits guard above, and
+        // unavoidably so: a merge with nothing pending has no decisions to abort on, so an abort implies pending
+        // edits. The reasoning that produced this guard was right about the hazard and wrong about which check
+        // was stopping it.
+        //
+        // Kept because it makes the pairing explicit at a seam whose callers must otherwise each get it right by
+        // hand, and the cost is one comparison. Not kept as a claim that it prevents a live defect — <b>a guard
+        // nothing can falsify is documentation, and should be labelled as documentation</b> rather than counted
+        // among the checks that hold this together.
+        if (!at.equals(describes)) {
+            return true;
         }
         return compareAgainst(at, pushed);
     }
@@ -519,7 +536,7 @@ public final class SynchronizationController {
             // idle client was the blind spot: it applied no span, so it ran no check, and it is the replica whose
             // local state has had the longest to diverge with nothing overwriting it. Costs one comparison
             // against a value that arrived in an answer already being waited for.
-            verifyIfFree(span.headDigest());
+            verifyIfFree(head, span.headDigest());
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -534,7 +551,7 @@ public final class SynchronizationController {
         // server for a digest it mostly had to COMPUTE — resolving the whole model on any head that is not a
         // snapshot, on every update, of every client with detection switched on. The check nobody sees firing is
         // the one that must not be the expensive one; `verifyNoDrift()` remains public for callers who want it.
-        verifyAfterUpdate(span.headDigest());
+        verifyAfterUpdate(head, span.headDigest());
         return updated(head);
     }
 
@@ -613,7 +630,7 @@ public final class SynchronizationController {
         UpdateSpan span = server.update(projectId, branch, base);
         VersionId head = span.head();
         if (head.equals(base)) {
-            verifyIfFree(span.headDigest()); // free only, exactly as the plain update's idle path
+            verifyIfFree(head, span.headDigest()); // free only, exactly as the plain update's idle path
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -625,7 +642,7 @@ public final class SynchronizationController {
             // It was not before — a client that happened to route through the merge overload got no drift check
             // at all, on the same code path it would have been checked on had it called update(). Which overload
             // a caller picks is a statement about conflict handling, not about whether its replica is verified.
-            verifyAfterUpdate(span.headDigest());
+            verifyAfterUpdate(head, span.headDigest());
             return updated(head);
         }
         applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
@@ -650,7 +667,7 @@ public final class SynchronizationController {
         // operations pending, and the check declines while edits are pending for exactly this reason. Calling it
         // here is therefore safe and not pointless — a merge whose result nets to nothing leaves no pending
         // operations, and that case is an ordinary clean update that deserves the same check as any other.
-        verifyAfterUpdate(span.headDigest());
+        verifyAfterUpdate(head, span.headDigest());
         return merged(head);
     }
 
@@ -681,6 +698,17 @@ public final class SynchronizationController {
             // A rebase, not a confirmed batch — see the note on the same pattern in update(policy) above.
             rebaseOnto(head, result);
         }
+        // Checked like the update overloads, and for the same reason: whether a replica is verified should not
+        // depend on which method reconciled it. Three of this method's outcomes decline on their own and only one
+        // compares, which is correct rather than disappointing:
+        //   aborted        — the workspace stays on its old base, so the head digest describes a version it is not
+        //                    at, and `verifyIfFree` declines on that mismatch. Comparing would report drift on a
+        //                    replica whose only sin is being behind.
+        //   merged, rebased — the merged edits are left pending, and the check declines while edits are pending,
+        //                    because a rebased workspace is head PLUS those edits and is meant to differ.
+        //   merged, trivial — nothing to reconcile and nothing pending: an ordinary clean state, and the one that
+        //                    gets compared.
+        verifyAfterUpdate(head, span.headDigest());
         return result;
     }
 

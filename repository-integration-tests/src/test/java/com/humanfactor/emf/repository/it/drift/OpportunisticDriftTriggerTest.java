@@ -10,7 +10,9 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.drift.DriftPolicy;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.merge.MergeAbortedException;
 import com.humanfactor.emf.repository.merge.MergeChoice;
+import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -283,6 +285,79 @@ class OpportunisticDriftTriggerTest {
         assertTrue(reports.isEmpty(),
                 "a successful merge was reported as model drift: " + reports + " — the working copy is head plus "
                         + "the merged local edits and is meant to differ, so this fires on every happy-path merge");
+    }
+
+    /**
+     * {@code resolve} checks the one outcome where a comparison means anything.
+     *
+     * <p>Its trivial-merge case — nothing incoming to reconcile, nothing pending — leaves the workspace on a
+     * clean base, which is exactly the state a digest can speak about.
+     */
+    @Test
+    void resolveChecksTheCleanOutcome() {
+        RepositoryService server = everyVersionDigested();
+        server.share("P", library("Dune"), LOG);
+        CheckoutResult checkout = server.checkout("P");
+        ProjectSpace space = new ProjectSpace("P", checkout.project(), checkout.version());
+
+        List<String> reports = new ArrayList<>();
+        SynchronizationController sync = new SynchronizationController(server, space)
+                .withDriftDetection(DriftPolicy.log(reports::add));
+
+        space.project().element(BOOK).setAttribute("rogue", "corrupt");
+        sync.resolve(PREFER_INCOMING);
+
+        assertFalse(reports.isEmpty(),
+                "resolve() reconciled a corrupted replica and checked nothing — the drift check is still tied to "
+                        + "which method the caller happened to call");
+    }
+
+    /**
+     * <b>An aborted merge is not drift, and this is the case that would have produced one.</b>
+     *
+     * <p>On abort the workspace is left untouched on its <em>old base</em>, while the digest the span carried
+     * describes the server's <em>head</em>. The obvious placement of a check in {@code resolve} — one call before
+     * the return — compares those two and reports drift on a replica whose only condition is being behind, which
+     * is the normal state of every client between updates.
+     *
+     * <p><b>What actually prevents it is the pending-edits guard, not the version-pairing one</b> — and that was
+     * established by injection, because the reasoning said otherwise. {@code verifyIfFree} is told which version
+     * the digest describes and declines on a mismatch, which looks like the thing saving this case; disabling
+     * that line fails no test. An abort implies pending edits (a merge with nothing pending has no decisions to
+     * abort on), so the workspace is declined for having uncommitted work before the version is ever consulted.
+     *
+     * <p>The distinction matters for what this test is evidence of. It shows the outcome is right; it does not
+     * show the version guard works, and an earlier draft of this comment claimed it did. <b>A test that passes
+     * for a different reason than its name gives is still green, and still misleading</b> — which is the same
+     * failure as an injection that fails for the wrong reason, arriving from the other direction.
+     */
+    @Test
+    void anAbortedResolveIsNotReportedAsDrift() {
+        RepositoryService server = everyVersionDigested();
+        server.share("P", library("Dune"), LOG);
+        CheckoutResult checkout = server.checkout("P");
+        ProjectSpace space = new ProjectSpace("P", checkout.project(), checkout.version());
+
+        List<String> reports = new ArrayList<>();
+        SynchronizationController sync = new SynchronizationController(server, space)
+                .withDriftDetection(DriftPolicy.log(reports::add));
+
+        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        recorder.install(space);
+        recorder.setAttribute(BOOK, "title", "My draft"); // conflicts with the incoming title change
+        serverCommits(server, "Dune", "Dune Messiah");
+
+        MergeResult result = sync.resolve(decision -> {
+            throw new MergeAbortedException("the user cancelled");
+        });
+
+        assertTrue(result.isAborted(), "this test needs an aborted merge to exercise the untouched-workspace path");
+        assertEquals(checkout.version(), space.baseVersion(),
+                "an aborted merge must leave the workspace on its old base — otherwise this is testing something "
+                        + "other than the version mismatch it is named for");
+        assertTrue(reports.isEmpty(),
+                "an aborted merge reported drift: " + reports + " — the workspace sat on its old base and was "
+                        + "compared against the head's digest, so every client that is merely behind is corrupt");
     }
 
     /**

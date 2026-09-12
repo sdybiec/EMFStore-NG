@@ -8113,3 +8113,48 @@ anIdlePollWithUncommittedEditsDoesNotReportDrift — the same, on a poll that sa
 
 And separately, removing the new check from the clean branch fails
 `theMergeOverloadChecksTheCleanUpdateItPerforms` by name, so the addition is not decoration either.
+
+## A guard that prevented nothing, and the test that credited it
+
+Asked to add the drift check to `resolve(HeadlessMergePolicy)` as well, the last reconciliation path without one.
+
+`resolve` has a hazard the update overloads do not. On **abort** the workspace is left untouched on its old base,
+while the digest the span carried describes the server's *head*. The obvious placement — one call before the
+return — compares those two and reports drift on a replica whose only condition is being behind, which is the
+normal state of every client between updates.
+
+So `verifyIfFree` was given the version the digest describes, and declines when the workspace is not at it. The
+reasoning was sound, the hazard is real, and the conclusion was wrong:
+
+> Disabling that line fails no test.
+
+An abort implies pending edits — a merge with nothing pending has no decisions to abort on — so the workspace is
+already declined for having uncommitted work, before the version is ever consulted. **The pending-edits guard
+was doing the work the version guard was written to do**, and would have gone on doing it silently.
+
+### Two failures of the same shape, from opposite directions
+
+The test written alongside it, `anAbortedResolveIsNotReportedAsDrift`, passed. Its name and its comment both
+credited the version guard. It was green, and it was evidence for something other than what it said.
+
+> **A test that passes for a different reason than its name gives is still green, and still misleading.** It is
+> the same defect as an injection that fails for the wrong reason — recorded two entries ago — approached from
+> the other side. One makes a check look verified when it was not; the other makes a check look load-bearing when
+> it is not. Neither is visible in a build.
+
+The only thing that separates them from real evidence is deliberately removing the mechanism and watching what
+survives. Both were found that way and neither by reading.
+
+### What was kept, and how it is labelled
+
+The version guard stays. It makes a pairing explicit at a seam whose callers must otherwise each get it right by
+hand, and it costs one comparison. What changed is the claim attached to it: the comment now says it is not
+currently load-bearing, names the guard that actually covers the abort case, and says the reasoning that produced
+it was right about the hazard and wrong about the remedy.
+
+> **A guard nothing can falsify is documentation, and should be labelled as documentation** rather than counted
+> among the checks holding a system together. The count of real checks is a number people rely on.
+
+`resolve` now declines on three of its four outcomes for reasons that are each correct — aborted (pending edits),
+merged-and-rebased (pending edits), merged-trivially (nothing pending: compared) — and the one that compares is
+falsified by `resolveChecksTheCleanOutcome`.
