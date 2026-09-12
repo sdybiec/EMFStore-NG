@@ -8370,3 +8370,64 @@ immediate retries — was measured leaving 98 of 100 contending clients landing 
 such loop to use `SyncRetry` or declare why it cannot race. This one cannot: it commits server-side and updates a
 single client on one thread, with no contending writer and so no rejected commit to retry. Declared rather than
 exempted, which is what the guard asks for and the reason it accepts a note at all.
+## The run that finally covered both halves, and the one thing it still cannot say
+
+`mvn clean install` followed by the mergecore transpile, the parity gate and the browser tiers — the first time in
+this branch that the Java and browser halves were verified against *the same commit* rather than against a tree
+and its predecessor.
+
+| | reactor | previous run |
+|---|---|---|
+| Modules | **26**, all SUCCESS | 26 |
+| Tests | **3,356** | 3,341 |
+| Failures / Errors | **0 / 0** | 0 / 0 |
+| Skipped | **56** | 56 |
+| Wall time | 8m28s | 8m36s |
+
+**+15 tests, and +15 is the whole story.** `git diff` over the interval counts exactly fifteen added `@Test`
+methods and none removed: `HistoryChainTest` (7), `HistoryBisectionTest` (7), and one in
+`BinaryVersionCodecTest` — the extra method that exists because `theFormat3GoldenBlobIsStable` was split when it
+turned out to be carrying a compatibility guarantee and an encode pin in the same test. Checking the delta against
+the diff rather than reasoning about it is cheap, and it is the only way to notice a test that stopped running.
+
+> **The skip total did not move: still 56, still 18 + 31 + 2 + 5.** That is the number worth looking at, and the
+> reason is not that 56 is a good number. A new test that quietly acquires a gate — a `@Tag`, an
+> `assumeTrue`, an inherited profile — shows up as a *rise* in skips while the reactor stays green and the test
+> total still goes up. The bisection tests are not opting out; they ran, and the skip arithmetic still reconciles
+> to gates somebody wrote down.
+
+### The gates, at the same commit
+
+Mergecore transpiled to **one** app-closure bundle (the script does `clean install`, so the two-bundle state that
+bit earlier did not recur). **No runner refused with `STALE`** — which matters more than any single pass below,
+because the freshness guard is exactly what caught the missing `CanonicalForm` include last round. It passed on
+its own terms rather than being worked around.
+
+| Surface | Result |
+|---|---|
+| `run-parity.mjs` | text 32/32 · state-digest 32/32 · cross-order 8/8 (4 agree, 4 must not) · torture-oracle 8/8 · merge 32/32 |
+| `run-parity-conflicts.mjs` | conflict/resolve 18/18 |
+| `run-parity-session.mjs` | write lock 64/64 · session parity 32/32 |
+| `run-parity-store.mjs` | store-loop 32/32, reopened to the same working state |
+| `run-parity-worker.mjs` | write lock 32/32 · merge parity 32/32 in the worker runtime |
+| Tier WA | 19/19, soak 59/59 |
+| Tier WB | 42/42, soak 55/55 |
+| Tier WC | 22/22 (2 users, 2 browsers), soak 22/22 (3 users, 3 browsers) |
+
+This discharges the "NOT YET VERIFIED" caveat the browser-closure fix was pushed under. It was pushed that way
+deliberately — the label was on the commit rather than in a memory — and the discharge is recorded here because a
+caveat nobody comes back to is indistinguishable from a claim.
+
+### What the gates prove about this commit is narrower than it looks
+
+The mergecore closure names nineteen files, and `HistoryChain` is deliberately not one of them; `HistoryDivergence`
+and the bisection live in `repository-core` and `repository-client`, outside the closure entirely. **So no parity
+runner and no tier arm executed `bisectHistory`.** They could not.
+
+> **A green gate is evidence about the code it contains, and the browser closure is a curated list.** What these
+> runs establish about this work is the one thing that *was* at risk: extracting `CanonicalForm` out of
+> `ProjectDigest` left the transpiled digest byte-identical to the Java value across all 32 fixtures and both
+> cross-order directions. That was the only way a refactor of the canonicaliser could break the browser, and it
+> did not. Reading the same green as "the bisection works in the browser" would be reading a number from a
+> different frame — a line this ledger has had to draw more than once, which is why it keeps drawing it rather
+> than counting the occasions.
