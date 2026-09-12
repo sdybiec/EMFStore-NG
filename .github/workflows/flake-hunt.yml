@@ -48,9 +48,30 @@
 # pooling a socket the server had already closed. Unloaded it is invisible (300 of 300 pass either way); under
 # contention it cost 8 of 1200. See that class's javadoc for the measurement.
 #
+# And then a third, in `EventStreamBudgetTest.aStreamThatEndsReturnsItsPermitToTheBudget` — run 8 of 12, after
+# seven clean runs. It arrived as `NodeDrainingException: node is draining`, which the node could not have been:
+# that test never installs a NodeHealth, so both drain gates are unreachable. Every 503 wore that name until the
+# client learned to tell them apart, a day later. The real event was a load-shed 503 on a control call, the test
+# being deliberately configured with a one-permit shedder; measured at 4 in 200 attempts under CPU contention
+# and 0 in 120 idle, and fixed in the test, which was treating a correct answer as a defect.
+#
 # Worth recording because it is the argument for keeping this job. A nightly soak that reproduces nothing for
 # weeks looks like waste right up to the point where it hands you a defect nobody was looking for, in a test
 # whose own subject is flakiness. The red mail it sends is the product, not a fault in it.
+#
+# WHICH IS WHY THE TWO KINDS OF RED ARE NOW TOLD APART. Priming runs the same lifecycle the soak repeats, so an
+# ordinary breakage stops the job before a single repetition — and three of the first eight runs went red that
+# way, saying nothing about flakiness while looking exactly like the run that mattered. Both still fail, because
+# a silent green would be worse; what changed is that the annotation and the job summary now begin with WHICH
+# kind of red it is, and a reproduced flake carries the run number and the clean-run count that precede it. A
+# job whose red mail is usually somebody else's news is one people stop opening, which costs precisely the run
+# this exists for.
+#
+# ONE THING NOT EXPLAINED. The schedule below says 03:15 UTC and has since this file was written, but the four
+# scheduled runs to date started between 07:57 and 08:11 UTC — consistently, never near 03:15. GitHub delays
+# queued schedules under load, though not usually by nearly five hours. Recorded rather than quietly assumed
+# away, because anyone reasoning about "what the tree looked like at 03:15" would be reasoning about a tree this
+# job did not test.
 
 name: flake-hunt
 on:
@@ -102,17 +123,71 @@ jobs:
       # unfetched in the same way, and that one would not surface until the first test actually ran. Priming with
       # the identical lifecycle the soak repeats is the only version of this step that cannot be wrong, and it
       # buys a free extra sample.
+      # WHAT IS BEING SOAKED, AND HOW OLD IT IS. A scheduled run tests the default branch's head AT FIRE TIME, so
+      # on an active branch the tree it samples is already behind by the time anyone reads the mail — one run
+      # here tested a commit that was twelve commits stale, and the defect it found had been fixed hours
+      # earlier. That is not a fault to correct in the trigger; it is a fact to state on the run, so nobody
+      # reconciles a red result against a tree it never saw.
+      - name: Record what is being soaked
+        id: tree
+        run: |
+          set -u
+          sha=$(git rev-parse --short HEAD)
+          age=$(( ( $(date -u +%s) - $(git log -1 --format=%ct) ) / 60 ))
+          {
+            echo "## flake-hunt"
+            echo ""
+            echo "Soaking \`$sha\` — $(git log -1 --format=%s | head -c 100)"
+            echo ""
+            echo "Committed $(git log -1 --format=%cI); **$age minutes old** when this run started."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Prime dependencies
+        id: prime
+        continue-on-error: true          # so the verdict below can tell a broken tree from a reproduced flake
         env:
           MODULE: ${{ github.event.inputs.module }}
         run: |
           set -u
           pl=""
           if [ -n "$MODULE" ]; then pl="-pl $MODULE -am"; fi
-          mvn -B -ntp $pl clean install
+          mvn -B -ntp $pl clean install > prime.log 2>&1 || {
+            tail -120 prime.log
+            exit 1
+          }
+          tail -5 prime.log
+
+      # A BROKEN TREE AND A REPRODUCED FLAKE ARE OPPOSITE RESULTS AND USED TO LOOK IDENTICAL. Priming runs the
+      # same lifecycle the soak repeats, so an ordinary breakage stops it before a single repetition — and the
+      # job then went red saying nothing about flakiness, which is the news the ordinary build already delivered.
+      # Three of this job's first eight runs failed that way. A job whose red mail is usually somebody else's
+      # news is one people stop opening, which costs exactly the run that matters.
+      #
+      # It still fails — a silent green would be worse, and the tree really is broken — but it says which kind of
+      # red it is, in the first line of the summary and of the annotation.
+      - name: Verdict — the tree was already broken
+        if: steps.prime.outcome == 'failure'
+        run: |
+          set -u
+          first=$(grep -m1 -E "<<< (ERROR|FAILURE)|\[ERROR\] Failed to execute goal" prime.log || true)
+          {
+            echo ""
+            echo "### ❌ NOT A FLAKE — the tree was already broken"
+            echo ""
+            echo "Priming failed, so **zero soak repetitions ran**. Nothing here is evidence about"
+            echo "intermittent failure; this is the ordinary build being red at \`${{ steps.tree.outputs.sha }}\`."
+            echo ""
+            echo '```'
+            echo "${first:-see prime.log in the artifact}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::NOT A FLAKE — the tree was already broken at ${{ steps.tree.outputs.sha }}; 0 repetitions ran. ${first:-}"
+          exit 1
 
       - name: Soak
         id: soak
+        if: steps.prime.outcome == 'success'
         env:
           RUNS: ${{ github.event.inputs.runs || '12' }}
           MODULE: ${{ github.event.inputs.module }}
@@ -130,14 +205,37 @@ jobs:
               echo "::endgroup::"
             else
               echo "::endgroup::"
-              echo "::error::run $i failed after $passed clean runs"
               # The lines a diagnosis starts from, in the log the job page shows.
               grep -E "<<< (ERROR|FAILURE)|MAX_FRAME_SIZE|RST_STREAM|GOAWAY|PrefaceParser|Frame type" \
                 "run-$i.log" | head -40 || true
+              first=$(grep -m1 -E "<<< (ERROR|FAILURE)" "run-$i.log" || true)
+              {
+                echo ""
+                echo "### 🎯 FLAKE REPRODUCED — run $i of $RUNS, after $passed clean run(s)"
+                echo ""
+                echo "This is the result this job exists for. The surefire reports and \`run-$i.log\` are"
+                echo "attached as an artifact; the console line below is truncated, the report is not."
+                echo ""
+                echo '```'
+                echo "${first:-see run-$i.log in the artifact}"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              # The count is in the annotation, not only in an output nobody reads: "after 7 clean runs" is the
+              # difference between a rare race and a test that fails most of the time, and it is the first thing
+              # anyone asks.
+              echo "::error::FLAKE REPRODUCED on run $i of $RUNS, after $passed clean run(s). ${first:-}"
               echo "passed=$passed" >> "$GITHUB_OUTPUT"
               exit 1
             fi
           done
+          {
+            echo ""
+            echo "### ✅ $passed of $RUNS runs clean — nothing reproduced"
+            echo ""
+            echo "Not evidence of absence: against a defect seen roughly once in five full runs, $RUNS"
+            echo "repetitions leave a comfortable chance of missing it. That is what the standing nightly"
+            echo "sample is for."
+          } >> "$GITHUB_STEP_SUMMARY"
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
           echo "$passed of $RUNS runs clean; nothing reproduced"
 
@@ -151,5 +249,6 @@ jobs:
           path: |
             **/target/surefire-reports/**
             run-*.log
+            prime.log
           retention-days: 30
           if-no-files-found: ignore
