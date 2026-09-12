@@ -70,7 +70,7 @@ class BinaryVersionCodecTest {
         byte[] blob = codec.encode("p", canonical());
         assertEquals('V', blob[0]);
         assertEquals('C', blob[1]);
-        assertEquals(3, blob[2]); // format version — FORMAT_3 is the default write format
+        assertEquals(4, blob[2]); // format version — FORMAT_4 is the default write format
     }
 
     /**
@@ -85,10 +85,36 @@ class BinaryVersionCodecTest {
         byte[] golden = goldenBytes("/golden/version-format-3.b64");
         assertEquals(3, golden[2]);                                  // it is a FORMAT_3 blob
         assertVersionEquals(canonical(), codec.decode("p", golden)); // the golden still decodes
-        assertArrayEquals(golden, codec.encode("p", canonical()));   // and the encoder still produces it
         assertEquals(canonical().stateDigest(), codec.decode("p", golden).stateDigest(),
                 "the stored digest is part of the format lock: a golden that decodes to the right state with the "
                         + "wrong digest would report drift against unchanged history");
+
+        // The encoder no longer produces this blob — it writes FORMAT_4 — and that assertion moved to the
+        // FORMAT_4 golden below rather than being dropped. What this golden still locks is the half that
+        // matters for a store full of existing blobs: FORMAT_3 remains READABLE, exactly as it was written.
+        assertNull(codec.decode("p", golden).historyChain(),
+                "a FORMAT_3 blob predates history chains, so it must decode to no chain. Synthesising one here "
+                        + "would fold this build's answer and present it as recorded at commit — the one claim a "
+                        + "history checksum must never make about itself");
+    }
+
+    /**
+     * The FORMAT_4 encode lock, and the field that makes it a different format: an unconditional history chain.
+     *
+     * <p>The chain in this golden is a real folded value rather than a literal, so the lock covers the fold as
+     * well as the framing. A change to {@code HistoryChain}'s encoding or separator fails here, naming the
+     * compatibility surface, instead of silently turning every stored chain into a mismatch against unchanged
+     * history.
+     */
+    @Test
+    void theFormat4GoldenBlobIsStable() {
+        byte[] golden = goldenBytes("/golden/version-format-4.b64");
+        assertEquals(4, golden[2]);
+        assertVersionEquals(chained(), codec.decode("p", golden));
+        assertArrayEquals(golden, codec.encode("p", chained()));
+        assertEquals(chained().historyChain(), codec.decode("p", golden).historyChain(),
+                "the stored chain is the point of FORMAT_4; a golden that round-trips the state and loses the "
+                        + "chain would let a history check pass on a version whose chain was never persisted");
     }
 
     /**
@@ -125,6 +151,15 @@ class BinaryVersionCodecTest {
     @Test
     void theLegacyGoldenBlobStillDecodes() {
         assertVersionEquals(canonical(), codec.decode("p", goldenBytes("/golden/version-legacy.b64")));
+    }
+
+    /** {@link #canonical()} with a real folded history chain — the FORMAT_4 fixture. */
+    private static Version chained() {
+        Version v = canonical();
+        String chain = com.humanfactor.emf.repository.drift.HistoryChain.fold(
+                com.humanfactor.emf.repository.drift.HistoryChain.EMPTY, v.changePackage().operations());
+        return new Version(v.id(), v.branch(), v.sequence(), v.previous(), v.mergedFrom(),
+                v.changePackage(), v.snapshot(), chain);
     }
 
     private static byte[] goldenBytes(String resource) {

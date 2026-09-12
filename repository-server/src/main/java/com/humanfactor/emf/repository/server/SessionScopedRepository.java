@@ -121,6 +121,11 @@ public final class SessionScopedRepository
     }
 
     @Override
+    public String historyChain(String projectId, VersionId version) {
+        return secured.historyChain(session, projectId, version);
+    }
+
+    @Override
     public String storedDigest(String projectId, VersionId version) {
         return secured.storedDigest(session, projectId, version);
     }

@@ -40,9 +40,12 @@ import java.util.Objects;
  * @param head the branch head this span advances the caller to
  * @param operations the operations between the caller's base and {@code head}, oldest first; empty when up to date
  * @param headDigest the digest stored for {@code head}, or null where none is stored — never computed on demand
+ * @param headChain the option D history chain at {@code head}, or null where none was recorded. A client folds
+ *                  this span's operations onto its own chain and compares; unlike the digest this is not
+ *                  sparse — every version written since chains existed has one.
  */
-public record UpdateSpan(VersionId head, List<AbstractOperation> operations, String headDigest)
-        implements Serializable {
+public record UpdateSpan(VersionId head, List<AbstractOperation> operations, String headDigest,
+                         String headChain) implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
@@ -61,12 +64,22 @@ public record UpdateSpan(VersionId head, List<AbstractOperation> operations, Str
      * field exists to avoid. An endpoint that can answer cheaply should use the three-argument form and say so.
      */
     public UpdateSpan(VersionId head, List<AbstractOperation> operations) {
-        this(head, operations, null);
+        this(head, operations, null, null);
+    }
+
+    /** Without a chain — for endpoints that know the digest but compose the span and cannot know the chain. */
+    public UpdateSpan(VersionId head, List<AbstractOperation> operations, String headDigest) {
+        this(head, operations, headDigest, null);
     }
 
     /** Whether this span can settle a drift check without a further round trip. */
     public boolean hasHeadDigest() {
         return headDigest != null;
+    }
+
+    /** Whether this span can settle a history-chain check without a further round trip. */
+    public boolean hasHeadChain() {
+        return headChain != null;
     }
 
     /** Whether the caller is already at {@code head} — no operations, nothing to apply. */

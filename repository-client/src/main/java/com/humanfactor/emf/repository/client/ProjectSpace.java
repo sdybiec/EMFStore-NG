@@ -40,6 +40,9 @@ public final class ProjectSpace implements EditSessionSpace {
     private final List<AbstractOperation> pending = new ArrayList<>();
     private final Deque<List<AbstractOperation>> compositeStack = new ArrayDeque<>();
 
+    // The option D history chain this space has folded to, or null until it is seeded from the server. Tracked
+    // beside baseVersion because it advances with it: a span that moves the base also extends the chain.
+    private String historyChain;
     private PendingLog log; // null unless durability enabled (a filesystem or, in the browser, an IndexedDB impl)
     private boolean closed; // set by close(); a closed space refuses changes rather than making them nowhere
     private CommitToken commitToken; // idempotency token for the current pending batch; null = none in flight
@@ -70,6 +73,22 @@ public final class ProjectSpace implements EditSessionSpace {
 
     public VersionId baseVersion() {
         return baseVersion;
+    }
+
+    /** The history chain this space has folded to (option D), or null until seeded. */
+    public String historyChain() {
+        return historyChain;
+    }
+
+    /**
+     * Records the chain this space has folded to.
+     *
+     * <p>Set by the sync controller as it folds applied spans, and seeded once from the server for the version a
+     * space was checked out at. Null means <b>not verifying from here</b> — a space that has never been seeded
+     * cannot compare, and must not treat its own absence of a value as agreement with the server's.
+     */
+    public void setHistoryChain(String historyChain) {
+        this.historyChain = historyChain;
     }
 
     public void setBaseVersion(VersionId baseVersion) {

@@ -48,6 +48,47 @@ public interface RepositoryEndpoint {
     }
 
     /**
+     * The digest <b>already stored</b> for a version, or null where none is — never computed on demand.
+     *
+     * <p>The distinction {@link #stateDigest} cannot draw. That method answers every time, computing from a full
+     * resolve when option B stored nothing, so "is there a cheap answer here?" and "give me an answer whatever it
+     * costs" arrive as the same call — and the expensive one is what a client gets by default on any version that
+     * is not a snapshot. This is the question a cost-sensitive caller actually wants to ask.
+     *
+     * <p><b>Null is an answer, not a failure.</b> "No digest is stored for this version" is ordinary under option
+     * B, where digests land only where snapshots do. That is why this returns null and the default below throws:
+     * a server that cannot materialise state at all is a different fact, and the moment those two arrive the same
+     * way, "could not check" starts reading as "checked, and fine".
+     *
+     * @throws UnsupportedOperationException if this endpoint has no notion of stored digests
+     */
+    default String storedDigest(String projectId, VersionId version) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot say whether a digest is stored for a version. Use stateDigest, which computes one, or "
+                + "an endpoint backed by a repository.");
+    }
+
+    /**
+     * A version's history chain (option D), or null where none was recorded.
+     *
+     * <p>What a client needs this for is a <b>starting point</b>. A chain is only meaningful folded forward from
+     * a known value, so a client that has just checked out asks once for the chain at its base version and folds
+     * every span it applies onto it thereafter. It is not a per-update call: the head's chain travels on
+     * {@link UpdateSpan#headChain()}, free, for the comparison itself.
+     *
+     * <p>Null means <b>this version predates chains</b>, not that its history is suspect — a version written
+     * before FORMAT_4 has none and cannot grow one honestly. A comparison that reaches a null stops rather than
+     * reporting a mismatch.
+     *
+     * @throws UnsupportedOperationException if this endpoint has no notion of a history chain
+     */
+    default String historyChain(String projectId, VersionId version) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot report a history chain, so history-chain verification has no starting point. Use an "
+                + "endpoint backed by a repository.");
+    }
+
+    /**
      * The exact text a version's state digests to — the thing to look at when two digests disagree and the
      * element-level report cannot say why.
      *
@@ -71,27 +112,6 @@ public interface RepositoryEndpoint {
      *
      * @throws UnsupportedOperationException if this endpoint cannot materialise state
      */
-    /**
-     * The digest <b>already stored</b> for a version, or null where none is — never computed on demand.
-     *
-     * <p>The distinction {@link #stateDigest} cannot draw. That method answers every time, computing from a full
-     * resolve when option B stored nothing, so "is there a cheap answer here?" and "give me an answer whatever it
-     * costs" arrive as the same call — and the expensive one is what a client gets by default on any version that
-     * is not a snapshot. This is the question a cost-sensitive caller actually wants to ask.
-     *
-     * <p><b>Null is an answer, not a failure.</b> "No digest is stored for this version" is ordinary under option
-     * B, where digests land only where snapshots do. That is why this returns null and the default below throws:
-     * a server that cannot materialise state at all is a different fact, and the moment those two arrive the same
-     * way, "could not check" starts reading as "checked, and fine".
-     *
-     * @throws UnsupportedOperationException if this endpoint has no notion of stored digests
-     */
-    default String storedDigest(String projectId, VersionId version) {
-        throw new UnsupportedOperationException(getClass().getSimpleName()
-                + " cannot say whether a digest is stored for a version. Use stateDigest, which computes one, or "
-                + "an endpoint backed by a repository.");
-    }
-
     default String canonicalForm(String projectId, VersionId version) {
         throw new UnsupportedOperationException(getClass().getSimpleName()
                 + " cannot materialise state, so it cannot produce a canonical form to compare. Use an endpoint "

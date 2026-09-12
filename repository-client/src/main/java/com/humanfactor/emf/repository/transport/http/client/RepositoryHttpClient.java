@@ -499,7 +499,22 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         // degrades to the client asking separately if it wants to.
         return new UpdateSpan(VersionId.of((String) resp.get("version")),
                 WireCodec.decodeOps(resp.get("operations")),
-                (String) resp.get("headDigest"));
+                (String) resp.get("headDigest"),
+                (String) resp.get("headChain"));
+    }
+
+    /**
+     * The server's history chain for a version (option D) — the starting point a client folds forward from.
+     *
+     * <p>Null is "no chain recorded for this version", which is what a version written before FORMAT_4 has. Not
+     * an error, and not a mismatch: a chain comparison with no starting point cannot run, and must not pretend to.
+     */
+    @Override
+    public String historyChain(String projectId, VersionId version) {
+        Map<String, Object> resp =
+                get("/projects/" + seg(projectId) + "/historyChain?version=" + q(version.value()));
+        Object chain = resp.get("historyChain");
+        return chain == null ? null : String.valueOf(chain);
     }
 
     /**

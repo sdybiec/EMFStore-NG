@@ -25,10 +25,24 @@ public final class Version implements Serializable {
     private final VersionId mergedFrom;    // null unless this version is a cross-branch merge
     private final ChangePackage changePackage;
     private final Snapshot snapshot;       // null unless a snapshot is materialized here
+    private final String historyChain;     // option D; null for a version written before chains existed
     private final List<VersionId> next = new ArrayList<>();
 
     public Version(VersionId id, String branch, int sequence, VersionId previous,
                    VersionId mergedFrom, ChangePackage changePackage, Snapshot snapshot) {
+        this(id, branch, sequence, previous, mergedFrom, changePackage, snapshot, null);
+    }
+
+    /**
+     * The full form, carrying the option D history chain.
+     *
+     * <p>The seven-argument form delegates here with a null chain, which is what a version decoded from a blob
+     * written before chains existed genuinely has. Kept rather than migrated away because the distinction is the
+     * point: a version with no chain cannot be compared, and inventing one at construction would make an
+     * unverifiable version indistinguishable from a verified one.
+     */
+    public Version(VersionId id, String branch, int sequence, VersionId previous, VersionId mergedFrom,
+                   ChangePackage changePackage, Snapshot snapshot, String historyChain) {
         this.id = id;
         this.branch = branch;
         this.sequence = sequence;
@@ -36,6 +50,7 @@ public final class Version implements Serializable {
         this.mergedFrom = mergedFrom;
         this.changePackage = changePackage;
         this.snapshot = snapshot;
+        this.historyChain = historyChain;
     }
 
     public VersionId id() {
@@ -81,6 +96,22 @@ public final class Version implements Serializable {
      */
     public String stateDigest() {
         return snapshot == null ? null : snapshot.stateDigest();
+    }
+
+    /**
+     * This version's running hash over the operation history (option D), or null where none was recorded.
+     *
+     * <p><b>Unlike {@link #stateDigest()} this is not snapshot-scoped.</b> A state digest exists only where a
+     * snapshot landed, because computing one costs a full materialisation; folding a chain costs the change
+     * package this version already holds, so every version written since chains existed carries one. That
+     * difference in cost is the whole reason option D sits on the commit path and option A does not.
+     *
+     * <p>Null means the version predates chains — not that its history is suspect. A chain comparison that
+     * reaches a null stops rather than reporting a mismatch, for the same reason a state digest of null is not
+     * drift: <em>a check that could not run must not look like a check that failed</em>, in either direction.
+     */
+    public String historyChain() {
+        return historyChain;
     }
 
     public List<VersionId> next() {

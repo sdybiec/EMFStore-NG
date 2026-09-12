@@ -141,6 +141,12 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         return proxy.storedDigest(projectId, version);
     }
 
+    /** The history chain a client folds forward from — forwarded, or the default would throw in-process. */
+    @Override
+    public String historyChain(String projectId, VersionId version) {
+        return proxy.historyChain(projectId, version);
+    }
+
     /** The canonical form a drift report sends an operator to compare — forwarded for the same reason. */
     @Override
     public String canonicalForm(String projectId, VersionId version) {

@@ -85,6 +85,24 @@ public final class BinaryVersionCodec implements VersionCodec {
      */
     private static final byte FORMAT_3 = 3;
 
+    /**
+     * {@code FORMAT_4} — {@code FORMAT_3} with one more trailing body field: the version's option D history
+     * chain, written <b>unconditionally</b> rather than inside the snapshot block.
+     *
+     * <p>That difference from the digest is the interesting part of this format. A state digest exists only where
+     * a snapshot landed, so FORMAT_3 nests it under {@code hasSnapshot}; a chain is folded from the change
+     * package the version already carries, costs nothing to compute, and therefore exists on <em>every</em>
+     * version. Nesting it would have made a cheap universal field look like an expensive sparse one.
+     *
+     * <p>An older blob decodes with a null chain, and that null is load-bearing: it means <em>this version
+     * predates chains</em>, not that its history is suspect. {@link #shouldReencode} upgrades such a blob's
+     * framing on read and deliberately does <b>not</b> synthesise a chain for it — the same refusal FORMAT_3
+     * makes about digests, for the same reason. A chain fabricated at read time would be computed from whatever
+     * this build folds, then stored as though it had been recorded at commit, which is the one claim a history
+     * checksum must never make about itself.
+     */
+    private static final byte FORMAT_4 = 4;
+
     // Operation type tags.
     private static final int OP_ATTR = 1;
     private static final int OP_SINGLE_REF = 2;
@@ -120,7 +138,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(MAGIC_0);
             out.writeByte(MAGIC_1);
-            out.writeByte(FORMAT_3);
+            out.writeByte(FORMAT_4);
             writeVersion(out, version);
         } catch (IOException e) {
             throw new PersistenceException("encode version (binary)", e);
@@ -144,6 +162,7 @@ public final class BinaryVersionCodec implements VersionCodec {
                 break;
             case FORMAT_2:
             case FORMAT_3:
+            case FORMAT_4:
                 bodyEnd = verifyChecksum(data);        // validates + strips the CRC32 trailer
                 break;
             default:
@@ -161,7 +180,7 @@ public final class BinaryVersionCodec implements VersionCodec {
 
     @Override
     public boolean shouldReencode(String projectId, byte[] data) {
-        // Cheap header sniff: anything not already FORMAT_3 (a FORMAT_1/FORMAT_2 blob, or a legacy Java-serialized
+        // Cheap header sniff: anything not already FORMAT_4 (an older binary blob, or a legacy Java-serialized
         // 0xAC 0xED stream) re-encodes to different bytes, so a read can upgrade it in place to FORMAT_3.
         //
         // Note what the upgrade does and does not recover. Re-encoding a FORMAT_2 blob writes whatever digest the
@@ -170,7 +189,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         // different kind: it would digest the state as this build canonicalises it and store it as though it had
         // been computed at capture, which is precisely the claim a drift detector must not make about itself.
         return !(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1
-                && data[2] == FORMAT_3);
+                && data[2] == FORMAT_4);
     }
 
     // ---- FORMAT_2 integrity trailer ------------------------------------------
@@ -222,6 +241,7 @@ public final class BinaryVersionCodec implements VersionCodec {
             writeProject(out, v.snapshot().state());
             writeStr(out, v.snapshot().stateDigest()); // FORMAT_3; null for a snapshot restored from an older blob
         }
+        writeStr(out, v.historyChain()); // FORMAT_4; unconditional — every version has one, snapshot or not
     }
 
     private static Version readVersion(DataInputStream in, int format) throws IOException {
@@ -239,7 +259,11 @@ public final class BinaryVersionCodec implements VersionCodec {
             String digest = format >= FORMAT_3 ? readStr(in) : null;
             snapshot = Snapshot.restored(state, digest);
         }
-        return new Version(id, branch, sequence, previous, mergedFrom, cp, snapshot);
+        // FORMAT_4 stores the history chain; older blobs have none, and null is kept rather than folded here.
+        // Recomputing would need the whole ancestry, and would store this build's answer as though it had been
+        // recorded at commit — see the FORMAT_4 note.
+        String historyChain = format >= FORMAT_4 ? readStr(in) : null;
+        return new Version(id, branch, sequence, previous, mergedFrom, cp, snapshot, historyChain);
     }
 
     // ---- ChangePackage / LogMessage ------------------------------------------

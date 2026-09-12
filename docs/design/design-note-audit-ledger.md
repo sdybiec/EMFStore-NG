@@ -8248,3 +8248,71 @@ latent defect because `repository-transport-hessian` was simply not in the comma
 > **"Full reactor" is a name, not a claim.** It builds what the default profile set contains, and on this tree
 > that is the Java modules. A number this large invites being quoted as "everything passes"; what passed is 26
 > modules and 3,341 tests, with 56 tests and an entire client tier outside the frame.
+
+## Building the attractive wrong answer, on the terms that make it right
+
+Asked to build option D — a hash chain over the operation history. The note had it as *not built* with an unusual
+framing: **"the attractive wrong answer"**, worth building *in addition* and never as a substitute, because it
+proves the two sides agree on *history* and says nothing about *state*.
+
+So the shape of the work was set by that caveat rather than by the feature. The test that matters most is the one
+that requires D to **fail** to notice something:
+`HistoryChainTest.aStateDivergenceIsNotCaughtAndThatIsThePoint` corrupts a replica behind the operation layer and
+asserts the chains still agree, with the state digest checked side by side to prove the fixture really did diverge.
+
+> **A limit that is only documented is a limit that will be forgotten by whoever reads the feature list.** If that
+> test ever fails, the fold has started depending on state and D has become a slower, worse state digest — and the
+> failure names that, rather than leaving somebody to notice the mechanism quietly grew.
+
+### Three designs the wire format ruled out, and one it ruled in
+
+Each of these looked correct until the alternative was traced through the code:
+
+**Per-package folding is unimplementable on the client.** The obvious chain is one value per commit.
+`UpdateSpan.operations()` is a **flat** list — not grouped by version — so a client cannot see where one
+package ends and the next begins.
+
+> **A checksum only one side can compute is not a checksum.** Per-operation folding costs nothing extra, is
+> strictly finer (it catches a reordering *within* a package), and makes the version boundaries stop mattering —
+> which is exactly what puts the same value in reach of both sides.
+
+**The log message cannot be folded in**, though including it looks like free strength: an update span does not
+carry `LogMessage`, so the client could never reproduce the value.
+
+**The chain belongs on the version, not the snapshot.** A state digest is nested under `hasSnapshot` because
+computing one is expensive. A chain costs the change package the version already holds, so every version has
+one — which is also the reason D can sit on the commit path where option A measured 4.5× the critical section.
+*The cost model, not the taste, decides where a field lives.*
+
+### One canonicaliser, extracted rather than copied
+
+`HistoryChain` needs the same canonical encoding `ProjectDigest` had privately. Copying it would have put **two
+definitions of "what are these bytes?"** in the package whose entire job is to detect two definitions drifting
+apart — the defect reproduced inside its own detector. Extracted to `CanonicalForm`, with `ProjectDigest`
+delegating; the golden canonical-form test is what proved the move changed nothing, and it passed first try.
+
+### What the format change cost, and the pins that noticed
+
+`FORMAT_4` writes the chain unconditionally. Five existing assertions failed, every one of them a legitimate pin
+doing its job:
+
+- `theFormatIsSelfDescribing` and two JDBC re-encode assertions pinned the write format at 3.
+- `TunableSettingsWiringTest` pinned the format a re-encode-on-read rollout converges to.
+- `theFormat3GoldenBlobIsStable` asserted the encoder still produces a byte-exact FORMAT_3 blob.
+
+The last one needed a decision rather than a number change. Its two halves have different lifetimes: *FORMAT_3
+still decodes* is a permanent guarantee about every blob already in a store, and *the encoder produces this* is a
+statement about the current write format. They were split — the FORMAT_3 golden keeps the decode lock and gained
+an assertion that it decodes to a **null** chain, and a new FORMAT_4 golden takes over the encode lock with a
+real folded chain in it, so the lock covers the fold and not just the framing.
+
+> **A golden test that mixes a compatibility guarantee with a current-behaviour pin has to be split when the
+> behaviour moves, not renumbered.** Renumbering would have silently retired the backward-compatibility half.
+
+### The replay tool does not carry untracked files
+
+Re-anchoring a falsification after the change failed to compile in the replay sandbox: `CanonicalForm` and
+`HistoryChain` were new, and the tool says plainly that it carries uncommitted *tracked* changes and not untracked
+ones. `git add` was enough. Recorded because the symptom — a compile error naming a class that plainly exists —
+reads like a broken tool rather than a new file, and this is the fifth time in this ledger that a verification
+step was looking at a tree different from the one on disk.

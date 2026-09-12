@@ -334,6 +334,18 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     /**
+     * A version's history chain (option D) — the starting point a client folds forward from.
+     *
+     * <p>A stored field read, never recomputed: recomputing would need the whole ancestry replayed, and would
+     * produce this build's answer presented as the one recorded at commit. Null where the version predates
+     * chains, which a caller must read as "cannot verify from here", not as a mismatch.
+     */
+    public String historyChain(String projectId, VersionId version) {
+        Version stored = engine.version(projectId, version);
+        return stored == null ? null : stored.historyChain();
+    }
+
+    /**
      * The canonical text behind a version's digest — the server's half of the comparison a drift report asks for.
      *
      * <p>Always computed, never read from the stored digest, because a digest is not invertible: option B stores
@@ -619,9 +631,14 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             // nothing has overwritten its state in the meantime.
             String headDigest = storedDigest(projectId, head);
             span.attribute("headDigest", headDigest == null ? "none" : "present");
+
+            // Option D rides along on the same answer, for the same reason and at even less cost: the chain is a
+            // field on the version the server has just looked up, and unlike the digest it is there on every
+            // version rather than only at a snapshot.
+            String headChain = historyChain(projectId, head);
             return head.equals(base)
-                    ? new UpdateSpan(head, List.of(), headDigest)
-                    : new UpdateSpan(head, engine.getChanges(projectId, base, head), headDigest);
+                    ? new UpdateSpan(head, List.of(), headDigest, headChain)
+                    : new UpdateSpan(head, engine.getChanges(projectId, base, head), headDigest, headChain);
         }
     }
 

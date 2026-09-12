@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
+import com.humanfactor.emf.repository.drift.HistoryChain;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy;
 import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
@@ -114,8 +115,12 @@ public final class VersioningEngine {
                 throw AlreadyExistsException.project(projectId);
             }
             VersionId id = VersionId.of("v0");
+            // The root's chain is EMPTY folded with an empty package — i.e. EMPTY itself. Stated rather than
+            // left implicit: a client checking out the root and folding nothing must reach the same value, and
+            // that only holds if the root is seeded from the named constant rather than from null.
             Version root = new Version(id, Branch.DEFAULT, 0, null, null,
-                    new ChangePackage(List.of(), log), Snapshot.of(initial, ProjectDigest.of(initial)));
+                    new ChangePackage(List.of(), log), Snapshot.of(initial, ProjectDigest.of(initial)),
+                    HistoryChain.EMPTY);
             provider.createProject(projectId, root);
             return root;
         });
@@ -192,8 +197,14 @@ public final class VersioningEngine {
             snapshot = Snapshot.of(state, ProjectDigest.of(state));
         }
 
+        // Option D: fold this package's operations onto the chain the parent carried. O(the package) — no
+        // resolve, no materialisation — which is why this can sit on the commit path where a state digest
+        // could not. The chain follows `previous`, the ancestry a client replays; a merge's second parent is
+        // reached through this version's own package, which is what the client receives and folds.
+        String historyChain = HistoryChain.fold(base.historyChain(), changePackage.operations());
+
         Version version = new Version(id, branch.name(), seq, base.id(), mergedFrom,
-                changePackage, snapshot);
+                changePackage, snapshot, historyChain);
         provider.append(projectId, version);
         provider.setBranchHead(projectId, branch.name(), id);
         return version;
@@ -359,8 +370,11 @@ public final class VersioningEngine {
             Version base = provider.version(projectId, branch.head());
             int seq = provider.versionCount(projectId);
             VersionId id = VersionId.of("v" + seq);
+            // A migration appends no operations, so the chain carries forward unchanged — the history a client
+            // replays did not gain anything to replay.
             Version version = new Version(id, branch.name(), seq, base.id(), null,
-                    new ChangePackage(List.of(), log), Snapshot.of(migratedState, ProjectDigest.of(migratedState)));
+                    new ChangePackage(List.of(), log), Snapshot.of(migratedState, ProjectDigest.of(migratedState)),
+                    HistoryChain.fold(base.historyChain(), List.of()));
             provider.append(projectId, version);
             provider.setBranchHead(projectId, branch.name(), id);
             return version;

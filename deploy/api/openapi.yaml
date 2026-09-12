@@ -345,8 +345,11 @@ paths:
       responses:
         "200":
           description: >
-            The head version, the operations reaching it (oldest first), and `headDigest` — the digest stored for
-            that version, or null when none is stored.
+            The head version, the operations reaching it (oldest first), `headDigest` — the digest stored for
+            that version, or null when none is stored — and `headChain`, the option D history chain at that
+            version, or null when none was recorded. Unlike the digest the chain is not sparse: every version
+            written since storage FORMAT_4 has one, because folding it costs the change package rather than the
+            model.
 
   /projects/{projectId}/history:
     get:
@@ -382,6 +385,32 @@ paths:
             canonicalise and hash (~240 ms for 30,000 elements).
       responses:
         "200": { description: "{ stateDigest: \"sha256:…\" } — stateDigest may be null when stored=true" }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "503": { $ref: '#/components/responses/Unavailable' }
+
+  /projects/{projectId}/historyChain:
+    get:
+      summary: A version's running hash over the operation history (option D)
+      description: >
+        The chain value at a version: every committed operation folded in, in commit order. A client asks once
+        for the chain at its base version to get a starting point, then folds the operations of each span it
+        applies and compares against the `headChain` the update response carries — so this is not a per-update
+        call.
+
+        What it catches is a DROPPED OR REORDERED VERSION IN TRANSIT: the fold is order-dependent, so a history
+        that is missing a commit or replays two out of order diverges at every version after it. What it does NOT
+        catch is a state divergence — two parties that have seen the same operations have not thereby been shown
+        to hold the same model, and a buggy apply or out-of-band local corruption leaves the chains identical.
+        Use stateDigest for that; the two are complementary, not alternatives.
+
+        Cheap in a way the state digest is not: folding is O(the change package), never O(the model). Null means
+        the version predates chains (written before storage FORMAT_4) and cannot be verified from — which is not
+        a mismatch.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "{ historyChain: \"chain1:…\" } — null when the version records no chain" }
         "403": { $ref: '#/components/responses/Forbidden' }
         "503": { $ref: '#/components/responses/Unavailable' }
 

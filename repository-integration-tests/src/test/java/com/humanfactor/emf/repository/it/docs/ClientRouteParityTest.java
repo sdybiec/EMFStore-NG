@@ -109,6 +109,12 @@ class ClientRouteParityTest {
             // identical digest, WorkspaceHost.verifyAgainstServer compares it, and this entry had to go or the
             // test would fail for naming a route that is now reached.
             "browser client", Map.of(
+                    "historyChain",
+                    "the browser tier has no history-chain verification yet. It could: the chain folds from the "
+                            + "operations it already applies, over the same WireCodec encoding the transpiled "
+                            + "engine has. A debt rather than a decision — the failure option D catches is a "
+                            + "TRANSPORT failure, and the browser's transport carries operations over the widest "
+                            + "variety of networks of any tier here.",
                     "canonicalForm",
                     "the browser has the same 'drifted, but where?' problem and the same remedy would work: "
                             + "MergeCoreBundle already exposes canonicalFormJson, so the tier can canonicalise its "

@@ -181,25 +181,14 @@ public final class ProjectDigest {
     /**
      * Rule 1 and rule 3 together: object keys sorted recursively, arrays left exactly as they are.
      *
-     * <p>The asymmetry is the whole point. Sorting arrays here would be one word longer and would make the digest
-     * blind to the ordering divergences it is best placed to catch.
+     * <p>The body moved to {@link CanonicalForm} when {@link HistoryChain} needed the same treatment for an
+     * operation's encoding. It is delegated rather than duplicated: two implementations of "what are these
+     * bytes?" drifting apart is the defect this class detects, and keeping a private copy here would have
+     * reproduced it inside the detector. The golden test on {@link #canonicalForm} is what proves the move
+     * changed nothing.
      */
     private static Object canonical(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> sorted = new TreeMap<>();
-            for (Map.Entry<?, ?> e : map.entrySet()) {
-                sorted.put(String.valueOf(e.getKey()), canonical(e.getValue()));
-            }
-            return new LinkedHashMap<>(sorted); // a plain map for Json.write, already in canonical order
-        }
-        if (value instanceof List<?> list) {
-            List<Object> out = new ArrayList<>(list.size());
-            for (Object item : list) {
-                out.add(canonical(item));
-            }
-            return out;
-        }
-        return value;
+        return CanonicalForm.canonical(value);
     }
 
     private static List<?> asList(Object value) {

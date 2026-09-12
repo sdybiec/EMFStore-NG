@@ -546,6 +546,18 @@ public final class SecuredRepositoryService {
         return delegate.stateDigest(projectId, version);
     }
 
+    /**
+     * A version's history chain, gated on READ — the same gate as the digest, and for a sharper reason.
+     *
+     * <p>A chain is a hash over the operations a project's history contains. Anyone who can obtain chains for
+     * arbitrary versions can confirm guesses about what was committed, which is the same oracle concern the
+     * digest has, so it takes the same permission as reading the project at all.
+     */
+    public String historyChain(SessionId sid, String projectId, VersionId version) {
+        guard(sid, projectId, Action.READ);
+        return delegate.historyChain(projectId, version);
+    }
+
     /** Whether a digest is stored for a version, gated on READ — it is a digest, so the digest's gate applies. */
     public String storedDigest(SessionId sid, String projectId, VersionId version) {
         guard(sid, projectId, Action.READ);

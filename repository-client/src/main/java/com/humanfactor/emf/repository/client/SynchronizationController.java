@@ -13,6 +13,8 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.drift.DriftReport;
+import com.humanfactor.emf.repository.drift.HistoryChain;
+import com.humanfactor.emf.repository.drift.HistoryChainMismatch;
 import com.humanfactor.emf.repository.drift.DriftPolicy;
 import com.humanfactor.emf.repository.drift.DriftDetectedException;
 import com.humanfactor.emf.repository.drift.DriftAction;
@@ -63,6 +65,7 @@ public final class SynchronizationController {
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
     private DriftPolicy driftPolicy;           // null = not looking (see withDriftDetection)
     private boolean driftChecksOnlyWhenFree;   // see withOpportunisticDriftDetection
+    private Consumer<HistoryChainMismatch> historySink; // null = not verifying history (option D)
 
     /**
      * The shared timer that renews leases while a {@code sync} is inside its critical section.
@@ -226,6 +229,77 @@ public final class SynchronizationController {
         this.driftPolicy = policy;
         this.driftChecksOnlyWhenFree = true;
         return this;
+    }
+
+    /**
+     * Verifies the <b>operation history</b> as well as the state — option D.
+     *
+     * <p>Off by default, like drift detection, and for a different reason: this one is cheap. The chain is folded
+     * from the operations the client already has in hand, and the server's value arrives on the update response,
+     * so a verifying client makes <em>no</em> extra call per update and does no work proportional to the model.
+     * The one call it does make is a seed: the chain for the version it starts at.
+     *
+     * <p><b>It answers a different question from drift detection, and cannot substitute for it.</b> A matching
+     * chain says the two sides applied the same operations in the same order; it says nothing about whether they
+     * hold the same model. Install both, or understand which of the two you are not checking.
+     *
+     * <p>The sink may throw to refuse — there is no separate LOG/REFUSE enum here, because a {@code Consumer}
+     * that throws already expresses both and a second policy vocabulary for a second mechanism would be one to
+     * keep in step with the first.
+     */
+    public SynchronizationController withHistoryChainVerification(Consumer<HistoryChainMismatch> sink) {
+        this.historySink = sink;
+        return this;
+    }
+
+    /**
+     * Folds an applied span's operations onto this space's chain and compares against the server's head chain.
+     *
+     * <p>Called only where the span was <em>actually applied</em>. An aborted merge leaves the workspace on its
+     * old base having applied nothing, and folding there would advance the client's chain past operations it
+     * never replayed — manufacturing a mismatch out of a correctly-refused merge.
+     *
+     * <p>Three ways this declines, each of which is "cannot verify" rather than "verified":
+     * no sink installed; the server reports no chain for the head (a version predating chains); or this space
+     * has never been seeded and the server cannot seed it.
+     */
+    private void verifyHistory(UpdateSpan span, VersionId before, boolean applied) {
+        if (historySink == null || span.headChain() == null) {
+            return;
+        }
+        String from = projectSpace.historyChain();
+        if (from == null) {
+            // Seed once, for the version this space was at BEFORE the span. Asking for the head's chain instead
+            // would adopt the server's answer as the client's own starting point, which verifies nothing — the
+            // two values would agree by construction on this update and every later one.
+            from = seedChainFor(before);
+            if (from == null) {
+                return;
+            }
+        }
+        String folded = applied ? HistoryChain.fold(from, span.operations()) : from;
+        projectSpace.setHistoryChain(folded);
+        if (!folded.equals(span.headChain())) {
+            historySink.accept(new HistoryChainMismatch(
+                    projectSpace.projectId(), span.head(), span.headChain(), folded));
+        }
+    }
+
+    /**
+     * The chain for the version this space sat on before {@code span} was applied, from the server.
+     *
+     * <p>Returns null — declining to verify — when the server has no chain for that version, rather than falling
+     * back to the head's. A client that seeded from the head would compare the server's own value against itself.
+     */
+    private String seedChainFor(VersionId before) {
+        if (before == null) {
+            return null;
+        }
+        try {
+            return server.historyChain(projectSpace.projectId(), before);
+        } catch (RuntimeException cannotSeed) {
+            return null; // an endpoint with no notion of chains; nothing to verify against
+        }
     }
 
     /**
@@ -544,6 +618,7 @@ public final class SynchronizationController {
             // local state has had the longest to diverge with nothing overwriting it. Costs one comparison
             // against a value that arrived in an answer already being waited for.
             verifyIfFree(head, span.headDigest());
+            verifyHistory(span, base, false); // nothing applied; the chain is compared, not advanced
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -559,6 +634,7 @@ public final class SynchronizationController {
         // snapshot, on every update, of every client with detection switched on. The check nobody sees firing is
         // the one that must not be the expensive one; `verifyNoDrift()` remains public for callers who want it.
         verifyAfterUpdate(head, span.headDigest());
+        verifyHistory(span, base, true);
         return updated(head);
     }
 
@@ -638,6 +714,7 @@ public final class SynchronizationController {
         VersionId head = span.head();
         if (head.equals(base)) {
             verifyIfFree(head, span.headDigest()); // free only, exactly as the plain update's idle path
+            verifyHistory(span, base, false);
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -650,6 +727,7 @@ public final class SynchronizationController {
             // at all, on the same code path it would have been checked on had it called update(). Which overload
             // a caller picks is a statement about conflict handling, not about whether its replica is verified.
             verifyAfterUpdate(head, span.headDigest());
+            verifyHistory(span, base, true);
             return updated(head);
         }
         applyListener.accept(raw); // the merger applies this span itself, so applyRaw does not see it
@@ -675,6 +753,7 @@ public final class SynchronizationController {
         // here is therefore safe and not pointless — a merge whose result nets to nothing leaves no pending
         // operations, and that case is an ordinary clean update that deserves the same check as any other.
         verifyAfterUpdate(head, span.headDigest());
+        verifyHistory(span, base, true); // the merger applied the raw span, so the chain advances by it
         return merged(head);
     }
 
@@ -716,6 +795,8 @@ public final class SynchronizationController {
         //   merged, trivial — nothing to reconcile and nothing pending: an ordinary clean state, and the one that
         //                    gets compared.
         verifyAfterUpdate(head, span.headDigest());
+        // Applied only when the merge landed; an abort replayed nothing, so the chain must not advance.
+        verifyHistory(span, base, result.isMerged() && !upToDate);
         return result;
     }
 

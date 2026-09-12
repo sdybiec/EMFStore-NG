@@ -1127,7 +1127,8 @@ public final class RepositoryHttpServer {
                         return Json.obj(
                                 "version", span.head().value(),
                                 "operations", WireCodec.encodeOps(span.operations()),
-                                "headDigest", span.headDigest());
+                                "headDigest", span.headDigest(),
+                                "headChain", span.headChain());
                     }
                     break;
                 case "changes":
@@ -1165,6 +1166,18 @@ public final class RepositoryHttpServer {
                                     server.storedDigest(sid, projectId, VersionId.of(at)), "stored", true);
                         }
                         return Json.obj("stateDigest", server.stateDigest(sid, projectId, VersionId.of(at)));
+                    }
+                    break;
+                case "historyChain":
+                    if (method.equals("GET")) {
+                        // Option D. A client asks once, for its base version, to get a starting point to fold
+                        // forward from; the per-update comparison rides on the update response instead. The
+                        // version is required for the same reason as on the other two digest routes.
+                        String at = q.get("version");
+                        if (at == null || at.isEmpty()) {
+                            throw new IllegalArgumentException("historyChain requires a version query parameter");
+                        }
+                        return Json.obj("historyChain", server.historyChain(sid, projectId, VersionId.of(at)));
                     }
                     break;
                 case "canonicalForm":

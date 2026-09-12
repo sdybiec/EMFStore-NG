@@ -163,7 +163,7 @@ No stored digest at all. The server computes one when asked; the client verifies
   new client tier — which is where §3 says the value actually is.
 - Detection is late and unsystematic.
 
-### D — A hash chain over the operation history — *not built*
+### D — A hash chain over the operation history · **BUILT**
 
 Fold each committed change package into a running digest; client and server compare chains.
 
@@ -175,7 +175,39 @@ chains identical and the models different — which is precisely the failure mod
 > been shown to hold the same model; that inference is the thing the checksum exists to stop making.
 
 It is worth building *in addition* — it is cheap, incremental, and catches a genuinely different failure (a
-dropped or reordered version in transit). It is not a substitute.
+dropped or reordered version in transit). It is not a substitute. **It is now built on exactly those terms**, and
+the claim above is a test rather than a paragraph: `HistoryChainTest.aStateDivergenceIsNotCaughtAndThatIsThePoint`
+corrupts a replica behind the operation layer and *requires the chains to still agree*, asserting the limit
+instead of only documenting it. If that test ever fails, the fold has started depending on state and D has turned
+into a slower, worse state digest.
+
+**What it cost, and why that is the interesting number.** Folding is **O(the change package), never O(the
+model)** — a commit hashes the operations it already holds, with no resolve and no materialisation. That is the
+whole reason D sits on the commit path where option A could not: A measured 4.5× the commit critical section
+because a state digest needs the state; D needs only what the commit is already carrying.
+
+**Three design decisions the wire format forced**, each of which looked wrong until the alternative was traced
+through:
+
+- **The fold is per operation, not per change package.** The obvious design is one value per commit, and it is
+  unimplementable on the client: `UpdateSpan.operations()` is a *flat* list, not grouped by version, so a client
+  cannot see where one package ends and the next begins. A per-package chain is one only the server could
+  compute — *and a checksum only one side can compute is not a checksum.* Per-operation costs nothing more and
+  is strictly finer, catching a reordering within a package too.
+- **The log message is not folded in.** It looks like free strength. An update span does not carry `LogMessage`,
+  so a chain over it would be one the client could never reproduce.
+- **The chain is on the version, not on the snapshot.** A state digest is nested under `hasSnapshot` because
+  computing one is expensive; a chain is cheap, so *every* version has one. Storage `FORMAT_4` writes it
+  unconditionally, and an older blob decodes to null — meaning *this version predates chains*, never *this
+  history is suspect*. Nothing recomputes it on read: that would fold this build's answer and present it as
+  recorded at commit, which is the one claim a history checksum must not make about itself.
+
+**How it is used.** `withHistoryChainVerification(sink)`, off by default. The head's chain rides on the update
+response beside the head digest, so a verifying client makes no extra call per update; the single call it does
+make is a seed — the chain for the version it started at. Seeding from the *head* instead would compare the
+server's value against itself, which is why that is refused explicitly. A mismatch reports a
+`HistoryChainMismatch`, deliberately not a `DriftReport`: folding them into one type would lose the only
+information that makes having both worthwhile — **which of the two questions failed.**
 
 ## 6. Recommendation — taken
 
@@ -497,5 +529,7 @@ was worth writing, and the hash had to exist before the browser could be asked t
   the two terms to attack are the 60% spent materialising the canonical form as a string (stream it into the
   hash) and the 29% spent in the portable `Sha256` (the server can use `MessageDigest` for 4×). Neither is worth
   building speculatively.
-- **Option D remains worth building separately.** It catches a genuinely different failure — a dropped or
-  reordered version in transit — and is not a substitute for any of this.
+- ~~**Option D remains worth building separately.** It catches a genuinely different failure — a dropped or
+  reordered version in transit — and is not a substitute for any of this.~~ **Built.** See §5 D. It is not a
+  substitute for any of this, and that is now asserted by a test that requires a state divergence to go
+  *unnoticed* by the chain.

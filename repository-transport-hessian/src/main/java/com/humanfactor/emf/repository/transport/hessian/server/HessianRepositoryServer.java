@@ -126,6 +126,9 @@ public final class HessianRepositoryServer {
                 if (span.headDigest() != null) {
                     reply.put("headDigest", span.headDigest());
                 }
+                if (span.headChain() != null) {
+                    reply.put("headChain", span.headChain());
+                }
                 return reply;
             }
             case "acquireLock": {
