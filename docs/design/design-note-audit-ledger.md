@@ -8540,3 +8540,45 @@ module's skips read "48 is exactly 18 + 28 + 2" while the guarded table two para
 bench gate had grown twice and only the guarded column followed. **The paragraph explaining that the column was
 guarded and the prose beside it was not had itself become the unguarded prose.** Restated from the measured run
 rather than re-derived from the old one.
+## The gate run whose expected result was "unchanged"
+
+Parity and the browser tiers at `241e9da`, the commit that moved the snapshot digest off the write lock.
+
+Mergecore transpiled to **one** app-closure bundle; **no runner refused with `STALE`**. Parity green across all
+five runners — text 32/32, state-digest 32/32, cross-order 8/8 (4 must agree, 4 must not), torture-oracle 8/8,
+merge 32/32, conflicts 18/18, session write-lock 64/64 with 32/32 fixtures, store-loop 32/32, worker write-lock
+32/32 with merge 32/32. Tiers green — WA 19/19 and 59/59 soak, WB 42/42 and 55/55 soak, WC 22/22 (2 users, 2
+browsers) and 22/22 soak (3 users, 3 browsers).
+
+**Every number is identical to the run at `8e24e5e`, and that was the point of running it.** The commit is
+server-side apart from one file, and in that file only a javadoc changed.
+
+### What the run is actually worth, stated rather than implied
+
+A javadoc-only change cannot fail a transpile, so this is not evidence that anything risky was checked. Its
+content is the narrower claim that nothing *else* drifted between the two commits — which is worth something,
+and is worth not inflating. Recorded because a green gate invites being quoted as though the thing you were
+worried about had been tested, and here it demonstrably was not, because there was nothing to test.
+
+### The reason `Snapshot` reached the transpiler at all is worth knowing
+
+The mergecore closure treats two packages differently:
+
+| Package | How it is included |
+|---|---|
+| `com/humanfactor/emf/repository/drift/` | **File by file**, each `<include>` naming one class, with comments explaining why each is there |
+| `com/humanfactor/emf/repository/version/` | `version/**/*.java` — a **wildcard** |
+
+So `Snapshot` is in the browser build because a wildcard swept it in, not because anybody decided it should be.
+That is not wrong — the whole `version` package is genuinely shared — but it means the two halves of this file
+have different failure modes, and only one of them is the one this pom's own comments warn about.
+
+> **A wildcard cannot tell you that a new file entered the browser build.** The `drift` entries are enumerated
+> precisely because a wildcard there once broke the transpile for 184 commits; under `version/**` the opposite
+> risk applies — a class added to that package is transpiled from the day it exists, silently, and the first
+> thing that would notice is a parity run or a J2CL failure, not the closure list. A change to `Snapshot` that
+> touched *code* rather than a comment would have crossed into the browser tier with no review step naming it.
+
+Not proposing to change it here. The asymmetry is defensible and the enumerated half is the expensive one to
+maintain; what was missing is that anybody had written down which half a given file is in, and therefore which
+gate would catch a mistake in it.
