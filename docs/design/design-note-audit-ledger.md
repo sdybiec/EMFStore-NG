@@ -8203,3 +8203,48 @@ The line never changed. Its neighbours did.
 > **Whether a guard is load-bearing is a property of the code around it, not of the guard.** So the question is
 > worth re-asking after any change that removes one of its neighbours — and a "not load-bearing" comment is as
 > perishable as the count of checks it was written to correct.
+
+## The reactor run, and the three things it is not evidence for
+
+`mvn clean install` on the branch, after the drift-trigger and state-inspection work.
+
+| | |
+|---|---|
+| Modules | **26**, all SUCCESS |
+| Tests | **3,341** |
+| Failures / Errors | **0 / 0** |
+| Skipped | **56** |
+| Wall time | 8m36s |
+
+Against the baseline earlier in this branch (3,319 tests, 54 skipped): **+22 tests, +2 skipped**. Both are
+accounted for — the 22 are the tests added across the commit-path benchmark, the state-inspection routes and the
+drift-trigger work, and the 2 skipped are the `vellum.bench`-gated methods of
+`CommitPathDigestBenchmarkTest`.
+
+**The skip total reconciles exactly against the named gates**, which is worth checking rather than assuming:
+18 (`vellum.torture`) + 31 (`vellum.bench`) + 2 (`vellum.pg.url`) + 5 (`POSTGRES_URL` + `-Ppostgres-it`) = **56**.
+No test is skipped for a reason nobody wrote down. And 56 is now established three independent ways — the source
+scan the doc guard performs, the per-module sweep, and this run — having been committed earlier in this branch as
+arithmetic and flagged as underdetermined.
+
+### What a green reactor here does not cover
+
+Recorded because this session has twice mistaken the reach of a green build for the reach of the thing it was
+thinking about — once when a stale artifact made an injection look landed, once when `canonicalForm` shipped a
+latent defect because `repository-transport-hessian` was simply not in the command.
+
+1. **The 56 skipped tests did not run.** The torture tiers, every benchmark — including the two this branch added
+   and the measurement the option A decision now rests on — and both PostgreSQL suites. They were run separately
+   and are recorded separately; this run says nothing about them.
+2. **The browser tier is not in the reactor at all.** `vellum-engine-web` and `vellum-engine-mergecore` are
+   modules of the root POM but sit inside the `web-engine` and `web-engine-mergecore` profiles, so a default
+   `clean install` builds 26 modules and neither of those. Zero occurrences of `vitest` in the log. The
+   transpiled engine, the merge-parity gates, the WA/WB/WC torture tiers and the 416 vitest tests are all outside
+   this number.
+3. **Therefore the browser half of this branch's own work is unverified by this run.** `endpoint.ts` and
+   `workspace-host.ts` were changed for `headDigest` and `storedDigest`; their type-check and test run happened
+   under a separate `npm run build` and `vitest`, which passed. That is the evidence for them — not this table.
+
+> **"Full reactor" is a name, not a claim.** It builds what the default profile set contains, and on this tree
+> that is the Java modules. A number this large invites being quoted as "everything passes"; what passed is 26
+> modules and 3,341 tests, with 56 tests and an entire client tier outside the frame.
