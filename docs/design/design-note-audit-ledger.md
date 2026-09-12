@@ -8582,3 +8582,52 @@ have different failure modes, and only one of them is the one this pom's own com
 Not proposing to change it here. The asymmetry is defensible and the enumerated half is the expensive one to
 maintain; what was missing is that anybody had written down which half a given file is in, and therefore which
 gate would catch a mistake in it.
+## Wiring the rest of the engine, and a test that passed under its own negation
+
+The prepared path reached only `RepositoryService`'s optimistic overload. The convenience
+`commit`/`commitMerge` overloads, `share` and `reBaseline` still digested inside the write lock, so admin,
+migration and every non-optimistic caller kept the stall the measurement had just priced.
+
+`commit` and `commitMerge` now self-prepare; `share` and `reBaseline` digest before the lock, needing no resolve
+at all because their state is the caller's argument. The explicit `null` overload stays as the in-lock path —
+not a deprecated leftover, but the control arm `CommitLockHoldBenchmarkTest` compares against.
+
+> **A convenience that resolved unconditionally would have been a different regression, not an improvement.**
+> `append` resolves only where a snapshot lands, so self-preparing every commit would add a full materialisation
+> to the four in five that store nothing — a large new cost on the common path to remove an old one from the
+> rare path, invisible to every test because the stored result is identical. `prepareForHead` asks whether a
+> snapshot is due before resolving anything, and `preparingACommitThatStoresNoSnapshotDoesNotResolve` fails with
+> *"read 6 versions when prepared and 1 when not"* if that order is reversed.
+
+### Two things the change broke on the way in
+
+**The identity check was briefly checkable against a base nobody had looked at.** `prepareForHead` first read the
+sequence in one lock acquisition and the head in another, pairing a sequence from one instant with a head from
+another. The result would have been a stale value that *passes* its own verification. Both are now read in one
+acquisition.
+
+**Three control arms would have quietly become treatment arms.** The in-lock arms in `PreparedSnapshotTest` and
+in the benchmark were written as the four-argument `commit` — the overload this commit rewired. Left alone they
+would have compared the prepared path against itself and reported agreement. They now pass `null` explicitly,
+with a comment saying why the argument is load-bearing.
+
+### The test that passed under its own negation
+
+`share`'s digest moved off the lock, which widens the gap between digesting the caller's project and storing it,
+so a defensive copy was added and a test written for it: mutate the caller's project from a provider hook, assert
+the stored digest still describes the stored state. It passed. It also passed with the copy removed, and with the
+digest taken from the caller's object instead — **both injections it existed to catch**.
+
+The hook fires at `createProject`, by which point `Snapshot.of` has already deep-copied, so the mutation lands
+after the window it was aimed at. The window itself is between two adjacent statements with no seam in it and
+cannot be observed from outside at all.
+
+> Its own javadoc contained the sentence *"an injection that cannot fail is not a check on the code, it is a
+> check on the fixture"* — and it was one. **A passing test that passes under its own negation is worse than no
+> test: it is a claim of coverage that does not exist**, and it would have been counted in every total this
+> ledger quotes. Deleted rather than weakened into something it does test.
+
+The copy stays, because it closes a real window for a concurrently-mutating caller and costs one deep copy per
+project, once. What changed is that the code now says it is a judgement rather than a verified claim, and says
+why no test can reach it. A defensive measure recorded as untested is worth more than one with a test that
+proves nothing attached to it.

@@ -100,12 +100,16 @@ class PreparedSnapshotTest {
      */
     @Test
     void theStoredDigestIsTheOneTheInLockPathWouldHaveStored() {
+        // The explicit null is what keeps this arm an in-lock arm. The four-argument overload now prepares on
+        // the caller's behalf, so writing it that way would compare the prepared path against itself — a
+        // control arm that quietly became a second treatment arm, which is how a comparison reports agreement
+        // it never tested.
         InMemoryPersistenceProvider inLockStore = new InMemoryPersistenceProvider();
         VersioningEngine inLock = new VersioningEngine(inLockStore, 3);
         inLock.share("p", library("Dune"), LOG);
-        inLock.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG);
-        inLock.commit("p", Branch.DEFAULT, retitle("Dune 2", "Dune 3"), LOG);
-        Version inLockSnapshotVersion = inLock.commit("p", Branch.DEFAULT, retitle("Dune 3", "Dune 4"), LOG);
+        inLock.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG, null);
+        inLock.commit("p", Branch.DEFAULT, retitle("Dune 2", "Dune 3"), LOG, null);
+        Version inLockSnapshotVersion = inLock.commit("p", Branch.DEFAULT, retitle("Dune 3", "Dune 4"), LOG, null);
 
         InMemoryPersistenceProvider preparedStore = new InMemoryPersistenceProvider();
         VersioningEngine prepared = new VersioningEngine(preparedStore, 3);
@@ -266,10 +270,10 @@ class PreparedSnapshotTest {
         CountingProvider inLockStore = new CountingProvider();
         VersioningEngine inLock = new VersioningEngine(inLockStore, 3);
         inLock.share("p", library("Dune"), LOG);
-        inLock.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG);
-        inLock.commit("p", Branch.DEFAULT, retitle("Dune 2", "Dune 3"), LOG);
+        inLock.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG, null);
+        inLock.commit("p", Branch.DEFAULT, retitle("Dune 2", "Dune 3"), LOG, null);
         inLockStore.reads = 0;
-        inLock.commit("p", Branch.DEFAULT, retitle("Dune 3", "Dune 4"), LOG); // snapshot lands here
+        inLock.commit("p", Branch.DEFAULT, retitle("Dune 3", "Dune 4"), LOG, null); // snapshot lands here
         int inLockReads = inLockStore.reads;
 
         CountingProvider preparedStore = new CountingProvider();
@@ -290,8 +294,150 @@ class PreparedSnapshotTest {
                         + inLockReads + "; the point of preparing is that the in-lock resolve does not happen");
     }
 
+    /**
+     * <b>A reader is excluded during the in-lock capture and is not during the prepared one.</b> This is the
+     * claim the whole change is about, asserted without timing anything.
+     *
+     * <p>The provider fires a hook on the first version read of the commit — which is inside the write lock on
+     * the in-lock path, and inside the <em>read</em> lock on the prepared one. The hook starts a reader and
+     * waits: if the capture holds the exclusive lock the reader cannot get in, and if it does not, the reader
+     * walks straight through. The two-second bound is only there so a blocked reader ends the test instead of
+     * hanging it; nothing is measured and no threshold decides the answer.
+     *
+     * <p>It covers the convenience overload specifically, because that is the one this commit rewired. The
+     * counting test above shows the resolve left {@code commit}; this shows it left the exclusive section,
+     * which is a different statement and the one that matters to a waiting client.
+     */
+    @Test
+    void aReaderIsExcludedByTheInLockCaptureAndNotByThePreparedOne() throws Exception {
+        assertTrue(readerBlockedDuringFirstRead(true),
+                "the in-lock path is supposed to hold the write lock across the capture; if a reader got "
+                        + "through, this test is no longer observing the thing it compares against");
+        assertFalse(readerBlockedDuringFirstRead(false),
+                "a reader was excluded during the prepared path's capture, so the convenience overload is "
+                        + "still capturing inside the write lock — the wiring did not take");
+    }
+
+    /** Commits once and reports whether a reader could get in while the snapshot was being read. */
+    private boolean readerBlockedDuringFirstRead(boolean inLock) throws Exception {
+        GateProvider store = new GateProvider();
+        VersioningEngine engine = new VersioningEngine(store, 1); // every version snapshots
+        engine.share("p", library("Dune"), LOG);
+
+        java.util.concurrent.atomic.AtomicBoolean blocked = new java.util.concurrent.atomic.AtomicBoolean();
+        store.armOnce(() -> {
+            java.util.concurrent.atomic.AtomicBoolean gotIn = new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+            Thread reader = new Thread(() -> {
+                started.countDown();
+                engine.versionCount("p");
+                gotIn.set(true);
+            }, "reader");
+            reader.setDaemon(true);
+            reader.start();
+            try {
+                started.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                reader.join(2_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            // Read the verdict here, not after the commit returns: by then the lock is released and a reader
+            // that was blocked throughout would have completed, reporting itself as never blocked.
+            blocked.set(!gotIn.get());
+        });
+
+        ChangePackage cp = retitle("Dune", "Dune 2");
+        if (inLock) {
+            engine.commit("p", Branch.DEFAULT, cp, LOG, null);
+        } else {
+            engine.commit("p", Branch.DEFAULT, cp, LOG);
+        }
+        assertTrue(store.fired, "the hook never fired, so this run observed nothing at all");
+        return blocked.get();
+    }
+
+    /**
+     * <b>Preparing a commit that will store no snapshot costs a lookup, not a materialisation.</b>
+     *
+     * <p>This is the regression the convenience overload could easily have been: {@code append} only resolves
+     * where a snapshot lands, so a self-preparing {@code commit} that resolved unconditionally would add a full
+     * materialisation to the four commits in five that snapshot nothing at the default interval — paying a
+     * large new cost on the common path to remove an old one from the rare path. That is not an improvement,
+     * it is a different regression, and it would be invisible to every other test here because the stored
+     * result would be identical.
+     */
+    @Test
+    void preparingACommitThatStoresNoSnapshotDoesNotResolve() {
+        int nullPath = readsForFourthCommit(false);
+        int preparedPath = readsForFourthCommit(true);
+        int preparedAtASnapshot = readsForFifthCommit();
+
+        assertTrue(preparedPath <= nullPath + 2,
+                "a non-snapshot commit read " + preparedPath + " versions when prepared and " + nullPath
+                        + " when not: preparing is supposed to ask whether a snapshot is due before resolving "
+                        + "anything, and a difference this size means it resolved regardless");
+        assertTrue(preparedAtASnapshot > preparedPath,
+                "the snapshot-landing commit read " + preparedAtASnapshot + " versions and the non-snapshot one "
+                        + preparedPath + ". They should differ — if preparing costs the same either way, either "
+                        + "it never resolves (and no snapshot is being captured) or it always does");
+    }
+
+    /** Reads issued by the commit that lands on v4 — not a snapshot version at interval 5. */
+    private int readsForFourthCommit(boolean prepared) {
+        CountingProvider store = new CountingProvider();
+        VersioningEngine engine = new VersioningEngine(store, 5);
+        engine.share("p", library("Dune"), LOG);
+        engine.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG, null);
+        engine.commit("p", Branch.DEFAULT, retitle("Dune 2", "Dune 3"), LOG, null);
+        engine.commit("p", Branch.DEFAULT, retitle("Dune 3", "Dune 4"), LOG, null);
+        store.reads = 0;
+        ChangePackage cp = retitle("Dune 4", "Dune 5");
+        Version v4 = prepared
+                ? engine.commit("p", Branch.DEFAULT, cp, LOG)
+                : engine.commit("p", Branch.DEFAULT, cp, LOG, null);
+        assertEquals(null, v4.snapshot(), "v4 does not snapshot at interval 5, which is what this measures");
+        return store.reads;
+    }
+
+    /** Reads issued by the commit that lands on v5 — a snapshot version at interval 5, prepared. */
+    private int readsForFifthCommit() {
+        CountingProvider store = new CountingProvider();
+        VersioningEngine engine = new VersioningEngine(store, 5);
+        engine.share("p", library("Dune"), LOG);
+        String[] titles = {"Dune", "Dune 2", "Dune 3", "Dune 4", "Dune 5"};
+        for (int i = 0; i < 4; i++) {
+            engine.commit("p", Branch.DEFAULT, retitle(titles[i], titles[i + 1]), LOG, null);
+        }
+        store.reads = 0;
+        Version v5 = engine.commit("p", Branch.DEFAULT, retitle("Dune 5", "Dune 6"), LOG);
+        assertNotNull(v5.snapshot(), "v5 snapshots at interval 5");
+        return store.reads;
+    }
+
+    /** Runs a hook on the first version read after arming — the seam that shows which lock is held. */
+    private static final class GateProvider extends CountingProvider {
+
+        private Runnable hook;
+        volatile boolean fired;
+
+        void armOnce(Runnable hook) {
+            this.hook = hook;
+        }
+
+        @Override
+        public Version version(String projectId, VersionId id) {
+            Runnable once = hook;
+            if (once != null) {
+                hook = null;
+                fired = true;
+                once.run();
+            }
+            return super.version(projectId, id);
+        }
+    }
+
     /** Counts version reads, so "the resolve moved out of the commit" is observable rather than argued. */
-    private static final class CountingProvider implements PersistenceProvider {
+    private static class CountingProvider implements PersistenceProvider {
 
         private final InMemoryPersistenceProvider delegate = new InMemoryPersistenceProvider();
         int reads;

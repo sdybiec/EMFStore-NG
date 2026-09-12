@@ -118,6 +118,19 @@ public final class VersioningEngine {
 
     /** Shares a project: creates its history with v0 (always snapshotted). */
     public Version share(String projectId, Project initial, LogMessage log) {
+        // v0's state is the caller's argument, so there is nothing to resolve and nothing to race: digest it
+        // before taking the lock.
+        //
+        // The copy pins the state the digest describes, so a caller still holding `initial` cannot change the
+        // thing being described between the digest and the snapshot that stores it. NOT COVERED BY A TEST, and
+        // said plainly because the attempt is instructive: a test was written that mutated `initial` from a
+        // provider hook and asserted the digest still matched the stored state, and it passed with the copy
+        // removed as well. The hook fires at `createProject`, by which point `Snapshot.of` has already
+        // deep-copied — the window this guards is between two statements with no seam in it, so nothing can
+        // observe it from outside. Keeping the copy is a judgement, not a verified claim; it costs one deep
+        // copy per project, once.
+        Project stable = initial.copy();
+        String digest = ProjectDigest.of(stable);
         return write(projectId, () -> {
             if (provider.hasProject(projectId)) {
                 throw AlreadyExistsException.project(projectId);
@@ -127,7 +140,7 @@ public final class VersioningEngine {
             // left implicit: a client checking out the root and folding nothing must reach the same value, and
             // that only holds if the root is seeded from the named constant rather than from null.
             Version root = new Version(id, Branch.DEFAULT, 0, null, null,
-                    new ChangePackage(List.of(), log), Snapshot.of(initial, ProjectDigest.of(initial)),
+                    new ChangePackage(List.of(), log), Snapshot.of(stable, digest),
                     HistoryChain.EMPTY);
             provider.createProject(projectId, root);
             return root;
@@ -139,9 +152,21 @@ public final class VersioningEngine {
         return commit(projectId, Branch.DEFAULT, changePackage, log);
     }
 
-    /** Commits a change package to the head of the named branch, advancing it. */
+    /**
+     * Commits a change package to the head of the named branch, advancing it — preparing the snapshot outside
+     * the write lock on the caller's behalf.
+     *
+     * <p>Callers that have already materialised the base (the optimistic path in {@code RepositoryService} does,
+     * for validation) should call {@link #prepareSnapshot} themselves and pass the result to the overload below,
+     * which reuses that state instead of resolving a second time. Callers that have not get this: the engine
+     * resolves it, once, under the <em>shared</em> read lock rather than the exclusive one.
+     *
+     * <p>To capture in-lock as this engine originally did, pass {@code null} to the overload below. That is not
+     * a deprecated path — {@code CommitLockHoldBenchmarkTest} needs it to have something to compare against.
+     */
     public Version commit(String projectId, String branchName, ChangePackage changePackage, LogMessage log) {
-        return commit(projectId, branchName, changePackage, log, null);
+        return commit(projectId, branchName, changePackage, log, prepareForHead(projectId, branchName,
+                changePackage));
     }
 
     /**
@@ -265,6 +290,45 @@ public final class VersioningEngine {
     private record Pending(String branch, int seq, boolean due) {
     }
 
+    /** As {@link Pending}, plus the head itself — {@link #prepareForHead} must not go back for it separately. */
+    private record Head(String branch, VersionId head, int seq, boolean due) {
+    }
+
+    /**
+     * Prepares for a commit onto the current head, resolving the base itself — for callers that do not already
+     * hold it.
+     *
+     * <p><b>It asks whether a snapshot is due before resolving anything, and that order is the whole point.</b>
+     * {@code append} only resolves when a snapshot lands, so a version of this that resolved unconditionally
+     * would add a full materialisation to the four commits in five that store no snapshot at the default
+     * interval — paying a large new cost on the common path to remove an old one from the rare path, which is
+     * not an improvement but a different regression.
+     *
+     * <p>Where it does resolve, the resolve moves from the exclusive write lock to the <em>shared</em> read
+     * lock, so concurrent readers proceed through it rather than queueing behind it. And the resolved state is
+     * ours — {@code resolve} materialises a fresh project — so the change package applies to it directly, with
+     * none of the defensive copy {@link #prepareSnapshot} owes a caller's object.
+     */
+    private PreparedSnapshot prepareForHead(String projectId, String branchName, ChangePackage changePackage) {
+        // Head and sequence are read in ONE acquisition. Reading the head again afterwards would pair a
+        // sequence from one instant with a head from another, and the identity check would then be comparing
+        // against a base this prepare never actually looked at — a stale value that passes.
+        Head at = read(projectId, () -> {
+            Branch branch = requireBranch(projectId, branchName);
+            Version baseVersion = provider.version(projectId, branch.head());
+            int seq = provider.versionCount(projectId);
+            boolean branchPoint = !baseVersion.branch().equals(branch.name());
+            return new Head(branch.name(), branch.head(), seq, snapshotDue(projectId, seq, branchPoint));
+        });
+        if (!at.due()) {
+            return new PreparedSnapshot(projectId, at.branch(), at.head(), at.seq(), null);
+        }
+        Project state = resolve(projectId, at.head());
+        changePackage.apply(state);
+        return new PreparedSnapshot(projectId, at.branch(), at.head(), at.seq(),
+                Snapshot.of(state, ProjectDigest.of(state)));
+    }
+
     /**
      * How many times a prepared snapshot was discarded as stale and recaptured in-lock. Zero on an uncontended
      * path; a rising count means the fast path is not being taken and the reader stalls are back.
@@ -303,7 +367,8 @@ public final class VersioningEngine {
      */
     public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
                                ChangePackage changePackage, LogMessage log) {
-        return commitMerge(projectId, branchName, mergedFromVersion, changePackage, log, null);
+        return commitMerge(projectId, branchName, mergedFromVersion, changePackage, log,
+                prepareForHead(projectId, branchName, changePackage));
     }
 
     /** As {@link #commitMerge(String, String, VersionId, ChangePackage, LogMessage)}, consuming a prepared snapshot. */
@@ -533,6 +598,9 @@ public final class VersioningEngine {
      * remain as read-only history.
      */
     public Version reBaseline(String projectId, String branchName, Project migratedState, LogMessage log) {
+        // As `share`: the state is the caller's, so the digest needs neither a resolve nor the write lock.
+        Project stable = migratedState.copy();
+        String digest = ProjectDigest.of(stable);
         return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             Version base = provider.version(projectId, branch.head());
@@ -541,7 +609,7 @@ public final class VersioningEngine {
             // A migration appends no operations, so the chain carries forward unchanged — the history a client
             // replays did not gain anything to replay.
             Version version = new Version(id, branch.name(), seq, base.id(), null,
-                    new ChangePackage(List.of(), log), Snapshot.of(migratedState, ProjectDigest.of(migratedState)),
+                    new ChangePackage(List.of(), log), Snapshot.of(stable, digest),
                     HistoryChain.fold(base.historyChain(), List.of()));
             provider.append(projectId, version);
             provider.setBranchHead(projectId, branch.name(), id);

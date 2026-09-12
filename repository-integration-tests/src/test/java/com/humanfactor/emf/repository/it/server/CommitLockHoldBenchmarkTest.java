@@ -44,8 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <h2>What the two arms are</h2>
  * <ul>
- *   <li><b>in-lock</b> — {@code engine.commit(project, branch, cp, log)}: the snapshot is resolved, captured and
- *       digested inside the write lock, as option B originally shipped.</li>
+ *   <li><b>in-lock</b> — {@code engine.commit(project, branch, cp, log, null)}: the snapshot is resolved,
+ *       captured and digested inside the write lock, as option B originally shipped. The explicit
+ *       {@code null} is load-bearing — the overload without it prepares on the caller's behalf.</li>
  *   <li><b>prepared</b> — {@code prepareSnapshot(...)} before {@code engine.commit(..., prepared)}: the same
  *       work, done before the lock is taken.</li>
  * </ul>
@@ -218,7 +219,10 @@ class CommitLockHoldBenchmarkTest {
                 created = engine.commit(projectId, Branch.DEFAULT, cp, log,
                         engine.prepareSnapshot(projectId, Branch.DEFAULT, head, base, cp));
             } else {
-                created = engine.commit(projectId, Branch.DEFAULT, cp, log);
+                // Explicitly null, not the four-argument overload — that one now prepares for the caller, so
+                // this arm would become a second copy of the other and the benchmark would compare a path with
+                // itself. The two arms are only two arms because this argument says so.
+                created = engine.commit(projectId, Branch.DEFAULT, cp, log, null);
             }
             if (created.snapshot() != null) {
                 digests.add(created.id().value() + "=" + created.snapshot().stateDigest());
