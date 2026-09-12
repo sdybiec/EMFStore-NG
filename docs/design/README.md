@@ -656,6 +656,19 @@ same six-point structural contract (identity, type, features, containment, order
   comment is not a reference, nor an import, nor a string literal that happens to match a class name. Ends with
   the two things a split composition root would silently lose — an admin surface reconciling a *copy* of the
   quotas the commit path enforces, and a drain that gates nothing.
+- **[client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md)** — *Client diagnostics and
+  metrics* (**analysis and proposal; nothing in it built**). What a Vellum client can tell an application, a
+  developer and a support engineer when something goes wrong — and the two facts that decide the shape:
+  `repository-client` and `repository-clientkit` contain **no logging and no counters at all**, and the
+  diagnostics that do exist (`clientkit/diag`'s Sync Trace and export bundle, built for the Workbench's
+  Developer perspective) record **only what the application remembered to wrap**, which is the wrong trade for
+  first-failure capture because the failures needing support are the ones nobody expected. Separates the three
+  audiences and the three artefacts they actually want, scores metrics and capture options against IBM's FFDC as
+  the reference design, and records the considerations that decide it: that Vellum **retries by design**, so
+  capture belongs at the throw and persistence at the escape, with the retry count in the record; that data
+  protection binds harder than disk, since the audit record already stores a canonical form's length and digest
+  and never the form; that a capture which throws destroys the failure it was capturing; and that *nobody was
+  looking* must stay distinguishable from *nothing went wrong*.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the

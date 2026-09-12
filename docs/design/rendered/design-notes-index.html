@@ -637,6 +637,20 @@
           a comment is not a reference, nor an import, nor a string literal that happens to match a name.</p>
         </div>
         <div class="note">
+          <div class="top"><span class="name"><a href="../client-diagnostics-and-metrics.md">Client diagnostics and metrics</a></span><span class="src">client-diagnostics-and-metrics.md</span></div>
+          <p>What a client can tell an application, a developer and a support engineer when something goes
+          wrong &mdash; analysis and proposal, nothing in it built. Two facts decide the shape:
+          <strong>the client modules contain no logging and no counters at all</strong>, and the diagnostics that
+          do exist record only what the application remembered to wrap &mdash; the wrong trade for first-failure
+          capture, because the failures needing support are the ones nobody expected. Separates the three
+          audiences from the three artefacts they want; scores metrics and capture options against IBM&rsquo;s
+          FFDC; and records what decides it &mdash; that Vellum <strong>retries by design</strong>, so capture
+          belongs at the throw and persistence at the escape, with the retry count in the record; that data
+          protection binds harder than disk, the audit record already storing a canonical form&rsquo;s length and
+          digest and never the form; that a capture which throws destroys the failure it was capturing; and that
+          <em>nobody was looking</em> must stay distinguishable from <em>nothing went wrong</em>.</p>
+        </div>
+        <div class="note">
           <div class="top"><span class="name"><a href="../admin-operator-ui.md">Admin operator UI</a></span><span class="src">admin-operator-ui.md</span></div>
           <p>The operator UI over the admin control surface.</p>
         </div>

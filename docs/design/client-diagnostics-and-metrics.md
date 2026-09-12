@@ -1,0 +1,178 @@
+# Client diagnostics and metrics
+
+**Status:** analysis and proposal · **Built:** nothing in this note (see §2 for what already exists and is
+*not* this) · **Audience:** three of them, and telling them apart is most of the design.
+
+Troubleshooting a Vellum client means answering three different questions for three different people. An
+application asks *is my work safe right now?*; a developer asks *why did that call behave that way?*; a support
+engineer asks *why did it fail on a machine I cannot reach, six hours ago?* IBM's **First Failure Data Capture**
+is the reference design for the third: record the exception where it is first thrown, with enough context to
+link an effect back to a cause, into files that age out on their own.
+
+The question this note takes is what that should mean here, given what Vellum already has — which turned out to
+be both more and less than expected.
+
+## 1. What exists, and what each thing actually covers
+
+| Mechanism | Where | Covers | Does not cover |
+|---|---|---|---|
+| `DiagnosticsRecorder` (the Sync Trace) | `clientkit/diag` | Timing, propagated `traceId` and outcome of **operations the application wrapped**, in a bounded ring buffer | Anything the application did not wrap; anything after the process exits |
+| `DiagnosticBundle` | `clientkit/diag` | A byte-reproducible zip of the trace, selected change packages and a readiness snapshot, for a bug report | Only what a person exports, after the fact, by hand |
+| `ChangePackageInspector` | `clientkit/diag` | Pending and committed operations, semantically and as raw wire | — |
+| W3C trace propagation | `TraceContext`, `TraceCorrelation` | The `traceId` a client sends is the id the server spans and the audit record carry | Nothing to correlate *from* unless the app recorded it |
+| Typed failures | `repository-core`, `repository-client` | Over twenty named exception types — `NodeDrainingException` vs `NodeOverloadedException`, `LockUnavailableException` with its remaining lease, `CommitRejectedException`, `CircuitOpenException`, `SyncNotConvergedException`, `DriftDetectedException` | Nothing records that one was thrown |
+| Incident-shaped results | `drift` package | `DriftReport` (both digests plus element-level differences), `HistoryChainMismatch`, `HistoryDivergence` | They are returned to a policy and then dropped |
+| Server metrics | `PerformanceMetrics`, `/metrics`, `/healthz`, `/readyz` | The server's view of load, contention, event streams, quotas | Says nothing about any individual client |
+
+### Two facts that decide everything below
+
+**The client modules contain no logging and no counters.** Searching `repository-client` and
+`repository-clientkit` main sources for `org.slf4j` returns zero files, and for `AtomicLong`/`AtomicInteger`,
+zero occurrences. This is a defensible library decision — a library that picks a logging backend imposes it on
+every embedder — but its consequence is rarely stated: **when a Vellum client misbehaves in the field, there is
+no trail at all** unless the application built one.
+
+**What diagnostics exist record only what the application remembers to wrap.** `DiagnosticsRecorder.around(…)`
+is an app-level wrapper; it was built for the Workbench's Developer perspective
+([vellum-rcp-developer-perspective.md](vellum-rcp-developer-perspective.md)) and its own javadoc is explicit that
+there is no SDK change and the modeling path pays nothing. That is the right trade for a perspective a developer
+opens deliberately. It is the wrong trade for FFDC, whose entire premise is capturing the failure **nobody was
+expecting and therefore nobody wrapped**.
+
+> **A diagnostic that must be switched on before the failure is not a first-failure capture.** It is a
+> reproduction aid, which is a different and less valuable thing, because the failures that need support are the
+> ones that do not reproduce.
+
+## 2. Three audiences, three artefacts
+
+Conflating them is the main design risk, because one capture serves all three badly in different ways.
+
+| Audience | Question | Right shape | Cardinality |
+|---|---|---|---|
+| Application (on behalf of its user) | Is my work safe? | A small, stable **state**, plus transitions | ~5 values |
+| Developer | Why did that call do that? | The Sync Trace and the package it sent | Per operation |
+| Support / operations | Why did it fail there, then? | **Incident records**, correlatable to the server | Per incident, deduplicated |
+
+The application's need is the one most often met with the wrong instrument. A counter is not an answer to "is my
+work safe" — `commitsRejected=3` is a number a user cannot act on. A state is: `OFFLINE — 4 edits waiting`.
+
+## 3. Options — metrics
+
+**A. Client counters with a snapshot API**, mirroring the server's `PerformanceMetrics`: commits attempted,
+stale-base rejections, lock refusals, updates applied, spans received and their operation counts, SSE
+disconnects and reconnect attempts, re-authentications, shed 503s, drift checks by outcome, retry exhaustions.
+
+*What it is not:* a health model. It is the substrate the other two options read.
+
+**B. A state machine with a listener** — `ONLINE`, `DEGRADED`, `OFFLINE`, `REAUTHENTICATING`, `DRIFTED`,
+`BLOCKED` — projected from (A) plus the existing seams (`ConnectivityMonitor`, `AutoUpdateListener`, the
+reauthentication notification).
+
+*What it is not:* a replacement for exceptions. It answers "what is true now", not "what happened".
+
+**C. Export in the server's `/metrics` text format**, so one scraper and one vocabulary covers both sides.
+
+*What it is not:* free — it commits the client to a wire format for its counters, which is a compatibility
+surface like any other.
+
+> **A counter nothing compares is decoration.** Each one needs a named consumer — an indicator, an alert, or a
+> support question it answers. The cost of a counter is not the increment; it is that it must go on being true.
+
+## 4. Options — first-failure capture
+
+**A. On-demand export** — what exists. Zero standing cost, and useless for anything already past.
+
+**B. Automatic capture, memory only.** The SDK records incidents itself rather than waiting to be wrapped, into
+a bounded, deduplicated ring. Survives a support call; does not survive a restart.
+
+**C. Automatic capture, persisted, with retention** — FFDC proper. Survives the restart, which is the case that
+matters, and brings every question in §5 with it.
+
+**D. Automatic upload.** Turns a diagnostic into an egress path. Not without an explicit per-deployment opt-in,
+and arguably not at all: the tree already refuses to let a diagnostic become the widest read path in the system.
+
+## 5. The considerations that actually decide it
+
+### 5.1 First failure is not first symptom, because Vellum retries by design
+
+This is the sharpest difference from a classic FFDC, and it is a property of this system rather than a detail.
+`SyncRetry`, the SSE reconnect loop and the load-shed 503 path all mean that a **correct** client throws and
+recovers routinely. The nightly soak has already produced two incidents of exactly this shape: a shed 503 on a
+control call, and a pooled socket the server had closed.
+
+Capture at every throw and the record fills with successful retries. Capture only where an exception surfaces
+and the context is gone.
+
+> **Record at the throw, persist at the escape.** Keep the throw-site detail in memory; write it out only when
+> an incident leaves the retry envelope — and put the retry count in the record, because *failed immediately*
+> and *failed after seven retries* are different defects with different causes.
+
+### 5.2 Data protection is the binding constraint — not disk, not CPU
+
+An incident capture naturally wants the change package and the model state. That is customer data, and the tree
+has already settled this shape twice: the operator audit record stores a canonical form's **length and digest,
+never the form**, expressly so the audit log does not become a second copy of the data for tenants whose data
+must be shreddable; and `canonicalForm` is gated like a checkout rather than like a digest, because it is not
+lossy — it *is* the model, as text.
+
+A file on a laptop holding model content for seven days contradicts both. Default to element ids, operation
+types, counts and digests; put content behind a switch a support engineer has to ask for.
+
+### 5.3 The capture must not be able to destroy the failure it is capturing
+
+An FFDC path that throws while recording converts a diagnosable error into a mystery. `NodeHealth.onDrain`
+already sets the precedent — a throwing hook is swallowed after the others have run. The same rule, without
+exception, and asserted rather than intended.
+
+### 5.4 Deduplicate, or a disconnect storm writes ten thousand files
+
+Key on (type, site, normalised message); keep first, last and a count. This is also what makes the output
+readable: one record saying ×4,312 beats 4,312 records, and the count is itself the diagnosis.
+
+### 5.5 Retention needs somewhere to run
+
+A desktop client cannot purge on a timer, because the process may not be running. Purge on startup **and** on
+write, and bound by **size as well as age** — seven days of a reconnect loop is not a bounded quantity of disk.
+
+### 5.6 The browser tier has no filesystem, and its transport is the most varied
+
+Persistence has to be a pluggable sink: a file on the JVM, IndexedDB or a download in the browser. The `Sha256`
+precedent applies with force — one definition, transpiled, rather than two implementations that will diverge.
+Divergence between two implementations of one definition is precisely what
+[detecting-model-drift.md](detecting-model-drift.md) exists to catch, and building a second one inside the
+diagnostic subsystem would be the same joke told twice.
+
+### 5.7 Off by default, and able to say so
+
+Whatever the default, a client should be able to report **whether capture is on**. *Nobody was looking* is a
+different state from *nothing went wrong*, and a subsystem that cannot distinguish them reproduces, inside the
+diagnostics, the failure the diagnostics exist to detect.
+
+### 5.8 Price it; do not argue it
+
+Any standing cost on the sync path is a benchmark, not a position — the same discipline that settled option A of
+the drift work by measuring it at several times the commit critical section rather than by reasoning about it.
+
+## 6. Proposed order
+
+1. **Counters and a snapshot** (§3 A). Small, unblocks the rest, immediately useful to operations.
+2. **State and listener** (§3 B) — the application-facing need, and a thin projection of (1).
+3. **An incident recorder in the client** (§4 B): typed, captured at the throw site, deduplicated, bounded, with
+   `DriftReport` and `HistoryDivergence` as first-class records rather than values a policy drops.
+4. **A pluggable persistent sink** (§4 C) with age *and* size retention, purging on startup and on write,
+   recording references and digests rather than content.
+5. **Fold into `DiagnosticBundle`**, so one export carries incidents and the counter snapshot beside today's
+   Sync Trace — one new consumer for two things that already exist.
+
+Step 4 is the one that makes this feel like FFDC, and it is the one carrying every question in §5.2. Doing
+1–3 first means that when persistence arrives, what it persists is already the right thing.
+
+## 7. What this note does not settle
+
+- **Whether the client should log at all.** Adding slf4j to a library is a decision with an embedder-visible
+  cost, and the counter/incident route above deliberately does not require it.
+- **The cost of capture on the sync path.** Unmeasured; see §5.8.
+- **Whether `DEGRADED` is one state or several.** The projection in §3 B is a sketch, and the useful version
+  will be decided by what an application can actually show a user.
+- **Anything about the server side**, which already has its metrics, health probes and audit record; see
+  [the-operator-surface.md](the-operator-surface.md).
