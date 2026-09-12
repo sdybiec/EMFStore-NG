@@ -1,8 +1,9 @@
 # Detecting model drift
 
-**Status: built — options B and C.** Checked against the tree on 2026-09-11, and rewritten the same day when
-they were implemented. §1–§3 describe what was there before; §5 marks which options exist; §9 is what shipped and
-what is still owed.
+**Status: built — options B and C, and the browser tier verifies.** Checked against the tree on 2026-09-11 and
+rewritten the same day when B and C were implemented; the three browser items §9 recorded as owed were closed
+the following day and are marked below. §1–§3 describe what was there before; §5 marks which options exist; §9 is
+what shipped, what closed since, and what is still owed.
 
 *For anyone deciding whether Vellum needs EMFStore's checksum, and for whoever builds it.*
 
@@ -107,9 +108,14 @@ Two further constraints on the canonical form:
   invalidates every stored digest. That is a version-format migration, and the tree has one of those already —
   it is not free.
 - **The transpiled engine must produce the identical digest**, or the browser tier cannot verify. That makes the
-  canonicaliser a new parity obligation, and the merge-parity corpus a place where it must be exercised. Note
-  that the corpus compares *bytes* and holds only because its fixtures do not exercise cross-order feature
-  insertion — a digest must not inherit that brittleness.
+  canonicaliser a new parity obligation, and the merge-parity corpus a place where it must be exercised. **Both
+  are now done, and the warning in this bullet's original wording is why the second one was needed.** It said the
+  corpus compares bytes and holds only because its fixtures do not exercise cross-order feature insertion, so a
+  digest must not inherit that brittleness — exactly right, and the fix is a *second* corpus built the opposite
+  way round: pairs reaching one model by two insertion orders, asserting digests equal **and** raw encodings
+  unequal, with negative controls that must digest *differently* so that a canonicaliser which sorted everything
+  fails. The merge corpus gained a state-digest stage on top (`32/32 fixtures digest to the Java value`); the
+  cross-order corpus is what makes that stage mean something. See [the browser digest](the-browser-digest.md) §7.
 
 There is useful prior art in-tree: `ChangePackage.canonize()` already canonicalises an *operation* sequence
 (normalise each, then annihilate inverse-adjacent pairs, merge sequential attribute sets, drop inert ones). A
@@ -267,18 +273,39 @@ number formatting or string escaping anywhere would silently change every digest
 report drift. `ProjectDigestTest.theCanonicalFormIsPinned` spells out the whole string so that fails loudly
 instead, naming the compatibility surface §4 warns about.
 
-### Owed
+### Closed since
 
-- **The transpiled engine does not produce an identical digest.** §4 requires that before the browser tier can
-  verify, and nothing here makes it true. The merge-parity corpus compares bytes on fixtures that do not exercise
-  cross-order feature insertion, so it would not currently notice.
-- **The browser client cannot verify, and the route parity list says so.** `stateDigest` is reachable from the
-  Java client and the Hessian port and is recorded in `ClientRouteParityTest.KNOWN_GAPS` as a debt for the
-  browser — fetching a server digest it has no local digest to compare against would be an answer it cannot use.
-  Closing the transpiled-digest obligation closes this entry.
-- **The browser oracle is still its own definition.** `model-oracle.mjs` holds the same three rules, which is
-  where they came from — but it is a second implementation until the transpiled digest exists, which is the
-  condition this note's §6 set and the one thing about "one canonicaliser" that is not yet literally true.
+The three browser items this section recorded as owed are done. They are kept here rather than deleted, because
+the order they closed in is the interesting part: the *canonical form* had to be made portable before the hash
+was worth writing, and the hash had to exist before the browser could be asked to verify anything.
+
+- **The transpiled engine produces an identical digest.** `Sha256` is pure 32-bit integer arithmetic with its own
+  UTF-8 encoder — SHA-256 is defined over 32-bit words, so the algorithm's natural type is also the portable one —
+  pinned to published FIPS 180-4 vectors *and* cross-examined against `MessageDigest`. `ProjectDigest` joined the
+  browser closure with it, and the gate reports **`state-digest parity: 32/32 fixtures digest to the Java
+  value`** on every run. Getting there first required fixing the canonical form itself: eleven of the thirteen
+  `WireCodec` value kinds had never crossed the boundary, and **three were broken** — `d` and `l` rendered
+  differently in the two runtimes, and `t` could not be decoded in the browser at all. See
+  [the browser digest](the-browser-digest.md).
+- **The browser client verifies.** `RepositoryEndpoint.stateDigest` is reachable from the browser,
+  `WorkspaceHost.verifyAgainstServer` compares, and the `ClientRouteParityTest.KNOWN_GAPS` entry is gone — that
+  list is asserted in both directions, so naming a route that is now reached fails the test. The result is
+  three-valued on purpose: `unverified` (the server holds no digest for this version, which option B makes the
+  *common* case) is **not** a variant of `agreed`, because a check that did not run must not look like a check
+  that found nothing wrong. It digests the **base** state rather than the working project, since the working
+  project carries uncommitted edits the server has never seen.
+- **The browser oracle is now cross-examined rather than merely duplicated.** It is still a second
+  implementation, and that is now a decision rather than a debt: `ProjectDigest` is the authority, and the oracle
+  exists because *a divergence report has to be readable*, where a digest mismatch says only that two
+  64-character strings differ. A fifth parity stage runs both over the cross-order corpus and fails when they
+  disagree. **The first time it ran, they did** — the oracle compared id, attributes, references, multiAttributes
+  and featureMaps, omitting element `type` and `maps`, so two replicas whose elements had different types were
+  reported as *equal* by the two tiers whose entire job is to notice a divergence. That is the dangerous
+  direction, and it is the argument for holding two definitions together rather than merging them: *two
+  definitions of "the same model" disagreeing is itself a finding.*
+
+### Still owed
+
 - **Option A is still not built, and still should not be** until a measurement shows the commit-path cost is
   negligible against the per-project ceiling. That is a benchmark, not an argument.
 - **Option D remains worth building separately.** It catches a genuinely different failure — a dropped or
