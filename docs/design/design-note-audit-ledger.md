@@ -8698,3 +8698,74 @@ Verification ran 40 iterations under six-way contention: **0 failed, 1 shed abso
 one that matters. An earlier run of 22 gave 0 failures and proved nothing — at a 2% event rate, 22 samples
 expect 0.4 failures, so it could not distinguish 2% from 0%. *A green soak is evidence only if you know the race
 fired during it*, which is why the instrumentation counted absorbed sheds and the report quotes both numbers.
+## Building the client's counters, and two guards that caught two different kinds of mistake
+
+Metrics options A and B of [client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md): nineteen
+counters with a snapshot, and the app-facing state projected from the same events. Both were proposed in that note
+the same day; building them corrected it twice.
+
+### "A thin projection of the counters" was wrong
+
+The note describes option B as a projection of option A. It cannot be: **a state cannot be derived from monotonic
+counters alone.** `exchangesFailed=3` does not say whether the client is offline now or failed three times an hour
+ago and recovered. Counters are totals; a state is about the latest transition. Both are fed by the same event
+stream and neither is computed from the other.
+
+> The consequence is small and worth naming: `ClientHealth` holds a few booleans beside the counters, and **each
+> one needs a rule for when it clears**. Those rules are the design — only a repair clears `DRIFTED`, only a
+> landed commit clears `BLOCKED` — and they are on the methods rather than in a comment at the top.
+
+### An initial `ONLINE` would have been a lie
+
+The state starts at `UNKNOWN`, a seventh value in a set the note called "deliberately few". Starting at `ONLINE`
+would claim a successful exchange that never happened — that note's own §5.7 distinction between *nobody was
+looking* and *nothing went wrong*, shipped as the default.
+
+### The rule enforced instead of quoted
+
+That note's rule is that **a counter nothing compares is decoration**.
+`EveryClientCounterHasAProductionWriterTest` reflects over the snapshot's record components and requires each to
+have a writer in production code **outside** `client.health`.
+
+> The exclusion is the whole test. `ClientHealth` calls every `ClientMetrics` method by construction, so a scan
+> that counted those would be satisfied by the thing it is supposed to be checking — a guard passing on its own
+> implementation. Its second half asserts the writer map covers every record component, so a counter added without
+> a writer fails rather than being silently uncovered. Both halves were injected against: unwiring one counter
+> names it, adding an unwritten one names that.
+
+### Where it lives was decided by this morning's finding
+
+`client.health` rather than `client`, because the mergecore closure includes `client/*.java` — the single-level
+wildcard whose hazard was recorded in this ledger a few hours earlier, and which would have swept an
+`AtomicLong`-bearing class into the J2CL transpile. A sub-package is outside it **by construction** rather than by
+an `<exclude>` somebody must remember. *The entry that named that hazard was written before anything depended on
+it; this is the first thing that did.*
+
+### Two red reactors, two different kinds of cause
+
+**The first was mine, and the restore is the lesson.** Falsifying the writer guard meant adding a counter with no
+writer; backing that out used `git checkout --` on `ClientMetrics.java`, which is **new in this change and
+therefore untracked** — so the checkout silently did nothing, and a `|| true` swallowed any complaint. The injected
+nineteenth argument stayed in the source while the restore looked successful, and the compile error surfaced five
+minutes later in a module nobody was thinking about.
+
+> **Restore an injection from a copy you made, not from git, unless you know the file is tracked.** Every other
+> falsification this session restored from a scratchpad copy, which works either way. The one that used git was
+> the one on a file git had never seen.
+
+**The second was the tree, and it could not have been avoided by care.** `FalsificationManifestTest` found that a
+one-line insertion had landed *between* the two lines `commit-clears-only-what-it-sent` anchors on, so that row
+could no longer be replayed as written.
+
+> There was a tempting fix and it was the wrong one: moving the counter line above `confirmCommitted` would have
+> kept the anchor contiguous and the manifest would never have noticed. That is arranging code to avoid a guard
+> rather than paying what the guard asks. The row now anchors on all three lines, the counter line included, and
+> was replayed red. **An anchor is invisible while you are editing the line it points at**, which is exactly why
+> that news arrives late and from a module you were not working in.
+
+### What is not wired, said rather than left
+
+`EmfWorkspaceProject` in `repository-clientkit-emf` owns a second push loop with its own exhaustion site, and it
+is **not** wired. The counter has writers in `repository-client`, so the guard passes — which is the guard being
+honest about what it checks: it proves a writer exists, never that every site has one. EMF-handle exhaustions will
+undercount until that loop reports too.

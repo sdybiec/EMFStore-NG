@@ -176,6 +176,7 @@ public final class WorkspaceProject {
                 }
             }
         }
+        sdk.recordRetriesExhausted(name);
         throw new SyncNotConvergedException("push", name, budget.attempts(), budget.elapsed());
     }
 

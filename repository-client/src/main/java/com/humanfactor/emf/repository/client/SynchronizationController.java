@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.drift.DriftReport;
 import com.humanfactor.emf.repository.drift.HistoryChain;
 import com.humanfactor.emf.repository.drift.HistoryChainMismatch;
+import com.humanfactor.emf.repository.client.health.ClientHealth;
 import com.humanfactor.emf.repository.drift.HistoryDivergence;
 import com.humanfactor.emf.repository.drift.DriftPolicy;
 import com.humanfactor.emf.repository.drift.DriftDetectedException;
@@ -67,6 +68,7 @@ public final class SynchronizationController {
     private DriftPolicy driftPolicy;           // null = not looking (see withDriftDetection)
     private boolean driftChecksOnlyWhenFree;   // see withOpportunisticDriftDetection
     private Consumer<HistoryChainMismatch> historySink; // null = not verifying history (option D)
+    private ClientHealth health; // optional (client-diagnostics-and-metrics.md §3); null ⇒ nothing counted
 
     /**
      * The shared timer that renews leases while a {@code sync} is inside its critical section.
@@ -154,6 +156,31 @@ public final class SynchronizationController {
      * {@link #renewLeaseEvery}. {@code ZERO} or a negative duration disables renewal, leaving the lease to run
      * exactly as granted.
      */
+    /**
+     * Attaches the counters and the app-facing state (options A and B of the client-diagnostics note).
+     *
+     * <p>Optional, and null until attached — mirroring {@code VersioningEngine.withMetrics} on the server rather
+     * than inventing a second convention. A controller with none counts nothing, which an application can see
+     * (there is no health object to ask) rather than having to infer from counters that are all zero.
+     */
+    public SynchronizationController withHealth(ClientHealth health) {
+        this.health = health;
+        return this;
+    }
+
+    /**
+     * Records that a retry budget <b>above</b> this controller ran out — the SDK's locked-sync loop, or a
+     * handle's push loop.
+     *
+     * <p>Reported through the controller because that is where the health is attached: the retry loops sit a layer
+     * up and giving each its own {@link ClientHealth} would mean two counters per project and no way to tell which
+     * of them an operator was reading. The event belongs to the layer that observed it; the counter belongs to the
+     * client.
+     */
+    public void recordRetriesExhausted() {
+        report(ClientHealth::retriesExhausted);
+    }
+
     public SynchronizationController withLeaseRenewalEvery(Duration interval) {
         this.renewLeaseEvery = Objects.requireNonNull(interval, "interval");
         return this;
@@ -285,6 +312,7 @@ public final class SynchronizationController {
         String folded = applied ? HistoryChain.fold(from, span.operations()) : from;
         projectSpace.recordHistoryChain(span.head(), folded);
         if (!folded.equals(span.headChain())) {
+            report(ClientHealth::historyMismatch);
             historySink.accept(new HistoryChainMismatch(
                     projectSpace.projectId(), span.head(), span.headChain(), folded));
         }
@@ -410,7 +438,15 @@ public final class SynchronizationController {
             return true;
         }
         if (pushed == null) {
-            return driftChecksOnlyWhenFree || verifyNoDrift();
+            if (driftChecksOnlyWhenFree) {
+                // Counted, because this is the coverage gap the note warns about: a fleet mostly reporting
+                // unverified is one where the check is barely running, and that is a snapshot-interval decision
+                // rather than a drift incident. The thorough branch below is not counted here — it goes on to
+                // compare, and records agreed or drifted like any other check.
+                report(ClientHealth::driftUnverified);
+                return true;
+            }
+            return verifyNoDrift();
         }
         return verifyIfFree(describes, pushed);
     }
@@ -424,7 +460,11 @@ public final class SynchronizationController {
      * resolve would be a cost nobody asked for in exchange for a check nobody requested. Free means free.
      */
     private boolean verifyIfFree(VersionId describes, String pushed) {
-        if (driftPolicy == null || pushed == null) {
+        if (driftPolicy == null) {
+            return true; // nobody is looking — deliberately NOT counted as unverified; see withHealth
+        }
+        if (pushed == null) {
+            report(ClientHealth::driftUnverified);
             return true;
         }
         VersionId at = projectSpace.baseVersion();
@@ -446,6 +486,9 @@ public final class SynchronizationController {
         // the wrong fix. <b>Whether a guard is load-bearing is a property of the code around it, not of the
         // guard</b> — so it is worth re-asking after every change that removes one of its neighbours.
         if (!at.equals(describes)) {
+            // Not counted as unverified: the digest describes a version this workspace is not at, so there was
+            // nothing here to verify rather than a check that could not run. Counting it would inflate the
+            // coverage gap with declines that resolve themselves at the next update.
             return true;
         }
         return compareAgainst(at, pushed);
@@ -469,6 +512,20 @@ public final class SynchronizationController {
      * update, and a deep copy per update would be the client-side twin of the server-side resolve this whole
      * line of work removed.
      */
+    /**
+     * Reports an event to the attached health, if any.
+     *
+     * <p>One null check rather than nineteen. The alternative — a no-op {@code ClientHealth} installed by default
+     * — would have made "nothing attached" indistinguishable from "attached and idle", which is the distinction
+     * {@link #withHealth} exists to preserve.
+     */
+    private void report(java.util.function.Consumer<ClientHealth> event) {
+        ClientHealth attached = health;
+        if (attached != null) {
+            event.accept(attached);
+        }
+    }
+
     private Project baseState() {
         List<AbstractOperation> pending = projectSpace.pendingOperations();
         if (pending.isEmpty()) {
@@ -484,8 +541,10 @@ public final class SynchronizationController {
     private boolean compareAgainst(VersionId at, String expected) {
         String actual = ProjectDigest.of(baseState());
         if (expected.equals(actual)) {
+            report(ClientHealth::driftAgreed);
             return true;
         }
+        report(ClientHealth::driftDetected);
         DriftReport report = new DriftReport(projectSpace.projectId(), at, expected, actual,
                 differencesAgainstServer(at));
         DriftAction action = driftPolicy.onDrift(report);
@@ -541,6 +600,7 @@ public final class SynchronizationController {
                             + cannotRepair.getMessage(), report);
         }
         Project live = projectSpace.project();
+        report(ClientHealth::driftRepaired); // the only thing that clears DRIFTED — see ClientHealth.driftRepaired
         for (ModelElementId id : live.elementIds()) {
             live.removeElement(id);
         }
@@ -592,6 +652,7 @@ public final class SynchronizationController {
         // restart — so a commit whose acknowledgement was lost is de-duplicated by the server, not appended
         // twice. Created (write-ahead) before the RPC; cleared only once the commit confirms.
         CommitToken token = projectSpace.currentCommitToken();
+        report(ClientHealth::commitAttempted);
         try {
             Version created = server.commit(projectSpace.projectId(), branch,
                     projectSpace.baseVersion(), cp, log, owner, token);
@@ -600,12 +661,20 @@ public final class SynchronizationController {
             // half-done state a power loss leaves is a durability question, not a protocol one. See that method
             // for what each order costs -- one comes back behind, the other comes back wrong.
             projectSpace.confirmCommitted(created.id(), committed);
+            report(ClientHealth::commitLanded);
             return committed(created.id());
         } catch (CommitRejectedException rejected) {
             // A rejection never recorded the token server-side, so keep pending and the token: after an
             // update/merge the retry reuses the token safely (it commits fresh, or dedups if that ack is lost).
             // The reason travels with the result: a stale base and a held lock are both REJECTED and want
             // opposite responses, and this is the layer where that distinction used to be thrown away.
+            report(h -> {
+                if (rejected.reason() == CommitRejectedException.Reason.LOCKED) {
+                    h.commitRefusedLocked();
+                } else {
+                    h.commitRejectedStaleBase();
+                }
+            });
             return rejected(rejected.reason());
         }
     }
@@ -686,6 +755,7 @@ public final class SynchronizationController {
             // against a value that arrived in an answer already being waited for.
             verifyIfFree(head, span.headDigest());
             verifyHistory(span, base, false); // nothing applied; the chain is compared, not advanced
+            report(ClientHealth::updateUpToDate);
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -694,6 +764,7 @@ public final class SynchronizationController {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
         }
         applyRaw(raw);
+        report(h -> h.updateApplied(raw.size()));
         projectSpace.setBaseVersion(head);
         // Option C, opportunistically: the span carries the head's digest when option B stored one, so the common
         // case verifies with no extra call. This used to be an unconditional `verifyNoDrift()`, which asked the
@@ -788,6 +859,7 @@ public final class SynchronizationController {
         List<AbstractOperation> pending = canonizedPending();
         if (pending.isEmpty()) { // no real local change (possibly an edit-then-undo that nets to nothing)
             applyRaw(raw);
+            report(h -> h.updateApplied(raw.size()));
             projectSpace.setBaseVersion(head);
             // The clean case: nothing local to merge, so this is the plain update, and it is checked like one.
             // It was not before — a client that happened to route through the merge overload got no drift check

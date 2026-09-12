@@ -339,6 +339,18 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     }
 
     /** Lowers/raises the operation count above which a commit auto-streams as NDJSON. */
+    /**
+     * Attaches the client's counters and app-facing state (options A and B of the client-diagnostics note).
+     *
+     * <p>The same {@link com.humanfactor.emf.repository.client.health.ClientHealth} should be given to the
+     * {@code SynchronizationController} over this client: one object per client, so a snapshot is a reading of one
+     * thing. Two would split a project's counters and leave nobody able to say which was the client's.
+     */
+    public RepositoryHttpClient withHealth(com.humanfactor.emf.repository.client.health.ClientHealth health) {
+        this.health = health;
+        return this;
+    }
+
     public RepositoryHttpClient withStreamThreshold(int operations) {
         this.streamThreshold = operations;
         return this;
@@ -702,6 +714,9 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
 
     /** Reconnect pacing for a dropped version-event stream: immediate first retry, then capped exponential backoff. */
     private static final int MAX_SSE_RECONNECT_ATTEMPTS = 10;
+
+    // Optional (client-diagnostics-and-metrics.md §3); null ⇒ nothing counted and no state reported.
+    private volatile com.humanfactor.emf.repository.client.health.ClientHealth health;
     private static final long SSE_RECONNECT_BASE_MILLIS = 500;
     private static final long SSE_RECONNECT_MAX_MILLIS = 30_000;
 
@@ -1038,6 +1053,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         }
 
         private void reconnectLoop() {
+            reportHealth(h -> h.streamDisconnected());
             int failures = 0;
             java.net.http.WebSocket next = null;
             while (!closed && next == null) {
@@ -1061,6 +1077,7 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 return;
             }
             socket = next;
+            reportHealth(h -> h.streamReconnected());
             try {
                 onReconnect.run(); // re-announce the local position on the fresh socket
             } catch (RuntimeException ignored) {
@@ -1349,6 +1366,18 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      */
     private HttpResponse<String> exchange(HttpRequest.Builder builder) {
         try {
+            return exchangeOrFail(builder);
+        } catch (TransportException noAnswer) {
+            // Wrapped rather than reported at each of the five throw sites below: one of them was added after the
+            // others (the retry-once path), which is exactly how a site gets missed and a counter quietly
+            // under-reports the thing it exists to count.
+            reportHealth(h -> h.exchangeFailed());
+            throw noAnswer;
+        }
+    }
+
+    private HttpResponse<String> exchangeOrFail(HttpRequest.Builder builder) {
+        try {
             return attempt(builder);
         } catch (HttpTimeoutException e) {
             throw new TransportException("request to " + base + " timed out", e);
@@ -1487,11 +1516,22 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
                 ? Map.of() : Json.parseObject(resp.body());
         int status = resp.statusCode();
         if (status / 100 == 2) {
+            reportHealth(h -> h.exchangeSucceeded());
             return json;
         }
         String quotaScope = resp.headers().firstValue(QUOTA_SCOPE_HEADER).orElse(null);
         String conflictKind = resp.headers().firstValue(CONFLICT_KIND_HEADER).orElse(null);
         String unavailableKind = resp.headers().firstValue(UNAVAILABLE_KIND_HEADER).orElse(null);
+        // One place, because every answered response comes through here. Told apart by the SAME header the client
+        // already uses to pick an exception: a shed means wait here, a drain means leave this node, and a counter
+        // that merged them would lose the only thing that distinction is carried on the wire for.
+        if (status == 503 && "overloaded".equals(unavailableKind)) {
+            reportHealth(h -> h.exchangeShed());
+        } else if (status == 503) {
+            reportHealth(h -> h.exchangeRefusedDraining());
+        } else {
+            reportHealth(h -> h.exchangeAnswered());
+        }
         throw mapError(status, String.valueOf(json.getOrDefault("error", "HTTP " + status)), quotaScope,
                 conflictKind, unavailableKind, retryAfterMillis(resp));
     }
@@ -1533,7 +1573,15 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return succeeded;
     }
 
+    private void reportHealth(java.util.function.Consumer<com.humanfactor.emf.repository.client.health.ClientHealth> event) {
+        com.humanfactor.emf.repository.client.health.ClientHealth attached = health;
+        if (attached != null) {
+            event.accept(attached);
+        }
+    }
+
     private void notifyReauthenticating() {
+        reportHealth(h -> h.reauthenticating());
         ReauthenticationListener listener = reauthListener;
         if (listener != null) {
             try {

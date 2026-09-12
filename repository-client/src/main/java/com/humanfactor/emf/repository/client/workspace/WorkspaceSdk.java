@@ -135,6 +135,20 @@ public final class WorkspaceSdk {
 
     public List<ServerInfo> servers() { return workspace.servers(); }
 
+    /**
+     * Records a retry budget running out for one project, on that project's controller.
+     *
+     * <p>Here rather than on the handle because the controllers live here; a handle owning its own health would
+     * split one project's counters across two objects. Silent for an unregistered name — a counter is not the
+     * place to discover a typo.
+     */
+    public void recordRetriesExhausted(String localName) {
+        SynchronizationController exhausted = controllers.get(localName);
+        if (exhausted != null) {
+            exhausted.recordRetriesExhausted();
+        }
+    }
+
     /** Materialize a project space (lazily, offline) and wire its controller (spec §11, §5.3). */
     public ProjectSpace use(String localName) {
         ProjectSpace cached = openSpaces.get(localName);
@@ -216,6 +230,7 @@ public final class WorkspaceSdk {
                 }
             }
         }
+        recordRetriesExhausted(localName);
         throw new SyncNotConvergedException("sync", localName, budget.attempts(), budget.elapsed(),
                 describe(lastRefusal));
     }
