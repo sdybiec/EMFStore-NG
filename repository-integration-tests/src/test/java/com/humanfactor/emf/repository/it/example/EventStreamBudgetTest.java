@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.transport.http.NodeOverloadedException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -35,6 +36,7 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -55,6 +57,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The shedder here is sized to <b>one</b> permit. That is the sharpest possible statement of the property: if a
  * held-open stream still held its permit, no other request could be served at all while a follower was connected.
+ *
+ * <h2>Why the control calls are patient, and why that does not blunt the assertion</h2>
+ * One permit also means this test's own scaffolding — logging in, sharing, granting, revoking — competes for it.
+ * A permit is released in a {@code finally} after the stream request has already handed its connection off, so
+ * there is a short window in which a stream is established and its permit is not yet back. A control call landing
+ * in that window is shed with a <em>correct</em> 503, and a test that treats a correct answer as a defect is
+ * wrong about the product.
+ *
+ * <p>That window is invisible on an idle machine and real under load: probing it directly reproduced 4 shed
+ * control calls in 200 attempts under CPU contention and 0 in 120 idle. The nightly reactor soak found it as
+ * {@code NodeDrainingException} — the name every 503 wore before the client learned to tell them apart — after
+ * seven clean runs.
+ *
+ * <p>So control calls retry within {@link #PATIENCE}. <b>This absorbs a transient shed and cannot absorb the
+ * defect the test exists to catch</b>: a stream that held its permit for the life of the connection would shed
+ * every retry, for the whole deadline, and still fail. Patience costs this test nothing except in the case where
+ * it is wrong to fail.
  */
 class EventStreamBudgetTest {
 
@@ -84,7 +103,8 @@ class EventStreamBudgetTest {
                 .start();
         http = HttpClient.newHttpClient();
         base = URI.create("http://localhost:" + server.port());
-        clientFor("alice").share("P", new InMemoryProject(), LOG);
+        RepositoryHttpClient alice = clientFor("alice");
+        patiently("the setup share", () -> alice.share("P", new InMemoryProject(), LOG));
     }
 
     @AfterEach
@@ -111,11 +131,10 @@ class EventStreamBudgetTest {
         // shedder by design ("unauthenticated, not rate-limited, not counted"), so it answers 200 whether or not
         // a permit is available — an earlier draft of this test used it and passed against the very bug it was
         // meant to catch. Fault injection is what surfaced that.
-        HttpResponse<String> ordinary = http.send(
+        HttpResponse<String> ordinary = unshed("the ordinary request beside a parked follower",
                 HttpRequest.newBuilder(base.resolve("/projects"))
                         .header("X-Session-Id", sessions.login(new Credentials("alice", "pw")).id().value())
-                        .GET().build(),
-                HttpResponse.BodyHandlers.ofString());
+                        .GET().build());
         assertEquals(200, ordinary.statusCode(),
                 "a parked follower must not consume request capacity: " + ordinary.body());
 
@@ -130,8 +149,10 @@ class EventStreamBudgetTest {
         assertEquals(200, openStream("alice").status, "stream 1 of 2");
         assertEquals(200, openStream("alice").status, "stream 2 of 2");
 
-        HttpResponse<String> refused = rawStream("alice");
+        HttpResponse<String> refused = unshed("the third stream", streamRequest("alice"));
         assertEquals(503, refused.statusCode(), "past the follower budget, subscribing is refused");
+        assertEquals("event-stream-capacity", refused.headers().firstValue("X-Vellum-Unavailable").orElse(null),
+                "and by the follower budget rather than the shedder: " + refused.body());
         assertEquals("5", refused.headers().firstValue("Retry-After").orElse(null),
                 "and the refusal tells the client when to come back");
         assertTrue(refused.body().contains("event-stream capacity"), "and says which budget it hit: " + refused.body());
@@ -148,15 +169,24 @@ class EventStreamBudgetTest {
     @Test
     void aStreamThatEndsReturnsItsPermitToTheBudget() throws Exception {
         RepositoryHttpClient alice = clientFor("alice");
-        alice.grantRole("P", "bob", com.humanfactor.emf.repository.security.Role.READER);
+        patiently("granting bob READER",
+                () -> alice.grantRole("P", "bob", com.humanfactor.emf.repository.security.Role.READER));
 
         Stream bobs = openStream("bob");
         assertEquals(": connected", bobs.take());
         Stream alices = openStream("alice");
         assertEquals(": connected", alices.take());
-        assertEquals(503, rawStream("alice").statusCode(), "the budget of 2 is full");
+        // Named by KIND, not just by status. A load-shed 503 and a capacity 503 are the same number, so
+        // asserting only the status let a transient shed satisfy this line and report the follower budget as
+        // full when nothing had been counted — a pass for the wrong reason, in the same window that made the
+        // revoke below flaky. `unshed` retries the shed and lets the capacity refusal through.
+        HttpResponse<String> full = unshed("the third stream", streamRequest("alice"));
+        assertEquals(503, full.statusCode(), "the budget of 2 is full");
+        assertEquals("event-stream-capacity", full.headers().firstValue("X-Vellum-Unavailable").orElse(null),
+                "and it is the follower budget that refused it, not the load shedder: " + full.body());
 
-        alice.revokeRole("P", "bob"); // the server severs bob's stream
+        // The call the nightly soak caught being shed — see the class note.
+        patiently("revoking bob's READ", () -> alice.revokeRole("P", "bob")); // the server severs bob's stream
         assertEquals("event: revoked", bobs.take(), "bob's stream ends");
 
         assertTrue(awaitStreamAdmitted(), "and its permit returns to the budget");
@@ -177,6 +207,73 @@ class EventStreamBudgetTest {
 
     // ---- harness ------------------------------------------------------------------------------------------------
 
+    /**
+     * Runs a control call that the one-permit shedder may transiently refuse, retrying within {@link #PATIENCE}.
+     *
+     * <p>Only {@link NodeOverloadedException} is retried. A drain refusal, an authorization failure or a conflict
+     * are answers that another attempt will not change, and swallowing them into a retry loop would turn a
+     * decision into a timeout — the same rule the production {@code SyncRetry} paths follow.
+     */
+    private <T> T patiently(String what, Supplier<T> call) {
+        long deadline = System.nanoTime() + PATIENCE.toNanos();
+        NodeOverloadedException last = null;
+        int sheds = 0;
+        while (System.nanoTime() < deadline) {
+            try {
+                return call.get();
+            } catch (NodeOverloadedException shed) {
+                last = shed;
+                sheds++;
+                if (!sleep(25)) {
+                    break;
+                }
+            }
+        }
+        throw new AssertionError(what + " was shed " + sheds + " time(s) for the whole of " + PATIENCE
+                + ", which is not a transient refusal: a permit that never comes back is the defect this test "
+                + "exists to catch, not the race it tolerates", last);
+    }
+
+    private void patiently(String what, Runnable call) {
+        patiently(what, () -> {
+            call.run();
+            return null;
+        });
+    }
+
+    private static boolean sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Sends {@code request} until it answers something other than a load-shed 503, within {@link #PATIENCE}.
+     *
+     * <p>For the raw probes, where the 503 to be told apart is a status code rather than a typed exception. The
+     * capacity refusal is <em>not</em> retried — it is an answer this test asserts on — so the two are separated
+     * by the {@code X-Vellum-Unavailable} header rather than by the status they share.
+     */
+    private HttpResponse<String> unshed(String what, HttpRequest request) throws Exception {
+        long deadline = System.nanoTime() + PATIENCE.toNanos();
+        HttpResponse<String> last = null;
+        while (System.nanoTime() < deadline) {
+            last = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (!"overloaded".equals(last.headers().firstValue("X-Vellum-Unavailable").orElse(null))) {
+                return last;
+            }
+            if (!sleep(25)) {
+                break;
+            }
+        }
+        throw new AssertionError(what + " was shed for the whole of " + PATIENCE + "; last body: "
+                + (last == null ? "<none>" : last.body()));
+    }
+
     private boolean awaitStreamAdmitted() throws Exception {
         long deadline = System.nanoTime() + PATIENCE.toNanos();
         while (System.nanoTime() < deadline) {
@@ -194,7 +291,7 @@ class EventStreamBudgetTest {
 
     private RepositoryHttpClient clientFor(String user) {
         RepositoryHttpClient client = new RepositoryHttpClient(base, HttpClient.newHttpClient());
-        client.login(user, "pw");
+        patiently("login as " + user, () -> client.login(user, "pw"));
         return client;
     }
 
@@ -210,10 +307,6 @@ class EventStreamBudgetTest {
         Stream stream = new Stream(http.send(streamRequest(user), HttpResponse.BodyHandlers.ofInputStream()));
         opened.add(stream);
         return stream;
-    }
-
-    private HttpResponse<String> rawStream(String user) throws Exception {
-        return http.send(streamRequest(user), HttpResponse.BodyHandlers.ofString());
     }
 
     /** One open SSE connection, pumped into a queue so assertions are bounded waits. */

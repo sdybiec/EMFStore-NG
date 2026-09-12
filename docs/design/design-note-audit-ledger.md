@@ -8631,3 +8631,69 @@ The copy stays, because it closes a real window for a concurrently-mutating call
 project, once. What changed is that the code now says it is a judgement rather than a verified claim, and says
 why no test can reach it. A defensive measure recorded as untested is worth more than one with a test that
 proves nothing attached to it.
+## The nightly soak's flake, and the test that was right about the wrong thing
+
+`flake-hunt` run 7 failed at `run 8 of 12` after seven clean reactor runs:
+
+```
+EventStreamBudgetTest.aStreamThatEndsReturnsItsPermitToTheBudget -- ERROR!
+NodeDrainingException: node is draining; retry against another node
+  at RepositoryHttpClient.revokeRole(...)
+```
+
+**The node was not draining and could not have been.** The test never calls `withHealth(...)`, so `health` is
+null in both `RepositoryHttpServer` and `SecuredRepositoryService` and both drain gates are unreachable. At that
+commit the client had no `unavailableKind` handling, so its `case 503` arm mapped *every* 503 to
+`NodeDrainingException`; `7108704` added the distinction the next day. The failure was reported under the one
+name it could not have had.
+
+> **A misnamed failure is not a small problem when the name is the whole diagnosis.** The overnight mail said
+> "draining", which points at node lifecycle and orchestration — a place nobody would find this. Fixing the
+> naming did not fix the flake, and the flake outlived the commit that made it legible.
+
+### What it actually was, measured
+
+The test sizes the shedder to **one** permit deliberately: that is the sharpest statement of the property it
+guards, because a stream wrongly holding its permit would then block everything. One permit also means the
+test's own scaffolding competes for it. The permit is released in a `finally` after the stream request has
+already handed its connection off, so there is a window where a stream is established and its permit is not yet
+back — and a control call landing there is shed with a **correct** 503.
+
+| Condition | Shed 503 on `revokeRole` |
+|---|---|
+| Idle | **0 / 120** |
+| Six-way CPU contention | **4 / 200** (~2%) |
+
+Same signature as the `ClosedConnectionRetryTest` flake this job found earlier: invisible unloaded, rare under
+contention. *A test that treats a correct answer as a defect is wrong about the product*, so the fix is in the
+test.
+
+### The second defect, found while fixing the first
+
+`aStreamThatEndsReturnsItsPermitToTheBudget` asserted only `assertEquals(503, ...)` on the third stream. A
+load-shed 503 and a follower-capacity 503 are the same number — so in the very window that made the revoke
+flaky, a shed could satisfy that line and report the budget as full when nothing had been counted.
+
+> **A status code two mechanisms produce is not an assertion about either of them.** Both capacity assertions
+> now name the kind through `X-Vellum-Unavailable`, which is exactly what that header was added for. Dropping it
+> from the server fails both, by name.
+
+### Why patience does not blunt the test
+
+Control calls now retry within the existing `PATIENCE`, and only on `NodeOverloadedException` — a drain refusal,
+an authorization failure or a conflict are answers another attempt will not change, and swallowing those into a
+retry loop turns a decision into a timeout.
+
+The worry with any patience is that it hides the defect it was added around. It cannot here, and that is
+asserted rather than argued: restoring the original defect — serving the stream inline so it holds its permit
+for the life of the connection — fails **3 of 4** tests, and the load-bearing one fails *through the new helper*
+with *"the ordinary request beside a parked follower was shed for the whole of PT10S"*. A permit that never
+comes back sheds every retry for the whole deadline. **Patience costs this test nothing except in the case
+where failing was wrong.**
+
+### Counting engagements, not passes
+
+Verification ran 40 iterations under six-way contention: **0 failed, 1 shed absorbed**. The second number is the
+one that matters. An earlier run of 22 gave 0 failures and proved nothing — at a 2% event rate, 22 samples
+expect 0.4 failures, so it could not distinguish 2% from 0%. *A green soak is evidence only if you know the race
+fired during it*, which is why the instrumentation counted absorbed sheds and the report quotes both numbers.
