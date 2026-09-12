@@ -100,6 +100,21 @@
                          and cross-examined against MessageDigest, so both runtimes now run the one hash. -->
                     <include>com/humanfactor/emf/repository/drift/ProjectDigest.java</include>
                     <include>com/humanfactor/emf/repository/drift/Sha256.java</include>
+                    <!-- CanonicalForm holds the sort-keys/preserve-arrays rules ProjectDigest used to keep
+                         privately. They were extracted when HistoryChain (option D) needed the same encoding for
+                         an operation: a second copy would have put two definitions of "what are these bytes?" in
+                         the package whose whole job is detecting two definitions drifting apart.
+
+                         Adding it here is not optional — omitting it failed the transpile with "ProjectDigest.java
+                         cannot find symbol", which is the closure doing its job. Worth noting what did NOT catch
+                         it: BrowserSourceClosureTest looks for APIs J2CL cannot emulate, and a missing *dependency*
+                         is a different question. Extracting a helper out of an included class silently narrows
+                         this list, and only the transpile knows.
+
+                         HistoryChain itself is deliberately absent: the browser tier does not verify chains yet
+                         (recorded as a debt in ClientRouteParityTest), and shipping an unused class into the
+                         closure is how the list stops describing what the browser needs. -->
+                    <include>com/humanfactor/emf/repository/drift/CanonicalForm.java</include>
                   </includes>
                   <excludes>
                     <!-- A project-MANAGEMENT surface, not a merge one: tags, grants and roles. It reaches
