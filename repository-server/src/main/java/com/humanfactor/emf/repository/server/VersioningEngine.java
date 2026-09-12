@@ -183,7 +183,12 @@ public final class VersioningEngine {
         if (snapshotHere) {
             Project state = resolve(projectId, base.id());
             changePackage.apply(state);
-            // Option B: the state is already materialised here, so the digest costs only the hash.
+            // Option B: the state is already materialised here, so the digest adds no materialisation.
+            //
+            // It does not follow — and this comment used to say — that the digest "costs only the hash". Measured
+            // (CommitPathDigestBenchmarkTest), the hash is under a third of it; the rest is building the canonical
+            // form *from* the materialised state, which having the model in hand does not pay for. On the real
+            // dataset that is ~170 ms of a ~239 ms digest. Having the state is one of three phases, not two.
             snapshot = Snapshot.of(state, ProjectDigest.of(state));
         }
 

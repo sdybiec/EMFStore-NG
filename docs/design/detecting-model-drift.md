@@ -232,6 +232,44 @@ Even with both fixed, the floor is the encode, and the encode alone is comparabl
 the conclusion holds — but it now rests on a number, and the number names its own escape route rather than
 closing the question by assertion.
 
+### Option A is not the only route to a digest on every version
+
+`SnapshotPolicy.intervalFor` is contractually `>= 1`, and `VersioningEngine.append` snapshots when
+`seq % intervalFor(projectId) == 0`. **At interval 1 that is always true**, so every version snapshots — and
+every snapshot already carries a digest. A project configured that way reaches option A's coverage through an
+existing per-project dial: no new field, no FORMAT_4, no migration.
+
+This note evaluated A as a schema change and never noticed that option B's own dial already arrives at the same
+destination. That is worth recording as a gap in the options analysis, not just as a tip.
+
+The natural follow-on assumption — *then interval 1 performs like the option A benchmark* — is wrong, and wrong
+in the direction that matters. Measured the same way (`whatEveryVersionCoverageCostsThreeWays`):
+
+| model | commit @25 | commit @1 | digest | A = @25 + digest | interval 1 vs A |
+|---|---|---|---|---|---|
+| synthetic (231 el) | 0.262 | 1.863 | 1.276 | 1.537 | 1.21× |
+| synthetic (1,151 el) | 0.608 | 8.001 | 6.307 | 6.915 | 1.16× |
+| synthetic (5,751 el) | 3.319 | 44.829 | 37.183 | 40.502 | 1.11× |
+| real (30,292 el) | 22.528 | 316.671 | 246.209 | 268.738 | **1.18×** |
+
+Both right-hand columns buy the same thing. Interval 1 is the **more** expensive of the two — 14× a normal commit
+against option A's 12× — because it adds a full snapshot to every commit on top of the digest, and
+`VersioningEngine.append` materialises that snapshot *independently* (`resolve(base)`, then apply) rather than
+sharing the resolve the critical section just did for validation. Option A stores 71 bytes per version; interval
+1 stores the whole model.
+
+One term does move the other way: at interval 1 the base is always a snapshot, so `resolve` never replays. That
+makes the digest's *share* of a commit look better while the commit itself gets slower — **the ratio improving
+and the system degrading are the same event**, which is why the table reports absolute milliseconds beside it.
+
+So if an application ever does want a digest on every version, interval 1 is the route that needs no code and
+option A is the cheaper one — the reverse of how the two were ranked when this note was written.
+
+> **Caveat on the absolute numbers.** `commit @25` for the real dataset measures 22.5 ms here and 43.7 ms in the
+> table above — the same quantity, a 1.9× spread across two JVM runs, most likely heap state, since each model is
+> built after the previous ones have filled the heap. The *conclusions* are insensitive to it (the digest is 5–11×
+> the commit either way), but no single absolute figure here should be quoted to two significant figures.
+
 ## 7. What a mismatch does
 
 EMFStore exposes a policy seam (`ESChecksumErrorHandler`: ignore / log / cancel / autocorrect). Vellum now has

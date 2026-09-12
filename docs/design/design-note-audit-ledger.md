@@ -7802,3 +7802,89 @@ the thing it would be added to. But the refusal now names its own escape route i
 assertion — and one incidental correction came with it. `Version.stateDigest()` delegates to the snapshot and
 FORMAT_3 writes a digest only when one exists, so option A needs a version-level field and FORMAT_4. Option B had
 not quietly paid A's storage cost in advance, as was assumed when the options were written.
+
+## The option the options section already had, and had not noticed
+
+Asked whether a project running `project_snapshot_interval = 1` would perform like the option A scenario just
+benchmarked. Half right, and the half that is wrong runs opposite to the intuition.
+
+### The observation the note should have made itself
+
+`SnapshotPolicy.intervalFor` is contractually `>= 1`, and `VersioningEngine.append` snapshots when
+`seq % intervalFor(projectId) == 0`. At interval 1 that is always true, so every version snapshots — and option B
+already puts a digest on every snapshot. **Interval 1 reaches option A's coverage through an existing per-project
+dial**: no new field, no FORMAT_4, no migration.
+
+[detecting-model-drift.md](detecting-model-drift.md) evaluated A as a schema change, ranked it against B, and
+never noticed that B's own dial arrives at A's destination. Four options were enumerated; one of them contained a
+second option nobody counted.
+
+> **An options section is a claim that the options are distinct, and that claim is not checked by anything.**
+
+### Reaching the same place, and costing more to get there
+
+| model | commit @25 | commit @1 | digest | A = @25 + digest | interval 1 vs A |
+|---|---|---|---|---|---|
+| synthetic (231 el) | 0.262 | 1.863 | 1.276 | 1.537 | 1.21x |
+| synthetic (1,151 el) | 0.608 | 8.001 | 6.307 | 6.915 | 1.16x |
+| synthetic (5,751 el) | 3.319 | 44.829 | 37.183 | 40.502 | 1.11x |
+| real (30,292 el) | 22.528 | 316.671 | 246.209 | 268.738 | **1.18x** |
+
+Interval 1 is the **more** expensive of the two routes — 14x a normal commit against option A's 12x. It adds a
+full snapshot to every commit on top of the digest, and `append` materialises that snapshot *independently*
+(`resolve(base)`, then apply) rather than sharing the resolve the critical section performed moments earlier for
+validation. Option A stores 71 bytes per version; interval 1 stores the whole model.
+
+One term moves the other way, and it is a trap worth naming. At interval 1 the base is always a snapshot, so
+`resolve` never replays — which makes the digest's *share* of a commit look better while the commit itself gets
+slower.
+
+> **The ratio improving and the system degrading can be the same event.** A percentage has a denominator, and
+> anything that inflates the denominator flatters the numerator. This is why the table carries absolute
+> milliseconds beside every ratio.
+
+### The same false economy, found a third time — in production
+
+`VersioningEngine.append` carried this comment on the line that computes the digest:
+
+```java
+// Option B: the state is already materialised here, so the digest costs only the hash.
+```
+
+That is the design note's refuted bullet, written a second time, on the production path. Measured, the hash is
+under a third of the digest; the rest is building the canonical form *from* the materialised state — ~170 ms of a
+~239 ms digest on the real dataset. Having the model in hand pays for one of three phases, not two.
+
+Three occurrences now: the note's "cheaper than it looks" bullet, this comment, and the assumption behind the
+question that prompted the measurement. None of them was careless — the reasoning is genuinely appealing, and
+nothing in the tree contradicted it until something timed it.
+
+### The guard that had to be narrowed, not loosened
+
+The first benchmark asserts the measured head is **not** a snapshot version, so `resolve` pays a real replay.
+Interval 1 makes that assertion false by construction, so the benchmark refused to measure the configuration
+under discussion.
+
+The guard was right about a real error and wrong about its scope: it exists to catch a head that landed on a
+snapshot *by luck* at a spaced interval, where the sample misrepresents the configuration. At interval 1 a
+snapshot head is the steady state, not an accident. Exempting interval 1 narrows the guard to the case it was
+written for rather than weakening it — the distinction being that the exemption is stated as a property of the
+configuration, not as a tolerance.
+
+### Two arms that might have been one
+
+A comparison between two configurations that turn out to be identical reports a difference of zero and reads like
+a finding. Asserted, not assumed:
+
+- At interval 1, **every** version carries a snapshot *and* a digest (121/121).
+- At the spaced interval, strictly fewer do (5/121) — or the arms are the same configuration.
+- In **both**, the digest count equals the snapshot count. That is option B's actual claim, and this is the first
+  place it is checked rather than believed.
+
+### An honest wobble in the absolute numbers
+
+`commit @25` for the real dataset measures 22.5 ms in this test and 43.7 ms in the first — the same quantity, a
+1.9x spread across two JVM runs, most plausibly heap state, since each model is built after the previous ones
+have filled the heap. The conclusions are insensitive to it: the digest is 5–11x the commit under either figure.
+Recorded rather than quietly reconciled, because a benchmark that reports a number it cannot reproduce to within
+2x should say so where the number is read.

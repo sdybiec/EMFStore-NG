@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProv
 import com.humanfactor.emf.repository.transport.WireCodec;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -149,6 +150,146 @@ class CommitPathDigestBenchmarkTest {
         System.out.printf("               is an upper bound on what option A would cost a real deployment.%n");
     }
 
+    /**
+     * <b>Three routes to a digest on every version, priced against each other.</b>
+     *
+     * <p>Option A is not the only way to get one. {@code SnapshotPolicy.intervalFor} is contractually {@code >= 1},
+     * and the engine snapshots when {@code seq % intervalFor(projectId) == 0} — so <b>interval 1 snapshots every
+     * version, and every snapshot already carries a digest</b>. That reaches option A's coverage through an
+     * existing per-project dial, with no new field, no FORMAT_4 and no migration. The design note evaluated A as a
+     * schema change and never noticed option B's own dial already arrives at the same place.
+     *
+     * <p>Reaching the same place is not the same as costing the same, and the difference runs the opposite way to
+     * the intuition. At interval 1 the commit path pays a <em>full snapshot on every commit</em> — and
+     * {@code VersioningEngine.append} materialises it independently ({@code resolve(base)} then apply), so the
+     * resolve the critical section already did for validation is done a second time rather than shared. Option A
+     * stores 71 bytes; interval 1 stores the whole model, every version.
+     *
+     * <p>One term does move the other way: at interval 1 the base is always a snapshot, so {@code resolve} never
+     * replays. That makes the digest's <em>share</em> of the commit look better while the commit itself gets
+     * slower — a case where the ratio improving and the system degrading are the same event, which is exactly why
+     * this reports absolute milliseconds beside the ratio.
+     *
+     * <p><b>Anti-vacuity.</b> Two arms that turned out to be the same configuration would report a difference of
+     * zero and look like a finding. So the arms are asserted to differ, and each is asserted to be what it claims:
+     * at interval 1 every version carries a snapshot <em>and</em> a digest; at the spaced interval strictly fewer
+     * do; and in both, the digest count equals the snapshot count — which is option B's actual claim, checked here
+     * rather than believed.
+     */
+    @Test
+    void whatEveryVersionCoverageCostsThreeWays() throws Exception {
+        System.out.printf("%n==== a digest on every version: option A versus snapshot interval 1 ====%n");
+        System.out.printf("     %d versions, %d edits per commit; mean ms per commit over the warm half%n%n",
+                versions, editsPerCommit);
+        System.out.printf("  %-26s %12s %12s %9s %12s%n",
+                "model", "commit@" + interval, "commit@1", "digest", "A = @" + interval + "+digest");
+
+        List<GutenbergFixture> models = new ArrayList<>();
+        for (int books : new int[] {200, 1_000, 5_000}) {
+            models.add(GutenbergFixture.small(books));
+        }
+        if (includeLarge) {
+            models.add(GutenbergFixture.real());
+        }
+
+        for (GutenbergFixture fx : models) {
+            History spaced = buildHistory(fx, interval);
+            History every = buildHistory(fx, 1);
+
+            // Each arm must be the configuration it is named after, or the comparison is between two of the same
+            // thing wearing different labels — which reports a difference of zero and reads like a result.
+            assertEquals(every.versions, every.snapshots,
+                    "interval 1 did not snapshot every version (" + every.snapshots + " of " + every.versions
+                            + "), so this arm is not the configuration it claims to measure");
+            assertTrue(spaced.snapshots < every.snapshots,
+                    "both arms snapshotted the same number of versions (" + spaced.snapshots + "), so they are the "
+                            + "same configuration and the comparison below is empty");
+            // Option B's claim, checked rather than believed: the digest lands exactly where a snapshot lands.
+            assertEquals(spaced.snapshots, spaced.digests,
+                    "at interval " + interval + ", " + spaced.snapshots + " versions carry a snapshot but "
+                            + spaced.digests + " carry a digest — option B says those are the same set");
+            assertEquals(every.snapshots, every.digests,
+                    "at interval 1, " + every.snapshots + " versions carry a snapshot but " + every.digests
+                            + " carry a digest — option B says those are the same set");
+
+            double digestMs = timeDigest(spaced, fx);
+            double optionA = spaced.meanCommitMs + digestMs;
+
+            System.out.printf("  %-26s %11.3f %11.3f %8.3f %11.3f%n",
+                    fx.label() + " (" + fx.elementCount() + " el)",
+                    spaced.meanCommitMs, every.meanCommitMs, digestMs, optionA);
+            System.out.printf("  %-26s coverage: %d/%d versions digested at interval %d, %d/%d at interval 1; "
+                            + "interval 1 is %.2fx option A%n",
+                    "", spaced.digests, spaced.versions, interval, every.digests, every.versions,
+                    every.meanCommitMs / optionA);
+        }
+
+        System.out.printf("%n  Both right-hand columns buy the same thing — a digest on every version. The%n");
+        System.out.printf("  difference is that option A stores 71 bytes per version and interval 1 stores the%n");
+        System.out.printf("  whole model, having re-materialised it on a resolve the critical section already did.%n");
+    }
+
+    /** One built history, plus what it actually stored — the counts the guards check the arms against. */
+    private record History(String projectId, VersioningEngine engine, VersionId head,
+                           double meanCommitMs, int versions, int snapshots, int digests) {
+    }
+
+    private History buildHistory(GutenbergFixture fx, int snapshotInterval) {
+        String projectId = "cov-" + fx.label().replaceAll("\\W+", "-") + "-i" + snapshotInterval + "-"
+                + System.nanoTime();
+        InMemoryPersistenceProvider provider = new InMemoryPersistenceProvider();
+        VersioningEngine engine = new VersioningEngine(provider, snapshotInterval);
+        RepositoryService service = new RepositoryService(engine);
+        VersionId head = engine.share(projectId, fx.copy(), log).id();
+
+        double commitMs = 0;
+        int timed = 0;
+        for (int v = 0; v < versions; v++) {
+            ChangePackage cp = edits(fx, v);
+            long c0 = System.nanoTime();
+            head = service.commit(projectId, Branch.DEFAULT, head, cp, log, null, null).id();
+            long c1 = System.nanoTime();
+            if (v >= versions / 2) { // the warm half; at a spaced interval this is where snapshots amortise
+                commitMs += (c1 - c0) / 1e6;
+                timed++;
+            }
+        }
+
+        int snapshots = 0;
+        int digests = 0;
+        for (Version v : provider.versions(projectId)) {
+            if (v.hasSnapshot()) {
+                snapshots++;
+            }
+            if (v.stateDigest() != null && v.stateDigest().startsWith(ProjectDigest.PREFIX)) {
+                digests++;
+            }
+        }
+        return new History(projectId, engine, head, commitMs / timed,
+                provider.versionCount(projectId), snapshots, digests);
+    }
+
+    /** The digest of the head state — what option A would add to a commit that does not already snapshot. */
+    private double timeDigest(History history, GutenbergFixture fx) {
+        Project head = history.engine().resolve(history.projectId(), history.head());
+        assertEquals(fx.elementCount(), count(head),
+                "the digest was timed over a different model than the row reports");
+
+        long warmUntil = System.nanoTime() + WARM_UP_NANOS;
+        int warmed = 0;
+        while (System.nanoTime() < warmUntil || warmed < 25) {
+            ProjectDigest.of(head);
+            warmed++;
+        }
+
+        int reps = fx.elementCount() > 20_000 ? 5 : 25;
+        long t0 = System.nanoTime();
+        for (int i = 0; i < reps; i++) {
+            ProjectDigest.of(head);
+        }
+        return ((System.nanoTime() - t0) / 1e6) / reps;
+    }
+
     /** Measures one model, prints its row, and returns the hash throughput in MB/s for the comparability guard. */
     private double measure(GutenbergFixture fx) {
         String projectId = "bench-" + fx.label().replaceAll("\\W+", "-") + "-" + System.nanoTime();
@@ -180,7 +321,13 @@ class CommitPathDigestBenchmarkTest {
 
         // The guard that makes the ratio mean anything: the measured head must be mid-interval, so `resolve`
         // pays a real replay. A head that happens to be a snapshot makes the already-paid cost look small.
-        assertTrue(versions % interval != 0,
+        //
+        // Interval 1 is exempt, and the exemption is the point rather than a loophole. This guard exists to catch a
+        // head that landed on a snapshot *by luck* at some spaced interval, where the sample would misrepresent the
+        // configuration it claims to measure. At interval 1 every version is a snapshot, so a snapshot head is not
+        // a sampling accident — it is the steady state, and refusing to measure it would refuse the one
+        // configuration that reaches option A's coverage through an existing dial.
+        assertTrue(interval == 1 || versions % interval != 0,
                 "the measured head is a snapshot version (versions=" + versions + " interval=" + interval
                         + "), so resolve would be a snapshot read with no replay — that understates what the commit "
                         + "path already pays and overstates the digest's share. Choose versions not divisible by "
