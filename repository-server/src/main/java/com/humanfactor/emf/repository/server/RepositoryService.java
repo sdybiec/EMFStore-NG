@@ -472,8 +472,9 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
                     }
                     Optional<ModelValidator> schema;
+                    Project base;
                     try (Span ignored = tracer.start("commit.validate")) {
-                        Project base = engine.resolve(projectId, expectedBase);
+                        base = engine.resolve(projectId, expectedBase);
                         validator.validate(base, cp); // structural trust boundary (§14.1)
                         schema = conformanceValidator(projectId);
                         if (schema.isPresent()) {
@@ -484,11 +485,21 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                             enforceConformance(schema.get(), base, cp, projectId, branchName, baseConformant);
                         }
                     }
+                    // Capture and digest the snapshot this commit will store — if one is due — before the engine
+                    // takes the project's write lock. The state is already in hand from the validation resolve
+                    // above, and a digest is a pure function of it, so nothing here needs the exclusive section
+                    // that `append` would otherwise hold across ~239 ms of canonicalise-and-hash on a large
+                    // project, blocking every checkout, update and history walk of it. Placed after validation
+                    // deliberately: a commit that is about to be refused should not pay for a snapshot.
+                    VersioningEngine.PreparedSnapshot prepared;
+                    try (Span ignored = tracer.start("commit.prepareSnapshot")) {
+                        prepared = engine.prepareSnapshot(projectId, branchName, expectedBase, base, cp);
+                    }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
                         created = mergedFrom == null
-                                ? engine.commit(projectId, branchName, cp, log)
-                                : engine.commitMerge(projectId, branchName, mergedFrom, cp, log);
+                                ? engine.commit(projectId, branchName, cp, log, prepared)
+                                : engine.commitMerge(projectId, branchName, mergedFrom, cp, log, prepared);
                     }
                     if (schema.isPresent()) {
                         // Validation passed above, so this new state is proven conformant: a later commit whose base is

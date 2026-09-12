@@ -11,7 +11,16 @@ import java.io.Serializable;
  * <h2>A snapshot can carry its state digest, and this class never computes one</h2>
  * <b>Option B</b> of {@code docs/design/detecting-model-drift.md} digests where snapshots land, because the
  * snapshot policy has already decided full state exists there — so the cost is a canonicalise-and-hash over state
- * already in hand, and nothing lands on the commit critical section.
+ * already in hand, with no extra materialisation.
+ *
+ * <p><b>This used to claim "nothing lands on the commit critical section", and that was false.</b> Having the
+ * state in hand is not the same as the work being free, and "no extra materialisation" is not the same as "not on
+ * the critical section": {@code VersioningEngine.append} ran the canonicalise-and-hash inside the project's
+ * exclusive write lock, so at every snapshot version it excluded that project's readers for the duration —
+ * measured at around 239&nbsp;ms on a 30,292-element project, against a 43.7&nbsp;ms commit critical section. The
+ * engine now captures and digests through {@code VersioningEngine.prepareSnapshot} <em>before</em> taking the
+ * lock, and only the append itself is exclusive. The sentence is kept here, corrected, because a comment that
+ * asserts the absence of a cost is exactly what stops the next reader from looking for it.
  *
  * <p>The digest is <b>supplied</b> rather than computed here, and the reason is a hard constraint rather than a
  * preference. This class is copied into the browser build and transpiled by J2CL, which has no

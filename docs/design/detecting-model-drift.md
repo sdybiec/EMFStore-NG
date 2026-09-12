@@ -148,11 +148,16 @@ it in version summaries. Clients verify after checkout and after update.
 The snapshot policy already decides where full state exists (`SnapshotPolicy`, per-project interval). Digest
 there and nowhere else.
 
-- **Nearly free** — the state is already in hand.
+- **No extra materialisation** — the state is already in hand. This bullet used to say *nearly free*, and the
+  one below it used to say *no commit-path cost*. Both were wrong, in the same way: having the model in hand
+  pays for one of the digest's three phases, and "no extra materialisation" is not "no cost". See
+  [§10](#10-where-option-bs-cost-actually-sat) — the canonicalise-and-hash ran inside the project's exclusive
+  write lock, and on the real dataset that excluded every reader of the project for ~396 ms per snapshot
+  version.
 - **Sparser**: drift is detected at the next snapshot rather than the next commit, so a divergence can travel a
   few versions before anyone notices. Since snapshot interval is already a per-project operator dial, detection
   latency becomes tunable by the same knob — which is a coherent story rather than a second one.
-- No commit-path cost.
+- Cost on the commit path, now measured and moved off the critical section rather than assumed absent.
 
 ### C — On-demand verification at checkout and update · **BUILT**
 
@@ -533,3 +538,65 @@ was worth writing, and the hash had to exist before the browser could be asked t
   reordered version in transit — and is not a substitute for any of this.~~ **Built.** See §5 D. It is not a
   substitute for any of this, and that is now asserted by a test that requires a state divergence to go
   *unnoticed* by the chain.
+
+## 10. Where option B's cost actually sat
+
+Option B shipped described as free, and §5 said so twice. The question neither bullet asked is the one that
+decides whether a placement is acceptable: **who is blocked while the digest is computed, and for how long.**
+
+`VersioningEngine.append` computed `ProjectDigest.of(state)` inside the per-project **exclusive write lock**.
+So at every snapshot version, every checkout, update, history walk and resolve of that project waited for a
+canonicalise-and-hash. That is invisible to a throughput measurement — the commits are not slower in aggregate —
+and invisible to every test in the tree, because no test had a reader watching a writer.
+
+### Measured — `CommitLockHoldBenchmarkTest`
+
+The probe is the cheapest read in the engine, `versionCount`: it takes the read lock and then does almost
+nothing, so its latency is very nearly the exclusion itself. Interval 5, 22 commits, so four snapshot commits
+per run.
+
+| Model | Digest | Reader stall, in-lock | Reader stall, prepared |
+|---|---|---|---|
+| synthetic, 231 el | 1.70 ms | 2.14 ms | **0.14 ms** |
+| synthetic, 1,151 el | 11.12 ms | 10.34 ms | **0.18 ms** |
+| synthetic, 5,751 el | 59.03 ms | 58.78 ms | **0.17 ms** |
+| **real, 30,292 el** | **396.29 ms** | **396.64 ms** | **0.38 ms** |
+
+Two readings, not one. The in-lock stall **tracks the digest** — on the real dataset to within 0.1% — which is
+the mechanism identifying itself rather than a correlation. And the prepared stall is **flat** while the model
+grows 130×, which is what "the work is no longer inside the lock" looks like as a number; a mere optimisation
+would have scaled.
+
+### The change: capture and digest before taking the lock
+
+`VersioningEngine.prepareSnapshot(project, branch, base, baseState, changePackage)` captures the snapshot the
+commit will store and digests it, outside the lock. `RepositoryService.commit` calls it with the base state it
+has **already resolved for validation**, after validation passes — a commit about to be refused should not pay
+for a snapshot. `append` then uses the prepared value only if it still describes the commit being appended
+(project, branch, base and sequence all match), and otherwise recaptures in-lock and counts the fallback.
+
+This is sound because a snapshot's state is a pure function of (base state, change package) and its digest a
+pure function of that state. Neither reads anything a concurrent commit could change, so **mutual exclusion
+buys them nothing**. Two details are load-bearing:
+
+- **The identity is carried with the snapshot, not just the snapshot.** A prepared value is right for exactly
+  one commit. `resolve` materialises from the nearest ancestor snapshot, so storing a stale snapshot does not
+  merely mislabel a digest — it becomes *what the server serves as that version's state*, with an intervening
+  commit's edits silently dropped. The check is in `append` rather than left to callers.
+- **Only the engine can mint one.** `PreparedSnapshot`'s constructor is private and `prepareSnapshot` is its
+  only producer, which keeps "the digest describes the state stored beside it" a property of one call site. A
+  caller able to assemble one could pair any state with any digest, and a digest that lies is worse than none:
+  it makes a corrupt version *certify itself* to every client that verifies against it.
+
+### What it does not do
+
+**The cost is relocated, not removed.** The writer still pays it, and the prepared path does slightly *more*
+total work, since it resolves the base itself rather than reusing the resolve the engine was going to do
+anyway. Callers inside a per-project commit coordinator still serialise their own writes behind it. What stops
+paying is every reader of the project — which is the availability quantity, and the reason a benchmark
+reporting only total time would have called this change a regression.
+
+**The race it creates is real and bounded.** Preparation reads the sequence, releases the lock, and something
+else may append before the commit does. Only a commit that *lands on* a snapshot version can be affected —
+at the default interval, one in five of the commits that lose the race — and the identity check turns that
+into a slow path rather than a wrong answer.

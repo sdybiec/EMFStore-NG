@@ -15,10 +15,15 @@ import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
@@ -47,9 +52,12 @@ import java.util.function.Supplier;
  */
 public final class VersioningEngine {
 
+    private static final Logger LOG = LoggerFactory.getLogger(VersioningEngine.class);
+
     private final PersistenceProvider provider;
     private final SnapshotPolicy snapshotPolicy;
     private final ConcurrentHashMap<String, ReadWriteLock> projectLocks = new ConcurrentHashMap<>();
+    private final AtomicLong preparedSnapshotFallbacks = new AtomicLong();
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
     public VersioningEngine(PersistenceProvider provider) {
@@ -133,11 +141,145 @@ public final class VersioningEngine {
 
     /** Commits a change package to the head of the named branch, advancing it. */
     public Version commit(String projectId, String branchName, ChangePackage changePackage, LogMessage log) {
+        return commit(projectId, branchName, changePackage, log, null);
+    }
+
+    /**
+     * Commits, optionally consuming a {@link PreparedSnapshot} captured outside this project's write lock.
+     *
+     * <p>See {@link #prepareSnapshot}. A {@code null} prepared value, or one that no longer describes the commit
+     * being appended, is simply not used — the snapshot is then captured in-lock as it always was.
+     */
+    public Version commit(String projectId, String branchName, ChangePackage changePackage, LogMessage log,
+                          PreparedSnapshot prepared) {
         return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             Version base = provider.version(projectId, branch.head());
-            return append(projectId, branch, base, changePackage, log);
+            return append(projectId, branch, base, null, changePackage, log, prepared);
         });
+    }
+
+    /**
+     * A snapshot captured — and digested — <b>outside</b> a project's write lock, together with the commit it was
+     * captured for.
+     *
+     * <h2>Why the identity is carried, rather than the snapshot alone</h2>
+     * A snapshot is only the right snapshot for one commit: the one appending sequence {@code seq} onto
+     * {@code base} of {@code branch} in {@code projectId}. Anything that appends in between invalidates it, so
+     * {@link #append} checks all four before using it and recaptures in-lock when they do not match. Passing a
+     * bare {@code Snapshot} would make that check impossible and turn a race into stored state that disagrees
+     * with the version it sits on.
+     *
+     * <h2>Only the engine can make one</h2>
+     * The constructor is private and {@link #prepareSnapshot} is the only producer, which is what keeps
+     * "<em>the digest describes the state stored beside it</em>" a property of one call site rather than a hope
+     * about every caller. A caller that could assemble this itself could pair any state with any digest, and
+     * a digest that lies is worse than no digest at all — it would make a corrupt version <em>certify</em>
+     * itself to every client that verifies against it.
+     */
+    public static final class PreparedSnapshot {
+
+        private final String projectId;
+        private final String branch;
+        private final VersionId base;
+        private final int seq;
+        private final Snapshot snapshot;
+
+        private PreparedSnapshot(String projectId, String branch, VersionId base, int seq, Snapshot snapshot) {
+            this.projectId = projectId;
+            this.branch = branch;
+            this.base = base;
+            this.seq = seq;
+            this.snapshot = snapshot;
+        }
+
+        private Snapshot snapshot() {
+            return snapshot;
+        }
+
+        private boolean describes(String projectId, String branch, VersionId base, int seq) {
+            boolean sameCommit = this.seq == seq && this.base.equals(base);
+            return sameCommit && this.branch.equals(branch) && this.projectId.equals(projectId);
+        }
+
+        private String describe() {
+            return base.value() + "@" + seq;
+        }
+
+        /** Whether a snapshot is actually carried — false when the policy said no snapshot was due here. */
+        public boolean hasSnapshot() {
+            return snapshot != null;
+        }
+    }
+
+    /**
+     * Captures the snapshot a commit is about to store, and digests it, <b>before</b> the caller takes this
+     * project's write lock — then hand the result to {@code commit}/{@code commitMerge}.
+     *
+     * <h2>What this moves, and why it is sound to move it</h2>
+     * A snapshot's state is a pure function of ({@code baseState}, {@code changePackage}) and its digest a pure
+     * function of that state. Neither reads anything a concurrent commit could change, so neither needs mutual
+     * exclusion; holding the write lock across them excludes this project's readers for the duration and buys
+     * nothing in return. On the 30,292-element dataset that duration is around 239&nbsp;ms, against a 43.7&nbsp;ms
+     * commit critical section — so the exclusion was several times longer than the work it was protecting.
+     *
+     * <p>The cost is not conjured away, it is <b>relocated</b>: the calling thread still pays it, and callers
+     * inside a per-project commit coordinator still serialise their own writes behind it. What stops paying is
+     * every <em>reader</em> of the project — the checkouts, updates and history walks that take the read lock.
+     * That is the availability quantity, and {@code CommitLockHoldBenchmarkTest} measures it on both paths
+     * rather than asserting it here.
+     *
+     * <h2>Returns a decision, never null</h2>
+     * When the policy says no snapshot is due, the result carries no snapshot ({@link
+     * PreparedSnapshot#hasSnapshot()} is false) and is still worth passing: it tells {@code append} that the
+     * caller's view of the sequence matched, and costs nothing either way. A caller that skipped preparation
+     * for non-snapshot commits would have to duplicate the interval arithmetic to know which those are, and two
+     * copies of that decision is how the stored digest and the stored state come to disagree.
+     *
+     * @param baseState the state at {@code base} — read, never mutated; the caller's copy is untouched
+     */
+    public PreparedSnapshot prepareSnapshot(String projectId, String branchName, VersionId base,
+                                            Project baseState, ChangePackage changePackage) {
+        Objects.requireNonNull(baseState, "baseState");
+        // The read lock covers reading the three facts and nothing else. Holding it across the canonicalisation
+        // would merely move the stall from this project's readers to its writers — the same exclusion for the
+        // same duration, relabelled. Anything that appends after this releases invalidates the result, and
+        // `append` catches exactly that, so the short window is safe rather than merely acceptable.
+        Pending pending = read(projectId, () -> {
+            Branch branch = requireBranch(projectId, branchName);
+            Version baseVersion = provider.version(projectId, base);
+            int seq = provider.versionCount(projectId);
+            boolean branchPoint = !baseVersion.branch().equals(branch.name());
+            return new Pending(branch.name(), seq, snapshotDue(projectId, seq, branchPoint));
+        });
+        if (!pending.due()) {
+            return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(), null);
+        }
+        Project state = baseState.copy();
+        changePackage.apply(state);
+        return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(),
+                Snapshot.of(state, ProjectDigest.of(state)));
+    }
+
+    /** What the lock-held half of {@link #prepareSnapshot} reads, so the expensive half can run unlocked. */
+    private record Pending(String branch, int seq, boolean due) {
+    }
+
+    /**
+     * How many times a prepared snapshot was discarded as stale and recaptured in-lock. Zero on an uncontended
+     * path; a rising count means the fast path is not being taken and the reader stalls are back.
+     */
+    public long preparedSnapshotFallbacks() {
+        return preparedSnapshotFallbacks.get();
+    }
+
+    /**
+     * Whether sequence {@code seq} snapshots — the one copy of the interval arithmetic, consulted by both the
+     * in-lock path and {@link #prepareSnapshot}. Two copies would eventually disagree, and the way that shows up
+     * is a version whose stored digest belongs to a different state.
+     */
+    private boolean snapshotDue(String projectId, int seq, boolean branchPoint) {
+        return branchPoint || seq % snapshotPolicy.intervalFor(projectId) == 0;
     }
 
     /** Creates a new branch whose head starts at an existing version (the branch point). */
@@ -161,40 +303,66 @@ public final class VersioningEngine {
      */
     public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
                                ChangePackage changePackage, LogMessage log) {
+        return commitMerge(projectId, branchName, mergedFromVersion, changePackage, log, null);
+    }
+
+    /** As {@link #commitMerge(String, String, VersionId, ChangePackage, LogMessage)}, consuming a prepared snapshot. */
+    public Version commitMerge(String projectId, String branchName, VersionId mergedFromVersion,
+                               ChangePackage changePackage, LogMessage log, PreparedSnapshot prepared) {
         return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
             Version base = provider.version(projectId, branch.head());
             provider.version(projectId, mergedFromVersion); // validate the merged-in version exists
-            return append(projectId, branch, base, mergedFromVersion, changePackage, log);
+            return append(projectId, branch, base, mergedFromVersion, changePackage, log, prepared);
         });
     }
 
     private Version append(String projectId, Branch branch, Version base,
                            ChangePackage changePackage, LogMessage log) {
-        return append(projectId, branch, base, null, changePackage, log);
+        return append(projectId, branch, base, null, changePackage, log, null);
     }
 
     private Version append(String projectId, Branch branch, Version base, VersionId mergedFrom,
                            ChangePackage changePackage, LogMessage log) {
+        return append(projectId, branch, base, mergedFrom, changePackage, log, null);
+    }
+
+    private Version append(String projectId, Branch branch, Version base, VersionId mergedFrom,
+                           ChangePackage changePackage, LogMessage log, PreparedSnapshot prepared) {
         int seq = provider.versionCount(projectId);
         VersionId id = VersionId.of("v" + seq);
 
         // Snapshot at spaced intervals and at branch points (first commit onto a branch). The interval is
         // per-project (a runtime override or the global default), consulted here on the commit path.
         boolean branchPoint = !base.branch().equals(branch.name());
-        boolean snapshotHere = branchPoint || seq % snapshotPolicy.intervalFor(projectId) == 0;
+        boolean snapshotHere = snapshotDue(projectId, seq, branchPoint);
 
         Snapshot snapshot = null;
         if (snapshotHere) {
-            Project state = resolve(projectId, base.id());
-            changePackage.apply(state);
-            // Option B: the state is already materialised here, so the digest adds no materialisation.
-            //
-            // It does not follow — and this comment used to say — that the digest "costs only the hash". Measured
-            // (CommitPathDigestBenchmarkTest), the hash is under a third of it; the rest is building the canonical
-            // form *from* the materialised state, which having the model in hand does not pay for. On the real
-            // dataset that is ~170 ms of a ~239 ms digest. Having the state is one of three phases, not two.
-            snapshot = Snapshot.of(state, ProjectDigest.of(state));
+            // Take the snapshot the caller captured before it entered this lock, when it is still the snapshot
+            // this commit would produce. Everything expensive about option B — the resolve, the canonical form
+            // and the hash — was then paid outside the exclusive section, which is the whole point of the
+            // arrangement: a digest is a pure function of an immutable state, so mutual exclusion buys it nothing.
+            if (prepared != null && prepared.describes(projectId, branch.name(), base.id(), seq)) {
+                snapshot = prepared.snapshot();
+            } else {
+                if (prepared != null) {
+                    // A prepared value that no longer fits is dropped rather than trusted, and said out loud. The
+                    // fast path is an optimisation; a silent fallback would let it stop working while every test
+                    // still passed, and the only symptom would be a latency somebody eventually profiles.
+                    preparedSnapshotFallbacks.incrementAndGet();
+                    LOG.warn("prepared snapshot discarded project={} branch={} reason=stale prepared={} actual={}",
+                            projectId, branch.name(), prepared.describe(), base.id().value() + "@" + seq);
+                }
+                Project state = resolve(projectId, base.id());
+                changePackage.apply(state);
+                // The in-lock path, still here because a prepared snapshot is never guaranteed to arrive. Measured
+                // (CommitPathDigestBenchmarkTest), this is ~239 ms on the 30,292-element dataset against a 43.7 ms
+                // commit critical section, and having the state in hand pays for only one of its three phases —
+                // ~170 ms is building the canonical form *from* that state. Which is why the preferred path is the
+                // branch above.
+                snapshot = Snapshot.of(state, ProjectDigest.of(state));
+            }
         }
 
         // Option D: fold this package's operations onto the chain the parent carried. O(the package) — no

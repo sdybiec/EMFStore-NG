@@ -8431,3 +8431,112 @@ runner and no tier arm executed `bisectHistory`.** They could not.
 > did not. Reading the same green as "the bisection works in the browser" would be reading a number from a
 > different frame — a line this ledger has had to draw more than once, which is why it keeps drawing it rather
 > than counting the occasions.
+## A cost that was documented as absent, and the yardstick that nearly hid it
+
+Asked whether canonicalisation is essential to Vellum and what it risks. Answering it required separating four
+unrelated things that share the name, and the separation is most of the answer: **sequence canonization**
+(`Canonization`, spec §5.3 — 14 production call sites across seven modules, the operation algebra the merge
+engine is built on), **canonical commit bytes** (`CanonicalCommit`, §14.5 — no signing without it),
+**canonical state form** (`CanonicalForm`/`ProjectDigest` — the drift feature, opt-in, removable), and
+**canonical identifier strings** (`ContentType.format()`). Only the third is the complexity anyone notices, and
+it is the only one that is optional.
+
+> **An availability argument about one of them transfers to none of the others.** "Complexity is the enemy of
+> availability" is true of *operational* complexity — new services, new state machines, new recovery paths. The
+> drift canonicaliser adds none of those; what it adds is permanent constraint (a pinned compatibility surface,
+> a curated browser closure, a parity stage), which costs reviewer attention rather than uptime.
+
+### Except in one place, and the code said the opposite
+
+`VersioningEngine.append` computed `ProjectDigest.of(state)` at every snapshot version **inside the project's
+exclusive write lock**. `Snapshot`'s own javadoc said "nothing lands on the commit critical section", and
+option B's section of the drift note said "nearly free" and "no commit-path cost". All three were wrong the same
+way: *having the state in hand pays for one of the digest's three phases, and "no extra materialisation" is not
+"no cost"*.
+
+Two further facts make it worse than a tuning question. There is **no config key gating it**, so a deployment
+that never enables drift detection pays it forever and reads the result never — the cost unconditional, the
+benefit opt-in. And a snapshot version's digest is **recomputable at any time from the stored snapshot**, so
+computing it eagerly under the lock buys latency, not information.
+
+### Measured: the stall, not the throughput
+
+The commit benchmark already priced the digest against the critical section. It could not have found this,
+because the quantity is not how long a commit takes — it is **who is blocked and for how long**, and the
+commits are not slower in aggregate. `CommitLockHoldBenchmarkTest` puts a reader beside the writer and probes
+with `versionCount`, the cheapest read in the engine, so the probe's latency is very nearly the exclusion.
+
+| Model | Digest | Stall, in-lock | Stall, prepared |
+|---|---|---|---|
+| 231 el | 1.70 ms | 2.14 ms | **0.14 ms** |
+| 1,151 el | 11.12 ms | 10.34 ms | **0.18 ms** |
+| 5,751 el | 59.03 ms | 58.78 ms | **0.17 ms** |
+| **30,292 el** | **396.29 ms** | **396.64 ms** | **0.38 ms** |
+
+> **Two readings, and the second is the one that settles it.** The in-lock stall *tracks the digest* — to within
+> 0.1% on the real dataset — which is the mechanism identifying itself rather than a correlation. And the
+> prepared stall stays **flat** while the model grows 130×. An optimisation would have scaled; only work that
+> has left the lock is indifferent to the size of the model.
+
+### The yardstick was wrong before the measurement was right
+
+The first run failed its own guard: it reported a 233 ms digest for a model the reference benchmark prices at
+49.5 ms, and then failed a *correct* 52 ms stall as a suspicious shortfall. The cause was that `digestCost`
+digested `fx.copy()` — the fixture's EMF-mapper project — while `append` digests a state that has been through
+a snapshot deep copy. Same model, different representation, four and a half times the encode cost.
+
+> **A measurement compared against the wrong baseline fails in the direction of whichever one is wrong, and says
+> nothing about which.** It was caught by re-running the *existing* benchmark as a reference reading rather than
+> by reasoning about the new one — and the reference immediately showed the stall matching the true digest to
+> within 5%. The apparatus was broken and the finding was fine; the failure looked like the reverse.
+
+Two smaller measurement repairs, both the same shape: `parkNanos(100_000)` rounds up to the platform timer and
+left 32 samples over a 30 ms run, too coarse to be sure the probe was looking when a snapshot commit happened;
+and p99 printed **0.00 on both arms**, because with thousands of samples and four stall events the 99th
+percentile misses the entire effect. The asserted statistic is now the median of the top-K samples where K is
+the number of snapshot commits the run actually made, so one GC pause cannot set it. The plain maximum is
+printed but never asserted: reader latency includes garbage collection, the prepared arm allocates a deep copy
+per snapshot commit, and its worst sample on one run was a 20 ms GC pause. *A reader really did wait, so the
+maximum is worth printing — it just cannot carry a claim about where the waiting came from.*
+
+### The change, and the corruption it had to be prevented from causing
+
+`prepareSnapshot` captures and digests before the lock; `append` uses the result only if it still describes the
+commit being appended, and otherwise recaptures in-lock and counts the fallback. Sound because a snapshot's
+state is a pure function of (base state, change package) and its digest a pure function of that state — mutual
+exclusion buys them nothing.
+
+What makes the identity check load-bearing was found by injecting "trust the stale value" and reading *which*
+assertion broke. Not the digest: **`resolve` materialises from the nearest ancestor snapshot**, so a stale
+snapshot does not mislabel a digest, it becomes *what the server serves as that version's state*, with an
+intervening commit's edits silently dropped. `PreparedSnapshot`'s constructor is private for the neighbouring
+reason — a caller able to mint one could pair any state with any digest, and a digest that lies makes a corrupt
+version *certify itself* to every client that verifies against it.
+
+### A fixture that made the stale value accidentally correct
+
+The staleness test was first written with the interloper retitling too, so the prepared snapshot's state and the
+real state were both `{title: "Dune 4"}`. The injection then failed **only on the fallback counter** — and that
+is how the weakness announced itself: the state assertions could not tell the two apart, so they were verifying
+nothing. The interloper now edits a different feature.
+
+> **A guard only ever reached after a cheaper one has already fired is a guard nobody has tested.** The digest
+> assertions were moved ahead of the counter for that reason, and the same injection now fails on the state.
+
+The first draft of the test also staged the race at interval 3, where the losing commit lands on v4 — which does
+not snapshot, so `append` never consults the prepared value. The code was right and the test was wrong, and the
+lesson is worth keeping: **only a commit that lands on a snapshot version can be affected by this race**, one in
+five of the losers at the default interval.
+
+### One manifest row, and the paragraph that was its own counterexample
+
+Four injections were proven; **one** earned a manifest row. The file's own rule is that a row earns its fifteen
+seconds when a test could stop catching its defect silently, and the identity check is the one seam three
+callers reach by different routes. The other three assert defects their own names state, over code nothing is
+moving.
+
+Updating the skip arithmetic then turned up a number that had drifted: the sentence reconciling the integration
+module's skips read "48 is exactly 18 + 28 + 2" while the guarded table two paragraphs above said 50 and 30. The
+bench gate had grown twice and only the guarded column followed. **The paragraph explaining that the column was
+guarded and the prose beside it was not had itself become the unguarded prose.** Restated from the measured run
+rather than re-derived from the old one.
