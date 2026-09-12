@@ -129,11 +129,19 @@ The server canonicalises and hashes the materialised state at each commit, store
 it in version summaries. Clients verify after checkout and after update.
 
 - **Strongest.** Covers checkout, update, and history reads.
-- **Cheaper than it looks**: the server *already materialises base state* for `CommitValidator`, so the marginal
-  cost is canonicalise-and-hash rather than a fresh materialisation.
-- **But it lands on the commit critical section** — the per-project row every node serialises on. The measured
-  rule is that a hot project's ceiling is exactly that row; taxing it taxes every writer of that project.
-- Adds a stored field: a schema migration and a format commitment.
+- ~~**Cheaper than it looks**: the server *already materialises base state* for `CommitValidator`, so the marginal
+  cost is canonicalise-and-hash rather than a fresh materialisation.~~ **Measured, and it is not.** Both halves of
+  that sentence are true and the conclusion drawn from them was wrong. The base *is* already materialised, and the
+  marginal cost *is* canonicalise-and-hash — but canonicalise-and-hash is **4.5× the entire commit critical
+  section** on the real dataset (239 ms against 43.7 ms for resolve + validate + append over 30,292 elements).
+  "Marginal" described where the cost sits in the call, not how big it is, and the bullet let the first stand in
+  for the second. See §6 for the table.
+- **And it lands on the commit critical section** — the per-project row every node serialises on. The measured
+  rule is that a hot project's ceiling is exactly that row; taxing it taxes every writer of that project. The
+  measurement above is what that tax turns out to be: roughly a sixfold reduction in per-project write throughput.
+- Adds a stored field, and more of one than assumed: `Version.stateDigest()` delegates to the snapshot, and
+  `BinaryVersionCodec` FORMAT_3 writes the digest only when a snapshot exists. A digest on *every* version needs a
+  version-level field and FORMAT_4 — so option B did not quietly pay A's storage cost in advance.
 
 ### B — Digest only where a snapshot is already materialised · **BUILT**
 
@@ -185,6 +193,44 @@ shape it took and where it stopped.
 
 Explicitly **not** A, unless a measurement shows the commit-path cost is negligible against the per-project
 ceiling. That is a benchmark, not an argument — and `FleetConnectionPoolBenchmarkTest` is the shape of it.
+
+### The benchmark, run — `CommitPathDigestBenchmarkTest`
+
+That sentence has now been cashed. Opt-in (`-Dvellum.bench=true`, `-Dvellum.bench.large=true` for the real
+dataset), mean per-phase milliseconds, 120 versions at snapshot interval 25:
+
+| model | resolve | validate | apply | canonical | hash | **commit** | option A adds |
+|---|---|---|---|---|---|---|---|
+| synthetic (231 el) | 0.077 | 0.012 | 0.048 | 0.881 | 0.497 | **0.374** | +326% / +382% |
+| synthetic (1,151 el) | 0.292 | 0.049 | 0.239 | 3.900 | 2.381 | **0.971** | +519% / +671% |
+| synthetic (5,751 el) | 1.708 | 0.446 | 1.351 | 19.082 | 12.175 | **3.859** | +600% / +845% |
+| real (30,292 el) | 11.442 | 4.369 | 9.795 | 170.404 | 68.553 | **43.710** | +447% / +569% |
+
+`commit` is the whole `RepositoryService.commit` critical section — resolve, validate, append — not
+`VersioningEngine.commit`, which only appends. The two percentages are governed / ungoverned: a project with a
+conformance validator already materialises the resulting state inside `enforceConformance`, so option A adds only
+canonicalise-and-hash to it; an ungoverned project must also pay the `apply`.
+
+**The answer is no, and not narrowly.** The condition this note set was *negligible*; the measurement is four to
+eight times the thing it would be added to. A digest on every commit would cost a hot project roughly a sixfold
+reduction in write throughput, on exactly the row §3 identifies as the per-project ceiling.
+
+**What the measurement also says, which the argument could not.** Splitting the digest into its three phases
+turns "option A is expensive" into something more useful — a statement about *which* part is expensive, and
+whether it has to be:
+
+- **Wire encode: ~12%.** The model in a canonical representation. A digest cannot avoid this; it is what a digest
+  *is*.
+- **Serialising that to text: ~60%.** Materialising an 8.9 MB `String` that is hashed once and discarded. Nothing
+  requires the canonical form to exist as a string — a streaming writer feeding the hash directly would remove
+  most of this. This is the term worth attacking if A is ever wanted.
+- **Hashing: ~29%,** at a steady 124 MB/s. That is `Sha256`, the portable implementation, which exists because
+  J2CL does not emulate `MessageDigest` — the browser genuinely needs it. The server does not: the JDK computes
+  the identical digest (asserted, not assumed) **4.0× faster**, taking the real dataset's 68.6 ms to 17.0 ms.
+
+Even with both fixed, the floor is the encode, and the encode alone is comparable to the commit it would join. So
+the conclusion holds — but it now rests on a number, and the number names its own escape route rather than
+closing the question by assertion.
 
 ## 7. What a mismatch does
 
@@ -306,7 +352,13 @@ was worth writing, and the hash had to exist before the browser could be asked t
 
 ### Still owed
 
-- **Option A is still not built, and still should not be** until a measurement shows the commit-path cost is
-  negligible against the per-project ceiling. That is a benchmark, not an argument.
+- ~~**Option A is still not built, and still should not be** until a measurement shows the commit-path cost is
+  negligible against the per-project ceiling. That is a benchmark, not an argument.~~ **Done — and it answered
+  no.** `CommitPathDigestBenchmarkTest` puts the digest at 4.5× the commit critical section on the real dataset;
+  §6 carries the table and the phase split. Option A stays unbuilt, now on a measurement rather than a position.
+  What is owed *instead* is smaller and conditional: if an application ever wants A badly enough to pay for it,
+  the two terms to attack are the 60% spent materialising the canonical form as a string (stream it into the
+  hash) and the 29% spent in the portable `Sha256` (the server can use `MessageDigest` for 4×). Neither is worth
+  building speculatively.
 - **Option D remains worth building separately.** It catches a genuinely different failure — a dropped or
   reordered version in transit — and is not a substitute for any of this.

@@ -7702,3 +7702,103 @@ was — a private constructor last turn, a stale jar the turn before, a stale re
 > **An injection you cannot see land is not a falsification.** The discipline is not "inject and observe the
 > failure"; it is "observe the failure, and when it does not come, suspect the injection before the result."
 > Every one of these three would have been reported as a verified check.
+
+## The benchmark a note had been deferring to for its whole life, run
+
+[detecting-model-drift.md](detecting-model-drift.md) declined option A — a state digest on *every* version rather
+than only where a snapshot lands — and left the refusal conditional: *"unless a measurement shows the commit-path
+cost is negligible against the per-project ceiling. That is a benchmark, not an argument."* Asked what option A
+would take to build as an opt-in feature, then asked to run that benchmark.
+
+### What the note argued, and which half of it was wrong
+
+The case for A being affordable was one bullet: the server *already materialises base state* for
+`CommitValidator`, so A's marginal cost is canonicalise-and-hash rather than a fresh materialisation. Both
+clauses are true. `RepositoryService.commit` does resolve the base and validate against it before appending, and
+A's increment genuinely is canonicalise-and-hash.
+
+The conclusion drawn from them is false. Canonicalise-and-hash is **4.5× the entire commit critical section** on
+the real dataset — 239 ms against 43.7 ms across 30,292 elements.
+
+> **"Marginal" is a statement about where a cost sits in a call, not about how large it is.** The bullet
+> established the first and let it stand in for the second, which is how a cost nobody had measured spent a whole
+> design note being described as small.
+
+| model | resolve | validate | apply | canonical | hash | **commit** | option A adds |
+|---|---|---|---|---|---|---|---|
+| synthetic (231 el) | 0.077 | 0.012 | 0.048 | 0.881 | 0.497 | **0.374** | +326% / +382% |
+| synthetic (1,151 el) | 0.292 | 0.049 | 0.239 | 3.900 | 2.381 | **0.971** | +519% / +671% |
+| synthetic (5,751 el) | 1.708 | 0.446 | 1.351 | 19.082 | 12.175 | **3.859** | +600% / +845% |
+| real (30,292 el) | 11.442 | 4.369 | 9.795 | 170.404 | 68.553 | **43.710** | +447% / +569% |
+
+### Three times the measurement was wrong before it was right
+
+Every one of these produced a plausible table. That is the point of writing them down.
+
+**The denominator was the wrong call.** The first run reported the digest at 86–94% of the commit path, measured
+against `VersioningEngine.commit`. But `engine.commit` only appends — it never resolves and never validates; the
+critical section is `RepositoryService.commit`, which does both. The tell was in the table and survived a read:
+at 5,751 elements `commit` came out *smaller than `resolve` alone*, which is impossible for a call that
+resolves. A benchmark's denominator is a claim about what the feature would join, and it is not checked by
+anything.
+
+**The hash was timed by subtraction.** `of()` recomputes the canonical form, so the hash looked like
+`of(...) − canonicalForm(...)` — a difference of two large, separately noisy measurements. It moved the hash's
+share from 15% to 29% between two runs of the same benchmark, on no change. Replaced with a direct call to
+`Sha256.ofUtf8`.
+
+**The first row was cold, and a fixed warm-up count could not fix it.** The smallest model reported its hash at
+46 MB/s against the largest model's 125 — the same code, less data, apparently three times slower. Raising the
+warm-up from 5 iterations to 25 barely moved it, because the count was never the problem: 25 iterations of the
+small model is about 40 ms, which runs but does not give C2 time to compile *and* for the compiled code to be
+what runs. Warming by **elapsed time** instead brought all four rows to 116–124 MB/s.
+
+> **The smaller the workload, the more iterations it takes to warm — which is exactly what a fixed iteration
+> count cannot express.**
+
+That last one also retracted a finding. On the cold numbers the canonical form looked superlinear — 5× the
+elements costing 11× the time, against an output growing linearly — and the code was read twice looking for the
+quadratic term. There isn't one. Warm, it is 0.881 → 3.900 → 19.082 ms for two 5× steps. *An artifact of a cold
+measurement is indistinguishable from a property of the code, and reads like a more interesting finding.*
+
+### The guards, including the one that was tuned to pass
+
+Four, each asserted rather than printed:
+
+- **The measured head must not be a snapshot version.** If it were, `resolve` would be a snapshot read with no
+  replay, understating what the commit path already pays and thereby *overstating* the digest's share — the error
+  that would make option A look expensive when it is not.
+- **The phases must reconstruct the production digest.** Timing the parts separately means the benchmark is no
+  longer measuring `ProjectDigest.of`; it is measuring a reassembly of it. Checked once per model, untimed.
+- **The JDK hash must equal the portable one**, or the 4× speedup reported for it is the cost of computing
+  something else.
+- **Hash throughput must not vary more than 2× across models.** Same code, different data volumes: a spread means
+  the rows are not comparable and every ratio in them is an artifact.
+
+That fourth guard was first written at 4×, where it passed — while the cold row it exists to catch was still
+sitting in the output at 2.7×. A bound chosen after seeing the number is a bound chosen to accommodate it.
+
+> **A guard set loose enough to pass the defect it was written for is not a weak guard. It is a guard that has
+> been told the answer.**
+
+Fixed properly (time-based warm-up), the spread fell to 1.07× and the bound was tightened to 2×, where it now has
+real headroom rather than being fitted to the observation.
+
+### What the split says that the argument could not
+
+Reporting one digest number would have answered the yes/no and nothing else. Split into phases, it says *which*
+part is expensive and whether it has to be:
+
+- **Wire encode ~12%** — the model in a canonical representation. A digest cannot avoid this; it is what a digest
+  is.
+- **Serialising it to text ~60%** — materialising an 8.9 MB `String` that is hashed once and discarded. Nothing
+  requires the canonical form to exist as a string; a streaming writer feeding the hash would remove most of it.
+- **Hashing ~29%**, at a steady 124 MB/s — `Sha256`, which is portable because J2CL does not emulate
+  `MessageDigest`. The browser needs that. The server does not, and the JDK computes the identical digest 4.0×
+  faster.
+
+So the answer is no, and not narrowly: the condition was *negligible* and the measurement is four to eight times
+the thing it would be added to. But the refusal now names its own escape route instead of closing the question by
+assertion — and one incidental correction came with it. `Version.stateDigest()` delegates to the snapshot and
+FORMAT_3 writes a digest only when one exists, so option A needs a version-level field and FORMAT_4. Option B had
+not quietly paid A's storage cost in advance, as was assumed when the options were written.
