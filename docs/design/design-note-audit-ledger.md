@@ -4475,7 +4475,7 @@ soak, WC's cross-process convergence and the whole live E2E all exercise checkou
 properly. All of them do it on `trunk`. A rebase path that assumed the default branch had nowhere to fail.
 
 WC is the right tier for the missing half, and it is worth being precise about why it is **not** a port of WB's
-check D. That check is about a project's OPFS pending log, IndexedDB snapshot slot and Web Lock all being named
+the `branch-isolation` check. That check is about a project's OPFS pending log, IndexedDB snapshot slot and Web Lock all being named
 from the branch as well as the project; it needs two branches inside *one* browser, because that is where the
 names collide. In WC every process has its own storage, so there is nothing to collide and a port would test
 strictly less. What WC adds is the other half: branch isolation on the *server*, under genuinely concurrent

@@ -337,15 +337,15 @@ state tab 1 left in the shared stores (no clobber) and both name the same `vellu
 admitted once the holder releases. 16/16 checks, stable across repeated runs; skips (not fails) without the server dist /
 bundle / JDK / Chromium.
 
-Check C resolved the open question the earlier draft flagged. OPFS synchronous access handles are **exclusive per file
+The `single-writer` check resolved the open question the earlier draft flagged. OPFS synchronous access handles are **exclusive per file
 per origin**, and the pending log acquires its handle at worker start (outside the per-mutation Web Lock), so two live
 workers on one workspace genuinely cannot coexist — the browser enforces single-writer at the storage layer. The fix
 was to make that a *first-class* contract rather than an opaque DOMException: `pending/opfs.ts` classifies the
 contention (`isExclusiveAccessError`) and raises the typed `WorkspaceBusyError` (a status-0 local `VellumError`), whose
 kind is preserved across the worker→main handshake so a second tab can catch it and open read-only or wait. A unit test
-pins the classification and the boundary mapping; check C pins the end-to-end behavior in a real browser.
+pins the classification and the boundary mapping; `single-writer` pins the end-to-end behavior in a real browser.
 
-A **gated N-user soak** (`run-wb.mjs --soak`, the analog of `-Dvellum.torture=true`) scales check A's convergence oracle:
+A **gated N-user soak** (`run-wb.mjs --soak`, the analog of `-Dvellum.torture=true`) scales the `convergence` check's oracle:
 `WB_SOAK_USERS` (default 4) users in isolated contexts, each owning one attribute of a shared element, run
 `WB_SOAK_ROUNDS` (default 3) rounds of edit-offline-then-contend against the live server, and the converged head must
 carry every user's latest value with all N real-browser replicas value-equal — green and stable (19/19 with the soak).
@@ -354,13 +354,13 @@ carry every user's latest value with all N real-browser replicas value-equal —
 `harness.mjs` (which now hands the driver a `launchBrowser` factory): each user runs in a **separate Chromium process**
 — its own OPFS/IndexedDB and event loop, sharing nothing with the others but the live server — so it is the closest the
 harness gets to real independent clients (OS-level concurrency + process isolation, where WB's users are isolated
-contexts inside one process). WB check A's convergence oracle, run across processes: N users diverge offline on distinct
+contexts inside one process). WB's `convergence` oracle, run across processes: N users diverge offline on distinct
 attributes, contend against the live server, drain, and the converged head must carry every edit with all N cross-process
 replicas value-equal. 2 processes on the fast path; `--soak` scales to `WC_USERS` (default 3). The tier ladder — **WA
 (deterministic, shrinkable) → WB (real browser, multi-context) → WC (multi-process)** — is now complete.
 
 Still deferred: *racing* the two live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release
-handshake WB check C asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely
+handshake WB's `single-writer` check asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely
 mid-commit; its failures shrink back deterministically in Tier WA via the replay + shrink path above.
 
 **Exactly-once commit recovery — now wired end-to-end.** The mid-commit scenario originally surfaced a gap: full

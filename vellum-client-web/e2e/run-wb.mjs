@@ -2,26 +2,31 @@
  * Tier WB — the real-browser torture tier (ADR 0015 phase 2; design note `spa-offline-torture-test-harness.md`, build
  * order step 3). It scales the single-actor `run-live-loop.mjs` to **several actors over the real browser substrate** —
  * OPFS pending logs, IndexedDB snapshots, Web Workers, the Web Locks single-writer — all against one live Vellum server,
- * over the shared {@link ./harness.mjs} scaffolding. Two checks, each exercising something the Node Tier-WA harness
- * structurally cannot (it has no real stores, workers, or cross-tab storage):
+ * over the shared {@link ./harness.mjs} scaffolding. Four checks, each exercising something the Node Tier-WA harness
+ * structurally cannot (it has no real stores, workers, or cross-tab storage). They are named rather than lettered,
+ * because this file used to label them A/B/C/D while the JAVA harness has its own Tier A-D and this tier is itself
+ * called WB — three different things wearing the letter B, one of them inside the other:
  *
- *   A. **Multi-user convergence.** Two independent users in two isolated browser *contexts* (each its own OPFS +
+ *   **convergence** — multi-user. Two independent users in two isolated browser *contexts* (each its own OPFS +
  *      IndexedDB) diverge offline from a shared base, then contend their commits against the live server — the second
  *      user's first commit is stale, so it rebases (update → retry) and merges the first user's edit. Both converge to
  *      one server head carrying both edits. This is the live E2E's optimistic-commit loop run for real, concurrently.
- *   B. **Cross-tab shared-store recovery.** Two tabs (two pages of *one* context → shared OPFS + IndexedDB + Web Locks)
+ *   **cross-tab** — shared-store recovery. Two tabs (two pages of *one* context → shared OPFS + IndexedDB + Web Locks)
  *      over one workspace: tab 1 commits then closes; tab 2, a different page, opens the same workspace and its checkout
  *      **recovers the durable state tab 1 left in the shared stores** (not a fresh server fetch), then commits on top.
  *      Both edits reach the server head, and both tabs name the same writer lock — the browser-only single-writer
  *      identity that has no Java analog.
- *   D. **Two branches of one project, live at once.** A workspace is a (project, branch) pair, so two branches must get
- *      their own snapshot slot, pending log, and writer lock. When they do not, nothing raises: `checkout` recovers the
+ *   **single-writer** — the simultaneous race. Two LIVE workers on one workspace at once: the second is refused
+ *      with a typed `WorkspaceBusyError` naming the condition, the holder keeps working, and the refused tab
+ *      opens once the holder releases. `cross-tab` hands the workspace over sequentially; this one contends.
+ *   **branch-isolation** — two branches of one project, live at once. A workspace is a (project, branch) pair,
+ *      so two branches must get their own snapshot slot, pending log, and writer lock. When they do not, nothing raises: `checkout` recovers the
  *      existing snapshot, so the second branch adopts the first's state and reports the branch you asked for while
  *      holding the other's work. This check found exactly that — the worker entry keyed all three by project id — plus
  *      two upstream defects it was blocked by: the browser endpoint had no `history` at all, and the host's capability
  *      guard demanded `history` for every branching verb, so *no* browser branch verb worked against a real server.
  *
- *   Checks A–C hold one branch each, which is why none of them could see it.
+ *   The other three checks hold one branch each, which is why none of them could see it.
  *
  *   node vellum-client-web/e2e/run-wb.mjs
  *
@@ -36,7 +41,7 @@ import { DRIVEN_FAMILIES, divergences, familiesIn, normalise as normFull } from 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // The base carries enough structure for every operation family, not just attributes: `author` is a reference
-// target, and `lib` holds a multi-reference and a feature map. Checks B, C and D only ever touch `book`, so the
+// target, and `lib` holds a multi-reference and a feature map. Every check but `convergence` only touches `book`, so the
 // extra elements are inert for them.
 const el = (id, type, extra = {}) => ({
   id, type, attributes: {}, references: {}, maps: {}, featureMaps: {}, multiAttributes: {}, ...extra,
@@ -85,8 +90,8 @@ const compositeOp = (label, subOperations, representative = "book") =>
   ({ op: "composite", representative, label, subOperations });
 
 /**
- * One edit touching all six operation families, tagged so two scenarios can use it without colliding. Checks B and
- * D use this for the same reason check A does: the browser substrate — the OPFS pending log, the IndexedDB
+ * One edit touching all eleven operation families, tagged so two scenarios can use it without colliding. The
+ * `cross-tab` and `branch-isolation` checks use this for the same reason `convergence` does: the browser substrate — the OPFS pending log, the IndexedDB
  * snapshot slot, the worker boundary — is the part these tiers exist to exercise, and it had only ever carried
  * `attribute` ops. Anything family-sensitive in serialising, parking or recovering a change package was invisible.
  */
@@ -127,7 +132,7 @@ const result = await runHarness({
       return page;
     };
 
-    // ---- Check A: two independent users (two isolated contexts) converge over real stores --------------------------
+    // ---- Check "convergence": two independent users (two isolated contexts) converge over real stores --------------------------
     const ctxA1 = await browser.newContext();
     const ctxA2 = await browser.newContext();
     const p1 = await openPage(ctxA1);
@@ -183,7 +188,7 @@ const result = await runHarness({
     await ctxA1.close();
     await ctxA2.close();
 
-    // ---- Check B: two tabs of one context (shared OPFS + IndexedDB + Web Locks), one workspace ---------------------
+    // ---- Check "cross-tab": two tabs of one context (shared OPFS + IndexedDB + Web Locks), one workspace ---------------------
     const ctxB = await browser.newContext();
     const tab1 = await openPage(ctxB);
     const wbT1 = on(tab1);
@@ -212,7 +217,7 @@ const result = await runHarness({
     const headB = await (await fetch(origin + `/projects/${PB}/head?branch=trunk`, { headers: { "X-Session-Id": sb2 } })).json();
     await ctxB.close();
 
-    // ---- Check C: the SIMULTANEOUS multi-tab race — two LIVE workers on one workspace → single-writer typed error ----
+    // ---- Check "single-writer": the SIMULTANEOUS multi-tab race — two LIVE workers on one workspace → single-writer typed error ----
     const ctxC = await browser.newContext();
     const PC = "wb-simul";
     const cp1 = await openPage(ctxC);
@@ -244,8 +249,9 @@ const result = await runHarness({
     }
     await ctxC.close();
 
-    // ---- Check D: two BRANCHES of one project, live at once in one context, over the real stores ------------------
-    // Checks A-C all hold one branch. This holds two, which is where the browser substrate stops being incidental:
+    // ---- Check "branch-isolation": two BRANCHES of one project, live at once in one context, over the real stores ------------------
+    // The other three checks all hold one branch. This holds two, which is where the browser substrate stops
+    // being incidental:
     // a project's OPFS pending log, its IndexedDB snapshot slot, and its Web Lock are all named from something, and
     // if that something is the project id then two branches silently share one workspace. The failure is not an
     // error -- the second branch's checkout *recovers* the first's durable state and reports the branch you asked
@@ -264,7 +270,8 @@ const result = await runHarness({
     await wbD1("edit", "dTrunk", mixedFamilyEdit("trunk-parked"));
     const dTrunkPendingBefore = await wbD1("pending", "dTrunk");
 
-    // A second live worker on the SAME project but a DIFFERENT branch. Distinct workspace, so -- unlike Check C's
+    // A second live worker on the SAME project but a DIFFERENT branch. Distinct workspace, so -- unlike the
+    // `single-writer` check's
     // same-branch race -- this must be admitted, not refused as single-writer contention.
     const dp2 = await openPage(ctxD);
     const wbD2 = on(dp2);
@@ -448,10 +455,10 @@ const result = await runHarness({
     }
 
     return {
-      A: { baseVersion, u1Base, u2Base, u1Commit, u2Commit, u1Project, u2Project, u1Head, u2Head, headA },
-      B: { t1Commit, t1Lock, t2Recovered, t2BaseAfterRecover, t2Commit, t2Lock, t2Project, headB },
-      C: { busy, c1Commit, afterRelease, c2Recovered },
-      D: {
+      convergence: { baseVersion, u1Base, u2Base, u1Commit, u2Commit, u1Project, u2Project, u1Head, u2Head, headA },
+      crossTab: { t1Commit, t1Lock, t2Recovered, t2BaseAfterRecover, t2Commit, t2Lock, t2Project, headB },
+      singleWriter: { busy, c1Commit, afterRelease, c2Recovered },
+      branchIsolation: {
         dBranch, dTrunkPendingBefore, dFeatureOpen, dFeatureProject, dFeaturePending, dFeatureBase,
         dFeatureCommit, dTrunkPendingAfter, dTrunkProject, dSlots, headDTrunk, headDFeature,
       },
@@ -461,13 +468,13 @@ const result = await runHarness({
 });
 
 // ---- assertions ----------------------------------------------------------------------------------------------------
-const { A, B, C, D, S } = result;
+const { convergence, crossTab, singleWriter, branchIsolation, S } = result;
 const byId = (p, id) => p?.elements?.find((e) => e.id === id);
 const titleOf = (p) => byId(p, "book")?.attributes?.title?.v;
 const pagesOf = (p) => byId(p, "book")?.attributes?.pages?.v;
 const norm = (p) => JSON.stringify({ title: titleOf(p), pages: pagesOf(p) });
 
-// Per-family readers for check A. Positional access (elements[0]) would work today and break silently the first
+// Per-family readers for the `convergence` check. Positional access (elements[0]) would work today and break silently the first
 // time an element is added ahead of `book`, which is exactly what widening the base just did.
 /**
  * A single reference reads back as a **one-element list**, in the same `references` map that holds multi-valued
@@ -492,90 +499,90 @@ const mapEntryKeyedBy = (p, feature, keyTarget) =>
 const subtitleOf = (p) => byId(p, "book")?.attributes?.subtitle?.v;
 
 const checks = [
-  // Check A — multi-user convergence over real, isolated browser stores.
-  ["A: two users checked out the same shared base", A.u1Base === A.baseVersion && A.u2Base === A.baseVersion],
-  ["A: user-1 committed (COMMITTED)", A.u1Commit?.status === "COMMITTED"],
-  ["A: user-2 committed after rebasing onto user-1", A.u2Commit?.status === "COMMITTED" && A.u2Commit.version !== A.u1Commit?.version],
-  ["A: both users converged to the same head", A.u1Head === A.u2Head && A.u1Head === A.headA?.version],
-  ["A: converged head carries BOTH edits (u1 title + u2 pages)", titleOf(A.u1Project) === "u1-title" && pagesOf(A.u1Project) === 42],
-  ["A: singleRef survived the merge (book.writtenBy -> author)", refOf(A.u1Project, "writtenBy").includes("author")],
-  ["A: a single reference reads back as a one-element list, not a scalar", refOf(A.u1Project, "writtenBy").length === 1],
-  ["A: multiAttr survived the merge (book.tags carries u1-tag)", tagsOf(A.u1Project).includes("u1-tag")],
-  ["A: createDelete survived the merge (element 'note' exists)", byId(A.u1Project, "note") !== undefined],
-  ["A: multiRef survived the merge (lib.shelf -> book)", JSON.stringify(shelfOf(A.u1Project)).includes("book")],
-  ["A: featureMap survived the merge (lib.content has two entries)", contentOf(A.u1Project).length === 2],
+  // convergence — multi-user, over real, isolated browser stores.
+  ["convergence: two users checked out the same shared base", convergence.u1Base === convergence.baseVersion && convergence.u2Base === convergence.baseVersion],
+  ["convergence: user-1 committed (COMMITTED)", convergence.u1Commit?.status === "COMMITTED"],
+  ["convergence: user-2 committed after rebasing onto user-1", convergence.u2Commit?.status === "COMMITTED" && convergence.u2Commit.version !== convergence.u1Commit?.version],
+  ["convergence: both users converged to the same head", convergence.u1Head === convergence.u2Head && convergence.u1Head === convergence.headA?.version],
+  ["convergence: converged head carries BOTH edits (u1 title + u2 pages)", titleOf(convergence.u1Project) === "u1-title" && pagesOf(convergence.u1Project) === 42],
+  ["convergence: singleRef survived the merge (book.writtenBy -> author)", refOf(convergence.u1Project, "writtenBy").includes("author")],
+  ["convergence: a single reference reads back as a one-element list, not a scalar", refOf(convergence.u1Project, "writtenBy").length === 1],
+  ["convergence: multiAttr survived the merge (book.tags carries u1-tag)", tagsOf(convergence.u1Project).includes("u1-tag")],
+  ["convergence: createDelete survived the merge (element 'note' exists)", byId(convergence.u1Project, "note") !== undefined],
+  ["convergence: multiRef survived the merge (lib.shelf -> book)", JSON.stringify(shelfOf(convergence.u1Project)).includes("book")],
+  ["convergence: featureMap survived the merge (lib.content has two entries)", contentOf(convergence.u1Project).length === 2],
   // The five families across the CONVERGENCE check, not just the recovery ones: these had never been part of a
   // two-user divergence in a browser at all, so nothing had ever asked whether they survive a rebase.
-  ["A: map survived the merge and the rebase (book.maps.index)", mapOf(A.u1Project, "index").length === 1],
-  ["A: an ELEMENT-keyed map entry survived the merge, key shape intact ({k:\"ref\"}, not {ref})",
-    mapEntryKeyedBy(A.u1Project, "byElement", "author")?.value?.dat?.v === "u1-by-author"
-      && mapEntryKeyedBy(A.u2Project, "byElement", "author")?.value?.dat?.v === "u1-by-author"],
-  ["A: composite survived the merge (its sub-operation's effect is in the converged head)",
-    subtitleOf(A.u1Project) === "u2-sub"],
-  ["A: the three move families' orderings survived the merge, on both replicas",
-    tagsOf(A.u1Project)[0] === "u1-tag2"
-      && shelfOf(A.u1Project)[0] === "author"
-      && contentOf(A.u1Project)[0]?.feature === "borrowed"
-      && JSON.stringify(tagsOf(A.u2Project)) === JSON.stringify(tagsOf(A.u1Project))],
-  ["A: both replicas equal at the converged head, across every family", normFull(A.u1Project) === normFull(A.u2Project)],
-  // Check B — cross-tab shared-store recovery + single-writer lock identity.
-  ["B: tab-1 committed to the live server", B.t1Commit?.status === "COMMITTED"],
-  ["B: tab-2 checkout RECOVERED tab-1's durable state from the shared stores (title=tab1)", titleOf(B.t2Recovered) === "tab1-title"],
-  ["B: the recovered state carries every family, not just the attribute",
-    refOf(B.t2Recovered, "writtenBy").includes("author")
-      && tagsOf(B.t2Recovered).includes("tab1-tag")
-      && byId(B.t2Recovered, "tab1-note") !== undefined
-      && JSON.stringify(shelfOf(B.t2Recovered)).includes("book")
-      && contentOf(B.t2Recovered).length === 2],
+  ["convergence: map survived the merge and the rebase (book.maps.index)", mapOf(convergence.u1Project, "index").length === 1],
+  ["convergence: an ELEMENT-keyed map entry survived the merge, key shape intact ({k:\"ref\"}, not {ref})",
+    mapEntryKeyedBy(convergence.u1Project, "byElement", "author")?.value?.dat?.v === "u1-by-author"
+      && mapEntryKeyedBy(convergence.u2Project, "byElement", "author")?.value?.dat?.v === "u1-by-author"],
+  ["convergence: composite survived the merge (its sub-operation's effect is in the converged head)",
+    subtitleOf(convergence.u1Project) === "u2-sub"],
+  ["convergence: the three move families' orderings survived the merge, on both replicas",
+    tagsOf(convergence.u1Project)[0] === "u1-tag2"
+      && shelfOf(convergence.u1Project)[0] === "author"
+      && contentOf(convergence.u1Project)[0]?.feature === "borrowed"
+      && JSON.stringify(tagsOf(convergence.u2Project)) === JSON.stringify(tagsOf(convergence.u1Project))],
+  ["convergence: both replicas equal at the converged head, across every family", normFull(convergence.u1Project) === normFull(convergence.u2Project)],
+  // cross-tab — shared-store recovery + single-writer lock identity.
+  ["cross-tab: tab-1 committed to the live server", crossTab.t1Commit?.status === "COMMITTED"],
+  ["cross-tab: tab-2 checkout RECOVERED tab-1's durable state from the shared stores (title=tab1)", titleOf(crossTab.t2Recovered) === "tab1-title"],
+  ["cross-tab: the recovered state carries every family, not just the attribute",
+    refOf(crossTab.t2Recovered, "writtenBy").includes("author")
+      && tagsOf(crossTab.t2Recovered).includes("tab1-tag")
+      && byId(crossTab.t2Recovered, "tab1-note") !== undefined
+      && JSON.stringify(shelfOf(crossTab.t2Recovered)).includes("book")
+      && contentOf(crossTab.t2Recovered).length === 2],
   // The five families that had never crossed the browser boundary in any form. Asserted by their EFFECT on the
   // recovered state rather than by their presence in the log, because a family that serialises and replays into
   // the wrong place is exactly what an op-count check cannot see.
-  ["B: the recovered state carries `map` (an op family no browser scenario had ever driven)",
-    mapOf(B.t2Recovered, "index").length === 1],
-  ["B: an ELEMENT-keyed map entry survived OPFS + IndexedDB recovery with its key still a ref",
-    mapEntryKeyedBy(B.t2Recovered, "byElement", "author")?.value?.dat?.v === "tab1-by-author"],
-  ["B: the recovered state carries `composite` (its sub-operation's effect survived the wrapper)",
-    subtitleOf(B.t2Recovered) === "tab1-sub"],
-  ["B: the three move families reordered INDEXED features, and the order survived recovery",
-    tagsOf(B.t2Recovered)[0] === "tab1-tag2"
-      && shelfOf(B.t2Recovered)[0] === "author"
-      && contentOf(B.t2Recovered)[0]?.feature === "borrowed"],
-  ["B: recovered base == tab-1's committed head", B.t2BaseAfterRecover === B.t1Commit?.version],
-  ["B: tab-2 committed on top (COMMITTED)", B.t2Commit?.status === "COMMITTED" && B.t2Commit.version !== B.t1Commit?.version],
-  ["B: both tabs' edits reached the server head", titleOf(B.t2Project) === "tab1-title" && pagesOf(B.t2Project) === 99 && B.headB?.version === B.t2Commit?.version],
-  ["B: both tabs name the same writer lock (vellum:writer:wb-tabs)", B.t1Lock === B.t2Lock && B.t1Lock === "vellum:writer:wb-tabs"],
-  // Check C — simultaneous two-live-worker race: single-writer enforced with a typed, actionable error.
-  ["C: a 2nd live worker on one workspace is refused with the typed WorkspaceBusyError", C.busy?.ok === false && C.busy.name === "WorkspaceBusyError"],
-  ["C: the refusal names the single-writer condition (already open in another tab)", /already open in another tab/i.test(C.busy?.message ?? "")],
-  ["C: the holding tab keeps working while the 2nd is refused", C.c1Commit?.status === "COMMITTED"],
-  ["C: after the holder releases, the 2nd tab opens and recovers the shared state", C.afterRelease?.ok === true && titleOf(C.c2Recovered) === "c1-still-writing"],
-  // Check D — two branches of one project are two workspaces, over the real browser stores.
-  ["D: the branch was created off the trunk head", D.dBranch?.name === "feature"],
+  ["cross-tab: the recovered state carries `map` (an op family no browser scenario had ever driven)",
+    mapOf(crossTab.t2Recovered, "index").length === 1],
+  ["cross-tab: an ELEMENT-keyed map entry survived OPFS + IndexedDB recovery with its key still a ref",
+    mapEntryKeyedBy(crossTab.t2Recovered, "byElement", "author")?.value?.dat?.v === "tab1-by-author"],
+  ["cross-tab: the recovered state carries `composite` (its sub-operation's effect survived the wrapper)",
+    subtitleOf(crossTab.t2Recovered) === "tab1-sub"],
+  ["cross-tab: the three move families reordered INDEXED features, and the order survived recovery",
+    tagsOf(crossTab.t2Recovered)[0] === "tab1-tag2"
+      && shelfOf(crossTab.t2Recovered)[0] === "author"
+      && contentOf(crossTab.t2Recovered)[0]?.feature === "borrowed"],
+  ["cross-tab: recovered base == tab-1's committed head", crossTab.t2BaseAfterRecover === crossTab.t1Commit?.version],
+  ["cross-tab: tab-2 committed on top (COMMITTED)", crossTab.t2Commit?.status === "COMMITTED" && crossTab.t2Commit.version !== crossTab.t1Commit?.version],
+  ["cross-tab: both tabs' edits reached the server head", titleOf(crossTab.t2Project) === "tab1-title" && pagesOf(crossTab.t2Project) === 99 && crossTab.headB?.version === crossTab.t2Commit?.version],
+  ["cross-tab: both tabs name the same writer lock (vellum:writer:wb-tabs)", crossTab.t1Lock === crossTab.t2Lock && crossTab.t1Lock === "vellum:writer:wb-tabs"],
+  // single-writer — simultaneous two-live-worker race, enforced with a typed, actionable error.
+  ["single-writer: a 2nd live worker on one workspace is refused with the typed WorkspaceBusyError", singleWriter.busy?.ok === false && singleWriter.busy.name === "WorkspaceBusyError"],
+  ["single-writer: the refusal names the single-writer condition (already open in another tab)", /already open in another tab/i.test(singleWriter.busy?.message ?? "")],
+  ["single-writer: the holding tab keeps working while the 2nd is refused", singleWriter.c1Commit?.status === "COMMITTED"],
+  ["single-writer: after the holder releases, the 2nd tab opens and recovers the shared state", singleWriter.afterRelease?.ok === true && titleOf(singleWriter.c2Recovered) === "c1-still-writing"],
+  // branch-isolation — two branches of one project are two workspaces, over the real browser stores.
+  ["branch-isolation: the branch was created off the trunk head", branchIsolation.dBranch?.name === "feature"],
   // `branchSlot` alone, which is a pure function and was never the broken part -- it is pinned here for the migration
   // property (the default branch keeps the bare project id, so existing stored workspaces do not move). That the
   // *worker* actually routes through it is what the behavioural checks below prove; this one would pass either way.
-  ["D: branchSlot separates branches and leaves the default one on the bare project id", D.dSlots?.[0] !== D.dSlots?.[1] && D.dSlots?.[0] === "wb-branches"],
-  ["D: a 2nd live worker on a DIFFERENT branch is admitted, not refused as single-writer", D.dFeatureOpen?.ok === true],
-  ["D: the feature checkout did NOT adopt trunk's parked edit", titleOf(D.dFeatureProject) === "orig"],
-  ["D: the feature workspace has its own (empty) pending log", Array.isArray(D.dFeaturePending) && D.dFeaturePending.length === 0],
-  ["D: the feature workspace is based on the branch head", D.dFeatureBase === D.dBranch?.head],
-  ["D: the feature commit landed (COMMITTED)", D.dFeatureCommit?.status === "COMMITTED"],
-  ["D: the commit advanced ONLY the feature head", D.headDFeature?.version === D.dFeatureCommit?.version && D.headDTrunk?.version === D.dBranch?.head],
-  ["D: trunk's parked work survived the branch's whole lifecycle", JSON.stringify(D.dTrunkPendingAfter) === JSON.stringify(D.dTrunkPendingBefore) && titleOf(D.dTrunkProject) === "trunk-parked-title"],
+  ["branch-isolation: branchSlot separates branches and leaves the default one on the bare project id", branchIsolation.dSlots?.[0] !== branchIsolation.dSlots?.[1] && branchIsolation.dSlots?.[0] === "wb-branches"],
+  ["branch-isolation: a 2nd live worker on a DIFFERENT branch is admitted, not refused as single-writer", branchIsolation.dFeatureOpen?.ok === true],
+  ["branch-isolation: the feature checkout did NOT adopt trunk's parked edit", titleOf(branchIsolation.dFeatureProject) === "orig"],
+  ["branch-isolation: the feature workspace has its own (empty) pending log", Array.isArray(branchIsolation.dFeaturePending) && branchIsolation.dFeaturePending.length === 0],
+  ["branch-isolation: the feature workspace is based on the branch head", branchIsolation.dFeatureBase === branchIsolation.dBranch?.head],
+  ["branch-isolation: the feature commit landed (COMMITTED)", branchIsolation.dFeatureCommit?.status === "COMMITTED"],
+  ["branch-isolation: the commit advanced ONLY the feature head", branchIsolation.headDFeature?.version === branchIsolation.dFeatureCommit?.version && branchIsolation.headDTrunk?.version === branchIsolation.dBranch?.head],
+  ["branch-isolation: trunk's parked work survived the branch's whole lifecycle", JSON.stringify(branchIsolation.dTrunkPendingAfter) === JSON.stringify(branchIsolation.dTrunkPendingBefore) && titleOf(branchIsolation.dTrunkProject) === "trunk-parked-title"],
   // The equality above is only worth something if the log it compares is actually broad: two empty logs are also
   // equal. This is that anti-vacuity floor, and it is the specific claim the browser tiers could not make before —
   // an UNCOMMITTED change package of every family, serialised into OPFS, surviving another workspace's entire
   // lifecycle beside it, and read back unchanged.
-  ["D: the parked log spans ALL ELEVEN operation families the engine encodes, so its survival means something",
-    JSON.stringify(familiesIn(D.dTrunkPendingBefore)) === JSON.stringify(DRIVEN_FAMILIES)],
-  ["D: the feature branch adopted none of trunk's parked families, not just none of its title",
-    refOf(D.dFeatureProject, "writtenBy").length === 0
-      && tagsOf(D.dFeatureProject).length === 0
-      && byId(D.dFeatureProject, "trunk-parked-note") === undefined
-      && contentOf(D.dFeatureProject).length === 0
-      && mapOf(D.dFeatureProject, "index").length === 0
-      && mapOf(D.dFeatureProject, "byElement").length === 0
-      && subtitleOf(D.dFeatureProject) === undefined],
+  ["branch-isolation: the parked log spans ALL ELEVEN operation families the engine encodes, so its survival means something",
+    JSON.stringify(familiesIn(branchIsolation.dTrunkPendingBefore)) === JSON.stringify(DRIVEN_FAMILIES)],
+  ["branch-isolation: the feature branch adopted none of trunk's parked families, not just none of its title",
+    refOf(branchIsolation.dFeatureProject, "writtenBy").length === 0
+      && tagsOf(branchIsolation.dFeatureProject).length === 0
+      && byId(branchIsolation.dFeatureProject, "trunk-parked-note") === undefined
+      && contentOf(branchIsolation.dFeatureProject).length === 0
+      && mapOf(branchIsolation.dFeatureProject, "index").length === 0
+      && mapOf(branchIsolation.dFeatureProject, "byElement").length === 0
+      && subtitleOf(branchIsolation.dFeatureProject) === undefined],
 ];
 
 // Gated soak assertions (only when --soak): N users × R rounds must all converge to one head carrying every user's
@@ -583,7 +590,7 @@ const checks = [
 if (S) {
   const head = S.projects[0];
   // By id, not `elements[0]`: the soak base grew reference anchors, and a positional read would have gone on
-  // "passing" against whichever element happened to sort first. This is the same trap check A's readers hit.
+  // "passing" against whichever element happened to sort first. This is the same trap the `convergence` readers hit.
   const n = (p) => byId(p, "n");
   const attrs = (p) => n(p)?.attributes ?? {};
   const listOf = (p, kind, feature) => n(p)?.[kind]?.[feature] ?? [];
@@ -687,7 +694,7 @@ if (checks.length < MINIMUM) {
 if (exitCode !== 0) {
   // Name what differs, not just that something does: on a replica-equality failure the interesting distinction is
   // a genuine divergence versus the same value in a different representation, and that is the one "not equal" hides.
-  for (const [label, a, b] of [["A: u1 vs u2", A.u1Project, A.u2Project],
+  for (const [label, a, b] of [["convergence: u1 vs u2", convergence.u1Project, convergence.u2Project],
     ...(S ? S.projects.slice(1).map((p, i) => [`SOAK: replica 0 vs ${i + 1}`, S.projects[0], p]) : [])]) {
     for (const d of divergences(a, b)) console.log(`  [${label}] ${d}`);
   }

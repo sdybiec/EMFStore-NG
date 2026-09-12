@@ -632,7 +632,8 @@ assertion and D's eleven-family spanning check; removing `map` and `composite` f
 assertions plus D. Both injections restored and re-run green.
 
 What this changes about the paragraph above: **`maps` is no longer inert in either tier.** WC's converged heads
-carry real map entries from every process, and WB's A, B and D checks all assert on them, so a `maps` divergence
+carry real map entries from every process, and WB's `convergence`, `cross-tab` and `branch-isolation` checks all
+assert on them, so a `maps` divergence
 between browser replicas is now something these runs could actually report. **`type` is still inert**, and
 structurally so: no operation family changes an element's type, so converged replicas cannot differ in it and no
 browser scenario can produce that divergence by editing. That facet's coverage lives in stage five, against a
