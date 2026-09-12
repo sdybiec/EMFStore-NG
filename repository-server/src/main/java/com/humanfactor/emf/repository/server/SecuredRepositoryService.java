@@ -546,6 +546,12 @@ public final class SecuredRepositoryService {
         return delegate.stateDigest(projectId, version);
     }
 
+    /** Whether a digest is stored for a version, gated on READ — it is a digest, so the digest's gate applies. */
+    public String storedDigest(SessionId sid, String projectId, VersionId version) {
+        guard(sid, projectId, Action.READ);
+        return delegate.storedDigest(projectId, version);
+    }
+
     /**
      * A version's canonical form, gated on READ — the same permission as checking that version out, and for a
      * blunter reason than the digest's.

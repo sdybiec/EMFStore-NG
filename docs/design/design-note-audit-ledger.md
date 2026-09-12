@@ -7980,3 +7980,99 @@ edited source never reached the classpath. After `install`, the guard failed exa
 This is the **fourth** time in this ledger that a build artifact outlived its source and made an injection look
 like it had landed — a private constructor, a stale jar, a stale resource, and now a module boundary. The
 discipline holds: *observe the failure, and when it does not come, suspect the injection before the result.*
+
+## Triggering a check on a digest existing, and three things found on the way there
+
+Asked whether the server could send a version's digest along with an update response, so a client would learn
+that a digest exists rather than polling for one. The premise was half right and the half that was wrong was the
+expensive half.
+
+### The polling was not the problem
+
+`VersionSummary` — every row `history()` returns — already carries `hasSnapshot` and `stateDigest`, with a
+`hasStateDigest()` helper. One call has always given a client the whole map of which versions can be verified
+against. It was simply never on the path that needed it.
+
+### `stateDigest` cannot say "no", and that is what it cost
+
+```java
+Version stored = engine.version(projectId, version);
+if (stored != null && stored.stateDigest() != null) return stored.stateDigest();
+return ProjectDigest.of(engine.resolve(projectId, version));   // ← always answers
+```
+
+It never returns null. On a version without a stored digest it resolves the whole model, canonicalises and hashes
+it — the ~240 ms measured two entries ago. The client's automatic post-update check called it after **every**
+update, and most heads are not snapshots.
+
+> **The check nobody watches is the one that must not be the expensive one.** It had become a full server-side
+> materialisation per update per client, and nothing anywhere said so — not a log line, not a metric, not a
+> comment.
+
+It also made the browser's documented `unverified` outcome unreachable: `endpoint.ts` says the route returns null
+"where option B stored none — most versions legitimately have none", and no server path produces null. A
+documented state that the system cannot enter is a description of a design that something later overrode.
+
+Two changes, and the split is the point. `storedDigest` asks the cheap question (`?stored=true` on the existing
+route — a query parameter, not a second route: the same question about the same thing at two prices), where null
+means *nothing stored* as distinct from the interface default's exception meaning *cannot answer*. And
+`UpdateSpan.headDigest` carries the head's stored digest with the span, free because the server has just looked
+that version up.
+
+### The mistake in the middle: making the cheap thing the default
+
+First cut had the client simply use the pushed digest and skip when absent. Every existing `DriftDetectionTest`
+case that mattered went green while doing nothing — at the default snapshot interval no digest is pushed, so the
+automatic check silently stopped running. Two of them failed loudly, which is the only reason it was caught in
+minutes rather than in a deployment.
+
+That is exactly the failure this codebase is arranged against, and it had been argued against *in this same
+change* one layer up: the route's default was deliberately left computing so no caller's verification would
+weaken silently. The same discipline was then not applied to the client.
+
+> **A guarantee is weakened silently whenever the weakening is the new default.** Where it goes — protocol,
+> client, config — makes no difference; only whether somebody chose it.
+
+So `withDriftDetection` keeps its old meaning (verify after every update, using the pushed digest when one
+arrived and falling back to the pull when not), and `withOpportunisticDriftDetection` is the new, weaker,
+explicitly-chosen mode. The test that matters most is not the one proving the new mode works — it is the one
+proving the **old** mode still fires when no digest was pushed.
+
+The up-to-date path is the single exception: it verifies only when free, in both modes, because turning an idle
+poll into a server-side resolve would be a cost nobody asked for in exchange for a check nobody requested. It
+also closes a real gap — `update()` returns early when the head has not moved, *before* the check, so an idle
+client verified nothing, indefinitely.
+
+### Uncommitted work was being reported as corruption
+
+Found by probe while reasoning about the idle path, and the reasoning was wrong twice before the probe settled
+it. One ordinary recorded edit, left pending, then `verifyNoDrift()`:
+
+```
+PROBE pendingOps=1 agreed=false reports=1
+model drift in P at v0: server sha256:2ffd8b61…, local sha256:27f49eba… (1 differing element(s))
+```
+
+The digest compared is of the **working copy**, against the server's digest for the version that copy is
+**based on**. With pending operations those are supposed to differ. The report names the element the user is
+editing and calls their unsaved draft a divergence.
+
+The first probe of this showed no report at all and looked like exoneration. It was not: the default
+`AlwaysConflictDetection` makes `update()` return a conflict *before* the check runs. **The check was not
+passing; it was not happening** — and a path that never executes looks identical to one that always agrees. A
+deployment with real conflict detection, editing offline and then updating, walks straight into it.
+
+The automatic checks now decline while edits are pending. The public `verifyNoDrift()` is deliberately left
+alone and the defect is pinned by a test that says so in its own name, with instructions to delete itself when
+the method is fixed — a test asserting a defect is a debt marker, not a specification.
+
+### A latent defect shipped two commits ago, found by a module I had not run
+
+`HessianRpcClientSurfaceTest` fails when the stub inherits an interface default instead of overriding it,
+because an inherited default runs on the *client* and never reaches the server. It caught `storedDigest` — and
+`canonicalForm`, which went out in the previous commit. That commit's verification ran core, client, server and
+integration-tests; `repository-transport-hessian` was not among them, and it is the module that owns this rule.
+
+> **A green build is evidence about what it executed, and the list of what it executed is rarely the list you
+> were thinking about** — recorded again, because the last time this principle appeared the lesson taken was
+> about stale artifacts, and this time nothing was stale. The module simply was not in the command.

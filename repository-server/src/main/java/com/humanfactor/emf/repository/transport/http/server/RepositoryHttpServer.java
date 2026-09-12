@@ -1121,9 +1121,13 @@ public final class RepositoryHttpServer {
                         // composition an update actually wants.
                         UpdateSpan span = server.update(sid, projectId,
                                 q.getOrDefault("branch", Branch.DEFAULT), VersionId.of(q.get("base")));
+                        // headDigest rides along when one is stored (null otherwise), so a client with drift
+                        // detection on verifies without a second call — and without the resolve that
+                        // `stateDigest` would have bought it on a head that is not a snapshot.
                         return Json.obj(
                                 "version", span.head().value(),
-                                "operations", WireCodec.encodeOps(span.operations()));
+                                "operations", WireCodec.encodeOps(span.operations()),
+                                "headDigest", span.headDigest());
                     }
                     break;
                 case "changes":
@@ -1150,6 +1154,15 @@ public final class RepositoryHttpServer {
                         String at = q.get("version");
                         if (at == null || at.isEmpty()) {
                             throw new IllegalArgumentException("stateDigest requires a version query parameter");
+                        }
+                        // ?stored=true asks the cheap question — "is one already stored?" — and answers null
+                        // where none is, instead of resolving the model to compute one. A query parameter rather
+                        // than a second route, because it is the same question about the same thing at two
+                        // prices, and the default is unchanged so no existing caller's verification silently
+                        // weakens into "we did not check".
+                        if (Boolean.parseBoolean(q.get("stored"))) {
+                            return Json.obj("stateDigest",
+                                    server.storedDigest(sid, projectId, VersionId.of(at)), "stored", true);
                         }
                         return Json.obj("stateDigest", server.stateDigest(sid, projectId, VersionId.of(at)));
                     }

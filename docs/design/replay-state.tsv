@@ -71,3 +71,5 @@ schema-dialect-portability	33f4ffe1a47aa643acfcc318c27341ed12f55f66	fb546ea15843
 sync-honours-its-commits-result	f13ca49b8c3e0c523e84482919fad22175c774be	1477e2e0d8dde52d
 sync-lock-lease-is-configurable	d57e1f085b400394e093c8e66714068476986f1f	e7eafd169252be4b
 undo-kept-entry-not-popped	c817f51a061936a41296c74e9a7683d556dc8393	9fa29936d480ede3
+update-single-call-controller	269c682378f13293d1de911903c365a9d6b78984	aaffa00c7b781cb6
+update-single-call-wire	269c682378f13293d1de911903c365a9d6b78984	99751a4fbeeb62d2

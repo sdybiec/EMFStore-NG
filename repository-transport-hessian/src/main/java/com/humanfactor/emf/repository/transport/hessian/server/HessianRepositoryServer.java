@@ -118,7 +118,15 @@ public final class HessianRepositoryServer {
             case "update": {
                 UpdateSpan span = endpoint.update((String) req.get("projectId"),
                         (String) req.get("branch"), VersionId.of((String) req.get("base")));
-                return map("version", span.head().value(), "operations", WireCodec.encodeOps(span.operations()));
+                // headDigest travels here too, or this port would be the one where an opportunistic drift check
+                // silently falls back to the expensive pull — a capability difference between transports that
+                // nothing in the client would reveal.
+                Map<String, Object> reply = map(
+                        "version", span.head().value(), "operations", WireCodec.encodeOps(span.operations()));
+                if (span.headDigest() != null) {
+                    reply.put("headDigest", span.headDigest());
+                }
+                return reply;
             }
             case "acquireLock": {
                 LockToken token = endpoint.acquireLock((String) req.get("projectId"), (String) req.get("owner"));

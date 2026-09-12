@@ -331,12 +331,22 @@ paths:
         liveness poll, `changes` for history queries whose interval is arbitrary — but an update's interval is
         always base-to-head, so composing the two cost a round trip purely to fetch the argument for the next
         call. An `operations` array that is empty means the caller is already at `version`.
+
+        The response also carries `headDigest`: the digest stored for `version`, or null where none is stored.
+        It is never computed — the server has just looked that version up to build the span, so reading its
+        digest is free exactly when option B already paid for one. It is what lets a client verify for drift
+        without a second call, and without the full resolve that asking for a digest on a non-snapshot head
+        would cost the server. It is present on the up-to-date answer too, so a client polling an unchanged
+        project still gets to check.
       parameters:
         - { name: projectId, in: path, required: true, schema: { type: string } }
         - { $ref: '#/components/parameters/Branch' }
         - { name: base, in: query, required: true, schema: { type: string } }
       responses:
-        "200": { description: The head version and the operations reaching it, oldest first. }
+        "200":
+          description: >
+            The head version, the operations reaching it (oldest first), and `headDigest` — the digest stored for
+            that version, or null when none is stored.
 
   /projects/{projectId}/history:
     get:
@@ -360,8 +370,18 @@ paths:
       parameters:
         - { name: projectId, in: path, required: true, schema: { type: string } }
         - { name: version, in: query, required: true, schema: { type: string } }
+        - name: stored
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: >
+            Ask only whether a digest is already stored, and answer null where none is, instead of resolving the
+            model to compute one. The default (false) computes, which is what this route has always done — so an
+            existing caller's verification does not silently weaken into "we did not check". Use stored=true when
+            the cost matters: on a version that is not a snapshot, computing means a full server-side resolve,
+            canonicalise and hash (~240 ms for 30,000 elements).
       responses:
-        "200": { description: "{ stateDigest: \"sha256:…\" }" }
+        "200": { description: "{ stateDigest: \"sha256:…\" } — stateDigest may be null when stored=true" }
         "403": { $ref: '#/components/responses/Forbidden' }
         "503": { $ref: '#/components/responses/Unavailable' }
 

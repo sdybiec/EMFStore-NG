@@ -120,6 +120,11 @@ public final class SessionScopedRepository
         return secured.canonicalForm(session, projectId, version);
     }
 
+    @Override
+    public String storedDigest(String projectId, VersionId version) {
+        return secured.storedDigest(session, projectId, version);
+    }
+
     // ---- ProjectManagementEndpoint --------------------------------------------
 
     @Override

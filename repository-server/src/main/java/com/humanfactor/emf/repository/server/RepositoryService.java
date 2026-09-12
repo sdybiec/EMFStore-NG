@@ -315,6 +315,25 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     /**
+     * The digest <b>already stored</b> on a version, or null where none is — never computed.
+     *
+     * <p>This exists because {@link #stateDigest} cannot say "no". It returns the stored digest when option B put
+     * one there and otherwise <em>resolves the whole model and digests it</em>, so a caller asking a cheap-looking
+     * question about a non-snapshot version silently buys a full materialisation — measured at ~240 ms for 30,000
+     * elements. The client's automatic post-update check asked exactly that question on every update, and most
+     * heads are not snapshots.
+     *
+     * <p>Null here means <b>"no digest was stored for this version"</b>, which is an ordinary and expected answer
+     * under option B — not "this server cannot answer", which is what {@link #stateDigest}'s
+     * {@code UnsupportedOperationException} on the interface default means. The two are kept apart deliberately:
+     * folding them together is how "could not check" starts arriving as "checked, and fine".
+     */
+    public String storedDigest(String projectId, VersionId version) {
+        Version stored = engine.version(projectId, version);
+        return stored == null ? null : stored.stateDigest();
+    }
+
+    /**
      * The canonical text behind a version's digest — the server's half of the comparison a drift report asks for.
      *
      * <p>Always computed, never read from the stored digest, because a digest is not invertible: option B stores
@@ -591,9 +610,18 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     .attribute("base", base.value());
             VersionId head = engine.requireBranch(projectId, branchName).head();
             span.attribute("head", head.value());
+
+            // The head's stored digest rides along when there is one. A field read on a version the server has
+            // just looked up — free exactly when option B already paid for it, null otherwise — and it turns the
+            // client's drift check from an unconditional pull into an opportunistic one. Carried on the
+            // up-to-date branch as well, which is the whole point: a client sitting on an unchanged project used
+            // to verify nothing at all, and that is the client most likely to have quietly diverged, since
+            // nothing has overwritten its state in the meantime.
+            String headDigest = storedDigest(projectId, head);
+            span.attribute("headDigest", headDigest == null ? "none" : "present");
             return head.equals(base)
-                    ? new UpdateSpan(head, List.of())
-                    : new UpdateSpan(head, engine.getChanges(projectId, base, head));
+                    ? new UpdateSpan(head, List.of(), headDigest)
+                    : new UpdateSpan(head, engine.getChanges(projectId, base, head), headDigest);
         }
     }
 

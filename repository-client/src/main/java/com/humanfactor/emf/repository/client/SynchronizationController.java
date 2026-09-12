@@ -62,6 +62,7 @@ public final class SynchronizationController {
     private final Merger merger;
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
     private DriftPolicy driftPolicy;           // null = not looking (see withDriftDetection)
+    private boolean driftChecksOnlyWhenFree;   // see withOpportunisticDriftDetection
 
     /**
      * The shared timer that renews leases while a {@code sync} is inside its critical section.
@@ -202,6 +203,28 @@ public final class SynchronizationController {
      */
     public SynchronizationController withDriftDetection(DriftPolicy policy) {
         this.driftPolicy = policy;
+        this.driftChecksOnlyWhenFree = false;
+        return this;
+    }
+
+    /**
+     * Drift detection that runs <b>only when the answer is free</b> — when the server's update carried the head's
+     * stored digest — and skips otherwise instead of asking.
+     *
+     * <p>The distinction is cost, and it is larger than it looks. {@link #withDriftDetection} verifies after every
+     * update whatever it takes, which means calling {@code stateDigest}; that route returns a stored digest where
+     * option B put one and otherwise <b>resolves the entire model server-side and digests it</b> — measured at
+     * ~240 ms for 30,000 elements. Most heads are not snapshots, so the thorough mode's automatic check buys that
+     * on most updates, per client. This mode verifies whenever option B has already paid and never pays again.
+     *
+     * <p><b>It is opt-in, and that is the whole point of it being a second method.</b> Making the cheap behaviour
+     * the default would have silently converted every existing deployment's "checked after every update" into
+     * "checked occasionally", and a check that quietly stopped running is indistinguishable from one that keeps
+     * passing. So the weaker guarantee is something a deployment chooses, knowing which it chose.
+     */
+    public SynchronizationController withOpportunisticDriftDetection(DriftPolicy policy) {
+        this.driftPolicy = policy;
+        this.driftChecksOnlyWhenFree = true;
         return this;
     }
 
@@ -226,7 +249,74 @@ public final class SynchronizationController {
             // "agreed" here would be the vacuous pass this whole feature is arranged against, so it says so.
             throw new IllegalStateException("drift cannot be verified before a base version is established");
         }
-        String expected = server.stateDigest(projectSpace.projectId(), at);
+        return compareAgainst(at, server.stateDigest(projectSpace.projectId(), at));
+    }
+
+    /**
+     * The post-update check, using the digest the span carried when it carried one.
+     *
+     * <p>When {@code pushed} is non-null this costs nothing beyond a local digest — the server already answered
+     * the question as part of an exchange the client was waiting on anyway. When it is null the behaviour is the
+     * installed mode's: thorough falls back to {@link #verifyNoDrift()}, preserving exactly what this class did
+     * before the field existed, and opportunistic skips.
+     *
+     * <p>So the free case is a pure saving for everyone — a round trip removed, and on a non-snapshot head a
+     * server-side resolve removed with it — and the only behaviour anyone can lose is behaviour they asked to
+     * lose.
+     */
+    private boolean verifyAfterUpdate(String pushed) {
+        if (driftPolicy == null || comparingWouldBeMeaningless()) {
+            return true;
+        }
+        if (pushed == null) {
+            return driftChecksOnlyWhenFree || verifyNoDrift();
+        }
+        return verifyIfFree(pushed);
+    }
+
+    /**
+     * Whether the working copy currently holds uncommitted edits, which makes a state digest unanswerable.
+     *
+     * <p>The digest being compared is of {@link ProjectSpace#project()} — the working copy — against the server's
+     * digest for the version this space is <em>based on</em>. With pending operations recorded, those two are
+     * supposed to differ: the local model is the base plus the user's uncommitted work. Comparing them anyway
+     * reports drift, names the element the user is editing, and is wrong every time.
+     *
+     * <p>This is not hypothetical and it is not new. One ordinary recorded edit followed by {@code verifyNoDrift()}
+     * produces a drift report today; the automatic path mostly escaped it only because the default
+     * {@code AlwaysConflictDetection} makes {@code update()} return a conflict before it ever verifies. A
+     * deployment with real conflict detection, editing offline and then updating — the flow the feature is for —
+     * walks straight into it.
+     *
+     * <p>So the automatic checks decline rather than lie. <b>Declining is not free of the vacuity problem</b> — a
+     * skipped check and a passed check return the same value here — which is why this is scoped to the automatic
+     * callers and why the public {@link #verifyNoDrift()} is deliberately left alone: a caller who asks directly
+     * gets the answer the comparison actually produces, rather than this class quietly deciding the question was
+     * not worth putting.
+     */
+    private boolean comparingWouldBeMeaningless() {
+        return projectSpace.hasPendingOperations();
+    }
+
+    /**
+     * Verifies against a digest the server has <b>already handed over</b>, and does nothing at all without one.
+     *
+     * <p>Never falls back to asking, in either mode, and that restraint is the point on the up-to-date path: a
+     * client polling an unchanged project used to do no work, and turning every idle poll into a server-side
+     * resolve would be a cost nobody asked for in exchange for a check nobody requested. Free means free.
+     */
+    private boolean verifyIfFree(String pushed) {
+        if (driftPolicy == null || pushed == null || comparingWouldBeMeaningless()) {
+            return true;
+        }
+        VersionId at = projectSpace.baseVersion();
+        if (at == null) {
+            throw new IllegalStateException("drift cannot be verified before a base version is established");
+        }
+        return compareAgainst(at, pushed);
+    }
+
+    private boolean compareAgainst(VersionId at, String expected) {
         String actual = ProjectDigest.of(projectSpace.project());
         if (expected.equals(actual)) {
             return true;
@@ -425,6 +515,11 @@ public final class SynchronizationController {
         UpdateSpan span = server.update(projectId, branch, base);
         VersionId head = span.head();
         if (head.equals(base)) {
+            // Nothing to apply, and still worth checking — when the server handed a digest over for free. The
+            // idle client was the blind spot: it applied no span, so it ran no check, and it is the replica whose
+            // local state has had the longest to diverge with nothing overwriting it. Costs one comparison
+            // against a value that arrived in an answer already being waited for.
+            verifyIfFree(span.headDigest());
             return upToDate(base);
         }
         List<AbstractOperation> raw = span.operations();
@@ -434,7 +529,12 @@ public final class SynchronizationController {
         }
         applyRaw(raw);
         projectSpace.setBaseVersion(head);
-        verifyNoDrift(); // option C: opt-in, no-op without a policy
+        // Option C, opportunistically: the span carries the head's digest when option B stored one, so the common
+        // case verifies with no extra call. This used to be an unconditional `verifyNoDrift()`, which asked the
+        // server for a digest it mostly had to COMPUTE — resolving the whole model on any head that is not a
+        // snapshot, on every update, of every client with detection switched on. The check nobody sees firing is
+        // the one that must not be the expensive one; `verifyNoDrift()` remains public for callers who want it.
+        verifyAfterUpdate(span.headDigest());
         return updated(head);
     }
 

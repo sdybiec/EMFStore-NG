@@ -131,6 +131,22 @@ public final class HessianRpcClient implements RepositoryEndpoint {
         return proxy.stateDigest(projectId, version);
     }
 
+    /**
+     * The cheap digest question, forwarded — and it has to be forwarded rather than inherited, because the
+     * interface default <em>throws</em>. Left inherited, a Hessian caller asking "is a digest already stored?"
+     * would get "this endpoint cannot say" from its own JVM, having never asked the server that could.
+     */
+    @Override
+    public String storedDigest(String projectId, VersionId version) {
+        return proxy.storedDigest(projectId, version);
+    }
+
+    /** The canonical form a drift report sends an operator to compare — forwarded for the same reason. */
+    @Override
+    public String canonicalForm(String projectId, VersionId version) {
+        return proxy.canonicalForm(projectId, version);
+    }
+
     /** The checkout a drift repair rebuilds a corrupt base from — forwarded for the same reason. */
     @Override
     public CheckoutResult checkoutVersion(String projectId, VersionId version) {

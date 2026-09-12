@@ -334,13 +334,37 @@ export class RepositoryEndpoint {
    * intervals, so an update spent a request fetching the argument for the next one. Both remain, and are still the
    * right primitives for a liveness poll and for history.
    */
-  async update(projectId: string, branch: string, base: string): Promise<{ version: string; operations: WireOperations }> {
-    const resp = await this.transport.request<{ version: string; operations: WireOperations }>(
+  async update(
+    projectId: string,
+    branch: string,
+    base: string,
+  ): Promise<{ version: string; operations: WireOperations; headDigest: string | null }> {
+    const resp = await this.transport.request<{
+      version: string;
+      operations: WireOperations;
+      headDigest?: string | null;
+    }>("GET", `/projects/${seg(projectId)}/update`, { query: { branch, base } });
+    // `headDigest` is the server's stored digest for the head it just named, or null where option B stored none.
+    // It is the reason a drift check after update need not cost a round trip — and, on a head that is not a
+    // snapshot, need not cost the server a full resolve. An older server omits the field, which reads as null:
+    // "verify separately if you want to", which is exactly what was true before it existed.
+    return { version: resp.version, operations: resp.operations ?? [], headDigest: resp.headDigest ?? null };
+  }
+
+  /**
+   * Whether the server already holds a digest for a version (`?stored=true`) — without making it compute one.
+   *
+   * <p>`stateDigest` cannot answer this: it returns a stored digest where option B put one and otherwise resolves
+   * the model and digests it, so "is a cheap answer available?" and "answer whatever it costs" are the same call.
+   * Null here is **"none stored"**, an ordinary answer, not "could not check".
+   */
+  async storedDigest(projectId: string, version: string): Promise<string | null> {
+    const resp = await this.transport.request<{ stateDigest: string | null }>(
       "GET",
-      `/projects/${seg(projectId)}/update`,
-      { query: { branch, base } },
+      `/projects/${seg(projectId)}/stateDigest`,
+      { query: { version, stored: "true" } },
     );
-    return { version: resp.version, operations: resp.operations ?? [] };
+    return resp.stateDigest ?? null;
   }
 
   /**

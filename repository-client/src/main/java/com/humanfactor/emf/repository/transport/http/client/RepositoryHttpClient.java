@@ -494,8 +494,26 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
     public UpdateSpan update(String projectId, String branch, VersionId base) {
         Map<String, Object> resp = get("/projects/" + seg(projectId)
                 + "/update?branch=" + q(branch) + "&base=" + q(base.value()));
+        // An absent headDigest is null, which is the "no digest stored for this head" answer rather than an
+        // error — and is also what an older server that predates the field sends, which reads the same way and
+        // degrades to the client asking separately if it wants to.
         return new UpdateSpan(VersionId.of((String) resp.get("version")),
-                WireCodec.decodeOps(resp.get("operations")));
+                WireCodec.decodeOps(resp.get("operations")),
+                (String) resp.get("headDigest"));
+    }
+
+    /**
+     * Whether the server already holds a digest for a version — the cheap question, which never makes it compute.
+     *
+     * <p>Null is "none stored", not "could not answer": the route is asked with {@code stored=true} and a server
+     * that answers at all has looked. A caller that wants an answer whichever it costs calls {@link #stateDigest}.
+     */
+    @Override
+    public String storedDigest(String projectId, VersionId version) {
+        Map<String, Object> resp = get("/projects/" + seg(projectId) + "/stateDigest?version="
+                + q(version.value()) + "&stored=true");
+        Object digest = resp.get("stateDigest");
+        return digest == null ? null : String.valueOf(digest);
     }
 
     /**

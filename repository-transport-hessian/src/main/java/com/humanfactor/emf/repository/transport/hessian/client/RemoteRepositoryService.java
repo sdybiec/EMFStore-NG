@@ -122,7 +122,8 @@ public final class RemoteRepositoryService implements RepositoryEndpoint {
         req.put("base", base.value());
         Map<String, Object> reply = call(req);
         return new UpdateSpan(VersionId.of((String) reply.get("version")),
-                WireCodec.decodeOps(reply.get("operations")));
+                WireCodec.decodeOps(reply.get("operations")),
+                (String) reply.get("headDigest")); // absent = none stored, same as an older peer
     }
 
     @Override

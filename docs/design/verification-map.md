@@ -231,7 +231,7 @@ holding working checks. **The third was not.**
 |---|---|
 | `-Dvellum.torture=true` | Healthy. 18/18 previously-skipped tests execute and pass; `TierATortureTest` 10/10, `HttpTortureTest` 4/4, `JdbcTortureTest` 9/9, `HessianTortureTest` 5/5, `TortureContentionTest` 5/5, `PowerCutTortureTest` 5/5, `LostAnswerTortureTest` 5/5 |
 | `POSTGRES_URL` + `-Ppostgres-it` | Healthy. 5/5 against a real PostgreSQL 16.13 |
-| `-Dvellum.bench=true` | **Three failures.** Fixed; see below. **Intermittent since:** 1 of 3 full-reactor runs on 2026-09-09 failed `DeploymentBenchmarkTest`, cause not captured; unreproducible in isolation |
+| `-Dvellum.bench=true` | **Three failures.** Fixed; see below. **Intermittent since:** 1 of 3 full-reactor runs on 2026-09-09 failed `DeploymentBenchmarkTest`; unreproducible in isolation. Cause captured 2026-09-12: 1 of 16 concurrent workers, `IOException: HTTP/1.1 header parser received no bytes` / `connection closed locally` in `HessianRpcClient.headOf` — a dropped connection under concurrent load, not a correctness failure |
 
 ### What the bench gate was hiding
 

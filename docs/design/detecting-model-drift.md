@@ -270,6 +270,45 @@ option A is the cheaper one — the reverse of how the two were ranked when this
 > built after the previous ones have filled the heap. The *conclusions* are insensitive to it (the digest is 5–11×
 > the commit either way), but no single absolute figure here should be quoted to two significant figures.
 
+### Triggering the check on a digest existing, rather than on asking whether one does
+
+Option B stores a digest where a snapshot lands, so most versions have none — and the natural reading of that is
+that a client must poll version by version to find the ones it can verify against. It does not: `VersionSummary`
+already carries `hasSnapshot` and `stateDigest` on every row `history()` returns. The map was always available;
+it was just never on the path that needed it.
+
+**The real cost was elsewhere, and it was worse.** `stateDigest` cannot answer "no". It returns the stored digest
+where option B put one and otherwise *resolves the whole model and digests it* — the ~240 ms measured in §6. The
+client's automatic post-update check called it on every update, and most heads are not snapshots, so the check
+nobody watches was buying a full server-side materialisation per update, per client. The browser's documented
+`unverified` outcome ("the server returns null where option B stored none") was unreachable for the same reason:
+nothing on the server ever returns null.
+
+Two changes, and the split between them is the point:
+
+- **`storedDigest`** — the cheap question, as `?stored=true` on the existing route (a query parameter, not a new
+  route: same question about the same thing at two prices). Null means *no digest is stored*, which is ordinary,
+  as distinct from the interface default's `UnsupportedOperationException`, which means *this endpoint cannot
+  answer*. The default is unchanged, so no existing caller's verification silently weakens.
+- **`UpdateSpan.headDigest`** — the head's stored digest, riding along with the span. Free exactly when option B
+  already paid: the server has just looked that version up. Carried on the up-to-date answer too, which closes a
+  gap that had nothing to do with cost — `update()` returns early when the head has not moved, *before* the drift
+  check, so an idle client polling an unchanged project verified nothing, indefinitely. That is the replica whose
+  state has had the longest to rot with nothing overwriting it.
+
+**The client keeps its old guarantee unless it asks not to.** `withDriftDetection` still verifies after every
+update, now using the pushed digest when one arrived (a round trip saved, and on a non-snapshot head a resolve
+saved) and falling back to the pull when none did. `withOpportunisticDriftDetection` is the new, weaker mode:
+check whenever it is free, never pay. Making the cheap behaviour the default would have converted every existing
+deployment's "checked after every update" into "checked occasionally" without anyone choosing it.
+
+> **A check that quietly stopped running is indistinguishable from one that keeps passing.** That is why the
+> cheaper guarantee is a second method rather than a better default — and why the test that matters most here is
+> the one asserting the *old* mode still fires when no digest was pushed.
+
+The up-to-date path is the one exception, and deliberately: it verifies only when free, in both modes. Turning an
+idle poll into a server-side resolve would be a cost nobody asked for in exchange for a check nobody requested.
+
 ### The diagnostic gap: a next step nobody could take
 
 EMFStore's checksum errors are the reason this feature exists, and the complaint about them was never that the

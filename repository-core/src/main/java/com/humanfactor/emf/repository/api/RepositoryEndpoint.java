@@ -71,6 +71,27 @@ public interface RepositoryEndpoint {
      *
      * @throws UnsupportedOperationException if this endpoint cannot materialise state
      */
+    /**
+     * The digest <b>already stored</b> for a version, or null where none is — never computed on demand.
+     *
+     * <p>The distinction {@link #stateDigest} cannot draw. That method answers every time, computing from a full
+     * resolve when option B stored nothing, so "is there a cheap answer here?" and "give me an answer whatever it
+     * costs" arrive as the same call — and the expensive one is what a client gets by default on any version that
+     * is not a snapshot. This is the question a cost-sensitive caller actually wants to ask.
+     *
+     * <p><b>Null is an answer, not a failure.</b> "No digest is stored for this version" is ordinary under option
+     * B, where digests land only where snapshots do. That is why this returns null and the default below throws:
+     * a server that cannot materialise state at all is a different fact, and the moment those two arrive the same
+     * way, "could not check" starts reading as "checked, and fine".
+     *
+     * @throws UnsupportedOperationException if this endpoint has no notion of stored digests
+     */
+    default String storedDigest(String projectId, VersionId version) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot say whether a digest is stored for a version. Use stateDigest, which computes one, or "
+                + "an endpoint backed by a repository.");
+    }
+
     default String canonicalForm(String projectId, VersionId version) {
         throw new UnsupportedOperationException(getClass().getSimpleName()
                 + " cannot materialise state, so it cannot produce a canonical form to compare. Use an endpoint "
@@ -142,6 +163,13 @@ public interface RepositoryEndpoint {
      * A single call removes the staleness for any implementation that reads head once, which is what the ones here
      * do. It does not make the answer a snapshot of a frozen server: head may advance the instant after it is read,
      * and a caller who needs that ruled out wants the {@code sync} lock, not this.
+     */
+    /**
+     * <p>The span this default builds carries <b>no head digest</b>. It is composed from {@code headOf} and
+     * {@code getChanges}, neither of which knows whether a digest is stored, and the only way to find out from
+     * here would be the round trip — possibly an expensive one — that the field exists to save. An implementation
+     * holding the head version already has the answer for free and should supply it; one that does not should say
+     * null rather than buy it. A client reads null as "verify later if you want to", which is true either way.
      */
     default UpdateSpan update(String projectId, String branch, VersionId base) {
         VersionId head = headOf(projectId, branch);

@@ -57,7 +57,11 @@ export interface SyncEndpoint {
    * extension point, so an endpoint written before the route existed must keep working. {@link fetchUpdate} falls
    * back to `headOf` + `getChanges`, which is what every caller did before and costs the same two round trips.
    */
-  update?(projectId: string, branch: string, base: string): Promise<{ version: string; operations: unknown }>;
+  update?(
+    projectId: string,
+    branch: string,
+    base: string,
+  ): Promise<{ version: string; operations: unknown; headDigest?: string | null }>;
   /**
    * The server's state digest for one version, or `null` where no snapshot landed there.
    *
