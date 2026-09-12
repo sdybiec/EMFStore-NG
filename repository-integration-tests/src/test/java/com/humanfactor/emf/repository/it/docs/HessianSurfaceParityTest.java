@@ -86,6 +86,7 @@ class HessianSurfaceParityTest {
             Map.entry("checkoutVersion-stream", "checkoutVersion"),
             Map.entry("commit", "commit"),
             Map.entry("stateDigest", "stateDigest"),
+            Map.entry("canonicalForm", "canonicalForm"),
             Map.entry("contentType", "contentTypeOf"),
             Map.entry("delete", "deleteProject"),
             Map.entry("exportHistory", "exportHistory"),

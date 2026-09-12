@@ -546,6 +546,27 @@ public final class SecuredRepositoryService {
         return delegate.stateDigest(projectId, version);
     }
 
+    /**
+     * A version's canonical form, gated on READ — the same permission as checking that version out, and for a
+     * blunter reason than the digest's.
+     *
+     * <p>The digest is a lossy function of state and is gated on READ so it cannot become an oracle. The canonical
+     * form is not lossy at all: it <b>is</b> the model, as text. Anything weaker than the checkout gate here would
+     * hand out the whole project to a caller who is not allowed to check it out — a diagnostic endpoint quietly
+     * becoming the widest read path in the system.
+     */
+    public String canonicalForm(SessionId sid, String projectId, VersionId version) {
+        guard(sid, projectId, Action.READ);
+        return delegate.canonicalForm(projectId, version);
+    }
+
+    /** Element-level differences between two versions, gated on READ — it reveals content from both. */
+    public java.util.List<String> differences(SessionId sid, String projectId,
+                                              VersionId expected, VersionId actual, int limit) {
+        guard(sid, projectId, Action.READ);
+        return delegate.differences(projectId, expected, actual, limit);
+    }
+
     public CheckoutResult checkoutVersion(SessionId sid, String projectId, VersionId version) {
         guard(sid, projectId, Action.READ);
         return delegate.checkoutVersion(projectId, version);

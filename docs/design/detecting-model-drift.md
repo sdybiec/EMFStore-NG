@@ -270,6 +270,34 @@ option A is the cheaper one — the reverse of how the two were ranked when this
 > built after the previous ones have filled the heap. The *conclusions* are insensitive to it (the digest is 5–11×
 > the commit either way), but no single absolute figure here should be quoted to two significant figures.
 
+### The diagnostic gap: a next step nobody could take
+
+EMFStore's checksum errors are the reason this feature exists, and the complaint about them was never that the
+check was wrong — it was that *a checksum failed and nothing would tell you where*. `ProjectDigest.differences`
+answers that, and `DriftReport` carries it, and `DriftDetectedException`'s message **is** the full element-level
+detail. That much was already true.
+
+Two places it was not.
+
+**The report named a step the product did not provide.** When the element comparison finds nothing — the digests
+disagree for a reason element-level diffing cannot see — `detail()` said to "compare `ProjectDigest.canonicalForm`
+on both sides". There was no route to the *server's* side of that comparison. The original complaint, reproduced
+inside the feature built to answer it, in precisely the case where the cheap explanation had already run out.
+`RepositoryEndpoint.canonicalForm` now exists (`GET /projects/{id}/canonicalForm?version=`), gated on READ like a
+checkout because the canonical form **is** the model as text, not a lossy function of it.
+
+**And the whole diagnostic path assumed a running client that could still reach the server.** A support engineer
+holding a customer's exported model had no route to either question. The admin CLI now has `digest`, `canonical`
+(to stdout or a file — it is megabytes) and `diff <project> <from> <to>`, wired through `AdminControlApi` like
+every other operator capability: absent a repository the commands refuse **by name**, because an empty diff reads
+as "the versions agree", which is the false negative this whole area is arranged against.
+
+> **A failure report that names a next step is making a claim about the product, and it is the kind of claim that
+> rots silently.** Rename the route and the message keeps printing, still confident, now pointing at nothing. So
+> `StateInspectionRoutesTest` parses the route and the CLI verb *out of the message* and exercises them, rather
+> than writing them down a second time where both copies could go stale together. Falsified: renaming the route
+> fails the test by name.
+
 ## 7. What a mismatch does
 
 EMFStore exposes a policy seam (`ESChecksumErrorHandler`: ignore / log / cancel / autocorrect). Vellum now has

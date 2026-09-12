@@ -314,6 +314,45 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         }
     }
 
+    /**
+     * The canonical text behind a version's digest — the server's half of the comparison a drift report asks for.
+     *
+     * <p>Always computed, never read from the stored digest, because a digest is not invertible: option B stores
+     * the 71-byte answer, and this method exists precisely for the case where that answer is disputed. Resolving
+     * and re-canonicalising is the cost of asking a question the stored value cannot answer.
+     *
+     * <p>It goes through {@link ProjectDigest#canonicalForm} rather than serialising here, so an operator
+     * comparing two sides is comparing the <em>same definition</em> the digest was computed from. A second
+     * canonicaliser on the diagnostic path would be a second answer to "what is this model?", which is the defect
+     * this whole feature detects, reproduced in the tool for diagnosing it.
+     */
+    public String canonicalForm(String projectId, VersionId version) {
+        try (Span span = tracer.start("canonical-form")) {
+            span.attribute("project", projectId).attribute("version", version.value());
+            String form = ProjectDigest.canonicalForm(engine.resolve(projectId, version));
+            span.attribute("chars", String.valueOf(form.length()));
+            return form;
+        }
+    }
+
+    /**
+     * Where two versions of a project differ, element by element — the query a support engineer actually has.
+     *
+     * <p>"The digests disagree" is where an investigation starts, not where it ends, and the two states are
+     * usually gone by the time anyone looks. This resolves both and reports through
+     * {@link ProjectDigest#differences}, the same comparison a client-side drift report uses, so the two produce
+     * the same answer about the same pair rather than two opinions.
+     */
+    public List<String> differences(String projectId, VersionId expected, VersionId actual, int limit) {
+        try (Span span = tracer.start("state-differences")) {
+            span.attribute("project", projectId)
+                    .attribute("expected", expected.value())
+                    .attribute("actual", actual.value());
+            return ProjectDigest.differences(
+                    engine.resolve(projectId, expected), engine.resolve(projectId, actual), limit);
+        }
+    }
+
     /** Commits a change package to a branch head (low-level, unconditional). */
     public Version commit(String projectId, String branchName, ChangePackage cp, LogMessage log) {
         return engine.commit(projectId, branchName, cp, log);

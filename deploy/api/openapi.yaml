@@ -365,6 +365,28 @@ paths:
         "403": { $ref: '#/components/responses/Forbidden' }
         "503": { $ref: '#/components/responses/Unavailable' }
 
+  /projects/{projectId}/canonicalForm:
+    get:
+      summary: The exact text a version's state digests to, for diagnosing a drift report
+      description: >
+        The other half of the comparison a drift report asks for. When two digests disagree and the element-level
+        report cannot say why, this is the server's side of "compare the canonical forms" — the text that
+        stateDigest is the SHA-256 of. If it matches what a client canonicalises from its own checkout, the
+        replicas agree and the divergence is in the client's local state; if it differs, the transport altered
+        something in between.
+
+        A diagnostic, not a hot path: the response is the whole model as text (roughly 9 MB for a 30,000-element
+        project), resolved and serialised per call with nothing cached. Use stateDigest — 71 bytes — for anything
+        that is merely checking. Gated on READ like a checkout rather than like the digest, because unlike the
+        digest this is not a lossy function of state: it is the model.
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "{ canonicalForm: \"{\\\"elements\\\":[…]}\" }" }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "503": { $ref: '#/components/responses/Unavailable' }
+
   /projects/{projectId}/branches:
     get:
       summary: The branches of a project

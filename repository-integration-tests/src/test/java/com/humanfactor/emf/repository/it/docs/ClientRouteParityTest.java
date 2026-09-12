@@ -108,7 +108,17 @@ class ClientRouteParityTest {
             // the canonical form stopped depending on either runtime's formatters — so the browser computes the
             // identical digest, WorkspaceHost.verifyAgainstServer compares it, and this entry had to go or the
             // test would fail for naming a route that is now reached.
-            "browser client", Map.of());
+            "browser client", Map.of(
+                    "canonicalForm",
+                    "the browser has the same 'drifted, but where?' problem and the same remedy would work: "
+                            + "MergeCoreBundle already exposes canonicalFormJson, so the tier can canonicalise its "
+                            + "OWN state — what it cannot do is fetch the server's side to compare against, which "
+                            + "is the half that separates 'this replica is corrupt' from 'the transport altered "
+                            + "something'. Recorded as a debt rather than a decision on purpose: the route was "
+                            + "built for operators, and the tempting entry here was NOT_APPLICABLE on the grounds "
+                            + "that a browser is not an operator. That would be the false decision this list "
+                            + "exists to prevent — the browser's DriftCheck reports 'drifted' and then has nothing "
+                            + "further to say, which is the exact complaint the route was added to answer."));
 
     private record Client(String label, List<Path> sources, int minimumReached) { }
 

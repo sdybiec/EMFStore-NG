@@ -44,8 +44,18 @@ public record DriftReport(String projectId, VersionId version, String expected, 
     /** The full report: the summary, then each differing element and facet on both sides. */
     public String detail() {
         if (differences.isEmpty()) {
+            // This used to say "compare ProjectDigest.canonicalForm on both sides" and stop there — naming a step
+            // the product gave nobody a way to perform against the server. A next step that cannot be taken is the
+            // "checksum failed, good luck" this feature exists to replace, moved one layer in and worded better.
             return this + "\n  no element-level difference was found, so the divergence is in something the "
-                    + "element comparison does not cover — compare ProjectDigest.canonicalForm on both sides";
+                    + "element comparison does not cover. Compare the canonical forms directly:\n"
+                    + "    server: GET /projects/" + projectId + "/canonicalForm?version="
+                    + (version == null ? "<version>" : version.value())
+                    + "  (or `canonical " + projectId + " "
+                    + (version == null ? "<version>" : version.value()) + "` in the admin CLI)\n"
+                    + "    local:  ProjectDigest.canonicalForm(yourProject)\n"
+                    + "  If those two agree, the difference is in this replica's own state rather than between "
+                    + "the replicas; if they disagree, it is in what the transport delivered.";
         }
         return this + "\n  " + String.join("\n  ", differences);
     }

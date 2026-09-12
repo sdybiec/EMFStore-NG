@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -59,6 +60,107 @@ class AdminCliTest {
     @Test
     void commandsRequireLogin() {
         assertTrue(cli.execute("drain").startsWith("denied"), "must require login first");
+    }
+
+    // ---- model inspection: the operator's answer to "the digests disagree, where?" ---------------------------
+
+    /** A server with one project and two versions, plus a CLI wired to inspect it. */
+    private record Inspectable(AdminCli cli, RepositoryService server) { }
+
+    private static final ModelElementId BOOK = ModelElementId.fromString("b1");
+
+    private static Inspectable inspectable(boolean wireRepository) {
+        InMemoryAuthenticationStrategy users = new InMemoryAuthenticationStrategy().addUser("op", "pw");
+        SessionManager sessions = new SessionManager(users);
+        InMemoryAuditLog audit = new InMemoryAuditLog();
+
+        RepositoryService server = new RepositoryService(new InMemoryPersistenceProvider());
+        InMemoryProject p = new InMemoryProject();
+        ModelElement book = ModelElement.create(BOOK, "Book");
+        book.setAttribute("title", "Dune");
+        p.addElement(book);
+        LogMessage log = new LogMessage("alice", Instant.ofEpochSecond(1_700), "edit");
+        server.share("P", p, log);
+        server.commit("P", com.humanfactor.emf.repository.version.Branch.DEFAULT,
+                new com.humanfactor.emf.repository.change.ChangePackage(
+                        java.util.List.of(new com.humanfactor.emf.repository.operation.AttributeOperation(
+                                BOOK, "title", "Dune", "Dune Messiah")), log), log);
+
+        AdminControlApi api = new AdminControlApi(sessions, Set.of("op"), audit);
+        if (wireRepository) {
+            api.withRepository(server);
+        }
+        AdminCli inspector = new AdminCli(api, sessions);
+        inspector.execute("login op pw");
+        return new Inspectable(inspector, server);
+    }
+
+    /**
+     * The three commands together answer the question EMFStore could not: a checksum disagreed, so <em>where</em>.
+     *
+     * <p>The digest is asserted equal to {@code ProjectDigest.of} over a checkout rather than merely well-formed.
+     * A command that returned a correctly-shaped digest of the wrong thing would pass a
+     * {@code startsWith("sha256:")} check and mislead the one person who had nowhere else to look.
+     */
+    @Test
+    void operatorInspectsModelStateWhenADigestIsDisputed(@TempDir Path dir) throws Exception {
+        Inspectable it = inspectable(true);
+
+        String digest = it.cli().execute("digest P v1");
+        assertEquals(com.humanfactor.emf.repository.drift.ProjectDigest.of(it.server().checkout("P").project()),
+                digest, "the CLI reported a digest of something other than the version it was asked about");
+
+        String form = it.cli().execute("canonical P v1");
+        assertTrue(form.contains("Dune Messiah"),
+                "the canonical form does not contain the model's own content: " + form);
+        assertEquals(com.humanfactor.emf.repository.drift.ProjectDigest.PREFIX
+                        + com.humanfactor.emf.repository.drift.Sha256.ofUtf8(form), digest,
+                "the canonical form the operator is handed does not hash to the digest they were shown, so the "
+                        + "two commands describe different states and neither can be trusted to explain the other");
+
+        Path out = dir.resolve("v1.canonical.json");
+        String wrote = it.cli().execute("canonical P v1 " + out);
+        assertTrue(wrote.startsWith("wrote "), wrote);
+        assertEquals(form, java.nio.file.Files.readString(out),
+                "the file written differs from what the same command printed");
+
+        String diff = it.cli().execute("diff P v0 v1");
+        assertTrue(diff.contains("b1") && diff.contains("Dune Messiah"),
+                "the diff does not name the element and value that changed: " + diff);
+
+        assertTrue(it.cli().execute("diff P v1 v1").contains("identical"),
+                "comparing a version with itself must say so rather than print nothing, which is what a command "
+                        + "that never ran also prints");
+    }
+
+    /**
+     * A node that cannot inspect model state says so, by name.
+     *
+     * <p>The alternative — an empty diff — reads as "the versions agree", which is the exact false negative this
+     * whole area is arranged against. The operator is investigating a disagreement; telling them there is none is
+     * worse than telling them nothing.
+     */
+    @Test
+    void aNodeThatCannotInspectModelStateSaysSoRatherThanReportingNoDifference() {
+        Inspectable it = inspectable(false);
+
+        for (String command : java.util.List.of("digest P v1", "canonical P v1", "diff P v0 v1")) {
+            String out = it.cli().execute(command);
+            assertTrue(out.startsWith("error:") && out.contains("repository"),
+                    "`" + command + "` must name the missing capability, not look like a clean result: " + out);
+            assertFalse(out.contains("identical"), "`" + command + "` reported agreement it never checked");
+        }
+    }
+
+    @Test
+    void modelInspectionRequiresOperatorLogin() {
+        Inspectable it = inspectable(true);
+        AdminCli anonymous = new AdminCli(
+                new AdminControlApi(new SessionManager(new InMemoryAuthenticationStrategy().addUser("op", "pw")),
+                        Set.of("op"), new InMemoryAuditLog()).withRepository(it.server()),
+                new SessionManager(new InMemoryAuthenticationStrategy().addUser("op", "pw")));
+        assertTrue(anonymous.execute("canonical P v1").startsWith("denied"),
+                "the canonical form is the whole model as text; it must not be readable without an operator login");
     }
 
     @Test

@@ -7888,3 +7888,95 @@ a finding. Asserted, not assumed:
 have filled the heap. The conclusions are insensitive to it: the digest is 5–11x the commit under either figure.
 Recorded rather than quietly reconciled, because a benchmark that reports a number it cannot reproduce to within
 2x should say so where the number is read.
+
+## The complaint the feature was built to answer, surviving inside the feature
+
+Raised from experience with EMFStore: when a checksum error occurred there was no easy way to compare the client
+and server models and find the difference. The natural assumption was that this tree had already solved it —
+`ProjectDigest.differences` has been in the core all along, `DriftReport` carries it, and
+`DriftDetectedException`'s message *is* the full element-level detail rather than a summary. All true, and it
+covers the common case completely.
+
+Checking instead of assuming found two places where it was not.
+
+### A next step that could not be taken
+
+`DriftReport.detail()` has a second branch — the digests disagree but the element comparison finds nothing, which
+is the case where somebody is most stuck. It said:
+
+```
+no element-level difference was found … compare ProjectDigest.canonicalForm on both sides
+```
+
+There was no route to the **server's** side of that comparison. `stateDigest` and `checkoutVersion` were exposed;
+`canonicalForm` was not.
+
+> **A remedy named but not provided is the original complaint wearing better words.** "A checksum failed and
+> nothing will tell me where" had been answered everywhere except the one branch that exists for when the answer
+> is hard.
+
+`RepositoryEndpoint.canonicalForm` now exists through the whole stack — service, secured, session-scoped, HTTP
+route, typed client — gated on READ like a checkout rather than like the digest. The digest is a lossy function of
+state and is gated so it cannot become an oracle; the canonical form is not lossy at all. Anything weaker would
+have made a diagnostic endpoint the widest read path in the system: the one way to obtain a project you are not
+allowed to check out.
+
+It also separates two failures the digest alone conflates. If the server's canonical form matches what the client
+computes from its own checkout, the divergence is in the client's state; if it does not, the transport altered
+something. A client could always canonicalise its own checkout — what it could not do was learn what the server
+canonicalised, which is the half that tells those apart.
+
+### A diagnostic path that assumed a running client
+
+Every route to the comparison went through a live client that could still reach the server. A support engineer
+holding a customer's exported model and a server had no way to ask either question without writing code — which
+is the EMFStore situation exactly, surviving in the one circumstance where somebody is actually investigating.
+
+`AdminCli` gains `digest`, `canonical <project> <version> [outFile]` and `diff <project> <from> <to>`, through
+`AdminControlApi` like every other operator capability, audited like every other admin read. Two details are
+deliberate rather than incidental:
+
+- **`canonical` writes to a file when asked.** The thing being printed is the whole model as text, megabytes for a
+  real project, and the first use of it is to diff against a customer's side with ordinary tools. A command that
+  floods a terminal is one nobody uses twice.
+- **The audit record stores the length and the digest, never the form.** An audit log that inlines whole project
+  states stops being a record and becomes a second copy of the data — including for tenants whose data is meant to
+  be shreddable.
+
+And an unwired node refuses **by name**. The alternative is an empty diff, which reads as "the versions agree" —
+the false negative this whole area is arranged against, delivered to the one person who is investigating a
+disagreement.
+
+### The guard for the fix, which is a different thing from the fix
+
+The message now names a concrete route and a concrete verb. That is a claim about the product embedded in a
+string, and it is the kind that rots in silence: rename either and the message keeps printing, still confident,
+pointing at nothing.
+
+> **A failure report that names a next step is making a claim nothing checks.**
+
+`StateInspectionRoutesTest` parses the HTTP path and the CLI verb **out of the message itself** and exercises
+them, rather than writing them down a second time in the test where both copies could go stale together. The route
+is driven by hand rather than through the typed client method, because the typed method could be renamed in step
+with the message while the wire path quietly stopped existing — what an operator pastes into `curl` is the path.
+
+### Two injections, and one that did not land for the fourth recorded time
+
+Both fixes were falsified.
+
+**The canonical form must hash to the digest.** First injection truncated it to ten characters — and the test
+failed on the *content* assertion, not the hash one, so it proved nothing about the assertion it was aimed at. A
+second injection appended a single space: content intact, bytes different. That failed by name, on the intended
+line.
+
+> **An injection that fails for the wrong reason is a passed falsification that verified nothing.** The first one
+> looked like a successful falsification in every way that shows up in the output.
+
+**Renaming the HTTP route must fail the staleness guard.** It did not — 4/4 still passed. Not because the guard is
+weak: `mvn -pl repository-integration-tests test` resolves `repository-server` from the installed jar, so the
+edited source never reached the classpath. After `install`, the guard failed exactly as intended
+(`answered 400 — the report is naming a next step that does not exist`).
+
+This is the **fourth** time in this ledger that a build artifact outlived its source and made an injection look
+like it had landed — a private constructor, a stale jar, a stale resource, and now a module boundary. The
+discipline holds: *observe the failure, and when it does not come, suspect the injection before the result.*

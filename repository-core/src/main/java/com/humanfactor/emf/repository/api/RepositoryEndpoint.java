@@ -48,6 +48,36 @@ public interface RepositoryEndpoint {
     }
 
     /**
+     * The exact text a version's state digests to — the thing to look at when two digests disagree and the
+     * element-level report cannot say why.
+     *
+     * <p><b>This exists because the failure report told operators to do something the product had no way to do.</b>
+     * When {@link com.humanfactor.emf.repository.drift.DriftReport#detail()} finds no element-level difference, it
+     * says to compare {@code ProjectDigest.canonicalForm} on both sides — and until this method there was no route
+     * to the server's side of that comparison. That is the original EMFStore complaint ("a checksum failed and
+     * nothing will tell me where") reproduced one layer in: the cheap explanation had already failed, and the
+     * expensive one was named but not reachable.
+     *
+     * <p>It also separates two failures the digest alone conflates. If the server's canonical form matches what
+     * the client computes from {@link #checkoutVersion}, the two replicas agree and the divergence is in the
+     * client's own state; if they differ, the checkout path itself altered something in transit. A client can
+     * canonicalise its own checkout without this method — what it cannot do is learn what the <em>server</em>
+     * canonicalised, which is the half that distinguishes those cases.
+     *
+     * <p><b>This is a diagnostic, not a hot path.</b> The canonical form is the whole model as text — 8.9 MB for a
+     * 30,000-element project — so it resolves state and serialises it on every call, with nothing cached. Callers
+     * are operators and support engineers looking at one version, not clients on a sync loop; {@link #stateDigest}
+     * is the 71-byte answer for everything that is merely checking.
+     *
+     * @throws UnsupportedOperationException if this endpoint cannot materialise state
+     */
+    default String canonicalForm(String projectId, VersionId version) {
+        throw new UnsupportedOperationException(getClass().getSimpleName()
+                + " cannot materialise state, so it cannot produce a canonical form to compare. Use an endpoint "
+                + "that can check out a version.");
+    }
+
+    /**
      * A version's state, materialised — the {@code checkout} a repair needs.
      *
      * <p>Present on this interface only so {@link com.humanfactor.emf.repository.drift.DriftAction#REPAIR} can

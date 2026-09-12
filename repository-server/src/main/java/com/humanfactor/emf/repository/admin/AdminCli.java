@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.security.SessionId;
 import com.humanfactor.emf.repository.security.SessionManager;
 import com.humanfactor.emf.repository.api.backup.IntegrityReport;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,6 +47,9 @@ public final class AdminCli {
                 case "campaigns" -> campaigns();
                 case "campaign-run" -> campaignRun(arg(t, 1));
                 case "audit-verify" -> auditVerify();
+                case "digest" -> api.stateDigest(require(), arg(t, 1), VersionId.of(arg(t, 2)));
+                case "canonical" -> canonical(arg(t, 1), arg(t, 2), t.length > 3 ? t[3] : null);
+                case "diff" -> diff(arg(t, 1), arg(t, 2), arg(t, 3));
                 case "job-cancel" -> { api.cancelJob(require(), arg(t, 1)); yield "cancel requested for " + t[1]; }
                 case "tenant-status" -> "tenant " + t[1] + ": " + api.tenantStatus(require(), arg(t, 1));
                 case "suspend" -> { api.suspendTenant(require(), arg(t, 1)); yield "suspended " + t[1]; }
@@ -211,6 +215,39 @@ public final class AdminCli {
                 + (j.detail() == null || j.detail().isEmpty() ? "" : " (" + j.detail() + ")");
     }
 
+    /**
+     * The canonical form of a version, to stdout or to a file.
+     *
+     * <p>A file destination is offered because the thing being printed is the whole model as text — megabytes for
+     * a real project — and the first use of this command is to diff it against a customer's side with ordinary
+     * tools. Printing megabytes into a terminal session is the shape of a command nobody uses twice.
+     */
+    private String canonical(String projectId, String version, String outFile) throws IOException {
+        String form = api.canonicalForm(require(), projectId, VersionId.of(version));
+        if (outFile == null) {
+            return form;
+        }
+        Files.writeString(Path.of(outFile), form);
+        return "wrote " + form.length() + " chars to " + outFile;
+    }
+
+    /**
+     * Element-level differences between two versions of a project.
+     *
+     * <p>Says "identical" rather than printing nothing when they agree. An empty result and a command that did not
+     * run look the same on a terminal, and this is a diagnostic whose whole job is to distinguish "nothing is
+     * wrong" from "nothing was checked".
+     */
+    private String diff(String projectId, String from, String to) {
+        java.util.List<String> differences =
+                api.stateDifferences(require(), projectId, VersionId.of(from), VersionId.of(to), 20);
+        if (differences.isEmpty()) {
+            return from + " and " + to + " are identical in " + projectId;
+        }
+        return projectId + ": " + differences.size() + " difference(s) between " + from + " and " + to
+                + "\n  " + String.join("\n  ", differences);
+    }
+
     private String auditVerify() {
         return api.verifyAuditIntegrity(require())
                 ? "audit chain intact"
@@ -225,7 +262,9 @@ public final class AdminCli {
                 + "  reconcile <quota> <subject> | quota-budget <quota> <maxCommits> <maxOperations> |\n"
                 + "  acl <project> | acl-grant <project> <user> <role> |\n"
                 + "  acl-revoke <project> <user> | config | config-set <key> <value> | config-reset <key> |\n"
-                + "  audit [n] | backup <file> | verify <file> | restore <file> | quit | help";
+                + "  audit [n] | backup <file> | verify <file> | restore <file> |\n"
+                + "  digest <project> <version> | canonical <project> <version> [outFile] |\n"
+                + "  diff <project> <fromVersion> <toVersion> | quit | help";
     }
 
     /**

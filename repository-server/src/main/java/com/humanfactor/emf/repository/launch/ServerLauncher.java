@@ -1344,6 +1344,9 @@ public final class ServerLauncher {
                 .withCampaigns(campaigns, campaignTypes)
                 .withLegalHolds(legalHolds)
                 .withSnapshotPolicy(snapshots)
+                // Model inspection for the `digest`, `canonical` and `diff` commands: the operator's route to
+                // "the digests disagree, where?" without a running client that can still reach the server.
+                .withRepository(repositoryService)
                 .withQuotas(secured.quotas())
                 // The STORE's codec, and the store's salts (PROD-05). Both halves were wrong here and each was
                 // severe on its own. A hardcoded BinaryVersionCodec meant `backup` re-encoded versions the

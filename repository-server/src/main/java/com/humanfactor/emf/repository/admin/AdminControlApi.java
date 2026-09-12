@@ -35,6 +35,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import com.humanfactor.emf.repository.version.VersionId;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -74,6 +76,7 @@ public final class AdminControlApi {
     private CampaignRunner campaignRunner;  // null ⇒ jobs can be listed and cancelled but not started
     private WormAuditLog worm;          // null ⇒ audit integrity is unverifiable
     private LegalHoldRegistry legalHolds; // holds without the full tenant lifecycle
+    private com.humanfactor.emf.repository.server.RepositoryService repository; // null ⇒ no model inspection
 
     /** The campaign types this node can run: the work-list to cover, and the step to apply to each item. */
     private final Map<String, Campaign> campaigns = new ConcurrentHashMap<>();
@@ -143,6 +146,20 @@ public final class AdminControlApi {
      * trail is the durable log alone and integrity is unverifiable — which is what "WORM audit log" meant in
      * practice while nothing wired one.
      */
+    /**
+     * Attaches the repository, enabling the model-inspection commands an operator needs when a digest is disputed
+     * ({@link #stateDigest}, {@link #canonicalForm}, {@link #stateDifferences}).
+     *
+     * <p>Optional like every other collaborator here, so a node that does not serve projects refuses these
+     * commands by name rather than shipping a CLI verb that does nothing. Absent it, the operator is told this
+     * node cannot inspect model state — which is a different fact from "the versions are identical", and the
+     * distinction is the whole reason the diagnostic exists.
+     */
+    public AdminControlApi withRepository(com.humanfactor.emf.repository.server.RepositoryService repository) {
+        this.repository = repository;
+        return this;
+    }
+
     public AdminControlApi withWormAuditLog(WormAuditLog worm) {
         this.worm = worm;
         return this;
@@ -459,6 +476,50 @@ public final class AdminControlApi {
      * been edited, reordered, or removed (operator only). The point of a tamper-evident log is that somebody can
      * ask; until this existed, {@code WormAuditLog.verifyIntegrity} had no caller outside its own unit test.
      */
+    // ---- model inspection: answering "the digests disagree, where?" ------------------------------------------
+    //
+    // The gap these close is not that the comparison did not exist — ProjectDigest.differences has been in the
+    // core all along. It is that the only route to it was a *running client that could still reach the server*.
+    // A support engineer holding a customer's exported model and a server had no way to ask either question, which
+    // is the EMFStore complaint this feature was built to answer, surviving in the one situation where somebody is
+    // actually investigating.
+
+    /**
+     * A version's state digest (operator). Audited like every other admin read: which version was inspected, by
+     * whom, is itself worth knowing when the answer is disputed.
+     */
+    public String stateDigest(SessionId sid, String projectId, VersionId version) {
+        Session s = requireOperator(sid);
+        String digest = require(repository, "repository").stateDigest(projectId, version);
+        record(s, "state-digest", projectId, version.value() + " => " + digest);
+        return digest;
+    }
+
+    /**
+     * A version's canonical form (operator) — the text the digest is computed from.
+     *
+     * <p>The audit record deliberately stores the <em>length</em> and the digest rather than the form itself. An
+     * audit log that inlines whole project states stops being readable and starts being a second copy of the data,
+     * including for tenants whose data is meant to be shreddable.
+     */
+    public String canonicalForm(SessionId sid, String projectId, VersionId version) {
+        Session s = requireOperator(sid);
+        String form = require(repository, "repository").canonicalForm(projectId, version);
+        record(s, "canonical-form", projectId, version.value() + " (" + form.length() + " chars)");
+        return form;
+    }
+
+    /** Element-level differences between two versions of one project (operator). */
+    public List<String> stateDifferences(SessionId sid, String projectId,
+                                         VersionId expected, VersionId actual, int limit) {
+        Session s = requireOperator(sid);
+        List<String> differences =
+                require(repository, "repository").differences(projectId, expected, actual, limit);
+        record(s, "state-differences", projectId,
+                expected.value() + " vs " + actual.value() + " => " + differences.size() + " difference(s)");
+        return differences;
+    }
+
     public boolean verifyAuditIntegrity(SessionId sid) {
         Session s = requireOperator(sid);
         boolean intact = require(worm, "worm-audit").verifyIntegrity();

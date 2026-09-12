@@ -1154,6 +1154,23 @@ public final class RepositoryHttpServer {
                         return Json.obj("stateDigest", server.stateDigest(sid, projectId, VersionId.of(at)));
                     }
                     break;
+                case "canonicalForm":
+                    if (method.equals("GET")) {
+                        // The text behind the digest, for when the digests disagree and the element-level report
+                        // cannot say why. The version is required for the same reason it is on stateDigest: a
+                        // canonical form for a version the caller did not mean explains a difference that is not
+                        // the one being investigated.
+                        //
+                        // This ships the whole model as text — megabytes for a large project — so it is a
+                        // diagnostic route, not one a client should sit on. `stateDigest` is the cheap answer for
+                        // anything that is merely checking.
+                        String at = q.get("version");
+                        if (at == null || at.isEmpty()) {
+                            throw new IllegalArgumentException("canonicalForm requires a version query parameter");
+                        }
+                        return Json.obj("canonicalForm", server.canonicalForm(sid, projectId, VersionId.of(at)));
+                    }
+                    break;
                 case "exportHistory":
                     if (method.equals("GET")) {
                         // The full-history bundle, base64-wrapped in JSON. (A production path would stream binary for

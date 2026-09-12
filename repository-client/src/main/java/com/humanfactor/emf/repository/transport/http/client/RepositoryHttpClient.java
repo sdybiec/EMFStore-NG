@@ -516,6 +516,26 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
         return String.valueOf(digest);
     }
 
+    /**
+     * The server's canonical form for a version — the other half of the comparison a drift report names.
+     *
+     * <p>Empty is rejected as hard as null. A canonical form is never empty for a project that has elements, so an
+     * empty string here means the route answered without materialising anything — and an operator comparing two
+     * sides would read that as "the server's state is empty", which is a conclusion about the model rather than
+     * about the call that failed to produce one.
+     */
+    @Override
+    public String canonicalForm(String projectId, VersionId version) {
+        Map<String, Object> resp =
+                get("/projects/" + seg(projectId) + "/canonicalForm?version=" + q(version.value()));
+        Object form = resp.get("canonicalForm");
+        if (form == null || String.valueOf(form).isEmpty()) {
+            throw new TransportException("the server returned no canonical form for " + projectId + "@"
+                    + version.value() + ", which must not be read as an empty model");
+        }
+        return String.valueOf(form);
+    }
+
     public List<VersionSummary> history(String projectId, String branch) {
         Map<String, Object> resp = get("/projects/" + seg(projectId) + "/history?branch=" + q(branch));
         List<VersionSummary> out = new ArrayList<>();
