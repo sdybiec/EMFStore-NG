@@ -71,7 +71,9 @@ jobs:
           npm --prefix vellum-react-web ci
           npm --prefix vellum-react-web run build
           npm --prefix vellum-svelte-web ci
+          npm --prefix vellum-svelte-web run build
           npm --prefix vellum-vue-web ci
+          npm --prefix vellum-vue-web run build
 
       # The generated app symlinks the matching example's node_modules, so all three must be installed.
       - name: 'Install the three example apps'

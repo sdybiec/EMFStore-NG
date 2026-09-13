@@ -87,15 +87,21 @@ jobs:
           npm --prefix vellum-react-web run typecheck
           npm --prefix vellum-react-web test
 
-      - name: '@vellum/svelte — install, typecheck, test'
+      # The build is here for the example SPAs, not for this package: @vellum/svelte and @vellum/vue are
+      # consumed through `dist` (their `types` and `exports` both point there), and the two example steps
+      # below import them. Their own typecheck and test pass from source without it, which is why it was
+      # missing -- a build only a *dependant* needs is one nothing in this step would have noticed.
+      - name: '@vellum/svelte — install, build, typecheck, test'
         run: |
           npm --prefix vellum-svelte-web ci
+          npm --prefix vellum-svelte-web run build
           npm --prefix vellum-svelte-web run typecheck
           npm --prefix vellum-svelte-web test
 
-      - name: '@vellum/vue — install, typecheck, test'
+      - name: '@vellum/vue — install, build, typecheck, test'
         run: |
           npm --prefix vellum-vue-web ci
+          npm --prefix vellum-vue-web run build
           npm --prefix vellum-vue-web run typecheck
           npm --prefix vellum-vue-web test
 

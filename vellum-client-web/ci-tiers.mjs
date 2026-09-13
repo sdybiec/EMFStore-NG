@@ -1,134 +1,238 @@
 /**
- * The tiers CI runs, derived from the workflows that run them.
+ * The checks CI runs, derived from the workflows that run them.
  *
  * ## What this replaces
  *
  * A hand-copied list. Every gate run recorded in the audit ledger covered WA, WB and WC and nothing else — never
  * stated as a limit, which is why the four TCK contract tiers could break on 2026-09-11 and stay dark through four
- * green gate runs. The list covered the tiers somebody thought of.
+ * green gate runs. The list covered the checks somebody thought of.
  *
  * Deriving it is not a tidiness argument. A second list is wrong in both directions and was: the hand-copied one
  * ran `wa-harness.mjs` with no flags, which CI never runs, and omitted `wa-harness.mjs --selftest-shrink`, which
  * CI does. **A subset maintained by memory drifts toward what was interesting when it was written**, and neither
  * direction announces itself.
  *
- * ## What counts as a tier
+ * ## What counts as a check
  *
- * A workflow step that runs a Node runner. Nothing declares that — it falls out of the resolution, because a step
- * whose command is not ultimately `node something.mjs` is a build or an install. That is the filter, and it is the
- * reason `npm ci` and `npm run build` need no exclusion list: an exclusion list is the second list coming back.
+ * A workflow step that *verifies* something, as opposed to installing, building or publishing. Four kinds exist
+ * across the six workflows and all four are resolved:
  *
- * Two invocation forms exist in these workflows and both are resolved:
+ *   - `node vellum-client-web/torture/wa-harness.mjs --soak` — a Node runner, direct and repo-relative.
+ *   - `npm --prefix vellum-client-web/e2e run test:wb:soak` — a package script. If it resolves to a Node runner it
+ *     is run directly; otherwise it is run through npm, in that package, because that is what npm does and the
+ *     scripts rely on it.
+ *   - `mvn … verify` / `mvn … test` — a Maven check.
+ *   - `python3 docs/design/tools/replay-falsifications.py --self-test` — a tool run as a guard.
  *
- *   - `node vellum-client-web/torture/wa-harness.mjs --soak` — direct, repo-relative, as `transpiled-engine` runs
- *     parity and WA.
- *   - `npm --prefix vellum-client-web/e2e run test:wb:soak` — through a package script, as `browser-e2e` runs the
- *     browser tiers. The script is resolved in that package's `package.json`, and the working directory is the
- *     package, because that is what npm does and the runners rely on it.
+ * Setup falls out rather than being excluded. `npm ci` names no script; `npm run build` names one that is not a
+ * verifying verb; `mvn … package` and `mvn … install` name goals that produce artifacts rather than verdicts.
+ * **An exclusion list is the second list coming back wearing the clothes of a filter**, so there is none.
+ *
+ * <p>The one genuine list here is {@link VERIFYING} — five verbs, not N tiers. A tier added as `test:whatever` is
+ * picked up with no edit; only a new *kind* of verb needs one, and a workflow whose checks all vanish trips its
+ * floor. That is a much flatter surface than a roster of scripts, and it is still a surface: said plainly rather
+ * than dressed up as a derivation.
+ *
+ * <p>`-DskipTests` deliberately does **not** decide. `mvn -DskipTests -Ptycho verify` is the RCP resolve guard —
+ * a real check whose whole point is that a resolve break and a test break are different reds — while
+ * `mvn -DskipTests -pl repository-dist -am package` is setup. The goal decides, because the goal is what says
+ * whether the step produces a verdict or an artifact.
  *
  * ## The floor, and why it is not the same kind of number as a count
  *
- * Each workflow declares a minimum number of tiers it must resolve to. A parse that silently stops matching
+ * Each workflow declares a minimum number of checks it must resolve to. A parse that silently stops matching
  * returns an empty list, and an empty list is a run that passes having done nothing — the failure this whole
- * sequence of work keeps finding. The floor is a bound rather than a count, deliberately: adding a tier to a
- * workflow must not require editing this file, and removing one to nothing must fail.
+ * sequence of work keeps finding. The floor is a bound rather than a count, deliberately: adding a check to a
+ * workflow must not require editing this file, and losing them all must fail.
  */
 
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, "..");
 
 /**
- * The workflows that run tiers, and the fewest tiers each may resolve to.
+ * The workflows that run checks, and the fewest each may resolve to.
  *
- * Set from what they run today, as a floor and not a target. A workflow that grows tiers needs nothing here; one
- * that loses them all has broken this file's parsing or its own job, and either way the run must not come back
- * green and empty.
+ * Whether a check can run here is **not** decided per workflow. `supply-chain` alone mixes the full reactor, a
+ * check needing a live PostgreSQL, and a Python self-test that runs anywhere — so a per-workflow flag would skip
+ * two runnable checks to avoid one that is not, and a per-check roster would be the hand-maintained list this file
+ * exists to delete. The requirement is read off the invocation instead; see {@link REQUIREMENTS}.
  */
 export const WORKFLOWS = [
   { name: "transpiled-engine", file: ".github/workflows/transpiled-engine.yml", minimum: 7 },
   { name: "browser-e2e", file: ".github/workflows/browser-e2e.yml", minimum: 15 },
+  { name: "web-ci", file: ".github/workflows/web-ci.yml", minimum: 16 },
+  { name: "starter-template", file: ".github/workflows/starter-template.yml", minimum: 1 },
+  { name: "rcp-resolve", file: ".github/workflows/rcp-resolve.yml", minimum: 3 },
+  { name: "supply-chain", file: ".github/workflows/supply-chain.yml", minimum: 3 },
 ];
 
-/** `node <path> [args]` anywhere in a step's command, block scalar or not. */
-const DIRECT = /\bnode\s+([\w./-]+\.mjs)((?:\s+--[\w:-]+)*)/;
+/**
+ * What a check needs beyond a checkout, derived from the command rather than declared beside it.
+ *
+ * Both entries read a Maven profile whose name already says what it needs — `-Ppostgres-it` wants a PostgreSQL
+ * service, `-Ptycho` wants a P2 target platform to resolve against. **The invocation is the honest place for this
+ * to live**, because a list of which checks need infrastructure is a list that goes stale exactly when someone
+ * adds the next one; a rule that reads the flag cannot.
+ *
+ * <p>A check with a requirement is resolved, listed and counted like any other, and skipped unless `--all` asks
+ * for it. Skipped is reported as skipped: the verification map's own rule is that a skipped check and an absent
+ * check must not look alike in a log.
+ */
+const REQUIREMENTS = [
+  { flag: "-Ppostgres-it", needs: "a PostgreSQL service" },
+  { flag: "-Ptycho", needs: "a P2 target platform (network)" },
+];
 
-/** `npm --prefix <dir> run <script>` and the bare `npm --prefix <dir> test`. */
-const SCRIPTED = /\bnpm\s+--prefix\s+([\w./-]+)\s+(?:run\s+([\w:.-]+)|(test))(?:\s|$)/;
+/** Script names that verify. Five verbs, not a roster of checks — see the class note on why that distinction. */
+const VERIFYING = new Set(["test", "typecheck", "verify", "check", "lint"]);
 
-/** The `- name:` a step was given, for reporting a failure as a person would name it. */
-const STEP = /^\s*-\s*name:\s*(.+?)\s*$/;
+/** Maven goals that produce a verdict. `package` and `install` produce artifacts and are setup. */
+const MAVEN_GOALS = new Set(["verify", "test"]);
 
-/** One resolved tier: what to run, from where, and which workflow step asked for it. */
-function tier(workflow, step, script, args, cwd) {
-  return {
-    workflow,
-    step,
-    script,
-    args,
-    cwd,
-    /** How this reads on a command line, for a log a person has to scan. */
-    label: `${script}${args.length ? " " + args.join(" ") : ""}`,
-  };
+const NODE = /^node\s+([\w./-]+\.mjs)((?:\s+--?[\w:-]+)*)/;
+const NPM = /^npm\s+--prefix\s+([\w./-]+)\s+(?:run\s+)?([\w:.-]+)/;
+const PYTHON = /^python3?\s+([\w./-]+\.py)((?:\s+--?[\w:-]+)*)/;
+const MAVEN = /(?:^|\s)mvn\s+(.*)$/;
+
+/** One resolved check: what to run, from where, which workflow step asked for it, and what it needs. */
+function check(workflow, step, kind, command, args, cwd) {
+  const label = `${command}${args.length ? " " + args.join(" ") : ""}`;
+  const requirement = REQUIREMENTS.find((r) => args.includes(r.flag));
+  return { workflow, step, kind, command, args, cwd, label, requires: requirement ? requirement.needs : null };
 }
 
 /** A package's `scripts`, for resolving `npm run <name>` without depending on npm being runnable. */
 function scriptsOf(packageDir) {
-  const path = join(REPO, packageDir, "package.json");
-  const parsed = JSON.parse(readFileSync(path, "utf8"));
-  return parsed.scripts ?? {};
+  try {
+    return JSON.parse(readFileSync(join(REPO, packageDir, "package.json"), "utf8")).scripts ?? {};
+  } catch {
+    return {};
+  }
 }
 
-/** The tiers one workflow runs, in the order it runs them. */
-export function tiersOf(workflow) {
-  const text = readFileSync(join(REPO, workflow.file), "utf8");
-  const tiers = [];
-  let step = workflow.name;
+/**
+ * Every step's command text, with block scalars reassembled.
+ *
+ * Necessary rather than fastidious: `rcp-resolve` writes one `mvn` invocation as a folded `run: >` whose goal sits
+ * on its own line, so a line-wise reader sees `mvn -B -e -ntp -DskipTests` with no goal at all and quietly decides
+ * it is not a check. That is the shape of every failure in this sequence — a reader that finds nothing and says so
+ * by saying nothing.
+ */
+function steps(text) {
+  const lines = text.split("\n");
+  const found = [];
+  let name = null;
 
-  for (const raw of text.split("\n")) {
-    // A commented-out command is not a step. This file's prose mentions script names, and matching those would
-    // invent tiers nothing runs -- the mirror image of missing one, and just as quiet.
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
     if (raw.trim().startsWith("#")) continue;
 
-    const named = STEP.exec(raw);
-    if (named) step = named[1].replace(/^['"]|['"]$/g, "");
-
-    const scripted = SCRIPTED.exec(raw);
-    if (scripted) {
-      const [, packageDir, named2, bare] = scripted;
-      const command = scriptsOf(packageDir)[named2 ?? bare];
-      // A step that resolves to something other than a node runner is an install or a build, and is not a tier.
-      const direct = command ? DIRECT.exec(command) : null;
-      if (direct) {
-        tiers.push(tier(workflow.name, step, direct[1], flagsIn(direct[2]), packageDir));
-      }
+    const named = /^\s*-\s*name:\s*(.+?)\s*$/.exec(raw);
+    if (named) {
+      name = named[1].replace(/^['"]|['"]$/g, "");
       continue;
     }
 
-    const direct = DIRECT.exec(raw);
-    if (direct) {
-      tiers.push(tier(workflow.name, step, direct[1], flagsIn(direct[2]), "."));
+    const run = /^(\s*)run:\s*(\|-?|>-?)?\s*(.*)$/.exec(raw);
+    if (!run) continue;
+    const [, indent, scalar, inline] = run;
+
+    if (!scalar) {
+      found.push({ name: name ?? "(unnamed)", command: inline });
+      continue;
+    }
+    // A block scalar owns every following line indented past the `run:` key itself.
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j];
+      if (next.trim() === "") { body.push(""); continue; }
+      const lead = next.match(/^\s*/)[0].length;
+      if (lead <= indent.length) break;
+      body.push(next.trim());
+      i = j;
+    }
+    // `|` keeps each line a separate command; `>` folds them into one.
+    const commands = scalar.startsWith("|") ? body : [body.join(" ")];
+    for (const command of commands) {
+      if (command.trim() !== "" && !command.trim().startsWith("#")) {
+        found.push({ name: name ?? "(unnamed)", command: command.trim() });
+      }
     }
   }
+  return found;
+}
 
-  if (tiers.length < workflow.minimum) {
-    throw new Error(
-      `${workflow.file} resolved to ${tiers.length} tier(s), expected at least ${workflow.minimum}. Either the `
-        + "workflow lost them or this file stopped parsing it -- and an empty list runs clean, which is the one "
-        + "outcome that must never be mistaken for a pass.",
-    );
+/** Classifies one command, or returns null when it builds, installs or publishes rather than verifying. */
+function classify(workflow, step, command) {
+  // `xvfb-run -a mvn …` is the same check with a display in front of it.
+  const bare = command.replace(/^xvfb-run\s+(-a\s+)?/, "").trim();
+
+  const node = NODE.exec(bare);
+  if (node) return check(workflow, step, "node", node[1], flagsIn(node[2]), ".");
+
+  const npm = NPM.exec(bare);
+  if (npm) {
+    const [, packageDir, script] = npm;
+    const resolved = scriptsOf(packageDir)[script];
+    const inner = resolved ? NODE.exec(resolved.trim()) : null;
+    if (inner) return check(workflow, step, "node", inner[1], flagsIn(inner[2]), packageDir);
+    if (resolved && VERIFYING.has(script)) {
+      return check(workflow, step, "npm", script, [], packageDir);
+    }
+    return null; // `ci` names no script; `build` names one that does not verify
   }
-  return tiers;
+
+  const python = PYTHON.exec(bare);
+  if (python) return check(workflow, step, "python", python[1], flagsIn(python[2]), ".");
+
+  const maven = MAVEN.exec(bare);
+  if (maven) {
+    const argv = maven[1].split(/\s+/).filter(Boolean);
+    // A goal is a bare token: not a flag, not a flag's value, not a plugin invocation like cyclonedx:makeAggregateBom.
+    const goals = argv.filter((a, n) => !a.startsWith("-") && !(argv[n - 1] ?? "").match(/^-(pl|f|P|D)$/));
+    if (!goals.some((g) => MAVEN_GOALS.has(g))) return null;
+    return check(workflow, step, "maven", "mvn", argv, ".");
+  }
+
+  return null;
 }
 
 function flagsIn(group) {
   return group.trim().length === 0 ? [] : group.trim().split(/\s+/);
 }
 
-/** Every tier CI runs, across every workflow that runs one. */
+/** The checks one workflow runs, in the order it runs them. */
+export function tiersOf(workflow) {
+  const text = readFileSync(join(REPO, workflow.file), "utf8");
+  const found = [];
+  for (const { name, command } of steps(text)) {
+    // A `&&` chain is several commands sharing a line, and the interesting half is rarely the first.
+    for (const part of command.split("&&")) {
+      const one = classify(workflow.name, name, part.trim());
+      if (one) found.push(one);
+    }
+  }
+
+  if (found.length < workflow.minimum) {
+    throw new Error(
+      `${workflow.file} resolved to ${found.length} check(s), expected at least ${workflow.minimum}. Either the `
+        + "workflow lost them or this file stopped parsing it -- and an empty list runs clean, which is the one "
+        + "outcome that must never be mistaken for a pass.",
+    );
+  }
+  return found;
+}
+
+/** Every check CI runs, across every workflow that runs one. */
 export function ciTiers(workflows = WORKFLOWS) {
   return workflows.flatMap((workflow) => tiersOf(workflow));
+}
+
+/** The checks that need nothing beyond a checkout — what a local run does unless asked for more. */
+export function runnableHere(tiers = ciTiers()) {
+  return tiers.filter((t) => t.requires === null);
 }

@@ -9183,3 +9183,72 @@ Every published count matched, checked by each runner against its own row. `71bf
 vitest file and prose; it changes no tier and no engine, so identical results are evidence that deriving the list
 did not disturb what the list runs. The claim it *does* settle is the one worth having: **these twenty-two are
 what CI runs, because CI's own files chose them.**
+
+## Adding the other four workflows, which found six red checks in about nine minutes
+
+`ci-tiers.mjs` knew two workflows. It knows six now — `web-ci`, `starter-template`, `rcp-resolve` and
+`supply-chain` — and resolves **48 checks** where it used to resolve 22.
+
+I had argued against this in the same breath as offering it: *the tier runner is the wrong shape for it.* That was
+half right and the half that was wrong mattered more. The shape did have to change — from "a step that runs a Node
+runner" to "a step that verifies rather than builds" — and once it did, the four workflows brought six failures
+with them.
+
+### What had to change, and what did not
+
+A check is now one of four kinds: a Node runner, a package script, `mvn … verify`/`test`, a Python tool. **Setup
+still falls out rather than being excluded** — `npm ci` names no script, `npm run build` names one that is not a
+verifying verb, `mvn … package` and `install` name goals that produce artifacts rather than verdicts.
+
+> `-DskipTests` deliberately does not decide. `mvn -DskipTests -Ptycho … verify` is the RCP resolve guard, whose
+> whole point is that *a resolve break and a test break are different reds*; `mvn -DskipTests … package` is the
+> dist build. Reading the flag gets both backwards. **The goal is what says verdict or artifact.**
+
+One genuine list survives — five verifying verbs — and it is named as a list rather than dressed up as a
+derivation. A check added as `test:whatever` is picked up with no edit; only a new *kind* of verb needs one.
+
+Two parsing changes were forced by the new files. `rcp-resolve` writes an `mvn` invocation as a folded `run: >`
+with the goal on its own line, so block scalars had to be reassembled — a line-wise reader sees
+`mvn -B -e -ntp -DskipTests` with no goal and decides it is not a check, *by saying nothing*, which is also how it
+would treat a real check it had stopped understanding. And `&&` chains had to be split, because the interesting
+half of one is rarely the first.
+
+### Runnability is read off the invocation, not off a roster
+
+Three checks need infrastructure this machine has not got. The obvious encoding — a flag per workflow — is wrong,
+and `supply-chain` shows why in one file: it holds the full reactor, a check wanting a live PostgreSQL, and a
+Python self-test that runs anywhere. A per-workflow flag skips two runnable checks to avoid one that is not.
+
+> So the requirement is read off `-Ppostgres-it` and `-Ptycho`, **profile names that already say what they want**.
+> A list of which checks need infrastructure goes stale exactly when someone adds the next one; a rule that reads
+> the flag cannot. Skipped checks print a `SKIP` line naming what they wanted and are counted again in the
+> summary, because the map's opening rule is that a skipped check and an absent check must not look alike.
+
+### Six failures, from two causes, neither of them the runner's
+
+**Four were one missing build.** `@vellum/svelte` and `@vellum/vue` are consumed through `dist` — their `types`
+and `exports` both point there — and `web-ci` built neither. Their own typecheck and test pass from source, which
+is exactly why nobody noticed: **a build only a *dependant* needs is one nothing in its own step would ever miss.**
+The two example-SPA steps then fail to resolve the module, and `starter-template` fails the same way at
+`scripts/verify.mjs` (8 of its 12 checks). Building the two packages locally turned all five green, which is the
+evidence; the fix is one line in each of two steps in `web-ci` and two in `starter-template`.
+
+**One was a real manifest defect.** `com.vellum.workbench.tests` imports `org.eclipse.core.commands` and declared
+neither an `Import-Package` nor a `Require-Bundle` for it — it resolves only because `org.eclipse.ui` re-exports
+it, which is precisely the case the lint's own message hedges about. Five sibling bundles declare it; this one was
+the outlier, since 2026-08-30. Declared, and the lint goes green.
+
+> `rcp-resolve` runs on PR and manual dispatch, `web-ci` and `starter-template` on PR and push to default. Not one
+> of those events has happened, so all six checks had been failing into an empty room for two weeks. This is the
+> fourth time in three days that the answer to "how was this missed" is *the workflow that would have caught it
+> has not been triggered* — and the sixth, seventh and eighth checks found that way.
+
+### What is asserted and what is not
+
+The two workflow fixes are verified to the extent this machine allows: the builds were run and the five checks
+went green. The manifest fix is verified against the lint only — **the Tycho resolve needs a P2 target platform
+and is one of the three skipped checks**, so "the lint passes" is the whole claim and the resolve is untested
+here. Adding a `Require-Bundle` on a bundle `org.eclipse.ui` already requires is close to risk-free, and that is a
+judgement rather than a result, which is why it is written down as one.
+
+All 45 runnable checks pass, in about nine minutes, six of which is the reactor.

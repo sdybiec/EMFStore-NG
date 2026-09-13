@@ -325,17 +325,30 @@ than of somebody's memory of one.
 > thing that finds it: running them. The doubles now answer those members, all fifteen tiers run, and each agrees
 > with its row.
 
-**To run them locally: `npm --prefix vellum-client-web run tiers`** — all twenty-two invocations `transpiled-engine`
-and `browser-e2e` run, in their order, about two and a half minutes. It takes no list of its own: `ci-tiers.mjs`
-reads the workflow files and resolves each step to a runner, so a tier added to CI is run here without anyone
-editing anything, and one removed stops being run. `run tiers -- --workflow=browser-e2e` narrows it and
-`run tiers:list` resolves without running. It does **not** build the server dist or the transpiled bundle; those
-are the workflows' own earlier steps, and a stale bundle surfaces as a parity runner refusing with `STALE` rather
-than as a comparison against yesterday's engine.
+**To run them locally: `npm --prefix vellum-client-web run tiers`** — the **48 checks** the six workflows above run,
+in their order. It takes no list of its own: `ci-tiers.mjs` reads the workflow files and resolves each step, so a
+check added to CI is run here without anyone editing anything, and one removed stops being run. `run tiers --
+--workflow=browser-e2e` narrows it and `run tiers:list` resolves without running.
+
+Four kinds of check are resolved — a Node runner, a package script, `mvn … verify`/`test`, a Python tool — and
+**setup falls out rather than being excluded**: `npm ci` names no script, `npm run build` names one that is not a
+verifying verb, `mvn … package`/`install` name goals that produce artifacts rather than verdicts. An exclusion
+list would be the hand-maintained list this replaces, wearing the clothes of a filter.
+
+**Three of the 48 are skipped** by default and print a `SKIP` line saying what they wanted: two need a P2 target
+platform, one a PostgreSQL service. That requirement is read off `-Ptycho` and `-Ppostgres-it` in the invocation
+itself rather than from a roster, so it cannot go stale — and skipped is *printed*, because this document's
+opening rule is that a skipped check and an absent check must not look alike. `--all` runs them anyway. The other
+45 take about nine minutes, six of which is the reactor.
+
+It does **not** build or install: those steps are setup by the same rule above. A stale bundle surfaces as a
+parity runner refusing with `STALE`, and a missing `node_modules` as a failed check — the honest direction, since
+a gate that installs is a gate that can pass against dependencies CI would never have resolved.
 
 > This replaces a hand-copied list that had been running six of fifteen browser tiers across four recorded gate
 > runs, and was wrong in both directions — it ran a WA invocation CI does not and skipped the `--selftest-shrink`
-> one CI does.
+> one CI does. Adding the four remaining workflows to it immediately found six more red checks, described in
+> [the audit ledger](design-note-audit-ledger.md).
 
 A `—` in the wall-clock column means *not measured*, not *free*. The timings below were taken for the tiers this
 section was written to argue about; the rows added when the counts moved here have their counts checked and their
