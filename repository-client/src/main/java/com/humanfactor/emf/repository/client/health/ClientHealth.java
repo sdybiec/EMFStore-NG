@@ -137,6 +137,23 @@ public final class ClientHealth {
         return this;
     }
 
+    /**
+     * Unregisters a state listener. Removing one that was never added is a no-op.
+     *
+     * <p>Here because a health outlives its observers. A view that registers on open and cannot unregister on
+     * close accumulates a listener per open/close cycle, and each stale one is a callback into a disposed widget
+     * from whichever thread happened to cause the transition — a diagnostic breaking the client it reports on,
+     * which is the one thing every listener rule in this class exists to prevent.
+     */
+    public void removeStateListener(Consumer<ClientState> listener) {
+        listeners.remove(listener);
+    }
+
+    /** Unregisters a reachability listener, for the reason given on {@link #removeStateListener}. */
+    public void removeReachabilityListener(Consumer<Boolean> listener) {
+        reachabilityListeners.remove(listener);
+    }
+
     // ---- transport events -------------------------------------------------------------------------------
 
     /** An exchange returned a normal answer: clears offline, clears pressure. */

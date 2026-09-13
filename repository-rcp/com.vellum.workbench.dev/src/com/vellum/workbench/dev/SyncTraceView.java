@@ -1,17 +1,10 @@
 package com.vellum.workbench.dev;
 
-import com.humanfactor.emf.repository.clientkit.diag.DiagnosticBundle;
 import com.humanfactor.emf.repository.clientkit.diag.DiagnosticsRecorder;
 import com.humanfactor.emf.repository.clientkit.diag.TraceEntry;
-import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -37,9 +30,9 @@ import org.eclipse.ui.part.ViewPart;
  * server's span/audit (§5 correlation). It installs a {@link DiagnosticsRecorder} on the {@link WorkbenchSession}
  * for its lifetime, so the recorder — and its cost — exist only while the Developer perspective shows this view; the
  * Modeling perspective leaves the seam {@code null} and the identical actions run unwrapped. The trace is a ring
- * buffer (oldest rows drop); <b>Export NDJSON</b> writes the trace alone, and <b>Export Bundle</b> assembles the
- * trace plus a best-effort {@code /metrics} snapshot into one zip (the M10 §7 bug-report bundle) — both before it
- * wraps.
+ * buffer (oldest rows drop); <b>Export NDJSON</b> writes the trace alone, and <b>Export Bundle</b> writes the M10
+ * §7 bug-report bundle through {@link DiagnosticExport} — the trace, the client counters and incidents, and a
+ * best-effort {@code /metrics} snapshot — both before it wraps.
  */
 public final class SyncTraceView extends ViewPart {
 
@@ -141,8 +134,9 @@ public final class SyncTraceView extends ViewPart {
     }
 
     /**
-     * Assembles the M10 §7 bug-report bundle: a README, the Sync Trace NDJSON, and a best-effort {@code /metrics}
-     * snapshot of the connected server, written as one zip through the kit's {@link DiagnosticBundle}.
+     * Writes the M10 §7 bug-report bundle through {@link DiagnosticExport}, which is also what the Client Health
+     * view's button calls — one assembler, so the two buttons cannot produce zips that differ in what they contain.
+     * It carries the trace, the client counters and incidents, and a best-effort {@code /metrics} scrape.
      */
     private void exportBundle() {
         if (recorder == null) {
@@ -158,38 +152,11 @@ public final class SyncTraceView extends ViewPart {
             return;
         }
 
-        RepositorySession session = WorkbenchSession.repositorySession();
-        String server = session == null ? "(not connected)" : session.client().baseUri().toString();
-        DiagnosticBundle bundle = new DiagnosticBundle()
-                .add("README.txt", "Vellum Workbench diagnostic bundle\n"
-                        + "server: " + server + "\n"
-                        + "trace entries: " + recorder.entries().size() + "\n")
-                .addTrace(recorder);
-        if (session != null) {
-            bundle.addServerStatus(scrapeMetrics(session.client().baseUri()));
-        }
         try {
-            bundle.writeTo(Path.of(path));
+            DiagnosticExport.assemble(recorder).writeTo(Path.of(path));
         } catch (Exception failed) {
             org.eclipse.jface.dialogs.MessageDialog.openError(viewer.getControl().getShell(),
                     "Export failed", "Could not write the bundle to " + path + ".\n\n" + failed.getMessage());
-        }
-    }
-
-    private static String scrapeMetrics(URI base) {
-        try {
-            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-            HttpRequest request = HttpRequest.newBuilder(base.resolve("/metrics"))
-                    .timeout(Duration.ofSeconds(5)).GET().build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            return response.statusCode() == 200
-                    ? response.body()
-                    : "metrics unavailable (HTTP " + response.statusCode() + ")";
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return "metrics scrape interrupted";
-        } catch (Exception unreachable) {
-            return "server unreachable: " + unreachable.getMessage();
         }
     }
 

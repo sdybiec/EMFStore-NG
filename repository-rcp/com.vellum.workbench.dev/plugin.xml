@@ -30,6 +30,11 @@
             name="Server Status"
             category="com.vellum.workbench.dev.diagnostics"
             class="com.vellum.workbench.dev.ServerStatusView"/>
+      <view
+            id="com.vellum.workbench.dev.clientHealth"
+            name="Client Health"
+            category="com.vellum.workbench.dev.diagnostics"
+            class="com.vellum.workbench.dev.ClientHealthView"/>
       <category
             id="com.vellum.workbench.dev.administration"
             name="Vellum Administration"/>

@@ -236,6 +236,36 @@ still green, which is exactly the line the test is drawn along. It is not in the
 replay costs a two-minute Tycho build against a manifest budgeted at 15.1 s a row, so it is guarded where it is
 cheap to guard rather than counted where it would distort the budget.
 
+### Step 5 reaches a user: the Client Health view
+
+`DiagnosticBundle.addIncidents` and `addClientMetrics` were built with only tests calling them — a fold that
+existed in the module and not in the product. The Client Health view in `com.vellum.workbench.dev` is where the
+three instruments become visible, and it settles four things the note left to the building:
+
+**Three panes, because they are three questions.** The argument for building three instruments is that *what
+now*, *how often* and *what went wrong the first time it did* are asked by three different people. A single
+scrolling log would contradict that in the layout while the prose kept asserting it, so the view is a status
+line, a counter table and an incident table.
+
+**Capture follows the view; persistence does not.** Opening the view attaches an `IncidentRecorder` and closing
+it detaches — the lifetime rule `SyncTraceView` already uses, and cheaper here, because every capture site is on
+a path that has already failed and an attached recorder costs a working client nothing. Writing to disk is the
+part carrying §5.2, so it stays off until someone chooses a directory, and the status line says which of the two
+modes is running.
+
+**Not connected is a state.** There is no client-side health without a client, and nineteen zeroes are
+indistinguishable from a perfectly healthy session. The view says so instead.
+
+**One bundle, two buttons.** The Sync Trace view and this one both export, and separately assembled they would
+have produced two zips that differ in what they contain — so the first exchange of a support conversation becomes
+working out which one arrived. `DiagnosticExport` is the single assembler both call, and what is unavailable is
+named in the README rather than omitted: a missing `sync-trace.ndjson` means *nobody was recording*, which is a
+much smaller claim than *the client recorded nothing*.
+
+The counter table is built by reflection over `ClientMetricsSnapshot`'s record components, for the reason
+`addClientMetrics` is: nineteen hand-written rows are nineteen chances to drop a counter silently when a
+twentieth arrives, and a reader has no way to notice an absence.
+
 ## 7. What this note does not settle
 
 - **Whether the client should log at all.** Adding slf4j to a library is a decision with an embedder-visible

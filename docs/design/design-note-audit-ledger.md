@@ -9726,3 +9726,69 @@ still right. What was wrong was the unstated assumption that the cause is in the
 Two worktree builds and four soak runs: **nine minutes**, against a suspicion that had been carried across two
 entries and would have been carried into every future timing comparison. The previous entry priced the bisect at
 six minutes and declined it. That was close on the estimate and wrong on the decision.
+
+## The Client Health view, and an assertion that passed on a view that throws
+
+The diagnostics note's three instruments — counters, state, incidents — reach a user. `ClientHealthView` in
+`com.vellum.workbench.dev` renders them as a status line, a counter table and an incident table, in the Developer
+perspective beside the Sync Trace and Server Status.
+
+### Four decisions the building forced
+
+**Three panes, because they are three questions.** The note's case for three instruments rather than one is that
+*what now*, *how often* and *what went wrong the first time it did* are asked by three different people. A single
+scrolling log would have contradicted that in the layout while the prose went on asserting it.
+
+**Capture follows the view; persistence does not.** Opening attaches an `IncidentRecorder` and closing detaches —
+the lifetime rule `SyncTraceView` uses, and cheaper here, since every capture site sits on a path that has already
+failed. Writing to disk is the half carrying §5.2: it outlives the process and lands on a laptop nobody is
+supervising, so it stays off until somebody chooses a directory, and the status line says which mode is running.
+
+**Not connected is a state, not an empty table.** Nineteen zeroes are indistinguishable from a perfectly healthy
+session.
+
+**One bundle, two buttons.** Both this view and the Sync Trace export. Assembled separately they would produce two
+zips differing in content, and the first exchange of a support conversation becomes working out which one arrived.
+`DiagnosticExport` is the one assembler both call — and it was worth building for a second reason:
+`DiagnosticBundle.addIncidents` and `addClientMetrics` had **only test callers**. Step 5 of the note existed in the
+module and not in the product, which a green module build says nothing about.
+
+### The assertion that passed on a view that throws
+
+The perspective test asserted `bot.viewByTitle("Client Health")` was non-null, and adding the view to it looked
+like coverage. It is not. A view *reference* exists as soon as the perspective lists the view — before the part
+class is loaded, let alone `createPartControl` run.
+
+Falsified rather than reasoned about: a `throw` planted at the top of `createPartControl` was run against both
+assertions.
+
+```
+DeveloperPerspectiveTest.clientHealthViewBuildsItsControls:72 the view part was constructed, not replaced
+    by the platform's error part: org.eclipse.ui.internal.ErrorViewPart@9d69fd4
+```
+
+The new assertion caught it and **`developerPerspectiveShowsTheDiagnosticsViews` passed in the same run** — on a
+view that throws on every open. The platform substitutes `ErrorViewPart`, the reference stays exactly as
+non-null as before, and a title lookup cannot tell the difference.
+
+> A UI assertion that resolves a handle is testing the registry, not the thing registered. The distinction only
+> shows up under injection, which is why the injection is the deliverable and not the green run.
+
+A second injection in the same pass removed `addClientMetrics` from the assembler, and
+`aConnectedExportCarriesTheCountersAndTheIncidents` failed on `client-metrics.txt` — so the fold that had only
+test callers now has a production caller that is itself guarded.
+
+### One defect fixed on the way
+
+`ClientHealth` had `onStateChange` and no way to unregister. A view registers on open and would have had nothing
+to call on close, so every open/close cycle leaves a listener calling into a disposed widget from whichever thread
+caused the transition — a diagnostic breaking the client it reports on, which is the one thing every listener rule
+in that class exists to prevent. `removeStateListener` and `removeReachabilityListener` were added; the
+`DiagnosticsRecorder` next door already had the pair, which is where the shape came from.
+
+### What was run
+
+Reactor green: 3,416 tests, 0 failures, 57 skipped. Doc guards 126. RCP tier 3/3 with 82 SWTBot-runtime tests,
+four of them new. The RCP jar-freshness guard in `repository-rcp/pom.xml` refused the first attempt — `ClientHealth`
+had changed and the installed jar had not — which is the third of the three freshness guards to earn its place
+this week.
