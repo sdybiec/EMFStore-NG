@@ -8839,3 +8839,48 @@ distinguishable from nothing went wrong.**
 
 The tempting move was the one the failure message names as illegitimate: drop the row you were about to add and
 call the claim covered. It is tempting precisely because it looks like restraint.
+
+## A floor printed where a size belonged, in the document whose job is counting
+
+Running the parity gate and the browser tiers at `5fa6854` turned up nothing wrong with the tree and one thing
+wrong with the map. Every tier matched its documented figure except the parity corpus: the runners reported 32
+fixtures and [the verification map](verification-map.md) said 19, in two places.
+
+### Not a stale number
+
+Nineteen was never invented and was never wrong. It is `MINIMUM_FIXTURES` in `load-bundle.mjs` — the floor below
+which `loadFixtures` refuses to run at all, because *a parity gate over a shrunken corpus reports a green that
+means nothing*. **Both numbers were true; they answer different questions.** How small may this corpus get before
+the gate is meaningless, versus how much does the gate actually cover.
+
+> They were equal once, which is presumably how one came to be quoted for the other. Then the corpus grew and the
+> floor did not, because **a floor that tracks its corpus is not a floor** — it is a restatement. *Equal today is
+> the dangerous case, not the safe one:* that is the state in which the two are indistinguishable on the page and
+> a copy between them costs nothing to make.
+
+It survived at least four recorded gate runs — `8e24e5e`, `241e9da`, `e4ab6ff`, `5fa6854` — all of which printed
+32 into a log while the map said 19. Nobody compared them, because comparing them was nobody's job.
+
+### The fix was the spelling, not the digit
+
+Correcting 19 to 32 buys one day. What the map now carries is a canonical phrase, `N merge-parity fixtures`, and
+`ParityCorpusCountTest` requires every occurrence of it to equal the number of committed fixture files.
+
+> A guard matching whatever phrasing happened to be in the prose would go quiet the first time somebody rewrote
+> the sentence — the same silent decay wearing a different costume. One spelling makes a third mention guarded
+> automatically and a *deleted* mention loud, which is why the test also asserts it found at least two.
+
+The anti-vacuity check is the distinction itself rather than a number beside it: the corpus must be at least the
+gate's floor, with that floor **read from `load-bundle.mjs`** rather than written into the test. Copying it would
+have put a second floor in the tree, and two copies of a floor is one of them being wrong later — in a test whose
+entire subject is a number copied out of its context.
+
+### What it deliberately does not cover
+
+The map's browser-tier counts. Those are outcomes of a live run rather than files on disk, and the map's own note
+already records them drifting for this same reason. Their runners carry floors — so pinning the map's numbers to
+those floors would assert that a floor equals a count, which is the error this test was written to catch.
+
+Three injections: restoring 19 names the floor-versus-size confusion in the failure message; removing one mention
+drops it to one site and fails on the population floor; pointing the scan at a moved corpus reports 0 fixtures and
+fails against the gate's own minimum. The first is manifest row `parity-count-is-the-corpus`.
