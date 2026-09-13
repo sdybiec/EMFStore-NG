@@ -1,8 +1,8 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 95 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 92 design notes that leaves, **all 92 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
-the 6 RCP milestone specs reconciled in the section after it, and this sweep's 2 own-turn notes), **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 96 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 93 design notes that leaves, **all 93 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
+the 6 RCP milestone specs reconciled in the section after it, and this sweep's 3 own-turn notes), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -9876,3 +9876,71 @@ where the report came from, passes.
 test-side shape on Linux and caught nothing here, because the second handle was opened by production code doing
 what it was told. The honest position is that this class of bug is currently found by somebody running the build
 on Windows, and that is a person rather than a check.
+
+## The progress note, and a freeze that a progress bar would not have fixed
+
+[client-progress-and-cancellation.md](client-progress-and-cancellation.md) — written in answer to "what are the
+options for wiring up a standalone progress monitor for longer-running client actions?", audited as it was
+written, and proposing nothing until its first finding is dealt with.
+
+### The question was about a progress monitor and the answer was not
+
+`SyncHandler.execute`, `CommitHandler.execute` and `UpdateHandler.execute` call `WorkbenchSession.tracedVersioned`
+**directly, on the UI thread**. So a slow sync does not render a bad progress bar today; it freezes the workbench
+and the window manager paints the not-responding ghost over it.
+
+> An `IProgressMonitor` threaded into a call that still blocks the SWT event loop would repaint **nothing** — the
+> monitor's own widget cannot be drawn by the thread that is busy. The first step is where the work runs; progress
+> is what becomes reportable once there is somewhere to report from.
+
+Worth recording as a shape rather than as a bug: *the requested feature was a reasonable response to the symptom
+and would not have removed it.* Nothing about "add a progress monitor" is wrong, and it would have been built,
+shipped, and left the freeze exactly where it was.
+
+### Three negative findings, each of which decides something
+
+**Two operations cannot report progress at all.** `BlobTransport` exchanges whole `byte[]`s in both directions, so
+there is no instant at which an attachment transfer is partly done, and `exportHistory`/`importHistory` pass an
+opaque `byte[]` through the gateway. Byte-level progress on either needs a streaming transport first. Written down
+because "add progress to the long operations" reads as uniform and is not.
+
+**Most of the wait is not work.** A contended `syncWhenFree` spends its time in `SyncRetry` backoff and in another
+client's lock lease. A determinate bar over operations-applied would sit at zero through the entire interesting
+part and then jump to full, which is a worse lie than a spinner.
+
+**The best progress text in the system already exists and only prints on failure.** `SyncRetry.Budget` exposes
+`attempts()` and `elapsed()`; `LockUnavailableException` carries `holder()` and `remainingLeaseMillis()`; and
+`WorkspaceSdk.describe` already composes them into *"last refused by bob, whose lease had 28000 ms left"* — used
+in exactly one place, the `SyncNotConvergedException` thrown when the budget is spent. Everything needed to say
+*"waiting for bob, attempt 3, retrying in 4s"* is computed on every refusal and discarded.
+
+> A diagnostic that exists and is only shown on failure is not a diagnostic, it is an epitaph.
+
+### The two halves of cancellation are not symmetric
+
+Before the request leaves the client, cancelling is free — the pending log is untouched and the next call carries
+the work. After it is sent, cancelling is not available: that is precisely the ack-lost case the idempotent commit
+token and the pending log's base-version stamp exist to survive. A client that "cancels" there has chosen to stop
+listening, not to undo anything.
+
+So *stop waiting* and *undo* must not share a button. A cancel that sometimes silently means neither is worse than
+no cancel, because the user will believe it — the same rule the diagnostics note reached about capture, arrived at
+from the opposite direction.
+
+### A counting error corrected in the same turn
+
+The first answer to the question said `traced` had five call sites. Five *files* match the grep; two of the
+matches are prose — a javadoc `{@link}` in `RepositoryConnector` and a sentence in a test written earlier this
+session about deliberately bypassing `traced`. There are **three** call sites. The note says three.
+
+Small, and recorded because of what it is an instance of: a grep over a symbol counts mentions, and a mention in a
+comment is not a call. That exact distinction is one the reachability guard in this repository already had to
+learn — *a comment is not a reference, nor an import, nor a string literal that happens to match a class name* —
+and it was rediscovered here by hand, one turn after being read.
+
+### One stale claim fixed on the way past
+
+`README.md`'s entry for [client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md) still read
+*"analysis and proposal; nothing in it built"*. That note's own status line was corrected when steps 1–5 landed;
+its index entry was not, and `DocLinksTest` proves a note is reachable from an index without reading what the
+index says about it. Corrected to match.

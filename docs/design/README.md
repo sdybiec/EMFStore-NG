@@ -657,7 +657,7 @@ same six-point structural contract (identity, type, features, containment, order
   the two things a split composition root would silently lose — an admin surface reconciling a *copy* of the
   quotas the commit path enforces, and a drain that gates nothing.
 - **[client-diagnostics-and-metrics.md](client-diagnostics-and-metrics.md)** — *Client diagnostics and
-  metrics* (**analysis and proposal; nothing in it built**). What a Vellum client can tell an application, a
+  metrics* (**§6 steps 1–5 built**; automatic upload argued against and not built). What a Vellum client can tell an application, a
   developer and a support engineer when something goes wrong — and the two facts that decide the shape:
   `repository-client` and `repository-clientkit` contain **no logging and no counters at all**, and the
   diagnostics that do exist (`clientkit/diag`'s Sync Trace and export bundle, built for the Workbench's
@@ -669,6 +669,17 @@ same six-point structural contract (identity, type, features, containment, order
   protection binds harder than disk, since the audit record already stores a canonical form's length and digest
   and never the form; that a capture which throws destroys the failure it was capturing; and that *nobody was
   looking* must stay distinguishable from *nothing went wrong*.
+- **[client-progress-and-cancellation.md](client-progress-and-cancellation.md)** — *Client progress and
+  cancellation* (**analysis and proposal; nothing in it built**). What a user sees while a long client action
+  runs, and what they can do about it. Opens with the fact that reframes the question: the Workbench's Commit,
+  Update and Sync handlers call through **on the UI thread**, so a slow sync does not draw a bad progress bar —
+  it freezes the workbench, and a monitor threaded into a call that still blocks the event loop would repaint
+  nothing. Maps where a real denominator exists (`commit` up front, `update` only after the fetch, attachments
+  never — `BlobTransport` exchanges whole `byte[]`s), scores four seams against the three frontends, and notes
+  that the best progress text in the system is already computed on every lock refusal and shown only in the
+  give-up message. Separates the two halves of cancellation, which are not symmetric: before the request leaves
+  the client it is free, and after it is sent it is the ack-lost case the idempotent commit token exists to
+  survive, so *stop waiting* and *undo* must not share a button.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the
