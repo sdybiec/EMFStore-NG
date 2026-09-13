@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code com.humanfactor.emf.repository.security.Role}, which is deliberately not copied. The transpile stopped
  * compiling. Three GitHub workflows build that bundle as their first step — {@code transpiled-engine},
  * {@code browser-e2e} and {@code starter-template} — so all three failed at it, and everything behind it stopped
- * running: five parity harnesses, the Tier-WA torture soak and its shrinker self-test, the WB/WC browser
+ * running: five parity harnesses, the engine-soak torture soak and its shrinker self-test, the browser-storage/multi-process browser
  * exercises, and the starter template's verify. That is the tier which decides whether the transpiled engine still
  * agrees with the Java one, and it was dark for <b>184 commits</b>.
  *

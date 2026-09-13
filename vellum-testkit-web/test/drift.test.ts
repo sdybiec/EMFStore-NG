@@ -6,7 +6,7 @@ import { asSubject, CONTRACT_PROJECT } from "./support.js";
 
 /**
  * **The self-test that gives the contract its authority.** A contract every implementation passes proves nothing
- * until you have watched it fail one that deserves to — the same discipline the Tier WA torture harness applies to
+ * until you have watched it fail one that deserves to — the same discipline the engine-soak harness applies to
  * its shrinker, and the desktop kit's `DriftDetectionTest` to its projection contract.
  *
  * Each fault below is a realistic near-miss rather than a straw man: an engine that is correct about everything else

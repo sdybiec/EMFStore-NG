@@ -16,7 +16,7 @@ import {
  * show up in the project — but it does not **reconcile** them: it is not the merge algebra, and has no operation
  * normalization, no delete-versus-reference reconciliation and no severity lattice. Only attribute operations
  * contend. The real algebra is proven against the Java goldens by
- * `vellum-engine-mergecore/parity`, in the browser by the WA/WB/WC torture tiers; duplicating it here would produce a
+ * `vellum-engine-mergecore/parity`, in the browser by the engine-soak, browser-storage and multi-process torture tiers; duplicating it here would produce a
  * second implementation to keep in step, which is exactly how a test double starts telling comfortable lies.
  *
  * What this *is* faithful to is everything around the algebra, because there the testkit does not substitute at all:

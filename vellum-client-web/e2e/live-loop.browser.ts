@@ -16,7 +16,7 @@ import { connectMergeCoreWorker, workspaceFacade, VellumTransport, RepositoryEnd
  * accepts the browser's raw newline-delimited commit body (the one thing a fake-fetch unit test cannot). Two closing
  * steps prove exactly-once recovery against the live server: an idempotency-key retry the server de-duplicates, and the
  * **commit-first `commitWithRebase`** loop driven from a genuinely stale base through a real HTTP 409 → reconcile →
- * retry (spec §7.1) — the live counterpart to the deterministic Tier-WA proof.
+ * retry (spec §7.1) — the live counterpart to the deterministic the engine-soak tier proof.
  */
 
 const BASE = {
@@ -155,7 +155,7 @@ async function get(url: string, session: string): Promise<any> {
   //    hits a real HTTP 409 → `ConflictError`, the loop reconciles the server's span (PreferLocal: the concurrent
   //    same-attribute edit is re-recorded against the new base), and retries the commit — landing `phase: "commit"`
   //    COMMITTED on top of the live head. This exercises the production commit-first recovery path end to end against the
-  //    real server's optimistic-concurrency + real merge engine (the counterpart to the deterministic Tier-WA proof).
+  //    real server's optimistic-concurrency + real merge engine (the counterpart to the deterministic the engine-soak tier proof).
   const worker3 = new Worker(cfg.workerUrl);
   const ws3 = workspaceFacade(await connectMergeCoreWorker(worker3, workerCfg));
   await ws3.checkout(); // recovers the local workspace (stale base + the pending "uncommitted" edit)

@@ -580,7 +580,7 @@ class MergeParityFixturesTest {
      * string-keyed nor an element-keyed map had ever crossed the transpile boundary through this gate. The
      * element key is the sharper of the two: it is a tagged value ({@code {k:"ref", v:"<id>"}}) where a
      * reference-valued map <em>entry</em> is a {@code MapValue} ({@code {ref:"<id>"}}), and confusing the two is
-     * exactly the defect the Tier-WA integrity oracle carried for its whole life.
+     * exactly the defect the engine-soak tier integrity oracle carried for its whole life.
      */
     private static Project shelfKeyedByElement() {
         InMemoryProject p = new InMemoryProject();

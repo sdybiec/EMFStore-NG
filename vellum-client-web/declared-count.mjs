@@ -12,7 +12,7 @@
  * So a guard that compared the map against the floors would be asserting something false about four tiers and
  * nothing at all about the rest. **A floor is a bound; a published count is a measurement. Neither substitutes
  * for the other, and the failure of the substitution is silent** — which is exactly how the map came to say 43 for
- * a WB soak that had run 55 since the tiers widened to eleven operation families.
+ * a browser-storage soak that had run 55 since the tiers widened to eleven operation families.
  *
  * ## Where the real number lives
  *
@@ -32,7 +32,7 @@
  *
  * Usually that checks were added and the map was not updated, which is the point: the document that publishes a
  * count is downstream of the run that produces it. Update the row. Consider separately whether the tier's floor
- * should move with it — it usually should, and the floor going stale is how WB's soak spent three widenings
+ * should move with it — it usually should, and the floor going stale is how the browser-storage tier's soak spent three widenings
  * satisfied by a run missing nine of its clauses.
  */
 
@@ -47,10 +47,10 @@ const MAP = resolve(here, "..", "docs", "design", "verification-map.md");
 const COUNTED_FLAGS = ["--soak"];
 
 /**
- * The table this reads. Rows look like `| WB soak | \`run-wb.mjs --soak\` | 55 checks |`, and the second cell is
+ * The table this reads. Rows look like `| browser-storage soak | \`run-browser-storage.mjs --soak\` | 55 checks |`, and the second cell is
  * the key: a bare invocation, backticked, matched on basename so a row may spell a path.
  *
- * <p>The count cell may say more after its unit — WC's says `22 checks, 3 Chromium processes`, which is the kind of
+ * <p>The count cell may say more after its unit — the multi-process tier's says `22 checks, 3 Chromium processes`, which is the kind of
  * detail a reader wants and a parser should step over. What it may NOT do is lead with something else: the parity
  * row's `32 merge-parity fixtures ×4 + 18 checks` is deliberately not matched, since the number that matters there
  * is the corpus and `ParityCorpusCountTest` owns it. The anchor at the start of the cell is what keeps this from

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { selectBundles } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 
 /**
- * The transpiled bundle is the gate every parity run and the WA torture harness depend on, and it is loaded by
+ * The transpiled bundle is the gate every parity run and the engine-soak harness depend on, and it is loaded by
  * evaluating *every* `*.bundle.js` in the j2cl output directory.
  *
  * The plugin names its output by content hash and leaves the previous build's file in place, so a rebuild without

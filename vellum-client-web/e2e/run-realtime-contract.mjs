@@ -49,7 +49,7 @@ execSync("npx tsc -p tsconfig.json", { cwd: TESTKIT, stdio: "inherit" });
 // forced choice — that the harness proxy drops WebSocket upgrades, "works from Node but not from Chromium". It does
 // not: the proxy relays upgrades correctly, and the Chromium/Node asymmetry was the server's anti-CSWSH `Origin`
 // check, which a Node client never trips because it sends no `Origin` at all. A Chromium socket aimed straight at
-// the server, with no proxy in the path, was refused exactly the same way. Tier WC now runs presence through the
+// the server, with no proxy in the path, was refused exactly the same way. the multi-process tier now runs presence through the
 // proxy on a real `VELLUM_ALLOWED_ORIGINS` entry, so the two tiers cover the two deployments between them.
 const ui = mkdtempSync(join(tmpdir(), "vellum-realtime-contract-"));
 await build({

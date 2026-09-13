@@ -101,7 +101,7 @@ class BrowserTierCountsTest {
 
         assertEquals(List.of(), unchecked, "the cost table publishes a count for these tiers and their runners "
                 + "never check it: " + unchecked + ". The map's number is then whatever somebody last remembered, "
-                + "which is how the WB soak row read 43 for a tier running 55. Add assertDeclaredCount(...) before "
+                + "which is how the browser-storage soak row read 43 for a tier running 55. Add assertDeclaredCount(...) before "
                 + "the runner's final exit");
 
         // The converse, and the reason two parsers are survivable: a runner that checks a row this parser did not

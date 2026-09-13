@@ -4,7 +4,7 @@
  * page entry modules are esbuilt here to classic IIFE), launching the *real* Vellum server on a loopback port, and
  * serving the assets while reverse-proxying the API from a single origin (so the browser is same-origin, no CORS) — and
  * hands a driver a ready `{ browser, origin, serverUrl, bundleNames }`. Both the single-actor `run-live-loop.mjs` and the
- * multi-actor Tier-WB `run-wb.mjs` build on it, so the "stand up Chromium over real OPFS/IndexedDB against a live server"
+ * multi-actor the browser-storage tier `run-browser-storage.mjs` build on it, so the "stand up Chromium over real OPFS/IndexedDB against a live server"
  * logic lives in one place.
  */
 import { chromium } from "playwright";
@@ -35,7 +35,7 @@ export const SKIP = 2;
  *
  * The engine bundle's rule is **not** here. It lives beside the loader every consumer of the transpiled engine
  * calls ({@link ../../vellum-engine-mergecore/parity/freshness.mjs}), because it was originally here and that left
- * Tier WA and the five parity harnesses unguarded — WA ran green against a stale bundle while WB and WC refused to
+ * the engine-soak tier and the five parity harnesses unguarded — engine-soak ran green against a stale bundle while browser-storage and multi-process refused to
  * start. Sharing the module rather than the logic keeps one implementation: a second copy is a thing to keep in
  * step, not a proof.
  */
@@ -285,7 +285,7 @@ export async function runHarness({ pages, drive, serverEnv = {} }) {
   const shell = resolveHeadlessShell();
   const launch = () => chromium.launch({ executablePath: shell, args: ["--no-sandbox"] });
   const browser = await launch();
-  // Additional independent browser PROCESSES (Tier WC): each is its own Chromium with its own storage + event loop, so
+  // Additional independent browser PROCESSES (the multi-process tier): each is its own Chromium with its own storage + event loop, so
   // actors in different browsers share nothing but the live server. Tracked here for teardown.
   const extraBrowsers = [];
   const launchBrowser = async () => {

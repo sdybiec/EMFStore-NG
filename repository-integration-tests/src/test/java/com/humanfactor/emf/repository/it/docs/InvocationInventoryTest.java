@@ -194,8 +194,8 @@ class InvocationInventoryTest {
             if (!isGateScript(s.name()) || exempt(s.pkg(), s.name()) || reached.contains(s.id())) {
                 continue;
             }
-            // Covered when the work it does is covered, not when its alias is typed: `test:wb` runs the same
-            // run-wb.mjs that CI invokes as `test:wb:soak`, so the check runs -- only the shorthand is unused.
+            // Covered when the work it does is covered, not when its alias is typed: `test:browser-storage` runs the same
+            // run-browser-storage.mjs that CI invokes as `test:browser-storage:soak`, so the check runs -- only the shorthand is unused.
             if (runnerNamedBy(s.body()).map(reachedBodies::contains).orElse(false)) {
                 continue;
             }

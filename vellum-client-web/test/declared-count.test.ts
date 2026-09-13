@@ -13,27 +13,27 @@ import { declaredCounts, invocation } from "../declared-count.mjs";
  * could not execute at all, because `vellum-testkit-web` had stopped typechecking, and four runtime checks in
  * runners nobody can run would have been four claims with no evidence. That is fixed and those tiers run, so the
  * test asserting their rows resolve has been replaced by the runs themselves. The edge cases below stay: no tier
- * run would have caught the parser silently dropping WC or silently adopting the parity row's 18.
+ * run would have caught the parser silently dropping multi-process or silently adopting the parity row's 18.
  */
 describe("declared-count", () => {
   const counts = declaredCounts();
 
   it("derives the invocation from argv, since a runner naming its own row is a third copy of the string", () => {
-    expect(invocation(["node", "/x/y/e2e/run-wb.mjs"])).toBe("run-wb.mjs");
-    expect(invocation(["node", "/x/y/e2e/run-wb.mjs", "--soak"])).toBe("run-wb.mjs --soak");
+    expect(invocation(["node", "/x/y/e2e/run-browser-storage.mjs"])).toBe("run-browser-storage.mjs");
+    expect(invocation(["node", "/x/y/e2e/run-browser-storage.mjs", "--soak"])).toBe("run-browser-storage.mjs --soak");
   });
 
   it("separates a flagged run from its base, because --soak changes what runs", () => {
-    expect(counts.get("run-wb.mjs")?.count).toBe(42);
-    expect(counts.get("run-wb.mjs --soak")?.count).toBe(55);
-    expect(counts.get("run-wb.mjs")?.count).not.toBe(counts.get("run-wb.mjs --soak")?.count);
+    expect(counts.get("run-browser-storage.mjs")?.count).toBe(42);
+    expect(counts.get("run-browser-storage.mjs --soak")?.count).toBe(55);
+    expect(counts.get("run-browser-storage.mjs")?.count).not.toBe(counts.get("run-browser-storage.mjs --soak")?.count);
   });
 
   it("reads a count cell that says more after its unit", () => {
-    // WC's row is `22 checks, 3 Chromium processes`. A parser that required the cell to end at the unit dropped
-    // both WC rows silently — found by printing what it had parsed rather than by it failing, which it did not.
-    expect(counts.get("run-wc.mjs")?.count).toBe(22);
-    expect(counts.get("run-wc.mjs --soak")?.count).toBe(22);
+    // the multi-process tier's row is `22 checks, 3 Chromium processes`. A parser that required the cell to end at the unit dropped
+    // both multi-process rows silently — found by printing what it had parsed rather than by it failing, which it did not.
+    expect(counts.get("run-multi-process.mjs")?.count).toBe(22);
+    expect(counts.get("run-multi-process.mjs --soak")?.count).toBe(22);
   });
 
   it("does not adopt the parity row's trailing check count", () => {
@@ -44,8 +44,8 @@ describe("declared-count", () => {
 
   it("rejects a table that answers the same question twice", () => {
     const doubled = [
-      "| WB soak | `e2e/run-wb.mjs --soak` | 55 checks |",
-      "| WB soak again | `run-wb.mjs --soak` | 61 checks |",
+      "| browser-storage soak | `e2e/run-browser-storage.mjs --soak` | 55 checks |",
+      "| browser-storage soak again | `run-browser-storage.mjs --soak` | 61 checks |",
     ].join("\n");
     expect(() => declaredCounts(doubled)).toThrow(/more than once/);
   });

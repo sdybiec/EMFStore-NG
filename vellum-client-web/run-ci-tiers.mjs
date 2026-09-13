@@ -83,7 +83,7 @@ console.log("");
  * Every tier spells its verdict differently, and this is cosmetic: the exit code decides. Worth getting right
  * anyway, because a summary line reading "(no verdict line)" beside a PASS is the thing a person squints at, and
  * squinting at a green run is how the interesting one gets skipped. The conflicts runner says "18/18 pass" and
- * the WA self-test says "…: PASS", neither of which the first version of this matched.
+ * the engine-soak self-test says "…: PASS", neither of which the first version of this matched.
  */
 const VERDICT = /(\d+\/\d+ (?:checks|scenarios|fixtures|pairs|pass)[^\n]*|^FAILED[^\n]*|^[^\n]*: PASS[^\n]*)/gm;
 

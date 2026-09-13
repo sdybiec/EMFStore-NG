@@ -8,8 +8,8 @@
  *
  * <p><b>Why it lives here rather than in the e2e harness.</b> It started next to the browser harnesses, which
  * meant the Node torture tier and the five parity harnesses — every other consumer of the transpiled engine —
- * had no check at all. That is not a hypothetical: Tier WA ran green against a bundle two rebuilds out of date
- * while WB and WC refused to start, because WA loads the bundle directly through {@link ./load-bundle.mjs} and
+ * had no check at all. That is not a hypothetical: the engine-soak tier ran green against a bundle two rebuilds out of date
+ * while browser-storage and multi-process refused to start, because engine-soak loads the bundle directly through {@link ./load-bundle.mjs} and
  * never went near the harness. The parity harnesses are the worse case, since a stale bundle there means the
  * Java-vs-JS byte-parity corpus is agreeing with an engine nobody is shipping.
  *

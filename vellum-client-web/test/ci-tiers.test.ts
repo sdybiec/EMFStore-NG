@@ -14,8 +14,8 @@ interface Tier {
 /**
  * **The list of tiers to run, derived rather than remembered.**
  *
- * The hand-copied list this replaces was wrong in both directions at once: it ran `wa-harness.mjs` with no flags,
- * which CI never runs, and omitted `wa-harness.mjs --selftest-shrink`, which CI does. Neither direction announced
+ * The hand-copied list this replaces was wrong in both directions at once: it ran `engine-soak.mjs` with no flags,
+ * which CI never runs, and omitted `engine-soak.mjs --selftest-shrink`, which CI does. Neither direction announced
  * itself, and four green gate runs went by with four contract tiers dark.
  *
  * So the interesting tests are not "does it find the tiers" — a run finds that out immediately — but the ways a
@@ -38,15 +38,15 @@ describe("ci-tiers", () => {
   });
 
   it("carries the flags, since --soak is a different tier and not a different mood", () => {
-    const soak = tiers.find((t) => t.label === "run-wb.mjs --soak");
+    const soak = tiers.find((t) => t.label === "run-browser-storage.mjs --soak");
     expect(soak).toBeDefined();
     // CI runs the soak and not the base. A resolver that dropped flags would run the base twice and report the
     // soak's name over it -- 42 checks under a label claiming 55.
-    expect(tiers.some((t) => t.label === "run-wb.mjs")).toBe(false);
+    expect(tiers.some((t) => t.label === "run-browser-storage.mjs")).toBe(false);
   });
 
-  it("includes the WA self-test the hand-copied list forgot", () => {
-    expect(tiers.some((t) => t.label === "vellum-client-web/torture/wa-harness.mjs --selftest-shrink")).toBe(true);
+  it("includes the engine-soak self-test the hand-copied list forgot", () => {
+    expect(tiers.some((t) => t.label === "vellum-client-web/torture/engine-soak.mjs --selftest-shrink")).toBe(true);
   });
 
   it("does not resolve installs and builds as checks", () => {

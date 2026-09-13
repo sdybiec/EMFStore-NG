@@ -1,14 +1,14 @@
-# The Node-only tiers over the J2CL-transpiled engine: the merge-parity gates and the Tier WA torture harness.
+# The Node-only tiers over the J2CL-transpiled engine: the merge-parity gates and the engine-soak harness.
 #
 # Two different questions over one substrate — the transpiled engine running under Node, with no browser, no wire
 # and no server:
 #
 #   parity  — does it reproduce the Java goldens, byte for byte?
-#   Tier WA — does the offline sync loop converge under adversarial scheduling, crashes and a rejecting server?
+#   the engine-soak tier — does the offline sync loop converge under adversarial scheduling, crashes and a rejecting server?
 #
 # They share a workflow because they share their prerequisites exactly: a JDK to build the engine bundle, and
 # Node. No server dist, no Chromium, no npm install. One bundle build (21 s) serves both, and the whole job is
-# about a minute. (This file was `merge-parity.yml` when first added, before Tier WA joined it.)
+# about a minute. (This file was `merge-parity.yml` when first added, before the engine-soak tier joined it.)
 #
 # ## The parity gates
 #
@@ -26,7 +26,7 @@
 # engine is correct" (which the reactor gates) and "the engine users actually run in a browser is correct". A
 # transpile-level divergence is invisible to every Java test and to every vitest suite.
 #
-# ## Tier WA
+# ## Engine-soak
 #
 # 59 seeded scenarios (19 base + 40 under `--soak`) of N `WorkspaceHost` actors over in-memory stores, diverging
 # and then contending against one shared in-memory server that validates every change package server-side. This
@@ -108,16 +108,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
 
-      # Tier WA last: it is the long pole at 36 s, and a parity divergence is the more basic failure — if the
-      # transpiled engine does not reproduce the goldens, WA's convergence result is not the interesting news.
-      - name: 'Tier WA — torture harness (soak: 59 seeded scenarios)'
+      # the engine-soak tier last: it is the long pole at 36 s, and a parity divergence is the more basic failure — if the
+      # transpiled engine does not reproduce the goldens, the engine-soak tier's convergence result is not the interesting news.
+      - name: 'Engine-soak — torture harness (soak: 59 seeded scenarios)'
         if: ${{ !cancelled() }}
-        run: node vellum-client-web/torture/wa-harness.mjs --soak
+        run: node vellum-client-web/torture/engine-soak.mjs --soak
 
-      # WA's replay + delta-debug shrinker, exercised against a *planted* finding-#1 fault: the full plan must
+      # the engine-soak tier's replay + delta-debug shrinker, exercised against a *planted* finding-#1 fault: the full plan must
       # fail, the minimised plan must still fail, and two shrinks must agree. 1 s, and it is the only thing that
       # holds the shrinker to its claim — a debugging aid with no passing self-test is a claim, not a tool, and
       # this one is only ever reached when something has already gone wrong.
-      - name: 'Tier WA — replay + shrink self-test (planted fault)'
+      - name: 'Engine-soak — replay + shrink self-test (planted fault)'
         if: ${{ !cancelled() }}
-        run: node vellum-client-web/torture/wa-harness.mjs --selftest-shrink
+        run: node vellum-client-web/torture/engine-soak.mjs --selftest-shrink

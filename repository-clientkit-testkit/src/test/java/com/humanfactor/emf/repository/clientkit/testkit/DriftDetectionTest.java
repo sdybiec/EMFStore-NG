@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * <b>The self-test that gives {@link ProjectionCacheContract} its authority.</b> A conformance contract that every
  * implementation passes proves nothing until you have watched it fail on an implementation that deserves to. This
- * is the same discipline the Tier WA torture harness applies to its shrinker — inject a known fault, assert the
+ * is the same discipline the engine-soak harness applies to its shrinker — inject a known fault, assert the
  * oracle finds it.
  *
  * <p>The injected fault is the realistic one. A stateful projection maintains its own copy and applies each span to

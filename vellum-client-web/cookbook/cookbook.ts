@@ -14,7 +14,7 @@
  * - the **merge algebra** is `FakeBundle` rather than the J2CL-transpiled engine.
  *
  * Everything between those two ends is production code. The transpiled engine against a live server is covered by a
- * different tier — the WA/WB/WC harnesses in `torture/` and `e2e/` — so these recipes deliberately do not duplicate it;
+ * different tier — the engine-soak, browser-storage and multi-process harnesses in `torture/` and `e2e/` — so these recipes deliberately do not duplicate it;
  * they exist to keep the *documented shape of the API* honest.
  */
 import { VellumClient } from "../src/client.js";

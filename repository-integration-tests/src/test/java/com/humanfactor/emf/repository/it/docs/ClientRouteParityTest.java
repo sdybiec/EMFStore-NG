@@ -57,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * implementation that is supposed to satisfy it, which is where a declared-but-absent capability actually
  * lives. Between them the two checks cover "no client names this route" and "the production implementation is
  * behind its own interface". Neither can see a route that is named but called wrongly; the conformance TCK is
- * the tool for that, and the Tier WB/WC scenarios for cross-cutting client state that no interface describes.
+ * the tool for that, and the browser-storage and multi-process tiers scenarios for cross-cutting client state that no interface describes.
  *
  * <p><b>Why the exclusions are split in two.</b> Before this test there was no file anywhere recording that a
  * route was <em>deliberately</em> absent from a client, which left every gap indistinguishable from an

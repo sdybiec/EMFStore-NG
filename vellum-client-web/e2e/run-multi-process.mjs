@@ -1,12 +1,12 @@
 /**
- * Tier WC — the multi-browser torture tier (ADR 0015 phase 2; design note `spa-offline-torture-test-harness.md`, build
- * order step 4: "multi-browser vs one live server, the true multi-user soak"). Where Tier WB runs N users as isolated
- * *contexts* inside one Chromium (shared browser process + event loop, partitioned storage), Tier WC runs each user in a
+ * the multi-process tier — the multi-browser torture tier (ADR 0015 phase 2; design note `spa-offline-torture-test-harness.md`, build
+ * order step 4: "multi-browser vs one live server, the true multi-user soak"). Where the browser-storage tier runs N users as isolated
+ * *contexts* inside one Chromium (shared browser process + event loop, partitioned storage), the multi-process tier runs each user in a
  * **separate Chromium process** — its own OPFS/IndexedDB, its own event loop, sharing nothing with the others but the
  * live Vellum server. This is the closest the harness gets to real independent clients: genuine OS-level concurrency and
  * process isolation, so a crash or a storage quirk in one browser cannot touch another's.
  *
- * The oracle is Tier WB check A's, scaled across processes: N users check out a shared base, diverge offline, contend
+ * The oracle is the browser-storage tier check A's, scaled across processes: N users check out a shared base, diverge offline, contend
  * their commits against the live server (first-wins, rest rebase), then drain. The converged head must carry every
  * user's edit and all N replicas — in N different browser processes — must be value-equal.
  *
@@ -22,8 +22,8 @@
  * writes and merely assumed for everything a real editor does. Each family's clause was falsified by dropping its
  * operation and confirming this check, and only this check, goes red.
  *
- *   node vellum-client-web/e2e/run-wc.mjs            # 2 browsers (fast)
- *   node vellum-client-web/e2e/run-wc.mjs --soak     # WC_USERS browsers (default 3), gated heavier soak
+ *   node vellum-client-web/e2e/run-multi-process.mjs            # 2 browsers (fast)
+ *   node vellum-client-web/e2e/run-multi-process.mjs --soak     # WC_USERS browsers (default 3), gated heavier soak
  *
  * Prerequisites are the live harness's (skips, not fails, if absent): a JDK, the server dist, the transpiled bundle, and
  * Playwright's Chromium.
@@ -111,7 +111,7 @@ const featureEdit = (i) => [
 ];
 
 const result = await runHarness({
-  pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }], // reuse the WB per-actor primitives
+  pages: [{ path: "/main.bundle.js", entry: join(HERE, "browser-storage.browser.ts") }], // reuse the browser-storage per-actor primitives
   // Attachments are routed only when a blob store is wired: without VELLUM_BLOB_DIR the server answers
   // "no route: POST /blobs", which is how the first run of the attachment scenario failed.
   serverEnv: {
@@ -186,14 +186,14 @@ const result = await runHarness({
     attach.missing = await wb[USERS - 1]("readAttachment", "0".repeat(64));
 
     // ---- convergence on a NON-DEFAULT branch ----------------------------------------------------------------------
-    // Every convergence check in this project — WA's oracles, WB's soak, and everything above — runs on `trunk`. A
+    // Every convergence check in this project — the engine-soak tier's oracles, the browser-storage tier's soak, and everything above — runs on `trunk`. A
     // rebase path that quietly assumed the default branch would pass all of them. So the whole contention exercise
     // is run again on a branch: each process opens a *second* workspace on `feature`, diverges across all six
     // families, and contends against the live server.
     //
-    // This is deliberately NOT a port of WB's check D. That one is about a project's OPFS slot, IndexedDB slot and
+    // This is deliberately NOT a port of the browser-storage tier's check D. That one is about a project's OPFS slot, IndexedDB slot and
     // Web Lock all being named from the branch as well as the project, and it needs two branches inside ONE browser
-    // to mean anything — here each process has its own storage, so there is nothing to collide. What WC adds is the
+    // to mean anything — here each process has its own storage, so there is nothing to collide. What multi-process adds is the
     // other half: branch isolation across genuinely concurrent clients on the *server*, and rebase-on-a-branch.
     const branch = {};
     branch.created = await wb[0]("createBranch", `u0`, "feature");
@@ -201,7 +201,7 @@ const result = await runHarness({
       await wb[i]("open", `f${i}`, { workerUrl: "/worker.bundle.js", workerCfg: { ...workerCfg(PC, sids[i]), branch: "feature" } });
       await wb[i]("checkout", `f${i}`);
     }
-    // (That the two workspaces sit on different OPFS/IndexedDB/lock slots is WB's check D — it needs two branches
+    // (That the two workspaces sit on different OPFS/IndexedDB/lock slots is the browser-storage tier's check D — it needs two branches
     // inside ONE browser to mean anything, and is a pure function of the names besides. Not repeated here.)
     branch.bases = [];
     for (let i = 0; i < USERS; i++) branch.bases.push(await wb[i]("baseVersion", `f${i}`));
@@ -382,14 +382,14 @@ for (const [name, ok] of checks) {
 }
 
 /**
- * Anti-vacuity floor, as in Tier WB. This tier reports `${checks.length}/${checks.length}`, so a shorter list
+ * Anti-vacuity floor, as in the browser-storage tier. This tier reports `${checks.length}/${checks.length}`, so a shorter list
  * still prints a green, and nobody reads the count once this runs unattended in CI.
  *
  * The soak guard here is on the *actor count* rather than the check count, because `--soak` widens this tier by
  * adding browser processes, not clauses: a run whose `--soak` silently did not take effect would do two users'
  * work and report the same 22/22 as a real soak. A floor, not an exact match, so adding checks never trips it.
  *
- * Both guards read the **command line** rather than `SOAK`, for the reason spelled out in Tier WB: a guard
+ * Both guards read the **command line** rather than `SOAK`, for the reason spelled out in the browser-storage tier: a guard
  * written as `SOAK && …` is skipped entirely by the very defect it exists to catch.
  */
 const MINIMUM = 22;
@@ -409,7 +409,7 @@ if (exitCode !== 0) {
 }
 console.log(
   exitCode === 0
-    ? `\nTier-WC multi-browser torture: ${checks.length}/${checks.length} checks pass — ${users} users in ${users} separate\n` +
+    ? `\nmulti-process torture: ${checks.length}/${checks.length} checks pass — ${users} users in ${users} separate\n` +
         "Chromium processes (each its own OPFS + IndexedDB + event loop) diverged offline and contended commits against\n" +
         "one live Vellum server, then converged to a single head carrying every user's edit, value-equal across processes;\n" +
         "did the whole contention again on a NON-DEFAULT branch without moving trunk; round-tripped attachments\n" +

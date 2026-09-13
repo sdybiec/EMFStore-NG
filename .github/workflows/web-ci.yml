@@ -10,7 +10,7 @@
 # installer build (`desktop-installers`, manual dispatch). This job is the fast unit-level gate: Node + vitest
 # only, no Java, no browser download.
 #
-# Six of those E2E tiers ARE gated per-PR now, in the `browser-e2e` workflow: Tiers WB and WC (the transpiled
+# Six of those E2E tiers ARE gated per-PR now, in the `browser-e2e` workflow: the browser-storage and multi-process tiers (the transpiled
 # engine in real Chromium against a real server) and the four live conformance-contract bindings. They live in
 # their own workflow rather than here because they need a JDK, two Maven-built artifacts and a Chromium download,
 # which is a different shape of job from this one; keeping them separate is what lets this stay the fast gate.

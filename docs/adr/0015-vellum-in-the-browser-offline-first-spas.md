@@ -695,7 +695,7 @@ the whole loop additionally exercised in real Chromium against a live server (12
    as a redundant empty version. The fix extends `MergeRerecord`'s no-op elision (already covering double-removes and
    set-union adds) to attribute / single-reference / map ops, in the **shared merge core** — so desktop/CLI gain the same
    idempotent recovery; one parity golden's `mergedPending` shrank to `[]`, and the parity gate stays 19/19. **Tier WB — the real-browser tier — is built too**
-   ([`vellum-client-web/e2e/run-wb.mjs`](../../vellum-client-web/e2e/run-wb.mjs), over the shared live-browser
+   ([`vellum-client-web/e2e/run-browser-storage.mjs`](../../vellum-client-web/e2e/run-browser-storage.mjs), over the shared live-browser
    `harness.mjs` the single-actor `run-live-loop.mjs` now also uses): the WA spine run over the real browser substrate —
    OPFS + IndexedDB + Web Workers + the Web Locks single-writer — against a live server, scaling the single-actor
    exercise to several actors across workers, pages, and contexts. Three checks (16/16, stable): **multi-user
@@ -707,9 +707,9 @@ the whole loop additionally exercised in real Chromium against a live server (12
    the second is admitted once it releases. OPFS sync-access handles are exclusive per file per origin, so single-writer
    is enforced at the storage layer; the client now surfaces that as a first-class, catchable contract
    (`pending/opfs.ts` classifies the contention and raises the typed error; its kind survives the worker boundary; a
-   unit test + the WB check pin it). A **gated N-user soak** (`run-wb.mjs --soak`) scales the multi-user convergence
+   unit test + the WB check pin it). A **gated N-user soak** (`run-browser-storage.mjs --soak`) scales the multi-user convergence
    oracle to N isolated-context users × R rounds against the live server (19/19 with the soak). **Tier WC** — the final
-   tier ([`run-wc.mjs`](../../vellum-client-web/e2e/run-wc.mjs)) — runs each user in a **separate Chromium process** (its
+   tier ([`run-multi-process.mjs`](../../vellum-client-web/e2e/run-multi-process.mjs)) — runs each user in a **separate Chromium process** (its
    own OPFS/IndexedDB + event loop, sharing only the live server) and asserts the same cross-process convergence, so the
    ladder **WA (deterministic, shrinkable) → WB (real browser, multi-context) → WC (multi-process)** is complete. The one
    remaining torture item is inherently non-deterministic (racing two live tabs with a mid-commit reload, shrinkable back

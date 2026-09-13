@@ -19,9 +19,9 @@ Surefire never ran).
 |---|---|---|
 | **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | The engine, server, transport, clientkit, integration scenarios — every `src/test/java` tree in the reactor. Roughly 2,500 tests; derive the exact figure rather than quoting one (see below). |
 | **Browser unit tier** — typecheck + vitest | `web-ci` workflow, on PR + push to default | 10 npm packages: `@vellum/client`, the React/Svelte/Vue adapters, `@vellum/desktop`, `@vellum/testkit`, three example SPAs, `create-vellum-app`. |
-| **Live browser tiers** — 219 checks | `browser-e2e` workflow, on PR + push to default | Fifteen tiers against a real server in real Chromium; 142 + 77 torture = 219, counted as CI runs them — `--soak` for both torture tiers. **Per-tier counts are published once, in [the cost table below](#what-the-gated-tiers-actually-cost), and each runner checks its own row at the end of its run.** This row used to restate all fifteen, and this total is the last number in it. (The restatement is why the previous version of this sentence had to confess that its WB figure of 43 was the soak total from when the base was 34. It read: *a count in prose has no guard; the runner's floor does.* Half right — the floor guards against checks vanishing, never against the document overstating them, and the two failures look nothing alike.) Torture: WB across isolated contexts — OPFS, IndexedDB, Web Locks, two branches side by side — and WC across separate browser *processes*: attachments, presence over real WebSockets, contention on a non-default branch. Conformance: the **live half** of each TCK — endpoint, gateway, blob, realtime — held to the same lists the in-memory doubles are held to under vitest. Live-server: the transpiled-engine loop, the tag write path, and the Svelte/Vue bindings offline and online — the last two are the only real-browser coverage those two adapters have. SPA: five exercises driving the example app's actual UI — offline editor, server-serves-UI, two-client SSE auto-update, same-attribute conflict, two-user presence. |
+| **Live browser tiers** — 219 checks | `browser-e2e` workflow, on PR + push to default | Fifteen tiers against a real server in real Chromium; 142 + 77 torture = 219, counted as CI runs them — `--soak` for both torture tiers. **Per-tier counts are published once, in [the cost table below](#what-the-gated-tiers-actually-cost), and each runner checks its own row at the end of its run.** This row used to restate all fifteen, and this total is the last number in it. (The restatement is why the previous version of this sentence had to confess that its browser-storage figure of 43 was the soak total from when the base was 34. It read: *a count in prose has no guard; the runner's floor does.* Half right — the floor guards against checks vanishing, never against the document overstating them, and the two failures look nothing alike.) Torture: browser-storage across isolated contexts — OPFS, IndexedDB, Web Locks, two branches side by side — and multi-process across separate browser *processes*: attachments, presence over real WebSockets, contention on a non-default branch. Conformance: the **live half** of each TCK — endpoint, gateway, blob, realtime — held to the same lists the in-memory doubles are held to under vitest. Live-server: the transpiled-engine loop, the tag write path, and the Svelte/Vue bindings offline and online — the last two are the only real-browser coverage those two adapters have. SPA: five exercises driving the example app's actual UI — offline editor, server-serves-UI, two-client SSE auto-update, same-attribute conflict, two-user presence. |
 | **Starter templates** — 12 checks | `starter-template` workflow, on PR + push to default | That `create-vellum-app` scaffolds all three templates (React, Svelte, Vue), each builds with the engine bundles emitted, typechecks, and passes its own starter tests. `web-ci` runs this package's drift guards; this runs what those guards describe. |
-| **Transpiled-engine tiers** — 5 parity gates + Tier WA | `transpiled-engine` workflow, on PR + push to default | Node-only, over the J2CL engine. **Parity**: 32 merge-parity fixtures through the one-shot merge, the Worker RPC boundary, the session loop and the offline store loop, plus 18 conflict/resolve checks — the only thing between "the Java engine is correct" and "the engine users run in a browser is correct". (This row and the timing table below both read 19 until 2026-09-13, which is `MINIMUM_FIXTURES` in `load-bundle.mjs` — the corpus's *floor*, quoted where its *size* belongs. Both numbers are true and they answer different questions, which is exactly why one can sit in the other's place unnoticed. `ParityCorpusCountTest` now compares this figure against the committed corpus.) **Tier WA**: 59 seeded torture scenarios carrying the deep oracles (serial replay, reverse-cancellation, INV-1, the algebra axiom, detector self-agreement) plus adversarial delete-vs-reference, crash recovery and exactly-once. |
+| **Transpiled-engine tiers** — 5 parity gates + engine-soak | `transpiled-engine` workflow, on PR + push to default | Node-only, over the J2CL engine. **Parity**: 32 merge-parity fixtures through the one-shot merge, the Worker RPC boundary, the session loop and the offline store loop, plus 18 conflict/resolve checks — the only thing between "the Java engine is correct" and "the engine users run in a browser is correct". (This row and the timing table below both read 19 until 2026-09-13, which is `MINIMUM_FIXTURES` in `load-bundle.mjs` — the corpus's *floor*, quoted where its *size* belongs. Both numbers are true and they answer different questions, which is exactly why one can sit in the other's place unnoticed. `ParityCorpusCountTest` now compares this figure against the committed corpus.) **Engine-soak**: 59 seeded torture scenarios carrying the deep oracles (serial replay, reverse-cancellation, INV-1, the algebra axiom, detector self-agreement) plus adversarial delete-vs-reference, crash recovery and exactly-once. |
 | **RCP workbench** — resolve + 76 tests / 39 classes | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle resolves and compiles under a real Tycho target-platform resolve, **and** that the 76 SWTBot tests pass, driving the real workbench in a forked product launch under `xvfb`. Resolve and tests are separate steps so the two kinds of break are separate red. The one tier still not run on push — see below. |
 | **Maven reactor on Windows** — `mvn verify` | [`windows-build`](../../.github/workflows/windows-build.yml) workflow, on PR + push to default | The same reactor as the row above, on `windows-latest`. Added after a Windows build reported thirteen failures against a green Linux tree, six of which were real and four of which could only ever be found here: filters written as `contains("/src/main/")`, which match nothing when the separator is `\` — so the walk finds nothing and the check *passes*; a path compared against a `/`-spelled literal; `Path.of` called on a literal classpath, legal as `/a:/b` and an exception as `C:\a;C:\b`; and a stop that did not wait, harmless where deleting an open file is an ordinary unlink. Three of the six were in production code. Not a claim that Windows is a deployment target — a claim that it is a development one, and that a platform nothing builds on quietly stops working. |
 | **SBOM + vulnerability scan** | `supply-chain` workflow | Dependency CVEs, gating on high/critical; keyless signing on release. |
@@ -79,11 +79,11 @@ had for its resolve step and the one place in this document where "expensive" is
 
 ### What the browser tiers actually cover
 
-Worth stating explicitly, because it was silently untrue until recently: all three torture tiers — WA, WB and WC —
+Worth stating explicitly, because it was silently untrue until recently: all three torture tiers — engine-soak, browser-storage and multi-process —
 now exercise **all six operation families**: `attribute`, `singleRef`, `multiRef`, `multiAttr`, `featureMap`,
 `createDelete`.
 
-WB and WC drive those families through the real browser substrate — the OPFS pending log, the IndexedDB snapshot
+browser-storage and multi-process drive those families through the real browser substrate — the OPFS pending log, the IndexedDB snapshot
 slot, the worker boundary, a live server. They used to push `attribute` operations only, in every scenario, while
 reporting convergence in general terms. The engine itself was never in doubt (the merge-parity corpus covers all
 six — by value on every runner, and by text on the first; see
@@ -93,12 +93,12 @@ assertion was falsified by removing its operation and confirming the correspondi
 goes red. See
 [the audit ledger](design-note-audit-ledger.md#the-oracle-that-compared-the-rendering-not-the-model).
 
-Tier WA is a different substrate — Node, in-memory stores, no browser and no wire — but it had the same gap with
+the engine-soak tier is a different substrate — Node, in-memory stores, no browser and no wire — but it had the same gap with
 worse consequences, because it is where the deep oracles live: its generator emitted four families of six, so
 serial replay, reverse-cancellation, INV-1, the algebra axiom and detector self-agreement were all being proved
 over two thirds of the operation set while claiming no such qualifier.
 
-WA now asserts that about itself. Each of those oracles is a statement about the operations a seeded run actually
+engine-soak now asserts that about itself. Each of those oracles is a statement about the operations a seeded run actually
 committed, so the suite additionally checks **which families those were** and prints the distribution. Coverage
 is asserted across the suite rather than per scenario — several of the nineteen fixed seeds do not reach every
 family, and tuning the generator until they did would fit the workload to the seed list. Each scenario line names
@@ -113,7 +113,7 @@ generator's probabilities (an indexed feature holding fewer than two entries can
 move over it is a no-op that still reports as driven), and the soak then reversed a conclusion the base run had
 reached — see [the browser torture tiers](the-browser-torture-tiers.md) §6.
 
-WB's gated soak is mixed-family for a reason the one-shot checks cannot cover: it is the only path that rebases
+the browser-storage tier's gated soak is mixed-family for a reason the one-shot checks cannot cover: it is the only path that rebases
 the same user's package repeatedly, and the additive families accumulate, so a rebase that dropped or replayed a
 round shows up as an off-by-one in a count. An attribute-only soak could not have seen that at any scale —
 last-write-wins on a scalar is idempotent under repetition.
@@ -128,18 +128,18 @@ swaps are lost, the parity is restored and the injected defect passes. **A count
 that invalidate one another is satisfied by exactly the cascade it exists to detect.** Per-round pairs make each
 move independent, and a single dropped move now leaves one pair in seed order and names it.
 
-One qualifier on all of it: every convergence check named above runs on **`trunk`**. WC also runs its whole
+One qualifier on all of it: every convergence check named above runs on **`trunk`**. multi-process also runs its whole
 contention exercise a second time on a non-default branch — each process opens a second workspace on `feature`,
 diverges across all eleven families, contends, and drains — so a rebase path that assumed the default branch has
 somewhere to fail. Trunk's head must be untouched by any of it, and each process's still-open trunk workspace must
-be unchanged. This is not a port of WB's `branch-isolation` check: that one is about a project's OPFS slot, IndexedDB slot and Web
+be unchanged. This is not a port of the browser-storage tier's `branch-isolation` check: that one is about a project's OPFS slot, IndexedDB slot and Web
 Lock all being named from the branch as well as the project, and it needs two branches inside *one* browser to
-mean anything. WC adds the other half — branch isolation on the server, across genuinely concurrent clients.
+mean anything. multi-process adds the other half — branch isolation on the server, across genuinely concurrent clients.
 
 ### The state the convergence oracle cannot see
 
 Convergence is checked over the model, so anything living *beside* the model is invisible to it: every
-convergence check passes whether or not attachments and presence work at all. Tier WC covers both, because it is
+convergence check passes whether or not attachments and presence work at all. the multi-process tier covers both, because it is
 the tier with the substrate to do it — one real account per Chromium process, each with its own storage and its
 own sockets.
 
@@ -284,18 +284,18 @@ This table is also **the one place any of these counts is published**, and every
 itself: each runner ends by comparing what it actually ran against its row here, through `declared-count.mjs`, and
 fails if they differ. The counts used to appear here, again in the live-browser row above, and a third time as each
 runner's `MINIMUM` — three statements that could disagree, and did. *A floor is a bound and a published count is a
-measurement; the substitution between them fails silently,* which is how the WB soak row read 43 while the tier ran
+measurement; the substitution between them fails silently,* which is how the browser-storage soak row read 43 while the tier ran
 55. The floors are still there and still floors; what changed is that this table is now downstream of a run rather
 than of somebody's memory of one.
 
 | tier | invocation | scenarios / checks | wall clock |
 |---|---|---|---|
-| WA base | `torture/wa-harness.mjs` | 19 scenarios | **6 s** |
-| WA soak | `torture/wa-harness.mjs --soak` | 59 scenarios | **28-36 s** |
-| WB base | `e2e/run-wb.mjs` | 42 checks | — |
-| WB soak | `e2e/run-wb.mjs --soak` | 55 checks | **8 s** |
-| WC base | `e2e/run-wc.mjs` | 22 checks, 2 Chromium processes | — |
-| WC soak | `e2e/run-wc.mjs --soak` | 22 checks, 3 Chromium processes | **6 s** |
+| engine-soak (base) | `torture/engine-soak.mjs` | 19 scenarios | **6 s** |
+| engine-soak (--soak) | `torture/engine-soak.mjs --soak` | 59 scenarios | **28-36 s** |
+| browser-storage (base) | `e2e/run-browser-storage.mjs` | 42 checks | — |
+| browser-storage (--soak) | `e2e/run-browser-storage.mjs --soak` | 55 checks | **8 s** |
+| multi-process (base) | `e2e/run-multi-process.mjs` | 22 checks, 2 Chromium processes | — |
+| multi-process (--soak) | `e2e/run-multi-process.mjs --soak` | 22 checks, 3 Chromium processes | **6 s** |
 | Endpoint contract | `e2e/run-endpoint-contract.mjs` | 33 checks | **15 s** |
 | Gateway contract | `e2e/run-gateway-contract.mjs` | 27 checks | **6 s** |
 | Blob contract | `e2e/run-blob-contract.mjs` | 9 checks | **5 s** |
@@ -352,7 +352,7 @@ parity runner refusing with `STALE`, and a missing `node_modules` as a failed ch
 a gate that installs is a gate that can pass against dependencies CI would never have resolved.
 
 > This replaces a hand-copied list that had been running six of fifteen browser tiers across four recorded gate
-> runs, and was wrong in both directions — it ran a WA invocation CI does not and skipped the `--selftest-shrink`
+> runs, and was wrong in both directions — it ran a engine-soak invocation CI does not and skipped the `--selftest-shrink`
 > one CI does. Adding the four remaining workflows to it immediately found six more red checks, described in
 > [the audit ledger](design-note-audit-ledger.md).
 
@@ -363,7 +363,7 @@ other means — parity by `ParityCorpusCountTest` against its committed corpus, 
 entirely — and `declared-count.mjs` reads only `.mjs` rows so it cannot appear to guard them.
 
 All four browser-tier numbers were taken twice, on a warm machine with the prebuilt artifacts already present, and
-they are stable; WA's two soak runs produced an identical family distribution, which is the expected behaviour of a
+they are stable; the engine-soak tier's two soak runs produced an identical family distribution, which is the expected behaviour of a
 fixed seed list and a useful cross-check that both runs did the same work. The build prerequisites (`mvn package`
 for the server dist, the J2CL engine bundle) are the genuinely slow part and are *not* counted here — they are
 inputs to these tiers, shared with everything else, and already built in any working tree.

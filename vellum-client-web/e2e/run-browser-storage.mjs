@@ -1,11 +1,11 @@
 /**
- * Tier WB — the real-browser torture tier (ADR 0015 phase 2; design note `spa-offline-torture-test-harness.md`, build
+ * the browser-storage tier — the real-browser torture tier (ADR 0015 phase 2; design note `spa-offline-torture-test-harness.md`, build
  * order step 3). It scales the single-actor `run-live-loop.mjs` to **several actors over the real browser substrate** —
  * OPFS pending logs, IndexedDB snapshots, Web Workers, the Web Locks single-writer — all against one live Vellum server,
- * over the shared {@link ./harness.mjs} scaffolding. Four checks, each exercising something the Node Tier-WA harness
+ * over the shared {@link ./harness.mjs} scaffolding. Four checks, each exercising something the Node the engine-soak tier harness
  * structurally cannot (it has no real stores, workers, or cross-tab storage). They are named rather than lettered,
  * because this file used to label them A/B/C/D while the JAVA harness has its own Tier A-D and this tier is itself
- * called WB — three different things wearing the letter B, one of them inside the other:
+ * called browser-storage — three different things wearing the letter B, one of them inside the other:
  *
  *   **convergence** — multi-user. Two independent users in two isolated browser *contexts* (each its own OPFS +
  *      IndexedDB) diverge offline from a shared base, then contend their commits against the live server — the second
@@ -28,7 +28,7 @@
  *
  *   The other three checks hold one branch each, which is why none of them could see it.
  *
- *   node vellum-client-web/e2e/run-wb.mjs
+ *   node vellum-client-web/e2e/run-browser-storage.mjs
  *
  * Prerequisites are the live harness's (skips, not fails, if absent): a JDK, the server dist, the transpiled bundle, and
  * Playwright's Chromium.
@@ -77,7 +77,7 @@ const mapOp = (feature, key, value) =>
 // The same family with an ELEMENT for its key. Not a variant for completeness' sake: a map key is encoded by
 // `WireCodec.encodeValue`, so an element key is a tagged VALUE — `{k:"ref", v:"<id>"}` — where a reference-valued
 // map ENTRY is a `MapValue`, `{ref:"<id>"}`. Two edge kinds, two shapes, and reading them the same way is what
-// left Tier WA's referential-integrity oracle unable to detect a dangling map key for its whole life. Every
+// left the engine-soak tier's referential-integrity oracle unable to detect a dangling map key for its whole life. Every
 // `map` op these tiers drove used a string key, so that shape had never crossed the browser boundary.
 const mapOpKeyedByElement = (feature, keyTarget, value) =>
   ({ op: "map", element: "book", feature, key: { k: "ref", v: keyTarget }, oldValue: null, newValue: { dat: { k: "s", v: value } } });
@@ -120,7 +120,7 @@ const SOAK_USERS = Number(process.env.WB_SOAK_USERS ?? 4);
 const SOAK_ROUNDS = Number(process.env.WB_SOAK_ROUNDS ?? 3);
 
 const result = await runHarness({
-  pages: [{ path: "/main.bundle.js", entry: join(HERE, "wb.browser.ts") }],
+  pages: [{ path: "/main.bundle.js", entry: join(HERE, "browser-storage.browser.ts") }],
   async drive({ browser, origin, bundleNames }) {
     const workerCfg = (projectId, sessionId) => ({ bundleScripts: bundleNames, projectId, baseUrl: origin, sessionId, branch: "trunk" });
     // Drive one page's `window.wb.<method>(...args)` from Node.
@@ -494,7 +494,7 @@ const mapOf = (p, feature) => byId(p, "book")?.maps?.[feature] ?? [];
 // Read an ELEMENT-keyed entry by its key, using the key's real wire shape. `{k:"ref", v:"<id>"}` — not
 // `{ref:"<id>"}`, which is what a reference-valued map ENTRY looks like. Writing this helper the wrong way would
 // make every assertion below pass vacuously on `undefined === undefined`, which is exactly how the equivalent
-// check in Tier WA spent its whole life unable to fire.
+// check in the engine-soak tier spent its whole life unable to fire.
 const mapEntryKeyedBy = (p, feature, keyTarget) =>
   mapOf(p, feature).find((e) => e?.key?.k === "ref" && e?.key?.v === keyTarget) ?? null;
 const subtitleOf = (p) => byId(p, "book")?.attributes?.subtitle?.v;
@@ -703,7 +703,7 @@ if (exitCode !== 0) {
 }
 console.log(
   exitCode === 0
-    ? `\nTier-WB real-browser torture: ${checks.length}/${checks.length} checks pass — the transpiled offline loop ran at\n` +
+    ? `\nbrowser-storage torture: ${checks.length}/${checks.length} checks pass — the transpiled offline loop ran at\n` +
         "multi-actor scale over REAL browser storage: two isolated-context users diverged and contended commits against a\n" +
         "live Vellum server and converged to one head carrying both edits; two tabs of one context handed a shared\n" +
         "workspace across OPFS + IndexedDB (recover, no clobber) under one Web-Lock writer identity; and a simultaneous\n" +

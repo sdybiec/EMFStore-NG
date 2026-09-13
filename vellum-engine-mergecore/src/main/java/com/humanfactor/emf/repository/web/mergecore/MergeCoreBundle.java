@@ -125,7 +125,7 @@ public final class MergeCoreBundle {
    * Applies a sequence of operations to a base project and returns the result (ADR 0015 phase 2.9 — the torture
    * harness's oracle surface). It decodes the base project and the {@code WireCodec}-JSON op list, applies each op in
    * order through the real transpiled {@link AbstractOperation#apply}, and re-encodes the mutated project. Used by the
-   * Tier-WA oracle to materialize a head from genesis+ops and to check the reverse-cancellation law without threading a
+   * the engine-soak tier oracle to materialize a head from genesis+ops and to check the reverse-cancellation law without threading a
    * whole {@link WorkspaceSession}.
    *
    * @param baseJson the base project, in WireCodec JSON
@@ -143,7 +143,7 @@ public final class MergeCoreBundle {
   /**
    * Reverses a sequence of operations — each op replaced by its {@link AbstractOperation#reverse inverse}, in the same
    * list order (the caller applies them back-to-front). Exposes the merge core's operation-inversion algebra to JS so
-   * the Tier-WA oracle can assert reverse-cancellation ({@code apply(head, reverse(ops)) == base}) and the involution
+   * the engine-soak tier oracle can assert reverse-cancellation ({@code apply(head, reverse(ops)) == base}) and the involution
    * axiom ({@code reverse(reverse(ops)) == ops}) against the same code the server runs.
    *
    * @param opsJson the operations to invert, in WireCodec JSON
@@ -160,7 +160,7 @@ public final class MergeCoreBundle {
 
   /**
    * The fine-grained conflict severity of two operations, by name — the merge core's real
-   * {@link FineGrainedConflictStrategy#conflicts detector}, callable from JS. The Tier-WA oracle uses it to assert
+   * {@link FineGrainedConflictStrategy#conflicts detector}, callable from JS. The engine-soak tier oracle uses it to assert
    * detector self-agreement (symmetry: {@code conflictSeverity(a, b) == conflictSeverity(b, a)}) over committed op pairs.
    *
    * @param aJson one operation, in WireCodec JSON

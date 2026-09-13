@@ -1,5 +1,5 @@
 /**
- * Tier-WA offline torture harness (design note: docs/design/spa-offline-torture-test-harness.md).
+ * the engine-soak tier offline torture harness (design note: docs/design/spa-offline-torture-test-harness.md).
  *
  * The browser analog of the Java harness's Tier A, run in Node: N `WorkspaceHost` actors — each the real browser
  * offline-first loop (open → record → update → commit with rebase) over an in-memory `WorkspaceStore` +
@@ -12,8 +12,8 @@
  * tier the design note recommends building first — it tortures the *browser host loop and the transpiled engine* over
  * concurrent divergence + rebase, without a browser, OPFS, IndexedDB, or the wire.
  *
- *   node vellum-client-web/torture/wa-harness.mjs            # default seeds + specs
- *   node vellum-client-web/torture/wa-harness.mjs --soak     # gated larger soak
+ *   node vellum-client-web/torture/engine-soak.mjs            # default seeds + specs
+ *   node vellum-client-web/torture/engine-soak.mjs --soak     # gated larger soak
  */
 import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 import { assertDeclaredCount } from "../declared-count.mjs";
@@ -1052,12 +1052,12 @@ async function commitCrashTokenScenario(bundle) {
   return { problems };
 }
 
-// ---- replay + shrink (design note step 5: keep shrinking in WA) ----------------------------------------------------
+// ---- replay + shrink (design note step 5: keep shrinking in engine-soak) ----------------------------------------------------
 // A captured failing plan (its `spec` + `steps`) is deterministically replayable, so a failure can be *minimized*: a
 // classic delta-debugger (ddmin) removes steps while the run still fails, converging on a minimal reproducer. Because
 // replay consumes no PRNG and the oracle is pure, `fails()` is a stable predicate — the reduction is deterministic and
 // the minimal step list is itself a runnable regression fixture. This is the mechanism the design note relies on to
-// shrink a real (WB/WC) failure back in the deterministic WA tier: capture seed + plan, replay + shrink here.
+// shrink a real (browser-storage/multi-process) failure back in the deterministic engine-soak tier: capture seed + plan, replay + shrink here.
 async function fails(bundle, spec, steps) {
   const r = await runScenario(bundle, spec, steps);
   return r.problems.length > 0;
@@ -1234,7 +1234,7 @@ for (const spec of specs) {
  * Nobody reads the count on an unattended run.
  *
  * Keyed on the **command line**, not on `soak`: a floor written as `soak ? 59 : 19` reads the same flag the
- * defect corrupts and moves down with it, which is how the equivalent guard in Tier WB failed its first
+ * defect corrupts and moves down with it, which is how the equivalent guard in the browser-storage tier failed its first
  * falsification. Compare what was asked for against what was built.
  */
 {
@@ -1253,7 +1253,7 @@ for (const spec of specs) {
 assertDeclaredCount(specs.length);
 if (failures === 0) {
   console.log(
-    `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
+    `\nengine-soak harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
       "N WorkspaceHost actors over in-memory stores + the real transpiled engine, diverged then contended against one\n" +
       "shared in-memory server that validates every change package server-side (finding #1) — incl. adversarial\n" +
       "delete-vs-reference / double-delete, mid-edit crash + durable recovery, and mid-commit (ack-lost) idempotent\n" +
@@ -1264,6 +1264,6 @@ if (failures === 0) {
       "(asserted, not assumed — and the constant is named for the generator, not for the engine) ✓",
   );
 } else {
-  console.error(`\nTier-WA torture harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);
+  console.error(`\nengine-soak harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);
   process.exit(1);
 }

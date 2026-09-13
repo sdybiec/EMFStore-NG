@@ -3,12 +3,12 @@
  *
  * ## What this replaces
  *
- * A hand-copied list. Every gate run recorded in the audit ledger covered WA, WB and WC and nothing else — never
+ * A hand-copied list. Every gate run recorded in the audit ledger covered engine-soak, browser-storage and multi-process and nothing else — never
  * stated as a limit, which is why the four TCK contract tiers could break on 2026-09-11 and stay dark through four
  * green gate runs. The list covered the checks somebody thought of.
  *
  * Deriving it is not a tidiness argument. A second list is wrong in both directions and was: the hand-copied one
- * ran `wa-harness.mjs` with no flags, which CI never runs, and omitted `wa-harness.mjs --selftest-shrink`, which
+ * ran `engine-soak.mjs` with no flags, which CI never runs, and omitted `engine-soak.mjs --selftest-shrink`, which
  * CI does. **A subset maintained by memory drifts toward what was interesting when it was written**, and neither
  * direction announces itself.
  *
@@ -17,8 +17,8 @@
  * A workflow step that *verifies* something, as opposed to installing, building or publishing. Four kinds exist
  * across the six workflows and all four are resolved:
  *
- *   - `node vellum-client-web/torture/wa-harness.mjs --soak` — a Node runner, direct and repo-relative.
- *   - `npm --prefix vellum-client-web/e2e run test:wb:soak` — a package script. If it resolves to a Node runner it
+ *   - `node vellum-client-web/torture/engine-soak.mjs --soak` — a Node runner, direct and repo-relative.
+ *   - `npm --prefix vellum-client-web/e2e run test:browser-storage:soak` — a package script. If it resolves to a Node runner it
  *     is run directly; otherwise it is run through npm, in that package, because that is what npm does and the
  *     scripts rely on it.
  *   - `mvn … verify` / `mvn … test` — a Maven check.

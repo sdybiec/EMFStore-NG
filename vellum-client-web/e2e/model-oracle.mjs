@@ -1,9 +1,9 @@
 /**
- * The shared value-equality oracle for the browser torture tiers (WB, WC).
+ * The shared value-equality oracle for the browser torture tiers (browser-storage, multi-process).
  *
  * <p>Both tiers ask the same question of a converged model — *are these replicas the same value?* — and both used to
- * answer it with a local `JSON.stringify`. That is two oracles, and they had already drifted: WB compared two
- * attributes, WC compared whole elements, and neither canonicalised anything. This is the one definition, so a
+ * answer it with a local `JSON.stringify`. That is two oracles, and they had already drifted: browser-storage compared two
+ * attributes, multi-process compared whole elements, and neither canonicalised anything. This is the one definition, so a
  * weakness found in one tier cannot survive in the other.
  *
  * <p><b>It is still a second implementation of the production canonicaliser, and that is now deliberate rather
@@ -21,12 +21,12 @@
  * `{ref0, ref1}` and one read back as `{ref1, ref0}` hold the same features. Replicas legitimately disagree about
  * it, because each applies its own offline edits first and rebases the others' on top, so each inserts its own
  * feature keys first. Comparing raw `JSON.stringify` output reads that as a divergence — an oracle comparing the
- * serialisation instead of the value. WC's cross-process check failed exactly this way, on a correct merge.
+ * serialisation instead of the value. the multi-process tier's cross-process check failed exactly this way, on a correct merge.
  *
  * <p><b>Why arrays are deliberately not sorted.</b> The tempting one-line fix — canonicalise everything — would also
  * reorder multi-valued attributes and references, and list order there *is* part of the value: these are indexed
  * features whose converged order is a merge guarantee, and these checks are among the few things that would notice
- * if two replicas settled on different orders. Measured on the WC scenario they do not — both replicas hold `tags`
+ * if two replicas settled on different orders. Measured on the multi-process scenario they do not — both replicas hold `tags`
  * as `[u1-tag, u0-tag]`, the *same* non-obvious order. Sorting would have discarded that result and never said so.
  * The fix for a too-strict oracle has to be as narrow as the thing that was wrong with it.
  */
@@ -106,13 +106,13 @@ export const familiesIn = (ops) => [...new Set((ops ?? []).map((o) => o?.op))].s
  * that `WireCodec` encodes.
  *
  * <p>This was called `ALL_FAMILIES` and held six, documented as "the six operation families the engine defines".
- * That was false in the way worth recording: `WireCodec` encodes eleven, so a WB assertion reading *"the parked
+ * That was false in the way worth recording: `WireCodec` encodes eleven, so a browser-storage assertion reading *"the parked
  * log spans all six families, so its survival means something"* was a breadth claim over 6 of 11 under a name
  * that made it sound exhaustive. It was renamed first — the list was accurate about what the scenarios did, and
  * the <em>name</em> was the part that overstated — and the scenarios were widened afterwards.
  *
  * <p>The order matters and is not alphabetical by accident: `familiesIn` sorts, so this list is compared against
- * a sorted set and must be sorted too. A mismatch here fails WB by name rather than by a confusing set diff.
+ * a sorted set and must be sorted too. A mismatch here fails browser-storage by name rather than by a confusing set diff.
  *
  * <p><b>A constant called <code>ALL_</code> is a completeness claim, and it should be one or be called something
  * else.</b> This one is now named for what it is either way, so a family the engine gains and the tiers do not

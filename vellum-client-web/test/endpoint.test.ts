@@ -257,7 +257,7 @@ describe("RepositoryEndpoint", () => {
   /**
    * `history` existed on the `SyncEndpoint` seam and on every fake in this suite, but never on the real endpoint —
    * so `mergeFrom` was unreachable from a browser against a live server while every unit test passed. Caught by the
-   * Tier-WB branch scenario, which is the first thing to drive a branch verb over the production transport.
+   * the browser-storage tier branch scenario, which is the first thing to drive a branch verb over the production transport.
    */
   it("lifts a branch's history to the id/previous chain a fork-point computation needs", async () => {
     const mf = mockFetch({

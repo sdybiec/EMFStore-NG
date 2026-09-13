@@ -3,16 +3,16 @@
 # exercises that drive the built example app through its own UI.
 #
 # All six were gated on a person choosing to run them, and the reason on record was cost. Nobody had measured it.
-# Timed on a warm tree: WB soak 8s, WC soak 6s, endpoint contract 15s, gateway 6s, blob 5s, realtime 5s — 45
+# Timed on a warm tree: browser-storage soak 8s, multi-process soak 6s, endpoint contract 15s, gateway 6s, blob 5s, realtime 5s — 45
 # seconds of tiers, behind ~34s of prerequisite artifact builds (server dist 13s, J2CL engine bundle 21s from a
 # clean module). That is cheaper than several of the vitest packages `web-ci` already gates on, so what kept these
 # out was a false premise rather than a trade-off. See docs/design/verification-map.md.
 #
 # What this covers that `web-ci` cannot — it is Node + vitest over fakes:
 #
-#   * Tiers WB and WC run the *transpiled* J2CL engine in real Chromium against a real Vellum server. WB across
+#   * Tiers browser-storage and multi-process run the *transpiled* J2CL engine in real Chromium against a real Vellum server. browser-storage across
 #     isolated browser contexts (OPFS pending log, IndexedDB snapshot slot, Web Locks single-writer, two branches
-#     side by side); WC across separate browser *processes* — genuine OS-level concurrency, attachments, presence
+#     side by side); multi-process across separate browser *processes* — genuine OS-level concurrency, attachments, presence
 #     over real WebSockets, and contention on a non-default branch.
 #   * The four contract bindings are the **live half** of each conformance TCK. The fake half runs under vitest in
 #     `@vellum/testkit`; a contract is only worth something when both halves are held to the same list, and until
@@ -24,7 +24,7 @@
 # Chromium rather than the engine or the client directly, so they need a Vite build of the SPA on top of
 # everything above. Measured 57 s for all five (the conflict exercise is the long pole at 34 s).
 #
-# Tier WA and the merge-parity gates live in `transpiled-engine` — Node-only, no browser, no server.
+# the engine-soak tier and the merge-parity gates live in `transpiled-engine` — Node-only, no browser, no server.
 
 name: browser-e2e
 
@@ -113,13 +113,13 @@ jobs:
       # Every runner enforces its own anti-vacuity floor — the torture tiers on their check count (keyed on the
       # command line, not on the parsed --soak flag), the contract bindings on the contract's own declared length
       # against the number that ran. An unattended run has nobody to notice a shorter green.
-      - name: Tier WB — real-browser multi-actor soak
+      - name: Browser-storage — real-browser multi-actor soak
         if: ${{ !cancelled() }}
-        run: npm --prefix vellum-client-web/e2e run test:wb:soak
+        run: npm --prefix vellum-client-web/e2e run test:browser-storage:soak
 
-      - name: Tier WC — multi-browser-process soak
+      - name: Multi-process — multi-browser-process soak
         if: ${{ !cancelled() }}
-        run: npm --prefix vellum-client-web/e2e run test:wc:soak
+        run: npm --prefix vellum-client-web/e2e run test:multi-process:soak
 
       - name: 'Conformance: endpoint contract (live RepositoryEndpoint, two sessions)'
         if: ${{ !cancelled() }}

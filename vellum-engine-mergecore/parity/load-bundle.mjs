@@ -68,8 +68,8 @@ export function selectBundles(files) {
  * refuses a bundle that is present but **older than the sources it was transpiled from**.
  *
  * <p>The freshness refusal is here, rather than in each harness, because every consumer of the transpiled engine
- * comes through this function: Tier WA and the five parity harnesses. When the check lived only beside the
- * browser harnesses, WA ran green against a stale bundle while WB and WC correctly refused to start, and the
+ * comes through this function: the engine-soak tier and the five parity harnesses. When the check lived only beside the
+ * browser harnesses, engine-soak ran green against a stale bundle while browser-storage and multi-process correctly refused to start, and the
  * parity harnesses — which decide whether the JS engine agrees with the Java one byte for byte — had no check at
  * all. Enforcing it at the load point means a harness cannot obtain the engine without also being current.
  */

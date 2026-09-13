@@ -12,10 +12,10 @@ import {
 } from "../dist/index.js";
 
 /**
- * The browser side of the Tier-WB real-browser torture exercise (ADR 0015 phase 2; design note
+ * The browser side of the browser-storage torture exercise (ADR 0015 phase 2; design note
  * `spa-offline-torture-test-harness.md`). Where the single-actor `live-loop.browser.ts` drives one worker, this exposes
  * generic **per-actor primitives** (`window.wb`) that the Node runner orchestrates across several workers, pages, and
- * browser contexts — so the same transpiled `WorkspaceHost` offline loop runs at Tier-WA scale but over the *real*
+ * browser contexts — so the same transpiled `WorkspaceHost` offline loop runs at the engine-soak tier scale but over the *real*
  * browser substrate: OPFS pending logs, IndexedDB snapshots, Web Workers, the Web Locks single-writer, and a `fetch`
  * transport against a live Vellum server. Each actor is a worker + typed `WorkspaceFacade` registered under an id; the
  * runner calls these by id to run checkout → edit → commit-with-rebase → update and read back state.
@@ -182,7 +182,7 @@ W.wb = {
     return out.commit;
   },
 
-  /** Drain an actor to the server head with no pending (bounded), mirroring the Tier-WA drain step. */
+  /** Drain an actor to the server head with no pending (bounded), mirroring the engine-soak tier drain step. */
   async drain(id: string, policy = "PreferLocal") {
     const ws = actors.get(id)!.ws;
     for (let i = 0; i < 32; i++) {

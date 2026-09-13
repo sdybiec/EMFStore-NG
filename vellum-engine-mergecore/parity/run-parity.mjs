@@ -291,7 +291,7 @@ function assertCrossOrderParity(rows) {
 /**
  * Stage five: does the **browser torture oracle** mean the same thing by "the same model" as the digest?
  *
- * <p>WB and WC answer *are these replicas equal?* with `e2e/model-oracle.mjs`, which holds its own copy of the
+ * <p>browser-storage and multi-process answer *are these replicas equal?* with `e2e/model-oracle.mjs`, which holds its own copy of the
  * three canonicalisation rules. Two implementations of one definition is the thing this whole feature exists to
  * detect, and the drift note's §9 kept the value comparison deliberately — but as a **cross-examination**, not
  * as a second authority: two definitions of "the same model" disagreeing is itself a finding.

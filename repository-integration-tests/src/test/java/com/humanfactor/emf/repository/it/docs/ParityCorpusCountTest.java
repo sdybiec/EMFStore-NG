@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * makes a third mention guarded automatically and a deleted mention loud.
  *
  * <h2>What this does not cover, said rather than implied</h2>
- * Only the merge-parity corpus. The map's browser-tier counts (WB at 42 and 55, WC at 22) are outcomes of a live
+ * Only the merge-parity corpus. The map's browser-tier counts (browser-storage at 42 and 55, multi-process at 22) are outcomes of a live
  * run, not files on disk, and the map's own note records them drifting for exactly this reason. Their runners
  * carry floors, and a floor is not the count — which is the whole subject of this test, so asserting the map's
  * numbers equal those floors would repeat the error it was written to catch.
