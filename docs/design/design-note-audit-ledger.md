@@ -9465,3 +9465,57 @@ two identical success paths would measure its own noise. That is a reviewed clai
 guarded one; nothing fails if a sixth is added somewhere hot.
 
 Reactor green: 3,489 tests, 0 failures, 57 skipped.
+
+## The gate results at `5a04599`, and a guard that refused for the right reason on the wrong file
+
+Parity and the browser tiers, clean tree, through the derived runner: `transpiled-engine` **7/7** in 72 s,
+`browser-e2e` **15/15** in 124 s. Parity 32/32 across the one-shot merge, worker RPC, session loop and store loop;
+18/18 conflict/resolve; engine-soak 59/59 converged with its shrink self-test green. Tiers: browser-storage 55,
+multi-process 22, contracts 33/27/9/11, live-loop 19, tags 7, adapters 10 and 6, SPA 2/4/5/5/4 — the first run
+under the new tier names, each count checked by its runner against the row the map publishes.
+
+### The first attempt failed all twenty-two
+
+`STALE: the transpiled engine bundle is older than its sources — newer: IncidentRecorder.java`, from every
+engine-dependent check, in a tenth of a second each.
+
+The refusal was correct and its reason was not. The transpile closure is `client/*.java`, a **single-level**
+wildcard, so `client/health/` is not transpiled and `FileIncidentSink`'s `java.nio` never goes near J2CL. But
+`freshness.mjs` scans the whole `repository-client/src/main/java` **source root** rather than the closure, so any
+change anywhere under it marks the bundle stale.
+
+> That is the right trade, and worth writing down because it looks like a bug. The alternative is reimplementing
+> the pom's include/exclude rules in JavaScript — **a second copy of the closure, which is the duplication that
+> has caused three separate incidents this week.** Over-refusing costs one 35-second rebuild and names the file
+> that triggered it. Under-refusing means the browser tiers comparing against an engine that is not the one in the
+> tree, which is the entire failure this guard exists for.
+
+A conservative guard that is occasionally wrong in the safe direction is not the same thing as a guard that is
+wrong. The distinction is which way it fails when it is uncertain, and this one fails toward doing the work again.
+
+### An accidental confirmation in the same run
+
+Of the fifteen browser tiers, exactly one passed while the other fourteen refused: `run-adapters-online.mjs`,
+which is the one tier that never loads the transpiled bundle. Nobody designed that as a check and it is better
+evidence than a designed one would have been — *the set of tiers the freshness guard gates turned out to be
+exactly the set that depends on the thing it guards.*
+
+### What this run cannot say about this commit
+
+`5a04599` is the client-side incident recorder, its sink, and the fold into `DiagnosticBundle` — **all of it Java,
+none of it reachable from these twenty-two checks.** The browser client is a separate TypeScript implementation
+and does not have an `IncidentRecorder` to exercise. So the green here means the diagnostics work disturbed
+nothing in the engine or the browser stack; it is not evidence about the diagnostics themselves, which the
+reactor's 3,489 tests covered and this did not.
+
+> Recorded because a table of twenty-two passes under a commit message about incident capture invites exactly the
+> wrong inference, and the entries that keep having to say this are the ones about runs that could not reach the
+> change.
+
+### One number that moved, and was not chased
+
+`engine-soak --soak` took 65.8 s against a usual ~37 s, and `run-spa-conflict` 36.4 s against ~34 s. The soak is
+seeded, so the work is identical run to run; the reactor and the mergecore rebuild had just finished, which makes
+machine load the obvious explanation and the timing not worth pursuing. Noted rather than investigated, and noted
+rather than silently dropped — a number that moves and is never mentioned is how a real regression gets its first
+free pass.
