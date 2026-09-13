@@ -36,7 +36,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WORKFLOWS, ciTiers, runnableHere } from "./ci-tiers.mjs";
+import { WORKFLOWS, ciTiers, partitionByAvailability } from "./ci-tiers.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -52,24 +52,29 @@ if (only && workflows.length === 0) {
 }
 
 const resolved = ciTiers(workflows);
-// Skipped is reported, never quietly dropped: a check nobody ran and a check that does not exist must not read
-// the same way. --all runs them anyway, and they fail naming what they wanted.
-const tiers = everything ? resolved : runnableHere(resolved);
-const skipped = resolved.filter((t) => !tiers.includes(t));
+// A skip is earned by a probe, never by reasoning about what a machine probably has. Two of the three checks this
+// used to skip on that reasoning turned out to run here perfectly well, unrun for a fortnight on nothing but an
+// assumption -- so availability is now measured, and --all runs even what the probe says is missing.
+const probed = await partitionByAvailability(resolved);
+const tiers = everything ? resolved : probed.run;
+const skipped = everything ? [] : probed.skip;
 
 if (listOnly) {
   for (const t of resolved) {
-    console.log(`${t.workflow}\t${t.kind}\t${t.cwd}\t${t.label}${t.requires ? `\t[needs ${t.requires}]` : ""}`);
+    const want = t.requires ? `\t[wants ${t.requires.needs}]` : "";
+    console.log(`${t.workflow}\t${t.kind}\t${t.cwd}\t${t.label}${want}`);
   }
   console.log(`\n${resolved.length} check(s) across ${workflows.length} workflow(s); `
-    + `${skipped.length} need infrastructure this run does not have`);
+    + `${skipped.length} skipped — probed for, not found`);
   process.exit(0);
 }
 
 const logs = mkdtempSync(join(tmpdir(), "vellum-tiers-"));
 console.log(`running ${tiers.length} of ${resolved.length} check(s) across ${workflows.length} workflow(s); `
   + `logs in ${logs}`);
-for (const t of skipped) console.log(`SKIP  ${t.label.slice(0, 46).padEnd(46)}         needs ${t.requires}`);
+for (const t of skipped) {
+  console.log(`SKIP  ${t.label.slice(0, 46).padEnd(46)}         probed for ${t.requires.needs}, not found`);
+}
 console.log("");
 
 /**
@@ -87,8 +92,19 @@ function summarise(output) {
   return found.length > 0 ? found[found.length - 1].slice(0, 96) : "(no verdict line)";
 }
 
-/** The argv a kind is actually invoked with. npm scripts go through npm because that is how CI runs them. */
+/**
+ * The argv a kind is actually invoked with. npm scripts go through npm because that is how CI runs them.
+ *
+ * The wrapper goes back on the front. `xvfb-run` is stripped during classification so the Maven goal underneath
+ * can be read, and a check run without it is a different check: the SWTBot tier passes 76 tests under a display
+ * and dies at error code 13 without one, after its headless bundles have already gone green.
+ */
 function argvFor(tier) {
+  const [bin, argv] = bareArgvFor(tier);
+  return tier.wrapper.length > 0 ? [tier.wrapper[0], [...tier.wrapper.slice(1), bin, ...argv]] : [bin, argv];
+}
+
+function bareArgvFor(tier) {
   switch (tier.kind) {
     case "node": return ["node", [tier.command, ...tier.args]];
     case "python": return ["python3", [tier.command, ...tier.args]];
@@ -130,7 +146,7 @@ for (const tier of tiers) {
 }
 
 console.log("");
-const tail = skipped.length === 0 ? "" : `; ${skipped.length} skipped for missing infrastructure`;
+const tail = skipped.length === 0 ? "" : `; ${skipped.length} skipped after probing`;
 if (failed.length === 0) {
   console.log(`all ${tiers.length} check(s) pass${tail}`);
   process.exit(0);

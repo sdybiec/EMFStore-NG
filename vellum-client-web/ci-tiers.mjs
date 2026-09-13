@@ -48,6 +48,7 @@
 
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,21 +72,66 @@ export const WORKFLOWS = [
 ];
 
 /**
- * What a check needs beyond a checkout, derived from the command rather than declared beside it.
+ * What a check needs beyond a checkout — detected from the invocation, then **probed** rather than assumed.
  *
- * Both entries read a Maven profile whose name already says what it needs — `-Ppostgres-it` wants a PostgreSQL
- * service, `-Ptycho` wants a P2 target platform to resolve against. **The invocation is the honest place for this
- * to live**, because a list of which checks need infrastructure is a list that goes stale exactly when someone
- * adds the next one; a rule that reads the flag cannot.
+ * <h2>The mistake this shape exists to prevent, which it made first</h2>
+ * The first version read `-Ppostgres-it` and `-Ptycho` off the command line and skipped both, on the reasoning
+ * that a developer machine has neither a PostgreSQL service nor a P2 target platform. Detecting *what a check
+ * wants* from its own flags was right. Deciding *whether this machine has it* by reasoning about it was not, and
+ * two of the three were wrong: the Tycho resolve runs here in 63 s, and the SWTBot tier runs 76 tests green under
+ * `xvfb-run`. Both were skipped for a fortnight of nothing, on my say-so.
  *
- * <p>A check with a requirement is resolved, listed and counted like any other, and skipped unless `--all` asks
- * for it. Skipped is reported as skipped: the verification map's own rule is that a skipped check and an absent
- * check must not look alike in a log.
+ * > **A skip has to be earned by a probe.** An assumed skip is the exact failure this whole tool was built to
+ * > end — a check that does not run, reported in a way nobody reads as "did not run" — with the aggravation that
+ * > it was written by the same hand that wrote the rule. The flag says what a check wants; only a probe says
+ * > whether it can have it.
+ *
+ * So `-Ptycho` carries no requirement at all now, because running it proved there was none, and the one that
+ * remains states its probe. A probe is a real check of the dependency, cheap enough to run before every gate: a
+ * TCP connect to the port the workflow's service container publishes, not a guess about what machines have.
  */
 const REQUIREMENTS = [
-  { flag: "-Ppostgres-it", needs: "a PostgreSQL service" },
-  { flag: "-Ptycho", needs: "a P2 target platform (network)" },
+  {
+    flag: "-Ppostgres-it",
+    needs: "a PostgreSQL service on 127.0.0.1:5432",
+    // supply-chain publishes postgres:16 on 5432 and points POSTGRES_URL at it. Probed, not assumed: this is the
+    // one requirement that survived being tested, and it survived because it was tested.
+    probe: () => tcpOpen("127.0.0.1", 5432),
+  },
 ];
+
+/** Whether something is listening. The whole probe: a dependency that is not accepting connections is not there. */
+function tcpOpen(host, port, timeoutMs = 750) {
+  return new Promise((done) => {
+    const socket = new Socket();
+    const settle = (answer) => { socket.destroy(); done(answer); };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => settle(true));
+    socket.once("timeout", () => settle(false));
+    socket.once("error", () => settle(false));
+    socket.connect(port, host);
+  });
+}
+
+/**
+ * Resolves each check's requirement against the machine it is about to run on.
+ *
+ * Returns the checks to run and the ones to skip, each skip carrying what it wanted. Asynchronous because a probe
+ * is I/O, and doing it any other way would mean guessing again.
+ */
+export async function partitionByAvailability(tiers) {
+  const available = new Map();
+  const run = [];
+  const skip = [];
+  for (const tier of tiers) {
+    if (!tier.requires) { run.push(tier); continue; }
+    if (!available.has(tier.requires.flag)) {
+      available.set(tier.requires.flag, await tier.requires.probe());
+    }
+    (available.get(tier.requires.flag) ? run : skip).push(tier);
+  }
+  return { run, skip };
+}
 
 /** Script names that verify. Five verbs, not a roster of checks — see the class note on why that distinction. */
 const VERIFYING = new Set(["test", "typecheck", "verify", "check", "lint"]);
@@ -98,11 +144,19 @@ const NPM = /^npm\s+--prefix\s+([\w./-]+)\s+(?:run\s+)?([\w:.-]+)/;
 const PYTHON = /^python3?\s+([\w./-]+\.py)((?:\s+--?[\w:-]+)*)/;
 const MAVEN = /(?:^|\s)mvn\s+(.*)$/;
 
-/** One resolved check: what to run, from where, which workflow step asked for it, and what it needs. */
-function check(workflow, step, kind, command, args, cwd) {
-  const label = `${command}${args.length ? " " + args.join(" ") : ""}`;
-  const requirement = REQUIREMENTS.find((r) => args.includes(r.flag));
-  return { workflow, step, kind, command, args, cwd, label, requires: requirement ? requirement.needs : null };
+/**
+ * One resolved check: what to run, from where, which workflow step asked for it, and what it needs.
+ *
+ * <p>`wrapper` is the part that has to survive classification. `xvfb-run -a mvn …` is stripped so the Maven goal
+ * can be read, and then it must be put BACK to execute — running that command without it launches the UI test
+ * application with no display, which fails at error code 13 having already passed the headless bundles. The first
+ * version dropped it, and the SWTBot tier that had just passed by hand went red inside the runner: **a command
+ * you rewrote to understand is not the command you were asked to run.**
+ */
+function check(workflow, step, kind, command, args, cwd, wrapper = []) {
+  const label = `${wrapper.length ? wrapper.join(" ") + " " : ""}${command}${args.length ? " " + args.join(" ") : ""}`;
+  const requires = REQUIREMENTS.find((r) => args.includes(r.flag)) ?? null;
+  return { workflow, step, kind, command, args, cwd, label, requires, wrapper };
 }
 
 /** A package's `scripts`, for resolving `npm run <name>` without depending on npm being runnable. */
@@ -168,26 +222,28 @@ function steps(text) {
 
 /** Classifies one command, or returns null when it builds, installs or publishes rather than verifying. */
 function classify(workflow, step, command) {
-  // `xvfb-run -a mvn …` is the same check with a display in front of it.
-  const bare = command.replace(/^xvfb-run\s+(-a\s+)?/, "").trim();
+  // `xvfb-run -a mvn …` is the same check with a display in front of it. Stripped to classify, kept to run.
+  const wrapping = /^(xvfb-run(?:\s+-a)?)\s+/.exec(command);
+  const wrapper = wrapping ? wrapping[1].split(/\s+/) : [];
+  const bare = wrapping ? command.slice(wrapping[0].length).trim() : command.trim();
 
   const node = NODE.exec(bare);
-  if (node) return check(workflow, step, "node", node[1], flagsIn(node[2]), ".");
+  if (node) return check(workflow, step, "node", node[1], flagsIn(node[2]), ".", wrapper);
 
   const npm = NPM.exec(bare);
   if (npm) {
     const [, packageDir, script] = npm;
     const resolved = scriptsOf(packageDir)[script];
     const inner = resolved ? NODE.exec(resolved.trim()) : null;
-    if (inner) return check(workflow, step, "node", inner[1], flagsIn(inner[2]), packageDir);
+    if (inner) return check(workflow, step, "node", inner[1], flagsIn(inner[2]), packageDir, wrapper);
     if (resolved && VERIFYING.has(script)) {
-      return check(workflow, step, "npm", script, [], packageDir);
+      return check(workflow, step, "npm", script, [], packageDir, wrapper);
     }
     return null; // `ci` names no script; `build` names one that does not verify
   }
 
   const python = PYTHON.exec(bare);
-  if (python) return check(workflow, step, "python", python[1], flagsIn(python[2]), ".");
+  if (python) return check(workflow, step, "python", python[1], flagsIn(python[2]), ".", wrapper);
 
   const maven = MAVEN.exec(bare);
   if (maven) {
@@ -195,7 +251,7 @@ function classify(workflow, step, command) {
     // A goal is a bare token: not a flag, not a flag's value, not a plugin invocation like cyclonedx:makeAggregateBom.
     const goals = argv.filter((a, n) => !a.startsWith("-") && !(argv[n - 1] ?? "").match(/^-(pl|f|P|D)$/));
     if (!goals.some((g) => MAVEN_GOALS.has(g))) return null;
-    return check(workflow, step, "maven", "mvn", argv, ".");
+    return check(workflow, step, "maven", "mvn", argv, ".", wrapper);
   }
 
   return null;
@@ -232,7 +288,7 @@ export function ciTiers(workflows = WORKFLOWS) {
   return workflows.flatMap((workflow) => tiersOf(workflow));
 }
 
-/** The checks that need nothing beyond a checkout — what a local run does unless asked for more. */
-export function runnableHere(tiers = ciTiers()) {
+/** The checks that need nothing beyond a checkout. Prefer {@link partitionByAvailability}, which also probes. */
+export function unconditional(tiers = ciTiers()) {
   return tiers.filter((t) => t.requires === null);
 }

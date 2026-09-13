@@ -335,11 +335,17 @@ Four kinds of check are resolved — a Node runner, a package script, `mvn … v
 verifying verb, `mvn … package`/`install` name goals that produce artifacts rather than verdicts. An exclusion
 list would be the hand-maintained list this replaces, wearing the clothes of a filter.
 
-**Three of the 48 are skipped** by default and print a `SKIP` line saying what they wanted: two need a P2 target
-platform, one a PostgreSQL service. That requirement is read off `-Ptycho` and `-Ppostgres-it` in the invocation
-itself rather than from a roster, so it cannot go stale — and skipped is *printed*, because this document's
-opening rule is that a skipped check and an absent check must not look alike. `--all` runs them anyway. The other
-45 take about nine minutes, six of which is the reactor.
+**One of the 48 is skipped**, and only after being probed for: the `-Ppostgres-it` check wants a PostgreSQL
+service, and the runner opens a socket to `127.0.0.1:5432` before every gate to find out. A skip prints a `SKIP`
+line saying what was probed for and not found, because this document's opening rule is that a skipped check and an
+absent check must not look alike. `--all` runs it anyway. The other 47 take **11 m 58 s** measured end to end, of which the reactor is 388 s, the SWTBot tier 103 s and the Tycho resolve 35 s.
+
+> This paragraph said **three** until 2026-09-13, on the reasoning that a developer machine has neither a
+> PostgreSQL service nor a P2 target platform. Two of those three were wrong — the Tycho resolve runs here in
+> 63 s, and the SWTBot tier passes 76 tests under `xvfb-run` — and they were skipped on nothing but that
+> reasoning. **The flag says what a check wants; only a probe says whether this machine has it.** Detecting the
+> requirement from the invocation was right; deciding availability by thinking about it was the same
+> did-not-run-and-nobody-noticed failure the rest of this section exists to end.
 
 It does **not** build or install: those steps are setup by the same rule above. A stale bundle surfaces as a
 parity runner refusing with `STALE`, and a missing `node_modules` as a failed check — the honest direction, since

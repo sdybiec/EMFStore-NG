@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error — plain .mjs helpers with no type declarations, as the runners they serve are .mjs.
-import { WORKFLOWS, ciTiers, runnableHere, tiersOf } from "../ci-tiers.mjs";
+import { WORKFLOWS, ciTiers, partitionByAvailability, tiersOf, unconditional } from "../ci-tiers.mjs";
 // @ts-expect-error — see above.
 import { declaredCounts } from "../declared-count.mjs";
 
 interface Tier {
   workflow: string; step: string; kind: string; command: string;
-  args: string[]; cwd: string; label: string; requires: string | null;
+  args: string[]; cwd: string; label: string;
+  requires: { flag: string; needs: string; probe: () => Promise<boolean> } | null;
 }
 
 /**
@@ -75,17 +76,42 @@ describe("ci-tiers", () => {
     expect(rcp.some((t) => t.kind === "python")).toBe(true);
   });
 
-  it("derives what a check needs from its own flags, not from a roster", () => {
+  it("derives what a check wants from its own flags, not from a roster", () => {
     // supply-chain alone holds the full reactor, a Postgres check and a Python self-test. A per-workflow flag
     // would skip two runnable checks to avoid one that is not -- so the requirement is read off the invocation,
-    // where -Ppostgres-it and -Ptycho already say what they want.
+    // where -Ppostgres-it already says what it wants.
     const needy = tiers.filter((t) => t.requires !== null);
-    expect(needy).toHaveLength(3);
-    expect(needy.every((t) => t.args.some((a) => a === "-Ppostgres-it" || a === "-Ptycho"))).toBe(true);
-    expect(runnableHere(tiers)).toHaveLength(tiers.length - 3);
+    expect(needy).toHaveLength(1);
+    expect(needy[0]?.args ?? []).toContain("-Ppostgres-it");
+    expect(unconditional(tiers)).toHaveLength(tiers.length - 1);
     // The reactor and the self-test in that same workflow are NOT skipped with it.
     const supply = tiers.filter((t) => t.workflow === "supply-chain" && t.requires === null);
     expect(supply).toHaveLength(2);
+  });
+
+  it("carries no requirement for -Ptycho, because running it proved there was none", () => {
+    // The first version skipped both Tycho checks by reasoning that a developer machine has no P2 target
+    // platform. The resolve runs here in 63s and the SWTBot tier passes 76 tests under xvfb-run; both were
+    // skipped on nothing but that reasoning. A flag says what a check WANTS -- it never says what a machine HAS.
+    const tycho = tiers.filter((t) => t.args.includes("-Ptycho"));
+    expect(tycho).toHaveLength(2);
+    expect(tycho.every((t) => t.requires === null)).toBe(true);
+  });
+
+  it("earns a skip with a probe rather than asserting one", async () => {
+    // The probe is the whole correction: availability is measured before every run. Whether Postgres is up here
+    // is not this test's business -- that a decision was MEASURED rather than assumed is.
+    const probed: { run: Tier[]; skip: Tier[] } = await partitionByAvailability(tiers);
+    expect(probed.run.length + probed.skip.length).toBe(tiers.length);
+    expect(probed.skip.every((t: Tier) => t.requires !== null)).toBe(true);
+
+    // A requirement whose probe says yes is run; one whose probe says no is skipped and keeps its reason. Both
+    // directions, so this cannot pass by the probe always answering the same way.
+    const yes = await partitionByAvailability([{ ...tiers[0], requires: { flag: "-Px", needs: "x", probe: async () => true } }]);
+    expect(yes.run).toHaveLength(1);
+    const no = await partitionByAvailability([{ ...tiers[0], requires: { flag: "-Px", needs: "x", probe: async () => false } }]);
+    expect(no.skip).toHaveLength(1);
+    expect(no.skip[0]?.requires?.needs).toBe("x");
   });
 
   it("ignores a commented-out command", () => {

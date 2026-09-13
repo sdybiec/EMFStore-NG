@@ -9251,6 +9251,10 @@ and is one of the three skipped checks**, so "the lint passes" is the whole clai
 here. Adding a `Require-Bundle` on a bundle `org.eclipse.ui` already requires is close to risk-free, and that is a
 judgement rather than a result, which is why it is written down as one.
 
+> **That paragraph is wrong and is quoted as it stood.** The Tycho resolve was never untestable here; it was
+> untested because I had decided it could not run. It takes 63 seconds. The entry two below is what happened when
+> somebody asked why a machine that runs SWTBot would lack a P2 repository.
+
 All 45 runnable checks pass, in about nine minutes, six of which is the reactor.
 
 ## The gate results at `92a15e8`, with a limit the run itself cannot see
@@ -9286,3 +9290,61 @@ is exactly the shape of thing that gets quoted as though it were.
 
 The Tycho resolve is still unrun — it needs a P2 target platform and is one of the three skipped checks — so the
 manifest fix in the previous entry remains verified against the lint alone.
+
+> Also wrong, and for the same reason as the paragraph it repeats. Both are left standing because the next entry
+> is about how a claim like this gets made twice without anyone checking it once.
+
+## Two of three skips were mine, and nobody had to look hard to find them
+
+*"You're able to run SWTBot, so there's a P2 repo for Tycho resolve. Should this test be skipped?"*
+
+No. It takes 63 seconds. The SWTBot tier takes another 103 and passes 76 tests under `xvfb-run`. Both had been
+marked *needs a P2 target platform* and skipped, and the entry two above says so twice — once as "verified against
+the lint only", once as "the Tycho resolve is still unrun". Both paragraphs are quoted where they stood.
+
+### The half that was right, and the half that was a guess wearing its clothes
+
+The requirement was **detected** from the invocation: `-Ptycho` and `-Ppostgres-it` are profile names that say what
+they want, and reading them beats a hand-kept roster. That reasoning is sound and it is why the mistake looked
+finished.
+
+What followed it was not detection at all. *A developer machine does not have a PostgreSQL service or a P2 target
+platform* is a claim about this machine, and nothing measured it.
+
+> **The flag says what a check wants; only a probe says whether this machine has it.** One of those is read off
+> the tree and one has to be found out, and I shipped the second with the authority of the first — in a tool built
+> to stop exactly that, a fortnight after the same failure in four contract tiers, in a file whose own comments
+> argue against hand-maintained assumptions. **Deriving the right question does not license guessing the answer.**
+
+### What earns a skip now
+
+A probe. `-Ppostgres-it` opens a socket to `127.0.0.1:5432` before every gate and skips only if nothing is
+listening, printing what it probed for and did not find. `-Ptycho` carries no requirement at all, because running
+it settled the question. Forty-eight checks resolve, forty-seven run here, one is skipped and the skip is
+*measured*.
+
+The falsification is in the test rather than the manifest: a requirement whose probe answers yes is run, one whose
+probe answers no is skipped and keeps its reason. Both directions, so it cannot pass by the probe always saying
+the same thing — which is precisely how the assumed version passed.
+
+### Running it found a second defect, this one in the runner
+
+`xvfb-run -a mvn …` is stripped so the Maven goal underneath can be classified, and the first version never put it
+back. The SWTBot tier that had just passed by hand went red inside the runner at error code 13, *after* its
+headless bundles had gone green — the UI test application launching with no display.
+
+> **A command you rewrote in order to understand it is not the command you were asked to run.** The wrapper is
+> part of the invocation, not decoration around it, and the tool now carries it separately and restores it at
+> exec. Worth the fright: a runner that silently drops part of a command is a runner whose green means something
+> other than what the workflow means by it.
+
+The strict typecheck caught a second, smaller one in the same run — two `any`s in the test I had just written,
+found by `web-ci`'s own `@vellum/client typecheck` check running under the tool for the first time. Both failures
+in that run were mine; neither was in the tree.
+
+### The correction that actually matters
+
+The manifest fix from the previous entry is no longer "verified against the lint alone". The Tycho resolve passes
+with it, and `HistoryCommandServiceLiveTest` — the test whose imports started this — runs green among the 76.
+**A judgement recorded honestly as a judgement is still not a result**, and this one only became a result because
+somebody asked a one-line question about a machine that plainly had the thing I said it lacked.
