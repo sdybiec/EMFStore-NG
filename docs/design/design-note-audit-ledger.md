@@ -9944,3 +9944,62 @@ and it was rediscovered here by hand, one turn after being read.
 *"analysis and proposal; nothing in it built"*. That note's own status line was corrected when steps 1–5 landed;
 its index entry was not, and `DocLinksTest` proves a note is reachable from an index without reading what the
 index says about it. Corrected to match.
+
+## Moving the handlers off the display thread, and the half that cannot move
+
+Step 1 of [the progress note](client-progress-and-cancellation.md) §6: Commit, Update and Sync no longer call
+the transport from `execute(...)` on the SWT display thread. The note said this was "a change to the three
+handlers and to nothing in the client tier". That was wrong in a way worth keeping.
+
+### What moved, and what the contract refused to let move
+
+`BackgroundWork` runs a supplier on a forked thread behind a modal, uncancellable progress dialog and rethrows
+its `RuntimeException` unchanged. Through it:
+
+- **Commit moved entirely.** A commit sends the pending batch and clears it; it does not mutate the project
+  model, which is why `OutboxPusher` already commits on the drain thread and hops onto the writer loop only for
+  the *update* inside its rebase round. Precedent, not a judgement call.
+- **Update moved halfway.** `open()` and `preview()` are reads and moved. `SynchronizationController.update`
+  fetches the span and applies it in **one call**, and the apply mutates the model — so the pair cannot move
+  until it is two things.
+- **Sync did not move at all**, and not merely because of that split. It is a locked update-then-commit holding
+  a **fleet-wide lock** across the call. A worker thread races editing; hopping the apply back onto the display
+  thread would hold that lock while queueing behind the SWT event queue, so every other writer in the fleet
+  would wait on this workbench's repaints. Both options are worse than the freeze, so Sync keeps its freeze
+  until there is an option that is not.
+
+> The residuals are one shape: **the display thread is where this application serializes writes.** "Move the work
+> off the UI thread" is available only for work that is not a write. That is the threading contract doing its
+> job, and the design that gets past it separates the fetch from the apply — which is a client-tier change, not a
+> handler one. The note's step 1 has been corrected to say so rather than being quietly widened.
+
+### One defect the move exposed
+
+`DiagnosticsRecorder`'s ring buffer was an unsynchronized `ArrayDeque`, and its class javadoc said *"SWT-free and
+headless-testable"* — a claim about toolkits that reads like a claim about threads. It was correct while every
+`traced` call came from a handler on the display thread, which was every call. Commit's no longer does, and a
+background `append` now races the Sync Trace view's `entries()`.
+
+Guarded around the buffer and **never** around the action: a recorder holding a lock across `action.get()` would
+be a global mutex on every traced server call, so two concurrent commits would take twice as long *because
+somebody opened the Sync Trace view*. There is an assertion for that, not just a comment.
+
+### A detector sized by measurement rather than by taste
+
+The concurrency test at 4 writers × 500 appends caught the unguarded buffer in **two runs out of three** — a
+detector that reports "fine" about a live defect more often than a coin flip. At 6 × 4000 it caught it **five
+times out of five**, and the guarded version passes five out of five as well.
+
+> Both halves had to be measured. A race test is only worth having if it is *deterministic when the code is
+> correct* and *reliable when it is not*, and those are two different experiments. Writing one and running it once
+> green establishes neither.
+
+### Falsified
+
+Making `BackgroundWork` run inline fails `theWorkRunsOffTheDisplayThread`; making it wrap the cause fails
+`aFailureComesBackUnchanged`. The second is the one that matters: `CommitHandler`'s catch block reads the
+connectivity monitor and queues the user's commit for the offline drain, so a wrapped exception would have routed
+every offline commit to an error dialog and dropped the work the offline-first design exists to keep. A refactor
+that looks harmless and loses data is the reason that assertion is about object identity and not about a message.
+
+Reactor green: 3,422 tests, 0 failures, 57 skipped. Doc guards 126. RCP tier 3/3 with 84 SWTBot-runtime tests.

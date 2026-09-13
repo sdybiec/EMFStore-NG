@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.dialogs.CommitDialog;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -55,7 +56,8 @@ public final class SyncHandler extends AbstractHandler {
         String author = session.connection().session().map(UserSession::username).orElse("");
 
         try {
-            ProjectSpace space = project.open();
+            // Off the display thread: opening materializes the model snapshot, and it is a read.
+            ProjectSpace space = BackgroundWork.run(shell, "Opening " + project.projectId() + "…", project::open);
             SyncGateway gateway = new ControllerSyncGateway(session.client(), space);
             CommitViewModel commit = new CommitViewModel(project.projectId(), gateway);
             if (!commit.canCommit()) {
@@ -69,8 +71,16 @@ public final class SyncHandler extends AbstractHandler {
             }
             BlobService blobs = new BlobService(
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
-            int uploaded = blobs.uploadPending();
+            int uploaded = BackgroundWork.run(shell, "Uploading attachments for " + project.projectId() + "…",
+                    blobs::uploadPending);
             String base = space.baseVersion().value(); // the version this sync applies onto (M10 §5 range)
+            // STILL ON THE DISPLAY THREAD, and this one is not simply waiting for the fetch/apply split.
+            //
+            // Sync is a locked update-then-commit: the server holds a fleet-wide lock across the whole call, and
+            // the update inside it mutates the model. Running it on a worker thread races editing; hopping the
+            // apply back onto this loop would hold that lock while queueing behind the SWT event queue, which is
+            // worse — every other writer in the fleet waits on this workbench's repaints. Neither is an
+            // improvement on a freeze, so Sync keeps its freeze until it has an answer that is one.
             SyncResult result = WorkbenchSession.tracedVersioned("sync", project.projectId(), base,
                     () -> commit.sync(author, dialog.message()), r -> r.status().name(),
                     r -> r.isConflict() ? null : r.version().value());

@@ -1,6 +1,8 @@
 # Client progress and cancellation
 
-**Status:** analysis and proposal; **nothing in this note is built** · **Scope:** the client tier and its three
+**Status:** §6 step 1 built (partly) · **Built:** the non-mutating work of all three handlers runs off the
+display thread, through `BackgroundWork` · **Not built:** steps 2–5, and the mutating phases of Update and Sync,
+which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
 already exists somewhere in the client.
 
@@ -8,7 +10,8 @@ Some Vellum client actions take a while. A checkout materializes a project and w
 fetches a span and merges it; a `syncWhenFree` waits out another client's lock. This note is about what the user
 sees while that happens, and what they can do about it.
 
-It is a proposal. The one thing it recommends doing first is not a progress API at all.
+It began as a proposal, and the one thing it recommended doing first is not a progress API at all.
+That step is now partly built, and building it moved the boundary the note had drawn — see §6a.
 
 ## 1. What exists, and what it actually covers
 
@@ -195,8 +198,13 @@ both — the same finding `ClientHealth` records about deriving a state from mon
 
 ## 6. Proposed order
 
-1. **Move the three handlers off the UI thread.** This removes the actual complaint. It is a change to
-   `CommitHandler`, `UpdateHandler` and `SyncHandler` and to nothing in the client tier.
+1. **Move the three handlers off the UI thread.** ~~This removes the actual complaint.~~ **Partly built, and the
+   sentence above was wrong.** It moves what can be moved without breaking the single-writer contract: Commit
+   entirely (the SDK's own outbox drain commits off the writer loop, so there is precedent and no model
+   mutation), Update's `open` and `preview`, and both blob uploads. Update's apply and Sync's locked
+   update-then-commit **mutate the project model** and stay on the display thread, because that loop is where
+   mutation is serialized with editing. So Update still blocks for the length of its apply, and Sync still
+   blocks for all of it — see §6a.
 2. **Report the wait.** Surface `SyncRetry.Budget.attempts()` and the refusal's holder and remaining lease while
    the loop is running, instead of only in the give-up message. This is the highest value per line in the note,
    and it needs no denominator.
@@ -206,6 +214,35 @@ both — the same finding `ClientHealth` records about deriving a state from mon
 5. **Decide cancellation** as (1)+(2) above, with the safe points named in code rather than in a comment.
 
 Steps 1 and 2 are worth doing whether or not 3 to 5 ever happen, which is the test of whether an order is real.
+
+## 6a. What step 1 could not move, and why
+
+Written after building it, because the order above assumed step 1 was a UI-layer change and it is not.
+
+**Commit moved cleanly.** A commit sends the pending batch and clears it; it does not mutate the project model,
+which is why `OutboxPusher` already commits on the drain thread and hops onto the writer loop only for the
+*update* inside its rebase round. The handler now does its blob upload and its commit in one background round.
+
+**Update moved halfway.** `open()` materializes the model snapshot and `preview()` is a server round trip; both
+are reads and both moved. But `SynchronizationController.update` fetches the span and applies it in **one call**,
+and the apply mutates the model — so the pair cannot move until it is two things. That is the fetch/apply split,
+and it belongs in the client tier rather than in the handler.
+
+**Sync did not move, and is not merely waiting for that split.** It is a locked update-then-commit: the server
+holds a fleet-wide lock across the whole call. Running it on a worker thread races editing. Hopping its apply
+back onto the display thread would hold that lock *while queueing behind the SWT event queue* — every other
+writer in the fleet then waits on this workbench's repaints, which is worse than the freeze it replaces.
+
+> Both residuals are the same shape: **the UI thread is where this application serializes writes**, so "move the
+> work off the UI thread" is only available for work that is not a write. That is not a limitation of the
+> handlers; it is the threading contract doing its job, and the design that gets past it is the one that
+> separates the fetch from the apply.
+
+**One defect found by making the move.** `DiagnosticsRecorder`'s ring buffer was an unsynchronized `ArrayDeque`.
+Correct while every `traced` call came from the display thread — which was every call — and a race the moment
+Commit's does not, against the Sync Trace view's refresh. Guarded now, with the lock around the buffer only and
+never around the action, since a recorder that serialized the operations it observes would change the behaviour
+it exists to report.
 
 ## 7. What this note does not settle
 

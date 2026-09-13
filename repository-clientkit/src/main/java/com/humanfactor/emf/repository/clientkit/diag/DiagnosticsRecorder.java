@@ -18,6 +18,17 @@ import java.util.function.Supplier;
  *
  * <p>The captured {@code traceId} is the same W3C id the client sends on the wire, so a trace row correlates with
  * the server span/audit (drill-down §5). SWT-free and headless-testable.
+ *
+ * <h2>Thread safety</h2>
+ * The buffer is guarded by this object's monitor and the readers copy under it, because the actions being traced
+ * no longer all run on one thread. They used to: every {@code traced} call came from a command handler on the SWT
+ * display thread, so an unsynchronized {@link ArrayDeque} was correct by accident of its callers. The moment a
+ * handler runs its server call on a worker thread — which is what it must do to stop freezing the workbench — a
+ * background {@code append} races the Sync Trace view's {@code entries()} on the display thread, and an
+ * {@code ArrayDeque} resized mid-iteration is not a diagnostic, it is a second bug on top of the one being traced.
+ *
+ * <p>The lock is held only around the buffer, never around {@code action.get()} — a recorder that serialized the
+ * operations it observes would change the behaviour it exists to report on.
  */
 public final class DiagnosticsRecorder {
 
@@ -80,17 +91,21 @@ public final class DiagnosticsRecorder {
 
     /** The recorded entries, oldest first (immutable copy). */
     public List<TraceEntry> entries() {
-        return List.copyOf(buffer);
+        synchronized (this) {
+            return List.copyOf(buffer);
+        }
     }
 
     public void clear() {
-        buffer.clear();
+        synchronized (this) {
+            buffer.clear();
+        }
     }
 
     /** Export the trace as NDJSON (one JSON object per line) for a bug report. */
     public String toNdjson() {
         StringBuilder out = new StringBuilder();
-        for (TraceEntry e : buffer) {
+        for (TraceEntry e : entries()) {
             out.append('{')
                     .append("\"seq\":").append(e.seq()).append(',')
                     .append("\"startMillis\":").append(e.startMillis()).append(',')
@@ -119,11 +134,15 @@ public final class DiagnosticsRecorder {
     private void append(String op, String projectId, String traceId, long start,
                         String status, boolean error, String detail, String fromVersion, String toVersion) {
         long duration = clock.nowMillis() - start;
-        buffer.addLast(new TraceEntry(seq++, start, duration, op, projectId, traceId, status, error, detail,
-                fromVersion, toVersion));
-        while (buffer.size() > capacity) {
-            buffer.removeFirst();
+        synchronized (this) {
+            buffer.addLast(new TraceEntry(seq++, start, duration, op, projectId, traceId, status, error, detail,
+                    fromVersion, toVersion));
+            while (buffer.size() > capacity) {
+                buffer.removeFirst();
+            }
         }
+        // Outside the lock: a listener marshals onto a UI thread, and one that blocked while this monitor was held
+        // would stall every other thread trying to record — the trace holding up the work it is describing.
         for (Runnable listener : listeners) {
             listener.run();
         }

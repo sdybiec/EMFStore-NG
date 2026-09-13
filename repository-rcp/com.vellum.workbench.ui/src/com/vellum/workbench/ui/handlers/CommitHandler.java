@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
 import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
+import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.dialogs.CommitDialog;
 import com.vellum.workbench.ui.services.SyncEngineService;
@@ -30,6 +31,10 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * first; a clean commit reports the new version.
  */
 public final class CommitHandler extends AbstractHandler {
+
+    /** What one background round produced: the blob count to mention, and the commit's result. */
+    private record Outcome(int uploaded, CommitResult result) {
+    }
 
     @Override
     public Object execute(ExecutionEvent event) {
@@ -59,7 +64,9 @@ public final class CommitHandler extends AbstractHandler {
 
         engine.markSyncing(projectId);
         try {
-            ProjectSpace space = project.open();
+            // Off the display thread: opening a project space materializes its whole model snapshot, which is the
+            // costly step AutoUpdateManager also keeps off the writer loop (ProjectSpaceView.open is synchronized).
+            ProjectSpace space = BackgroundWork.run(shell, "Opening " + projectId + "…", project::open);
             SyncGateway sync = new ControllerSyncGateway(session.client(), space);
             CommitViewModel commit = new CommitViewModel(projectId, sync);
             if (!commit.canCommit()) {
@@ -74,11 +81,19 @@ public final class CommitHandler extends AbstractHandler {
             requestedMessage = message;
             BlobService blobs = new BlobService(
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
-            int uploaded = blobs.uploadPending();
             String base = space.baseVersion().value(); // the version this commit applies onto (M10 §5 range)
-            CommitResult result = WorkbenchSession.tracedVersioned("commit", projectId, base,
-                    () -> commit.commit(author, message), r -> r.status().name(),
-                    r -> r.isCommitted() ? r.newVersion().value() : null);
+
+            // The whole server conversation runs off the display thread. A commit does not mutate the project
+            // model — the SDK's own outbox drain commits off the writer loop for exactly this reason — so unlike
+            // Update's apply there is nothing here that has to be serialized with editing.
+            Outcome outcome = BackgroundWork.run(shell, "Committing " + projectId + "…", () -> {
+                int sent = blobs.uploadPending();
+                return new Outcome(sent, WorkbenchSession.tracedVersioned("commit", projectId, base,
+                        () -> commit.commit(author, message), r -> r.status().name(),
+                        r -> r.isCommitted() ? r.newVersion().value() : null));
+            });
+            int uploaded = outcome.uploaded();
+            CommitResult result = outcome.result();
             if (result.isCommitted()) {
                 engine.clearConflicted(projectId); // a clean commit resolves any prior conflict flag
                 BlobActions.refreshNavigator(event);
