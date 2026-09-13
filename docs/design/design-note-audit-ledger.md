@@ -9652,3 +9652,77 @@ minutes, and it is a decision about where the next six minutes go rather than so
 of it reachable from these twenty-two checks.** The browser client is a separate TypeScript implementation with no
 `ClientHealth` to exercise. The green here means the reachability work disturbed nothing in the engine or the
 browser stack; the evidence about the work itself is the reactor's 3,416 tests and the RCP tier's 78.
+
+## The soak bisect: no commit, and the whole machine is 1.8× slower
+
+The previous entry said a number that moves and stays has a cause, and left finding it for later. It was bisected
+instead, and the answer is that **no commit in this repository caused it**.
+
+### The one experiment that settled it
+
+`71bf5ee` — the commit whose ledger table records 35.7 s — checked out into a worktree, its bundle rebuilt with
+the same documented command, its harness run twice:
+
+```
+71bf5ee  wa-harness.mjs --soak   66.9 s
+71bf5ee  wa-harness.mjs --soak   65.4 s
+```
+
+The same commit, the same command, against 35.7 s in its own entry. Nothing between `71bf5ee` and here is
+implicated, which the sources had already suggested and this proves: the transpile closure is
+`core/{merge,conflict,operation,model,change,version,editsession,validate}` plus a short include list, and
+`client/*.java` **minus** `SynchronizationController` and `RealtimeSynchronizer`. Everything committed since —
+the incident recorder, the sink, `TransportFailures`, `ClientHealth` — is in `client/health/`, outside it. The
+transpiled engine's input set is byte-identical across the range, and the harness diff is a rename plus comments.
+
+A bare run was timed too, to rule out the obvious mis-measurement — that the 35.7 s row was a non-soak run wearing
+a soak label. It was not: bare is 12.0 s.
+
+### What the old table turns out to be: a twenty-two-point control
+
+The `71bf5ee` entry recorded a time for every tier, which makes it a better instrument than it was written to be.
+
+| tier | 71bf5ee | 74bd97c | ratio |
+|---|---|---|---|
+| engine-soak `--soak` | 35.7 | 67.1 | **1.88** |
+| engine-soak `--selftest-shrink` | 1.7 | 3.0 | **1.76** |
+| browser-storage | 11.1 | 14.6 | 1.32 |
+| multi-process | 6.6 | 7.8 | 1.18 |
+| endpoint / gateway / blob / realtime | 5.7 / 5.1 / 4.8 / 4.1 | 6.9 / 6.5 / 6.0 / 4.8 | 1.17–1.27 |
+| live-loop | 3.8 | 4.9 | 1.29 |
+| adapters-online | 3.7 | 5.1 | 1.38 |
+| SPA live / server-ui / two-client / presence | 3.6 / 3.5 / 4.1 / 3.4 | 4.4 / 4.9 / 5.9 / 4.2 | 1.22–1.44 |
+| `run-spa-conflict` | 34.3 | 36.2 | **1.06** |
+
+Read down the ratio column and the shape is unmistakable. **The two pure-CPU tiers moved by ~1.8×; everything
+dominated by fixed waits moved by nothing.** `run-spa-conflict` is 34 seconds of two Chromium clients waiting on
+each other and it is the flattest number on the page. That is what a slower CPU looks like and it is not what a
+code regression looks like — a regression in the engine would move the engine tiers and leave the browser tiers
+where they were.
+
+> And the tier that rules out the remaining suspect is one nobody chose for the job. The previous entry noticed by
+> accident that **`run-adapters-online.mjs` is the one tier that never loads the transpiled bundle**. It is 1.38×
+> slower. So "the bundle came out of J2CL less optimised this time" cannot be the explanation: work that never
+> touches the bundle got slower too.
+
+The container this session runs in is roughly 1.8× slower on CPU-bound work than it was several hours ago. Nothing
+in Vellum changed.
+
+### What this costs, and what to do with the old numbers
+
+Every absolute second recorded in this ledger is a measurement of a machine as much as of the code, and the
+machine is not controlled. The two prior entries that compared a timing against "a usual ~37 s" were comparing
+across an uncontrolled variable without saying so.
+
+> The fix is not to stop recording times — the times caught this. It is to **compare ratios inside one run rather
+> than absolutes across runs**, which the table above does and which is why it reads so cleanly. A tier that
+> doubles while its neighbours hold is a signal; a tier that doubles while everything doubles is a datacentre.
+
+The previous entry's framing is corrected rather than deleted: *a number that moves and stays has a cause* is
+still right. What was wrong was the unstated assumption that the cause is in the repository.
+
+### The cost of not chasing it, now that it is known
+
+Two worktree builds and four soak runs: **nine minutes**, against a suspicion that had been carried across two
+entries and would have been carried into every future timing comparison. The previous entry priced the bisect at
+six minutes and declined it. That was close on the estimate and wrong on the decision.
