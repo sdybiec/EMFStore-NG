@@ -9348,3 +9348,45 @@ The manifest fix from the previous entry is no longer "verified against the lint
 with it, and `HistoryCommandServiceLiveTest` — the test whose imports started this — runs green among the 76.
 **A judgement recorded honestly as a judgement is still not a result**, and this one only became a result because
 somebody asked a one-line question about a machine that plainly had the thing I said it lacked.
+
+## The gate results at `2bf8f48`: every check CI runs but one, and that one was probed for
+
+**47 of 48 checks, all PASS, 11 m 46 s**, clean tree. The skip is the `-Ppostgres-it` check, and the line it
+printed says what it is: *probed for a PostgreSQL service on 127.0.0.1:5432, not found.*
+
+| workflow | checks | notable |
+|---|---|---|
+| `transpiled-engine` | 7 | parity 32/32 ×4, conflicts 18/18, WA 59/59 + shrink self-test |
+| `browser-e2e` | 15 | WB 55, WC 22, contracts 33/27/9/11, live-loop 19, tags 7, adapters 10+6, SPA 2/4/5/5/4 |
+| `web-ci` | 19 | typecheck + test across ten packages |
+| `starter-template` | 1 | `create-vellum-app` 12/12 |
+| `rcp-resolve` | 3 | split-package lint, Tycho resolve 35.8 s, **SWTBot 103.6 s** |
+| `supply-chain` | 2 of 3 | reactor 372.8 s, replay self-test; Postgres skipped |
+
+The three slowest are the reactor at 373 s, SWTBot at 104 s and WA's soak at 37 s — 514 of 706 seconds in three
+checks.
+
+### Why this one was re-run rather than quoted
+
+The 47-check run in the previous entry was made on the working tree, and *this time the difference was not
+cosmetic*: the commit also edited `verification-map.md`, which is the table **every browser tier reads at run
+time** through `declared-count.mjs`. A mangled row would not have shown up in the earlier run, because the earlier
+run read the earlier table.
+
+> The Java half of that was covered by the doc guards, and `declared-count.test.ts` covers the Node parser — but
+> both are tests *about* the table, and the fifteen tiers are the things that actually consult it. **The previous
+> two entries both said a run predating the commit was probably equivalent; this is the first time that would
+> have been a real gap rather than a scruple.** Twelve minutes settles it either way, which is the argument for
+> not deciding.
+
+### What is now true that was not two entries ago
+
+The RCP tier is no longer a thing this machine is presumed unable to run. `rcp-resolve` goes green here end to
+end, which means the manifest fix is verified by the resolve and by the 76 SWTBot tests rather than by the lint
+alone — and it means **one skipped check remains in the whole of CI's surface**, not three, with the one that
+remains skipped for a reason a socket connection establishes rather than a reason I asserted.
+
+The unchanged part is worth repeating in the same breath: `rcp-resolve` still runs on PR and manual dispatch, and
+`web-ci`, `starter-template`, `browser-e2e` and `supply-chain` on PR and push to default. Nothing on this branch
+has triggered any of them. **Every check in this table passes here and none of them has run in CI** — which is
+the condition this whole run of entries has been about, and it is not fixed by a local gate going green.
