@@ -248,7 +248,7 @@ cache that silently drops deletes fails the contract, and so does one that drops
 **The contract is fault-injection tested**, which is the part that makes it worth extending. A conformance contract
 every implementation passes proves nothing until it has been watched failing on one that deserves to, so
 `DriftDetectionTest` defines a deliberately-wrong cache — correct for attributes, creates and references, quietly
-wrong for deletes — and asserts the oracle catches it. Same discipline the Tier WA torture harness applies to its
+wrong for deletes — and asserts the oracle catches it. Same discipline the engine-soak tier torture harness applies to its
 shrinker. (It lives in the testkit's *own test sources*, not on its published surface: it is a proof that the
 contract bites, not a fixture adopters can reach for.)
 

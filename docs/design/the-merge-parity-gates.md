@@ -127,7 +127,7 @@ puts the element-key wire form on **both** sides of the comparison; and it gives
 **Why an element key and not a string key.** A map *value* that is a reference is a `MapValue` — `{ref:"<id>"}`.
 A map *key* that is an element is a tagged **value** — `{k:"ref", v:"<id>"}` — because `WireCodec` encodes a key
 with `encodeValue`, where an element id is simply the `ref` kind. Two edge kinds, two shapes; confusing them is
-what left the Tier-WA integrity oracle unable to detect a dangling map key for its whole life. This corpus now
+what left the engine-soak tier integrity oracle unable to detect a dangling map key for its whole life. This corpus now
 holds the shape that tells them apart, through all five runners: **27/27 values, 27/27 bytes, 27/27 digests.**
 
 Falsified three ways. Corrupting the merged element key to a different (valid) id fails the value stage and the
@@ -194,8 +194,8 @@ transpiler sees without any source file changing.
 The placement has a history worth keeping:
 
 > The check started next to the browser e2e harness. That left the Node torture tier and all five parity
-> harnesses with no check at all — and it was not hypothetical: **Tier WA ran green against a bundle two rebuilds
-> out of date** while the browser tiers refused to start, because WA loads the engine directly and never went
+> harnesses with no check at all — and it was not hypothetical: **the engine-soak tier ran green against a bundle two rebuilds
+> out of date** while the browser tiers refused to start, because engine-soak loads the engine directly and never went
 > near that harness.
 
 Moving the rule beside the loader every consumer calls is what fixed it. An escape hatch exists for deliberately
@@ -252,7 +252,7 @@ That buys a real property. It also creates one nobody has closed. Lay out what r
 
 | | Real transpiled engine | Faithful fake engine |
 |---|---|---|
-| **Real TypeScript runtime** | Tiers WB / WC — real Chromium, but a handful of scenarios | The client-web unit suite — fine-grained, no real engine |
+| **Real TypeScript runtime** | Tiers browser-storage / multi-process — real Chromium, but a handful of scenarios | The client-web unit suite — fine-grained, no real engine |
 | **Mirrored TypeScript runtime** | **The parity gates** — 20 fixtures, value-exact on all five, text-exact on the first | — |
 
 Each cell is a real proof. The diagonal is what is missing: **no gate runs the 19-fixture corpus through the real
@@ -277,7 +277,7 @@ node vellum-engine-mergecore/parity/run-parity-store.mjs
 node vellum-engine-mergecore/parity/run-parity-conflicts.mjs
 ```
 
-All five run in the `transpiled-engine` workflow on every pull request, alongside the Tier-WA torture harness
+All five run in the `transpiled-engine` workflow on every pull request, alongside the engine-soak harness
 they share a substrate with. The whole set is about two seconds; the workflow is separate from the browser e2e
 one because the prerequisites barely overlap, so it runs in parallel and costs no wall clock.
 

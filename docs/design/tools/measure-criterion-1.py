@@ -7,7 +7,7 @@ naming the covering artefact:
   A  a conformance contract bound to two implementations names the subject, or an interface it implements
   B  the merge-parity corpus covers it -- i.e. it is inside MergeCoreBundle's transpiled surface, which is
      exactly the set held to byte-equality against the JS engine
-  C  a Tier WA / torture oracle names it
+  C  a the engine-soak tier / torture oracle names it
   D  a second production implementation of the same interface exists, so any case list run against the
      interface holds both
 

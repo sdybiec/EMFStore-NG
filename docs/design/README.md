@@ -488,8 +488,8 @@ same six-point structural contract (identity, type, features, containment, order
   it comparing id, attributes, references, multiAttributes and featureMaps — **omitting element `type` and
   `maps`**. Two replicas whose elements had different types were reported as *equal* by the tiers whose whole job
   is to notice a divergence. **That is the dangerous direction**: a convergence oracle with a false alarm wastes
-  an afternoon, one that reads a divergence as a convergence passes. **Both tiers were then run** — WB 34/34 and
-  WC 22/22 in real Chromium against a live server — and the note is careful about what that proves: the widening
+  an afternoon, one that reads a divergence as a convergence passes. **Both tiers were then run** — browser-storage 34/34 and
+  multi-process 22/22 in real Chromium against a live server — and the note is careful about what that proves: the widening
   did not break them (a real risk: had one replica omitted the `maps` key where another carried `{}`, every
   convergence check would have failed), but it did **not** show the tiers now catch a `type` or `maps`
   divergence, because their scenarios produced neither — no browser scenario drove the `map` family at all. That
@@ -497,16 +497,16 @@ same six-point structural contract (identity, type, features, containment, order
   encodes **eleven**, so a "spans all six families" assertion was a breadth claim over 6 of 11 under a name that
   sounded exhaustive. **A constant called `ALL_` is a completeness claim, and it should be one or be called
   something else.** Renaming was the cheap half; **the other five families were then actually driven** —
-  `map`, `moveAttr`, `moveRef`, `moveFeatureMap` and `composite` now appear in WB's convergence, cross-tab and
-  branch checks and in WC's per-process edits on both trunk and a branch, **WB 40/40, WC 22/22** — which makes
+  `map`, `moveAttr`, `moveRef`, `moveFeatureMap` and `composite` now appear in the browser-storage tier's convergence, cross-tab and
+  branch checks and in the multi-process tier's per-process edits on both trunk and a branch, **browser-storage 40/40, multi-process 22/22** — which makes
   `maps` a facet these runs could genuinely report a divergence in, and leaves `type` inert for a structural
   reason worth stating rather than papering over: no operation family changes an element's type, so converged
   replicas cannot differ in it. Two construction details carry the widening: every indexed feature holds two
   values, because *a move over a one-entry feature is a no-op that still reports as driven*, and every actor
-  edits a disjoint feature, or the assertion tests merge policy instead of families. Tier WA's identical
+  edits a disjoint feature, or the assertion tests merge policy instead of families. the engine-soak tier's identical
   `OP_FAMILIES` claim was renamed to `GENERATED_FAMILIES` and then **its generator widened too** (19/19 base,
   59/59 soak) — the rename first on purpose, so the missing half stayed visible while it was missing. Widening
-  WA needed a change to the seed *model* rather than to the probabilities, and the soak then overturned a
+  engine-soak needed a change to the seed *model* rather than to the probabilities, and the soak then overturned a
   measurement the base run had settled: see the torture-tiers note for both, and for the keyed-map scrub that
   looked like unfalsifiable code over 19 scenarios and was named by three of the next forty.
 - **[history-and-diffing.md](history-and-diffing.md)** — *History and diffing.* The central fact is that **a diff
@@ -868,29 +868,29 @@ The reference Tier A frontend. This family has its own sub-index:
 - **[the-browser-torture-tiers.md](the-browser-torture-tiers.md)** — the built tiers behind the SPA design note
   below: what each can see that no other can, and what the apparatus still does not do. The fact the whole
   exercise turns on (the SPA's engine **is** the Java engine, transpiled and parity-proven, so the job is
-  torturing what wraps it — async stores, the worker boundary, Web Locks, the transport, multi-tab); WA in Node
-  as the only *deterministic* tier and therefore the one a WB or WC failure gets shrunk back into; WB in real
-  Chromium for cross-tab shared-store recovery and a writer-lock identity with no Java analog; WC in a browser
+  torturing what wraps it — async stores, the worker boundary, Web Locks, the transport, multi-tab); engine-soak in Node
+  as the only *deterministic* tier and therefore the one a browser-storage or multi-process failure gets shrunk back into; browser-storage in real
+  Chromium for cross-tab shared-store recovery and a writer-lock identity with no Java analog; multi-process in a browser
   *process* per user, which is what makes presence stageable as a real process death. Also the two mid-commit
   crash scenarios and why one mechanism cannot cover both; semantic-not-byte equality and why the narrow fix beat
   the one-line one; and three anti-vacuity findings that generalise — a suite whose five soundness claims were all
   true and all about two thirds of the operation set; a scenario-count floor that must not read the same flag
   the defect corrupts; and a third instance hiding in the word *six* itself, since the engine encodes **eleven**
-  families — all three tiers now drive all of them (WB 42/42 and 55/55 soak, WC 22/22, WA 19/19 and 59/59 soak,
+  families — all three tiers now drive all of them (browser-storage 42/42 and 55/55 soak, multi-process 22/22, engine-soak 19/19 and 59/59 soak,
   the counts having since grown again for element-keyed map keys), renamed before
-  widened so the missing half stayed visible while it was missing. Widening WA is where the two sharpest lessons
+  widened so the missing half stayed visible while it was missing. Widening engine-soak is where the two sharpest lessons
   are: it needed a change to the seed **model**, not to the generator's probabilities (a move over a one-entry
   list is a no-op that still reports as driven), and the **soak overturned a measurement the base run had
   settled** — a keyed-map delete scrub that changed no outcome across 19 scenarios, with it or without it, was
   named by three of the next forty. *A measurement over a workload is a claim about that workload.*
 - **[spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md)** — *Torturing the SPA client* (design
-  note + **Tier-WA spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
+  note + **the engine-soak tier spine built and green**, at [`vellum-client-web/torture/`](../../vellum-client-web/torture/)). How to
   apply the harness above to the **browser tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md).
   The reframing fact: the SPA's merge engine **is** the Java engine transpiled by J2CL (parity-proven by value on every
   runner, and by text on the first — see [the browser digest](the-browser-digest.md) §6), so
   the goal is not re-deriving merge correctness in the browser but torturing what wraps it — the async **IndexedDB** /
   **OPFS** stores, the **Web Worker** / **Web Locks** boundary, `WorkspaceHost` crash-recovery, and the `fetch`
-  transport. Options along the same axes (four browser substrate tiers W0/WA/WB/WC, the neutral edit-intent driver, the
+  transport. Options along the same axes (four browser substrate tiers W0/engine-soak/browser-storage/multi-process, the neutral edit-intent driver, the
   logical scheduler + **multi-tab** contention, the reusable oracle deployed as a **Java-vs-browser differential**, and
   the stricter browser determinism discipline), with a shared-workload recommendation (emit the Java `ScenarioSpec` plan
-  as JSON and replay it through the browser substrate) and a WA-first build order.
+  as JSON and replay it through the browser substrate) and a engine-soak-first build order.

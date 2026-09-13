@@ -36,7 +36,7 @@ repository. Before recording a test as unable to fail, confirm the build succeed
 Step 3 is not a formality. A test can fail for the wrong reason and look like it worked. Two examples from this
 tree, both caught only because the message was read rather than the exit code:
 
-- Falsifying a Tier-WC clause by opening a second workspace on the wrong branch aborted the run with
+- Falsifying a the multi-process tier clause by opening a second workspace on the wrong branch aborted the run with
   `WorkspaceBusyError` — the production single-writer lock tripping first. The defect never reached the clause it
   was aimed at, so that clause remained unproven despite a red run.
 - Falsifying the RCP suite by renaming a menu label produced `BUILD SUCCESS` — because the patch script's
@@ -48,7 +48,7 @@ tree, both caught only because the message was read rather than the exit code:
 - **A falsification must change behaviour, not source.** Moving a commit without moving the edit that produced it
   leaves an empty pending log, so the commit becomes a no-op: source changed, system did not, test correctly
   passed. Before believing "not caught", confirm the injected defect altered what actually ran.
-- **A guard must not read the state it is guarding.** The first anti-vacuity floor written for Tier WB was
+- **A guard must not read the state it is guarding.** The first anti-vacuity floor written for the browser-storage tier was
   `SOAK ? 43 : 34`. Forcing `SOAK` false dropped the nine soak clauses *and* lowered the floor — the defect moved
   the goalposts with it. Key the guard on the *request* (`process.argv`) and compare it against what was *done*.
 - **Restore without side effects.** `git checkout` rewrites mtimes, which downstream freshness guards read as a
@@ -203,7 +203,7 @@ subsumes the count and survives the padding:
 - The merge-parity corpus asserts at least 19 fixtures **and** that all six operation families are present. That
   second clause was falsified by deleting every `featureMap` fixture and topping the count back up to 19 with
   copies of an attribute one: the count guard is satisfied, and the family guard names `featureMap`.
-- Tier WA needed no empty-corpus floor at all, because it already asserts *every op family reached the oracles*.
+- the engine-soak tier needed no empty-corpus floor at all, because it already asserts *every op family reached the oracles*.
   An empty spec list commits no families, so that assertion fires on its own. It was never written as an
   anti-vacuity guard; it is immune as a side effect of asserting something about the run's **content** rather
   than its size.
@@ -232,11 +232,11 @@ and each has caught something.
 `Tests run:` lines and independently from per-class ` -- in ` lines; the RCP tier's 76 tests / 39 classes was
 confirmed both ways. A single number read off a summary line is a claim, not a measurement.
 
-**Reconcile a total against its parts.** Tier WA's soak reports 59 scenarios; the source declares 19 base specs
+**Reconcile a total against its parts.** the engine-soak tier's soak reports 59 scenarios; the source declares 19 base specs
 plus 40 soak specs. 19 + 40 = 59 is a third derivation, and it is what proves `--soak` actually took effect.
-Likewise WB: 52 checks minus the 40-check fast path leaves exactly the 12 `SOAK:` clauses.
+Likewise browser-storage: 52 checks minus the 40-check fast path leaves exactly the 12 `SOAK:` clauses.
 
-Both WB numbers moved when the tiers widened from six operation families to eleven (34 → 40 and 43 → 52), and
+Both browser-storage numbers moved when the tiers widened from six operation families to eleven (34 → 40 and 43 → 52), and
 the floor did not move with them until the widened soak was actually run. **A stale floor degrades quietly rather
 than failing.** It kept working for the case it was written for — a `--soak` that silently does not take effect
 still lands on 40, under the old floor of 43 — but its margin had become slack worth 9 clauses: a soak run that
@@ -246,7 +246,7 @@ so it goes stale exactly when the suite grows, which is the moment nobody is loo
 **Treat a skip count as a tripwire, not a free number.** The reactor's 30 skips decompose as 14 bench + 11 torture
 + 5 postgres. A skip count that changes without a corresponding gate change is a finding.
 
-**Read the distribution, not just the total.** Tier WA prints which operation families its committed workload
+**Read the distribution, not just the total.** the engine-soak tier prints which operation families its committed workload
 actually reached (`attribute=59 … featureMap=48 createDelete=27`). Two runs producing an identical distribution is
 a useful cross-check that a fixed seed list did the same work twice.
 

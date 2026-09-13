@@ -12,7 +12,7 @@ For each row: inject `replacement` in place of `anchor` in `file`, run `subject`
 run to fail with `expect` present in its output. The file is restored whatever happens.
 
 WHY THE OUTPUT IS CHECKED AND NOT JUST THE EXIT CODE. A test can fail for the wrong reason and look like it
-worked -- a Tier-WC injection once tripped the production single-writer lock before reaching the clause it was
+worked -- a the multi-process tier injection once tripped the production single-writer lock before reaching the clause it was
 aimed at, and that red proved nothing. `expect` is the recorded failure signature, so a red that does not name
 the injected defect is reported as WRONG-REASON: a third outcome, not a pass.
 

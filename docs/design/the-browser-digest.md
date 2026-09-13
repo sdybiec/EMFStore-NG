@@ -555,7 +555,7 @@ type would be the quietest possible way to do it.
 > off, after which nothing is looking at all.
 
 **The torture oracle now answers to the shipped canonicaliser — and doing that found a defect in it.**
-`e2e/model-oracle.mjs` is what WB and WC use to decide *are these replicas the same value?*, and it held its own
+`e2e/model-oracle.mjs` is what browser-storage and multi-process use to decide *are these replicas the same value?*, and it held its own
 copy of the three rules. Stage five of the parity gate now runs it and the digest over the cross-order corpus and
 fails when they disagree. The first time it ran, they did:
 
@@ -584,7 +584,7 @@ definitions of "the same model" disagreeing is itself a finding*, which is exact
 
 ### What running the tiers afterwards did and did not prove
 
-WB (34/34 at the time) and WC (22/22) both passed in real Chromium against a live server with the widened
+browser-storage (34/34 at the time) and multi-process (22/22) both passed in real Chromium against a live server with the widened
 oracle. That was worth having and was a narrower result than it sounded:
 
 - **It proved the widening did not break them**, which was a real risk rather than a formality. A wider
@@ -603,7 +603,7 @@ oracle. That was worth having and was a narrower result than it sounded:
 
 And asking that question turned up one more overstatement. The oracle exported `ALL_FAMILIES`, documented as
 *"the six operation families the engine defines"*. `WireCodec` encodes **eleven** — those six plus `map`,
-`moveAttr`, `moveFeatureMap`, `moveRef` and `composite` — so WB's *"the parked log spans all six families, so its
+`moveAttr`, `moveFeatureMap`, `moveRef` and `composite` — so the browser-storage tier's *"the parked log spans all six families, so its
 survival means something"* was a breadth claim over 6 of 11, under a constant name that made it sound
 exhaustive. Renamed to `DRIVEN_FAMILIES` and the assertions relabelled, because the list is right about what
 these scenarios do and the *name* was the part that overstated it. **A constant called `ALL_` is a completeness
@@ -613,8 +613,8 @@ claim, and it should be one or be called something else.**
 
 The rename left a true statement and an undone job. Both tiers now build their change packages from **all
 eleven** families: `map`, `moveAttr`, `moveRef` and `moveFeatureMap` and `composite` joined the six that were
-already there, in WB's convergence check (A), its cross-tab recovery check (B) and its branch-isolation check
-(D), and in WC's per-process edits across two browser processes. **WB 40/40, WC 22/22.**
+already there, in the browser-storage tier's convergence check (A), its cross-tab recovery check (B) and its branch-isolation check
+(D), and in the multi-process tier's per-process edits across two browser processes. **browser-storage 40/40, multi-process 22/22.**
 
 Two construction details are the whole difficulty, and both are the same anti-vacuity problem in different
 clothes:
@@ -631,8 +631,8 @@ The additions were falsified before being believed: removing the three move oper
 assertion and D's eleven-family spanning check; removing `map` and `composite` fails their two named B
 assertions plus D. Both injections restored and re-run green.
 
-What this changes about the paragraph above: **`maps` is no longer inert in either tier.** WC's converged heads
-carry real map entries from every process, and WB's `convergence`, `cross-tab` and `branch-isolation` checks all
+What this changes about the paragraph above: **`maps` is no longer inert in either tier.** the multi-process tier's converged heads
+carry real map entries from every process, and the browser-storage tier's `convergence`, `cross-tab` and `branch-isolation` checks all
 assert on them, so a `maps` divergence
 between browser replicas is now something these runs could actually report. **`type` is still inert**, and
 structurally so: no operation family changes an element's type, so converged replicas cannot differ in it and no

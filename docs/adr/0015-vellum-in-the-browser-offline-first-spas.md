@@ -674,7 +674,7 @@ the whole loop additionally exercised in real Chromium against a live server (12
    Java offline **torture harness** to the browser tier — the substrate tiers, the shared-workload differential oracle,
    and the browser-specific determinism/concurrency considerations — is worked through in the design note
    [`spa-offline-torture-test-harness.md`](../design/spa-offline-torture-test-harness.md), and its first tier is built:
-   **Tier-WA** ([`vellum-client-web/torture/`](../../vellum-client-web/torture/)) runs N real `WorkspaceHost` actors over
+   **the engine-soak tier** ([`vellum-client-web/torture/`](../../vellum-client-web/torture/)) runs N real `WorkspaceHost` actors over
    in-memory stores + the transpiled engine against one shared in-memory server with genuine optimistic-commit / linear
    version semantics, under a seeded logical scheduler (diverge → contend → drain), with adversarial delete-vs-reference /
    double-delete and mid-edit crash + durable-recovery axes, against a server that **validates every change package**
@@ -687,16 +687,16 @@ the whole loop additionally exercised in real Chromium against a live server (12
    `conflictSeverity` — so those checks run the same server-validated algebra and conflict detector, transpiled; 19
    default scenarios + a soak all green and deterministic, with the parity gate still 19/19 across all five harnesses
    after the bundle grew. A captured plan **replays deterministically** and a delta-debugger (`ddmin`) shrinks a failure
-   to a minimal reproducer — the design note's mechanism for diagnosing a future non-deterministic real-browser (WB/WC)
+   to a minimal reproducer — the design note's mechanism for diagnosing a future non-deterministic real-browser (browser-storage/multi-process)
    failure back in this tier — self-tested against a planted finding-#1 fault that reduces from a ~70-step plan to a
    single offending edit. A dedicated **mid-commit crash** scenario (the server accepts a commit but the ack is lost,
    then the client crashes and recovers) asserts **idempotent** recovery — and building it surfaced and fixed a real
    engine gap: the merge's rerecord left a single-valued *no-op* (`old == new`) in the merged pending, which re-committed
    as a redundant empty version. The fix extends `MergeRerecord`'s no-op elision (already covering double-removes and
    set-union adds) to attribute / single-reference / map ops, in the **shared merge core** — so desktop/CLI gain the same
-   idempotent recovery; one parity golden's `mergedPending` shrank to `[]`, and the parity gate stays 19/19. **Tier WB — the real-browser tier — is built too**
+   idempotent recovery; one parity golden's `mergedPending` shrank to `[]`, and the parity gate stays 19/19. **the browser-storage tier — the real-browser tier — is built too**
    ([`vellum-client-web/e2e/run-browser-storage.mjs`](../../vellum-client-web/e2e/run-browser-storage.mjs), over the shared live-browser
-   `harness.mjs` the single-actor `run-live-loop.mjs` now also uses): the WA spine run over the real browser substrate —
+   `harness.mjs` the single-actor `run-live-loop.mjs` now also uses): the engine-soak spine run over the real browser substrate —
    OPFS + IndexedDB + Web Workers + the Web Locks single-writer — against a live server, scaling the single-actor
    exercise to several actors across workers, pages, and contexts. Three checks (16/16, stable): **multi-user
    convergence** (two isolated-context users diverge offline then contend commits against the live server, rebasing to
@@ -707,13 +707,13 @@ the whole loop additionally exercised in real Chromium against a live server (12
    the second is admitted once it releases. OPFS sync-access handles are exclusive per file per origin, so single-writer
    is enforced at the storage layer; the client now surfaces that as a first-class, catchable contract
    (`pending/opfs.ts` classifies the contention and raises the typed error; its kind survives the worker boundary; a
-   unit test + the WB check pin it). A **gated N-user soak** (`run-browser-storage.mjs --soak`) scales the multi-user convergence
-   oracle to N isolated-context users × R rounds against the live server (19/19 with the soak). **Tier WC** — the final
+   unit test + the browser-storage check pin it). A **gated N-user soak** (`run-browser-storage.mjs --soak`) scales the multi-user convergence
+   oracle to N isolated-context users × R rounds against the live server (19/19 with the soak). **the multi-process tier** — the final
    tier ([`run-multi-process.mjs`](../../vellum-client-web/e2e/run-multi-process.mjs)) — runs each user in a **separate Chromium process** (its
    own OPFS/IndexedDB + event loop, sharing only the live server) and asserts the same cross-process convergence, so the
-   ladder **WA (deterministic, shrinkable) → WB (real browser, multi-context) → WC (multi-process)** is complete. The one
+   ladder **engine-soak (deterministic, shrinkable) → browser-storage (real browser, multi-context) → multi-process (multi-process)** is complete. The one
    remaining torture item is inherently non-deterministic (racing two live tabs with a mid-commit reload, shrinkable back
-   in WA). **Exactly-once commit recovery is now wired end-to-end:** the server dedup (`RepositoryService` +
+   in engine-soak). **Exactly-once commit recovery is now wired end-to-end:** the server dedup (`RepositoryService` +
    `InMemoryCommitTokenStore`) and the HTTP `X-Idempotency-Key` header were already in place, and the browser
    `WorkspaceHost` now mints a durable idempotency token per commit batch (spec §14.3) — write-ahead in the pending-log
    header, reused across retries + restarts, cleared on a confirmed commit, and normalized away when it lingers over

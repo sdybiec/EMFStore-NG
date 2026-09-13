@@ -512,7 +512,7 @@
           <strong>omitting element <code>type</code> and <code>maps</code></strong>, so two replicas whose
           elements had different types were reported as <em>equal</em> by the tiers whose whole job is to notice
           a divergence. <strong>The dangerous direction</strong>: a false alarm wastes an afternoon, a divergence
-          read as a convergence passes. Both tiers were then run &mdash; WB 34/34, WC 22/22 in real Chromium
+          read as a convergence passes. Both tiers were then run &mdash; browser-storage 34/34, multi-process 22/22 in real Chromium
           against a live server &mdash; and the note is careful about what that proved: the widening did not
           break them, but it did <em>not</em> show they now catch a <code>type</code> or <code>maps</code>
           divergence, since their scenarios produced neither. That question found one more overstatement: the
@@ -520,12 +520,12 @@
           <strong>A constant called <code>ALL_</code> is a completeness claim, and it should be one or be called
           something else.</strong> Renaming was the cheap half, so <strong>the other five families were then
           driven</strong> &mdash; <code>map</code>, <code>moveAttr</code>, <code>moveRef</code>,
-          <code>moveFeatureMap</code> and <code>composite</code>, in WB's convergence, cross-tab and branch checks
-          and in WC's per-process edits on trunk and a branch, <strong>WB 40/40, WC 22/22</strong>. That makes
+          <code>moveFeatureMap</code> and <code>composite</code>, in the browser-storage tier's convergence, cross-tab and branch checks
+          and in the multi-process tier's per-process edits on trunk and a branch, <strong>browser-storage 40/40, multi-process 22/22</strong>. That makes
           <code>maps</code> a facet these runs could genuinely report a divergence in and leaves <code>type</code>
           inert for a structural reason worth stating: no operation family changes an element's type. Every
           indexed feature now holds two values, because <em>a move over a one-entry feature is a no-op that still
-          reports as driven</em>. Tier WA's identical claim was renamed to <code>GENERATED_FAMILIES</code> and its
+          reports as driven</em>. the engine-soak tier's identical claim was renamed to <code>GENERATED_FAMILIES</code> and its
           generator widened in turn (<strong>19/19 base, 59/59 soak</strong>) &mdash; renamed first on purpose, so
           the missing half stayed visible while it was missing.</p>
         </div>
@@ -833,15 +833,15 @@
           <div class="top"><span class="name"><a href="../the-browser-torture-tiers.md">The browser torture tiers</a></span><span class="src">the-browser-torture-tiers.md</span></div>
           <p>The SPA&rsquo;s engine <em>is</em> the Java engine, transpiled and parity-proven &mdash; so torturing
           the browser means torturing what wraps it: async stores, the worker boundary, Web Locks, the transport,
-          multi-tab. Three built tiers and what each alone can see: WA in Node, the only <em>deterministic</em>
-          one and therefore where a WB or WC failure gets shrunk back to; WB in real Chromium for cross-tab
-          shared-store recovery; WC in a browser <em>process</em> per user, which is what makes presence stageable
+          multi-tab. Three built tiers and what each alone can see: engine-soak in Node, the only <em>deterministic</em>
+          one and therefore where a browser-storage or multi-process failure gets shrunk back to; browser-storage in real Chromium for cross-tab
+          shared-store recovery; multi-process in a browser <em>process</em> per user, which is what makes presence stageable
           as a real process death. Plus three anti-vacuity findings that generalise &mdash; a suite whose five
           soundness claims were all true and all about two thirds of the operation set; a floor that must not
           read the same flag the defect corrupts; and a third hiding in the word <em>six</em> itself, since the
           engine encodes <strong>eleven</strong> operation families. All three tiers now drive all of them
-          (WB 42/42 and 55/55 soak, WC 22/22, WA 19/19 and 59/59 soak), renamed before widened so the missing half stayed visible
-          while it was missing. Widening WA carries the two sharpest lessons: it needed a change to the seed
+          (browser-storage 42/42 and 55/55 soak, multi-process 22/22, engine-soak 19/19 and 59/59 soak), renamed before widened so the missing half stayed visible
+          while it was missing. Widening engine-soak carries the two sharpest lessons: it needed a change to the seed
           <strong>model</strong>, not to the generator's probabilities, and the <strong>soak overturned a
           measurement the base run had settled</strong> &mdash; a keyed-map delete scrub that changed no outcome
           across 19 scenarios, with it or without it, was named by three of the next forty.

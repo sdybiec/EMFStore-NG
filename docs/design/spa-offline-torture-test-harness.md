@@ -1,10 +1,10 @@
 # Torturing the SPA client — applying the offline harness to the browser tier
 
-**Status:** design note + **all three browser tiers built.** Tier WA (Node, deterministic) is green, and so are
-**Tier WB** (`e2e/run-wb.mjs` — N actors in isolated Chromium contexts over real OPFS / IndexedDB / workers /
-Web Locks against a live server) and **Tier WC** (`e2e/run-wc.mjs` — each user in a *separate* Chromium process,
+**Status:** design note + **all three browser tiers built.** the engine-soak tier (Node, deterministic) is green, and so are
+**the browser-storage tier** (`e2e/run-browser-storage.mjs` — N actors in isolated Chromium contexts over real OPFS / IndexedDB / workers /
+Web Locks against a live server) and **the multi-process tier** (`e2e/run-multi-process.mjs` — each user in a *separate* Chromium process,
 sharing nothing but the server). Both cite this note's build order as what they implement. §Prototype status and
-the build order below describe WA only and still speak of WB/WC in the future tense; they are the plan as
+the build order below describe engine-soak only and still speak of browser-storage/multi-process in the future tense; they are the plan as
 written, not the current state. This records the options and considerations for
 applying the Java [offline multi-user torture / stress harness](offline-torture-test-harness.md) to the **browser (SPA)
 client tier** of [ADR 0015](../adr/0015-vellum-in-the-browser-offline-first-spas.md), written against the shape the Java
@@ -56,10 +56,10 @@ bug** — exactly the new surface. That is "parity, at torture scale, through th
 - **The parity harnesses** (`vellum-engine-mergecore/parity/run-parity*.mjs`) replay the Java-generated goldens through
   the transpiled engine at every layer — 19/19. The corpus "can be broadened further from the randomized torture
   regressions as needed" (ADR 0015, slice 6): that hook is the cheapest browser torture tier (W0 below).
-- **The live E2E** (`vellum-client-web/e2e/run-live-loop.mjs`) is a **one-actor Tier-WB skeleton**: the transpiled engine
+- **The live E2E** (`vellum-client-web/e2e/run-live-loop.mjs`) is a **one-actor the browser-storage tier skeleton**: the transpiled engine
   in a real Web Worker over real OPFS + IndexedDB, sharing / checking out / committing (buffered **and** forced NDJSON
   `commit-stream`) against a live `vellum-server`, and recovering an uncommitted edit across a worker restart — 12/12
-  checks in headless Chromium. **Scaling it to N actors is done** — that is `e2e/run-wb.mjs`.
+  checks in headless Chromium. **Scaling it to N actors is done** — that is `e2e/run-browser-storage.mjs`.
 - **The browser actor surface already exists.** [`WorkspaceFacade`](../../vellum-client-web/src/runtime/facade.ts) is a
   ready-made `ClientActor` equivalent: `edit([ops])` takes the exact `WireCodec.encodeOp` neutral op shape the Java
   neutral recorder emits (the E2E's `titleOp` *is* that shape), and `commit` / `update` / `sync` / `conflicts` /
@@ -76,12 +76,12 @@ Browser tiers analogous to the Java harness's A–D. Run the *same scenario* aga
 | Tier | Substrate | New-to-SPA surface it exercises | Cost / determinism |
 |---|---|---|---|
 | **W0 — corpus extension** | feed Java-torture-generated fixtures through the transpiled bundle (the existing parity harnesses) | J2CL emulation (`Instant` / `UUID` / `CopyOnWriteArrayList` / `java.io` `…web.emu`) under adversarial op mixes | fully deterministic, Node — **exists today, just needs more fixtures** |
-| **WA — Node host** | N `WorkspaceHost` actors over `MemoryWorkspaceStore` + `MemoryPendingLogStore` + a fake in-memory `SyncEndpoint`; the **real transpiled engine** underneath | the TS orchestration: reopen / recover, store-flush ordering, the RPC protocol, single-flight update | fastest, deterministic — **the default engine, the Tier-A analog** |
-| **WB — real browser** | Chromium + real **OPFS** + **IndexedDB** + real **Worker** / **Web Locks** + `fetch`, one live server | OPFS torn-tail framing, IndexedDB txn ordering, worker-restart recovery, the single-writer lock | real I/O, async-flaky → **soak** (Tier-C analog) |
-| **WC — multi-browser fleet** | many browser contexts / tabs against one `vellum-server` — the true multi-user SPA case | genuine client-side divergence + reconciliation over the wire, across independent browsers | slowest → **gated soak** (Tier-D analog) |
+| **engine-soak — Node host** | N `WorkspaceHost` actors over `MemoryWorkspaceStore` + `MemoryPendingLogStore` + a fake in-memory `SyncEndpoint`; the **real transpiled engine** underneath | the TS orchestration: reopen / recover, store-flush ordering, the RPC protocol, single-flight update | fastest, deterministic — **the default engine, the Tier-A analog** |
+| **browser-storage — real browser** | Chromium + real **OPFS** + **IndexedDB** + real **Worker** / **Web Locks** + `fetch`, one live server | OPFS torn-tail framing, IndexedDB txn ordering, worker-restart recovery, the single-writer lock | real I/O, async-flaky → **soak** (Tier-C analog) |
+| **multi-process — multi-browser fleet** | many browser contexts / tabs against one `vellum-server` — the true multi-user SPA case | genuine client-side divergence + reconciliation over the wire, across independent browsers | slowest → **gated soak** (Tier-D analog) |
 
 > **Note.** Unlike the Java Tier D (a JDBC fleet of *servers*), the SPA's real distribution is **client-side**: many
-> browsers diverging offline and reconciling against one server. That is the SPA's actual production scenario, so Tier WC
+> browsers diverging offline and reconciling against one server. That is the SPA's actual production scenario, so the multi-process tier
 > is the highest-fidelity tier even though the server stays single-node.
 
 ## Option 2 — how the harness drives edits
@@ -111,7 +111,7 @@ into a substrate finding with a Java-side reproduction already in hand.
   - **multi-tab / multi-worker within one browser**, contending on the **Web Lock** (`vellum:writer:{workspaceId}`) and
     the shared OPFS handle + IndexedDB — a concurrency surface with **no Java analog**, and the one most worth an
     adversarial scenario (single-writer invariant, no torn OPFS append, no lost snapshot);
-  - **multi-browser against the server** (Tier WC), the analog of the Java barrier but with browsers as the racing
+  - **multi-browser against the server** (the multi-process tier), the analog of the Java barrier but with browsers as the racing
     agents.
   A round barrier maps to `Promise.all` of N actor rounds (Node) or a coordinated worker-message barrier (browser).
 
@@ -151,8 +151,8 @@ Everything the Java doc injects is *ambient* in the browser, so the discipline i
   insertion order is stable, but watch for stray unordered structures in *harness* code.
 
 **The load-bearing consequence:** a fully deterministic, **shrinkable** correctness tier must be **Node + Memory stores +
-a synchronous fake `SyncEndpoint` (Tier WA)**. The moment the harness touches real OPFS / IndexedDB / workers / `fetch`
-(WB / WC), it is a **soak**, exactly as the Java doc gates Tier C / 3b. The Java doc's cautionary tale (the
+a synchronous fake `SyncEndpoint` (the engine-soak tier)**. The moment the harness touches real OPFS / IndexedDB / workers / `fetch`
+(browser-storage / multi-process), it is a **soak**, exactly as the Java doc gates Tier C / 3b. The Java doc's cautionary tale (the
 `PresenceOverJettyTest` timeout) applies doubly in a browser: keep the correctness engine off wall-clocks; confine timing
 to the opt-in real-substrate tiers.
 
@@ -170,20 +170,20 @@ terminate / tab reload / OPFS-handle loss).
 1. **Share the workload (Option 2).** Emit the Java `ScenarioSpec` plan (per-actor intents + schedule) as JSON;
    the browser harness replays it and grades against the Java reference. Highest leverage — one artifact, two
    substrates, and shrinking stays on the Java side.
-2. **Tier WA first** — N `WorkspaceHost` actors in Node over Memory stores + a fake endpoint + the logical scheduler +
+2. **the engine-soak tier first** — N `WorkspaceHost` actors in Node over Memory stores + a fake endpoint + the logical scheduler +
    the differential-vs-Java oracle. Deterministic, fast, CI-friendly; the highest bug-yield-per-line for browser **host**
    code (a bad reopen, a lost pending op, a store-flush ordering slip).
-3. ~~**Then Tier WB**~~ — **built** (`e2e/run-wb.mjs`): the live E2E scaled to N actors over real OPFS /
+3. ~~**Then the browser-storage tier**~~ — **built** (`e2e/run-browser-storage.mjs`): the live E2E scaled to N actors over real OPFS /
    IndexedDB / workers with worker-restart crash; the browser-substrate soak, gated, carrying the browser-only
    invariants that need real stores (the multi-tab single-writer lock among them).
-4. ~~**Then Tier WC**~~ — **built** (`e2e/run-wc.mjs`): each user in its own Chromium process against one live
+4. ~~**Then the multi-process tier**~~ — **built** (`e2e/run-multi-process.mjs`): each user in its own Chromium process against one live
    server, sharing nothing else — genuine OS-level concurrency, slowest, gated.
-5. **Keep shrinking in WA / Java.** A failing WB / WC soak can't easily persist-and-shrink in-process; capture its seed +
-   plan JSON and re-run the *same plan* in Tier WA (or the Java harness) to shrink deterministically. The shared-workload
+5. **Keep shrinking in engine-soak / Java.** A failing browser-storage / multi-process soak can't easily persist-and-shrink in-process; capture its seed +
+   plan JSON and re-run the *same plan* in the engine-soak tier (or the Java harness) to shrink deterministically. The shared-workload
    design (step 1) is what makes this work.
 
 **Build order rationale (mirrors the Java doc):** start where bug-yield-per-line is highest and determinism is free
-(WA + logical scheduler + differential oracle), then layer in the genuinely browser-specific chaos (real stores, worker
+(engine-soak + logical scheduler + differential oracle), then layer in the genuinely browser-specific chaos (real stores, worker
 restart, multi-tab locks) as gated soak tiers.
 
 ## Considerations / caveats specific to the SPA
@@ -193,19 +193,19 @@ restart, multi-tab locks) as gated soak tiers.
   worker / Web-Lock boundary, crash-across-reload, the `fetch` transport — and reuse the merge oracle only as a
   differential.
 - **The determinism ceiling.** A real-browser tier is inherently a soak; the shrinkable correctness loop lives in Node
-  over Memory stores. Do not try to make WB / WC deterministic.
+  over Memory stores. Do not try to make browser-storage / multi-process deterministic.
 - **Multi-tab is the new concurrency.** Web Lock single-writer + shared OPFS / IndexedDB has no Java analog and deserves
   its own adversarial scenario (two tabs, one workspace, racing commits + a mid-commit tab reload).
 - **The transpile itself is a fuzz target.** A torture-scale op mix run through both engines fuzzes the J2CL emulation
   layer under adversarial input — a browser-tier concern the Java harness alone cannot cover. Cheapest realization is
   Tier W0: broaden the parity corpus with torture-harvested fixtures.
-- **Cost / CI.** Gate WB / WC behind an env flag (the analog of `-Dvellum.torture=true`), out of the fast path; one small
-  always-on WB case keeps the real-browser path in the normal suite, exactly as the Java doc keeps one always-on
+- **Cost / CI.** Gate browser-storage / multi-process behind an env flag (the analog of `-Dvellum.torture=true`), out of the fast path; one small
+  always-on browser-storage case keeps the real-browser path in the normal suite, exactly as the Java doc keeps one always-on
   Tier-C case.
 - **Correctness ≠ performance.** As in the Java doc, keep a correctness-under-chaos harness separate from any
   throughput/latency benchmark; they answer different questions and want different gating.
 
-## Concrete per-actor wiring (Tier WA sketch)
+## Concrete per-actor wiring (the engine-soak tier sketch)
 
 ```ts
 // One actor = a WorkspaceHost over in-memory browser stores + a fake in-memory SyncEndpoint (all real TS runtime).
@@ -231,7 +231,7 @@ loop, the intents, and the oracle are tier-agnostic, exactly as the Java `Backen
 
 ## Prototype status
 
-**Tier WA is built and green** at [`vellum-client-web/torture/`](../../vellum-client-web/torture/) (see its
+**the engine-soak tier is built and green** at [`vellum-client-web/torture/`](../../vellum-client-web/torture/) (see its
 [README](../../vellum-client-web/torture/README.md)) — the spine of the recommended shape, ~300 lines of self-contained
 Node ESM that loads the real transpiled `MergeCoreBundle`:
 
@@ -259,7 +259,7 @@ fails. The corollary is a real note about the wire format: the merge-algebra par
 because its fixtures don't exercise cross-order feature insertion — a latent brittleness to keep in mind as that corpus
 grows.
 
-What this locks in is the WA spine — *seed → schedule → N host actors over a shared in-memory server → convergence
+What this locks in is the engine-soak spine — *seed → schedule → N host actors over a shared in-memory server → convergence
 oracle*, driving the real browser host loop and the transpiled engine under concurrent divergence + rebase, all
 deterministic and fast — now with **two chaos axes added**:
 
@@ -298,11 +298,11 @@ which a well-behaved client (well-formed delete scrub + finding-#3 well-formed m
 negative probe confirms the validator has teeth: a deliberately dangling package (add an edge, then delete its target
 without scrubbing) is rejected, while the well-formed scrub-then-delete package is accepted.
 
-…and **replay + shrink**, the design note's step-5 mechanism (["keep shrinking in WA"](#recommended-shape--build-order)).
+…and **replay + shrink**, the design note's step-5 mechanism (["keep shrinking in engine-soak"](#recommended-shape--build-order)).
 A run is captured as its `spec` + generated `steps`; a captured plan replays **deterministically** (replay consumes no
 PRNG, the oracle is pure), so `runScenario(spec, steps)` is a stable pass/fail predicate. A classic delta-debugger
 (`ddmin`) removes steps while the run still fails, converging on a **minimal reproducer** — itself a runnable regression
-fixture. This is exactly how a non-deterministic WB / WC soak failure is meant to be diagnosed: capture its seed + plan
+fixture. This is exactly how a non-deterministic browser-storage / multi-process soak failure is meant to be diagnosed: capture its seed + plan
 JSON, replay it here, and shrink in the deterministic tier. A `--selftest-shrink` mode validates the machinery without
 waiting for a real regression — it injects a planted finding-#1 fault (a reference edit pointing at a non-existent
 element, which the rejecting server refuses), sweeps for the first failing seed, shrinks it, and asserts the minimal
@@ -323,11 +323,11 @@ parity gate stays 19/19 (18/18 conflicts).
 
 19 default scenarios + a soak (clean + adversarial+crash at 5×8×5) all green and deterministic.
 
-**Tier WB is now built too** (build-order step 3), as `vellum-client-web/e2e/run-wb.mjs` over the shared live-browser
-`harness.mjs`: the WA spine (diverge → contend → converge) run over the **real** browser substrate — OPFS pending logs,
+**the browser-storage tier is now built too** (build-order step 3), as `vellum-client-web/e2e/run-browser-storage.mjs` over the shared live-browser
+`harness.mjs`: the engine-soak spine (diverge → contend → converge) run over the **real** browser substrate — OPFS pending logs,
 IndexedDB snapshots, Web Workers, the Web Locks single-writer — against a live Vellum server, scaling the single-actor
 `run-live-loop.mjs` to several actors across workers, pages, and contexts. Two checks, each exercising what the in-memory
-WA tier structurally cannot: (A) **multi-user convergence** — two users in two isolated browser *contexts* (each its own
+engine-soak tier structurally cannot: (A) **multi-user convergence** — two users in two isolated browser *contexts* (each its own
 OPFS + IndexedDB) diverge offline then contend commits against the live server, the second rebasing onto the first, both
 converging to one head carrying both edits and value-equal there; (B) **cross-tab shared-store recovery** — two tabs
 of one context (shared OPFS + IndexedDB + Web Locks) over one workspace, where tab 2's checkout recovers the durable
@@ -345,23 +345,23 @@ contention (`isExclusiveAccessError`) and raises the typed `WorkspaceBusyError` 
 kind is preserved across the worker→main handshake so a second tab can catch it and open read-only or wait. A unit test
 pins the classification and the boundary mapping; `single-writer` pins the end-to-end behavior in a real browser.
 
-A **gated N-user soak** (`run-wb.mjs --soak`, the analog of `-Dvellum.torture=true`) scales the `convergence` check's oracle:
+A **gated N-user soak** (`run-browser-storage.mjs --soak`, the analog of `-Dvellum.torture=true`) scales the `convergence` check's oracle:
 `WB_SOAK_USERS` (default 4) users in isolated contexts, each owning one attribute of a shared element, run
 `WB_SOAK_ROUNDS` (default 3) rounds of edit-offline-then-contend against the live server, and the converged head must
 carry every user's latest value with all N real-browser replicas value-equal — green and stable (19/19 with the soak).
 
-**Tier WC is built too** (build-order step 4, the final tier), as `vellum-client-web/e2e/run-wc.mjs` over the same
+**the multi-process tier is built too** (build-order step 4, the final tier), as `vellum-client-web/e2e/run-multi-process.mjs` over the same
 `harness.mjs` (which now hands the driver a `launchBrowser` factory): each user runs in a **separate Chromium process**
 — its own OPFS/IndexedDB and event loop, sharing nothing with the others but the live server — so it is the closest the
-harness gets to real independent clients (OS-level concurrency + process isolation, where WB's users are isolated
-contexts inside one process). WB's `convergence` oracle, run across processes: N users diverge offline on distinct
+harness gets to real independent clients (OS-level concurrency + process isolation, where the browser-storage tier's users are isolated
+contexts inside one process). the browser-storage tier's `convergence` oracle, run across processes: N users diverge offline on distinct
 attributes, contend against the live server, drain, and the converged head must carry every edit with all N cross-process
-replicas value-equal. 2 processes on the fast path; `--soak` scales to `WC_USERS` (default 3). The tier ladder — **WA
-(deterministic, shrinkable) → WB (real browser, multi-context) → WC (multi-process)** — is now complete.
+replicas value-equal. 2 processes on the fast path; `--soak` scales to `WC_USERS` (default 3). The tier ladder — **engine-soak
+(deterministic, shrinkable) → browser-storage (real browser, multi-context) → multi-process (multi-process)** — is now complete.
 
 Still deferred: *racing* the two live tabs' commits with a mid-commit reload (rather than the clean hold/refuse/release
-handshake WB's `single-writer` check asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely
-mid-commit; its failures shrink back deterministically in Tier WA via the replay + shrink path above.
+handshake the browser-storage tier's `single-writer` check asserts) — inherently non-deterministic, with no reliable way to terminate the worker precisely
+mid-commit; its failures shrink back deterministically in the engine-soak tier via the replay + shrink path above.
 
 **Exactly-once commit recovery — now wired end-to-end.** The mid-commit scenario originally surfaced a gap: full
 exactly-once recovery for *non-idempotent* ops (a non-unique multi-valued add re-committed after an ack-loss) needs the
@@ -379,4 +379,4 @@ locally before the token can de-dupe, double-applying a non-idempotent op. That 
 `WorkspaceHost.commitWithRebase` / `WorkspaceFacade.commitWithRebase` (spec §7.1): commit, and on a stale base
 (`ConflictError`) reconcile under the policy and retry. It is unit-tested (direct and through the worker RPC + write
 lock) and driven end-to-end in `run-live-loop.mjs` from a genuinely stale base through a real HTTP 409 → reconcile →
-retry, landing COMMITTED on the live head — the live counterpart to the deterministic WA token proof.
+retry, landing COMMITTED on the live head — the live counterpart to the deterministic engine-soak token proof.

@@ -194,5 +194,5 @@ is the one place a stale claim is invisible to everything.** No guard reads it, 
 first thing someone opening the package reads. The design note beside it is right and has been kept right;
 the javadoc four directories down from it has not.
 
-The browser tier of this harness — the Tier-WA spine over IndexedDB, OPFS, Web Workers and Web Locks — is a
+The browser tier of this harness — the engine-soak tier spine over IndexedDB, OPFS, Web Workers and Web Locks — is a
 separate design and lives in [spa-offline-torture-test-harness.md](spa-offline-torture-test-harness.md).

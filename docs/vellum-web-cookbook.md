@@ -51,7 +51,7 @@ ordinary `vitest` process:
 
 Everything between those ends is production code. That split is deliberate — the transpiled engine against a live
 server is already covered, in real Chromium, by the
-[WA/WB/WC torture tiers](design/spa-offline-torture-test-harness.md); these recipes exist to keep the *documented shape
+[engine-soak, browser-storage and multi-process torture tiers](design/spa-offline-torture-test-harness.md); these recipes exist to keep the *documented shape
 of the API* honest, which is the thing that rots.
 
 ## What you wire together
@@ -592,7 +592,7 @@ try {
 ```
 
 Do not retry in a loop: the lock is released when the holding tab closes the workspace, and until then a retry is just
-noise. The [WB torture tier](design/spa-offline-torture-test-harness.md) proves both halves — the refusal, and the
+noise. The [browser-storage torture tier](design/spa-offline-torture-test-harness.md) proves both halves — the refusal, and the
 admission once the holder releases.
 
 ## 12 · Shed local state under pressure

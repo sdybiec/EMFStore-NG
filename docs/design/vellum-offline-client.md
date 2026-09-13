@@ -4,7 +4,7 @@
 `client/{ProjectSpace,PendingLog,DurablePendingLog}` + `client/workspace/{Workspace,WorkspaceStore,
 FilesystemWorkspaceStore,WorkspaceSdk}`, and again for the browser under ADR 0015 (`@vellum/client` over
 OPFS/IndexedDB in a worker, with its own `PendingLogStore`) — the two pinned to each other by the merge-parity
-corpus and the Tier WA/WB/WC torture harnesses. Its **vocabulary is now reconciled** against the built code —
+corpus and the Tier engine-soak/browser-storage/multi-process torture harnesses. Its **vocabulary is now reconciled** against the built code —
 see [Reconciled against the code](#reconciled-against-the-code) for the sketch-name → shipped-name map. This
 note remains the pre-implementation spec; where it and the code differ the code
 wins. · **Scope:** the client-side offline workspace that manages

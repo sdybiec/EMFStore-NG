@@ -3,7 +3,7 @@
 *For anyone deciding what the browser client's correctness evidence actually covers, and for anyone adding to
 it.*
 
-[The SPA torture design note](spa-offline-torture-test-harness.md) chose the shape: four tiers, W0 through WC,
+[The SPA torture design note](spa-offline-torture-test-harness.md) chose the shape: four tiers, W0 through multi-process,
 and a build order. This is the companion for the tiers that now exist — what each one can see that no other can,
 what the whole apparatus still does not do, and two findings from building it that generalise well past the
 browser.
@@ -36,28 +36,28 @@ shared engine, which is exactly what the Java harness cannot reach:
 
 | Tier | Substrate | Sees what nothing else does | In CI |
 |---|---|---|---|
-| **WA** | Node. N host actors over in-memory stores and a fake endpoint, driving the **real transpiled engine** | The deep oracles, deterministically — and therefore shrinking | `transpiled-engine`, 59 scenarios, 36 s |
-| **WB** | Real Chromium: OPFS, IndexedDB, Workers, Web Locks, one live server, users as isolated **contexts** | Cross-tab shared-store recovery, and the writer-lock identity that has no Java analog | `browser-e2e`, ~8 s |
-| **WC** | A **separate Chromium process** per user against one live server | Genuine OS-level concurrency and process isolation; attachments; presence staged as a real process death | `browser-e2e`, ~6 s |
+| **engine-soak** | Node. N host actors over in-memory stores and a fake endpoint, driving the **real transpiled engine** | The deep oracles, deterministically — and therefore shrinking | `transpiled-engine`, 59 scenarios, 36 s |
+| **browser-storage** | Real Chromium: OPFS, IndexedDB, Workers, Web Locks, one live server, users as isolated **contexts** | Cross-tab shared-store recovery, and the writer-lock identity that has no Java analog | `browser-e2e`, ~8 s |
+| **multi-process** | A **separate Chromium process** per user against one live server | Genuine OS-level concurrency and process isolation; attachments; presence staged as a real process death | `browser-e2e`, ~6 s |
 
-The split is not a fidelity ladder with WA at the bottom. WA is the only tier where a failure is *deterministic*,
-and that is what makes it the most useful of the three when something goes wrong (§5). WB and WC are the only
+The split is not a fidelity ladder with engine-soak at the bottom. engine-soak is the only tier where a failure is *deterministic*,
+and that is what makes it the most useful of the three when something goes wrong (§5). browser-storage and multi-process are the only
 tiers where a failure can be about the browser at all.
 
-WC's uniqueness is worth stating precisely, because "more browsers" undersells it. WB's users are contexts inside
-one Chromium — shared process, shared event loop, partitioned storage. WC's are separate OS processes sharing
+the multi-process tier's uniqueness is worth stating precisely, because "more browsers" undersells it. the browser-storage tier's users are contexts inside
+one Chromium — shared process, shared event loop, partitioned storage. the multi-process tier's are separate OS processes sharing
 nothing but the server. **Presence is the property that needs the difference**: each peer holds its own WebSocket
 in its own process, so a peer leaving can be staged as a real process death rather than a polite close.
 
-## 3. What WA runs, and why it is not "the easy tier"
+## 3. What engine-soak runs, and why it is not "the easy tier"
 
 Nineteen seeded scenarios by default — clean convergence, deep divergence, high contention, adversarial, crash,
 adversarial-plus-crash — and forty more under `--soak`, for 59.
 
 ```sh
 mvn -q -Pweb-engine-mergecore -pl vellum-engine-mergecore package -DskipTests   # once
-node vellum-client-web/torture/wa-harness.mjs --soak
-node vellum-client-web/torture/wa-harness.mjs --selftest-shrink
+node vellum-client-web/torture/engine-soak.mjs --soak
+node vellum-client-web/torture/engine-soak.mjs --selftest-shrink
 ```
 
 Determinism is engineered rather than hoped for: a `mulberry32` PRNG, never `Math.random` or `Date`, fixed
@@ -111,7 +111,7 @@ orders.
 > the cross-process scenario both replicas hold the same non-obvious list order; sorting would have made that
 > unobservable. **The fix for a too-strict oracle has to be as narrow as the thing that was wrong with it.**
 
-That definition now lives in one shared module for WB and WC. It had to: both tiers previously answered the same
+That definition now lives in one shared module for browser-storage and multi-process. It had to: both tiers previously answered the same
 question with a local `JSON.stringify`, and the two had already drifted — one compared two attributes, the other
 whole elements, and neither canonicalised anything. One definition means a weakness found in one tier cannot
 survive in the other.
@@ -120,15 +120,15 @@ There is a corollary worth carrying about the wire format itself: the merge-alge
 bytes, and only holds because its fixtures do not exercise cross-order feature insertion. That is a latent
 brittleness as that corpus grows.
 
-## 5. Reading a failure — and why WA is where you take it
+## 5. Reading a failure — and why engine-soak is where you take it
 
-WA captures a run as its spec plus its generated steps, and a captured plan **replays without consuming any
+engine-soak captures a run as its spec plus its generated steps, and a captured plan **replays without consuming any
 randomness** — the intents are already fixed in the steps, and the oracle is pure. So replaying a plan is a
 stable pass/fail predicate, and a classic delta-debugger (`ddmin`) removes steps while the run still fails,
 converging on a minimal reproducer that is itself a runnable regression fixture.
 
-That is the architectural payoff of having a deterministic tier at all: **a non-deterministic failure in WB or WC
-is shrunk by capturing its seed and plan and replaying it in WA.** The tier that cannot see browser bugs is the
+That is the architectural payoff of having a deterministic tier at all: **a non-deterministic failure in browser-storage or multi-process
+is shrunk by capturing its seed and plan and replaying it in engine-soak.** The tier that cannot see browser bugs is the
 tier where you go to understand one.
 
 `--selftest-shrink` holds the shrinker to that claim without waiting for a real regression. It plants a known
@@ -145,7 +145,7 @@ Both are about a suite that was passing, truthfully, while covering less than it
 
 ### The claims were true, and they were about two thirds of the operations
 
-WA ran for its whole life emitting **four operation families of six**. The feature-map family was never generated
+engine-soak ran for its whole life emitting **four operation families of six**. The feature-map family was never generated
 at all; the multi-attribute family appeared only inside one hand-written scenario. Meanwhile the summary line
 claimed the accepted history was serial-replay-, reverse-cancellation-, INV-1-, algebra- and detector-sound,
 without qualification.
@@ -159,7 +159,7 @@ they happened to would be fitting the workload to the seed list rather than veri
 union is deterministic given fixed seeds, so it is a real assertion rather than a softened one, and the
 per-scenario counts print beside it so a future narrowing stays visible.
 
-The same defect had a second instance one tier up: WC's cross-process scenario passed for months while exercising
+The same defect had a second instance one tier up: the multi-process tier's cross-process scenario passed for months while exercising
 one family in six through the browser stack, so cross-process convergence was *proven* for scalar attribute
 writes and *assumed* for everything a real editor does. Each family's clause was then falsified by dropping its
 operation and confirming that check, and only that check, went red.
@@ -167,22 +167,22 @@ operation and confirming that check, and only that check, went red.
 ### And a third instance, in the word "six" itself
 
 Both fixes above were stated against a set of six families, and **the set was wrong**. `WireCodec` encodes
-**eleven**: those six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and `composite`. So WA's constant was
+**eleven**: those six plus `map`, `moveAttr`, `moveFeatureMap`, `moveRef` and `composite`. So the engine-soak tier's constant was
 `OP_FAMILIES`, documented as *"the six operation families the engine defines"*, and its summary line read *"a
 committed workload spanning all 6 operation families (asserted, not assumed)"* — asserted, not assumed, and a
-breadth claim over 6 of 11 that read as exhaustive because of the word *all*. WB's oracle carried the identical
+breadth claim over 6 of 11 that read as exhaustive because of the word *all*. the browser-storage tier's oracle carried the identical
 claim under a constant called `ALL_FAMILIES`.
 
 The two tiers were fixed differently, on purpose:
 
-- **WB and WC were widened.** Their scenarios now build change packages from all eleven families — in WB's
-  convergence, cross-tab recovery and branch-isolation checks, and in WC's per-process edits on both trunk and a
-  non-default branch. **WB 40/40, WC 22/22**, and under `--soak` **WB 52/52, WC 22/22** (later 42/42 and 55/55
+- **browser-storage and multi-process were widened.** Their scenarios now build change packages from all eleven families — in the browser-storage tier's
+  convergence, cross-tab recovery and branch-isolation checks, and in the multi-process tier's per-process edits on both trunk and a
+  non-default branch. **browser-storage 40/40, multi-process 22/22**, and under `--soak` **browser-storage 52/52, multi-process 22/22** (later 42/42 and 55/55
   once element-keyed maps joined them). Two construction details
   carry the weight: every indexed feature holds two values, because *a move over a one-entry feature is a no-op
   that still reports as driven*; and every actor edits a disjoint feature, because two actors writing one indexed
   feature converge by merge policy, which would make the assertion a test of the policy instead of the families.
-- **WA was renamed first**, to `GENERATED_FAMILIES`, and widened afterwards. Doing it in that order is the point:
+- **engine-soak was renamed first**, to `GENERATED_FAMILIES`, and widened afterwards. Doing it in that order is the point:
   a rename makes the missing half visible while it is still missing, where a widening under the old name would
   have gone from one true-sounding claim straight to another with nothing in between to say which you were
   reading. The generator now emits all eleven too — **19/19 base, 59/59 soak.**
@@ -190,9 +190,9 @@ The two tiers were fixed differently, on purpose:
 > **A constant called `ALL_` is a completeness claim, and it should be one or be called something else.** Renaming
 > is the cheap half and it is not the fix; it is what keeps the missing half visible while the fix is owed.
 
-#### The widening shipped with WB's soak red, because the soak was not run
+#### The widening shipped with the browser-storage tier's soak red, because the soak was not run
 
-WB has **two** workloads: the always-on checks, and a separate builder behind `--soak`. Widening the first and
+browser-storage has **two** workloads: the always-on checks, and a separate builder behind `--soak`. Widening the first and
 the `DRIVEN_FAMILIES` constant left the second building six-family packages against an assertion that now
 compares against eleven — so `SOAK: the parked round-1 package spanned the six families these tiers drive` was
 failing, with its label still saying *six*. Nothing caught it for two commits, because the base tier was run and
@@ -209,7 +209,7 @@ caught the case it was written for (a `--soak` that does not take effect lands o
 margin had become slack worth 9 clauses. *A floor is a claim about the size of the suite, so it goes stale
 exactly when the suite grows.*
 
-#### Widening WA needed a change to the model, not to the probabilities
+#### Widening engine-soak needed a change to the model, not to the probabilities
 
 The three move families reached the oracles in **2–3 of 19** scenarios on the first widened run, because every
 indexed feature started empty and `moveWithin` returns `null` — emitting nothing — for a list of fewer than two
@@ -281,14 +281,14 @@ the Java `ReferentialIntegrityConstraint` tests `getKey() instanceof ModelElemen
 are about the simulation, which is the second time in two turns that the harness modelled a client and an oracle
 weaker than the ones it stands in for.
 
-#### The same key shape then went through WB and WC
+#### The same key shape then went through browser-storage and multi-process
 
 Every `map` op the browser tiers drove used a **string** key, so the shape that distinguishes a map key from a
 map value had crossed the browser boundary in no tier at all. It does now, in every scenario both tiers run:
-WB's convergence check (A), its cross-tab recovery check (B), its branch-isolation check (D) and its soak; WC's
-trunk and branch contention, per process. **WB 42/42 base and 55/55 soak; WC 22/22 base and soak.**
+the browser-storage tier's convergence check (A), its cross-tab recovery check (B), its branch-isolation check (D) and its soak; the multi-process tier's
+trunk and branch contention, per process. **browser-storage 42/42 base and 55/55 soak; multi-process 22/22 base and soak.**
 
-Two choices carry it. **The key names an element the same package creates** — `note${i}` in WC, and in WB's soak
+Two choices carry it. **The key names an element the same package creates** — `note${i}` in multi-process, and in the browser-storage tier's soak
 the round's own `note-${i}-${r}` — so each package holds a map entry keyed by something that does not exist until
 that package is applied, which is the case a rebase is most likely to get wrong. And **the assertions read both
 halves of the key**:
@@ -300,14 +300,14 @@ halves of the key**:
 Checking `v` alone would pass on a key that had decayed into a plain string, carrying the right id under the
 wrong tag — which is the failure this whole section is about, rebuilt inside the check that exists to catch it.
 
-Four injections, each naming its own clause. Dropping the op reddens A and B in WB and both "all eleven families"
-clauses in WC; dropping round 2's put reddens the soak's accumulation clause. **The sharpest is the second:
+Four injections, each naming its own clause. Dropping the op reddens A and B in browser-storage and both "all eleven families"
+clauses in multi-process; dropping round 2's put reddens the soak's accumulation clause. **The sharpest is the second:
 changing only the key's tag from `ref` to `s` — same feature, same id, same value — fails A and B**, which is the
 evidence that these assertions are about the shape and not merely about the entry being present.
 
 #### A family list cannot see a shape inside a family
 
-WA had been generating element-keyed maps since the turn that found the blind oracle, in its soak as well as its
+engine-soak had been generating element-keyed maps since the turn that found the blind oracle, in its soak as well as its
 base — that is where the two dangling keys turned up. What it did **not** have was any way to notice if they
 stopped. `GENERATED_FAMILIES` is a completeness claim at *family* granularity, and a `map` op is a `map` op
 whether its key is a string or an element, so string-keyed `mapPut` satisfies the family on its own.
@@ -353,7 +353,7 @@ would report `19/19 scenarios converged ✓` and exit zero. Nobody reads the cou
 So there is a floor — and it is keyed on the **command line**, not on the parsed flag:
 
 > A floor written as `soak ? 59 : 19` reads the same flag the defect corrupts, and moves down with it. That is
-> how the equivalent guard in Tier WB failed its first falsification. **Compare what was asked for against what
+> how the equivalent guard in the browser-storage tier failed its first falsification. **Compare what was asked for against what
 > was built.**
 
 ## 7. What this apparatus does not do
@@ -369,10 +369,10 @@ neither was written around.
 **W0 remains a corpus, not a sweep.** Feeding Java-torture-generated fixtures through the transpiled bundle was
 the cheapest tier in the plan and is still the least developed.
 
-**And two documents in this tree still say WB and WC are deferred.** The torture module's own README closes with
-"deliberately deferred: the real-browser tiers WB and WC", and the design note's prototype-status section
-describes WA as a ~300-line prototype running eight default scenarios. WA is 981 lines running 19 and 59; WB and
-WC are built, and both run in CI on every pull request.
+**And two documents in this tree still say browser-storage and multi-process are deferred.** The torture module's own README closes with
+"deliberately deferred: the real-browser tiers browser-storage and multi-process", and the design note's prototype-status section
+describes engine-soak as a ~300-line prototype running eight default scenarios. engine-soak is 981 lines running 19 and 59; browser-storage and
+multi-process are built, and both run in CI on every pull request.
 
 Recorded here rather than corrected in place, for the same reason as the two before it: this is the **third**
 instance in as many notes of a claim about *what does not exist yet* outliving the thing it denied. A benchmark

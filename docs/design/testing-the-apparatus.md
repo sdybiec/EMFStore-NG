@@ -19,7 +19,7 @@ Grouped by failure class rather than by instance, because the classes recur and 
 | Class | What it looked like | Instances |
 | --- | --- | --- |
 | **The experiment did not run** | falsification reports "not caught" | harness swallowed a failed `mvn install` and tested the previously installed jar; `cp -p` restored an older mtime so an incremental build kept the injected class; a patch script's occurrence count was wrong and nothing was modified |
-| **The experiment ran somewhere else** | falsification reports "not caught", or a red that proves nothing | injection landed downstream of the assertion it targeted, so nine probes came back green; injection landed in a method with no callers; a Tier-WC injection tripped the production single-writer lock before reaching its clause |
+| **The experiment ran somewhere else** | falsification reports "not caught", or a red that proves nothing | injection landed downstream of the assertion it targeted, so nine probes came back green; injection landed in a method with no callers; a the multi-process tier injection tripped the production single-writer lock before reaching its clause |
 | **The instrument counted the wrong corpus** | a confident number | Tycho `.tests/` bundles scored as production code (108 candidates, 86 in one module); 58 files that assert nothing counted in a denominator; `AutoCloseable` counted as a seam; the header `"Retry-After"` counted as a reference to `Retry` |
 | **The control was never installed** | a green unit test over an absent behaviour | `requireServable` documented as called and called by nothing; seven more found the same way, across rows marked done — a schema migrator that migrates nothing, a SIEM shipper with no caller, a WORM audit log that is never the audit log |
 | **The instrument consumed its own output** | the number quietly falls | prose counted as call sites; the ledger counted as documentation; javadoc counted as call sites; a guard flagged the comment written to explain it |
@@ -52,7 +52,7 @@ detectable and confirms the red. If the canary is not caught, the run aborts rat
 that moment the apparatus has demonstrated it cannot produce a red at all, which is the only circumstance under
 which its greens are worthless.
 
-This repository already does this correctly in exactly one place: the Tier-WA torture harness's ddmin shrinker
+This repository already does this correctly in exactly one place: the engine-soak harness's ddmin shrinker
 carries a fault-injection self-test. It is the right pattern, and §3.2 has since replicated it in the falsification
 runner.
 
@@ -610,8 +610,8 @@ carries two rules, split because the population is:
 
 - **Invocation.** Every npm check script and every `run-*.mjs` browser runner must be reachable from a workflow —
   transitively, since a workflow names the *script* and the script names the *file*. A script also counts as
-  covered when the runner it invokes is covered, so `test:wb` is not flagged for being the shorthand of the
-  `test:wb:soak` CI runs. Exemptions are declared in code with their reason: watch loops (which cannot be a CI
+  covered when the runner it invokes is covered, so `test:browser-storage` is not flagged for being the shorthand of the
+  `test:browser-storage:soak` CI runs. Exemptions are declared in code with their reason: watch loops (which cannot be a CI
   step) and the scaffolded starter templates (exercised through `vellum-create-app`'s `verify`, never in place).
 - **Declaration.** Every `@EnabledIf…` gate key must appear in the
   [verification map](verification-map.md)'s gated table **with a test count that reconciles** against a static
@@ -624,7 +624,7 @@ scored 18/19 because cost-gated tiers were being asked the wrong question. A thi
 the map's column counts tests, not classes, and comparing against classes made two of three gates look wrong. The
 map was right both times.
 
-Falsified three ways: deleting the two workflow lines that invoke the WB/WC runners names all six affected entry
+Falsified three ways: deleting the two workflow lines that invoke the browser-storage/multi-process runners names all six affected entry
 points; changing the map's bench count to 12 reports *"the map says 12 test(s), the sources gate 14"*; and stopping
 the e2e scripts from naming their runners collapses the transitive edge to zero, which the third test exists to
 catch — an anti-vacuity guard for the resolution the first test depends on.
