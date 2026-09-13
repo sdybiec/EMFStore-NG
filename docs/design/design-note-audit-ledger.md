@@ -10150,3 +10150,42 @@ the direction that made the ceiling look binding.
 > It is the exact failure this ledger has recorded twice this week in other people's numbers, committed while
 > writing about how to avoid it. The guard against it is not more care; it is refusing to divide by a number
 > nobody read off a clock.
+
+## The four rows, and one of them was a claim before it was a row
+
+The falsifications from the wait-reporting work are in the manifest, which is now **286 rows** — 58.5 minutes of
+full replay at the measured 12.28 s a row, against a 71-minute ceiling with 60 rows still spare.
+
+| row | what it breaks |
+|---|---|
+| `wait-reported-before-it-is-taken` | reports the wait *after* the sleep |
+| `wait-reporter-survives-policy-copies` | `withBackoff` drops the listener on copy |
+| `wait-reports-the-capped-delay` | reports the nominal backoff, not the capped one |
+| `sync-wait-reaches-the-caller` | unwires `syncWhenFree` from the report |
+
+All four replay red, naming their defect.
+
+### Three were run; the fourth was described
+
+The commit that built this and [its ledger entry](#reporting-the-wait-and-two-guards-that-were-right-to-object)
+both say **four falsifications** were injected by hand. Three were: report-after-sleep, drop-the-reporter, and
+unwire-`syncWhenFree`. *"Reporting the nominal delay instead of the capped one"* was written into the list because
+it belonged in the list — it is the injection that assertion exists for — and it was never run.
+
+It has been run now, as a row, and it reproduces. So the claim is true. **It was not true when it was made**, and
+the distance between those two is the whole point of this file.
+
+> Nothing about the writing distinguished the three that happened from the one that should have. A list of
+> injections composed while describing the design reads exactly like a list of injections performed, and the
+> reader has no way to tell — which is what a manifest is for, and why a falsification that lives only in a
+> sentence is a falsification nobody has checked.
+
+Second miscount in two entries, after the invented "43 s/row" in the one above. Both are the same slip: a number
+or a list assembled from what the work *should* have contained rather than read off what it did.
+
+### One more thing the row count feeds
+
+Adding rows failed `theReadinessChecklistQuotesTheRealRowCount` — the production-readiness checklist quotes the
+manifest's size in prose, and a guard recomputes it. Updated to 286. Worth noting as the pleasant case: a document
+that quotes a number, with a test that checks the quote, failed the moment the number moved. That is what the two
+paragraphs above were missing.
