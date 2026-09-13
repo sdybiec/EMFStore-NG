@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.files;
 
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -259,5 +260,74 @@ class BlobServiceTest {
         fromCache[0] = 'Z';
         assertFalse(cache.get("h")[0] == 'Z', "reads return independent copies");
         assertNull(cache.get("absent"));
+    }
+
+    // ---- progress reporting (client-progress-and-cancellation.md §6 step 3) -----------------------------------
+
+    /** What a {@link ProgressSink} was told, so the report can be asserted rather than eyeballed. */
+    private static final class Recording implements ProgressSink {
+        private final List<String> calls = new ArrayList<>();
+
+        @Override public void begin(String task, int total) {
+            calls.add("begin:" + total);
+        }
+
+        @Override public void worked(int units) {
+            calls.add("worked:" + units);
+        }
+
+        @Override public void done() {
+            calls.add("done");
+        }
+    }
+
+    /**
+     * The denominator counts the uploads that will happen, not every hash the project references.
+     *
+     * <p>The obvious total is {@code referencedHashes().size()} and it is the wrong one: blobs already on the
+     * server, and checked-out blobs with no local bytes, are skipped. A bar over that total races through the
+     * skips and then crawls, having counted the wrong thing quickly. Here two of three referenced blobs need no
+     * upload, so a total of 3 would be a bar that is two-thirds finished before anything has been sent.
+     */
+    @Test
+    void theReportedTotalIsWhatWillActuallyBeUploaded() {
+        service.attach("/", "mine.txt", bytes("mine"), "text/plain");     // pending
+        service.attach("/", "also.txt", bytes("also"), "text/plain");     // pending
+        service.uploadPending();                                          // both are now known on the server
+        service.attach("/", "third.txt", bytes("third"), "text/plain");   // the only pending one left
+
+        Recording progress = new Recording();
+        assertEquals(1, service.uploadPending(progress));
+
+        assertEquals(List.of("begin:1", "worked:1", "done"), progress.calls,
+                "one upload, so a total of one — not three, which is what referencedHashes() would have said");
+    }
+
+    /** Nothing pending means nothing said: an empty task is a flicker with no information in it. */
+    @Test
+    void anUploadWithNothingToDoOpensNoTask() {
+        Recording progress = new Recording();
+
+        assertEquals(0, service.uploadPending(progress));
+
+        assertTrue(progress.calls.isEmpty(), "no begin, so no dialog appears and instantly vanishes");
+    }
+
+    /**
+     * The task is closed even when the upload throws.
+     *
+     * <p>A hash mismatch throws from the middle of the loop, and a task left open is a progress dialog that never
+     * closes over an operation that has already failed — the user's evidence that something went wrong replaced
+     * by a spinner that never stops.
+     */
+    @Test
+    void aFailedUploadStillClosesItsTask() {
+        service.attach("/", "mine.txt", bytes("mine"), "text/plain");
+        transport.corruptNextHash = true;
+        Recording progress = new Recording();
+
+        assertThrows(IllegalStateException.class, () -> service.uploadPending(progress));
+
+        assertTrue(progress.calls.contains("done"), "the task closed despite the throw: " + progress.calls);
     }
 }

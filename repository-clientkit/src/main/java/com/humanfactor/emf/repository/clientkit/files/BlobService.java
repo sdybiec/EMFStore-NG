@@ -1,7 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.files;
 
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -151,23 +153,66 @@ public final class BlobService {
      * committing a dangling reference.
      */
     public int uploadPending() {
-        int uploaded = 0;
+        return uploadPending(ProgressSink.NONE);
+    }
+
+    /**
+     * {@link #uploadPending()}, reporting each upload to {@code progress}.
+     *
+     * <h2>Why the pending set is computed before the loop</h2>
+     * The obvious denominator is {@code referencedHashes().size()}, and it is the wrong one. Most referenced
+     * hashes are already on the server or are checked-out blobs with no local bytes, so a bar over that total
+     * races through the skips and then crawls — it would be counting the wrong thing quickly. The set is settled
+     * first so the number the user sees is the number of uploads that will actually happen.
+     *
+     * <p>That costs one extra pass over a set of strings and buys a denominator that is true. It is also the only
+     * point in this client where a determinate total is available before the work rather than after it, which is
+     * why attachments are the first thing wired to the seam and an {@code update} is not.
+     */
+    public int uploadPending(ProgressSink progress) {
+        ProgressSink sink = ProgressSink.guarded(progress);
+        List<String> pending = new ArrayList<>();
         for (String hash : store.referencedHashes()) {
             if (onServer.contains(hash)) {
                 continue;
             }
-            byte[] bytes = cache.get(hash);
-            if (bytes == null) {
+            if (cache.get(hash) == null) {
                 continue; // referenced but not local (e.g. a checked-out blob) — already on the server
             }
-            String returned = transport.putBlob(bytes);
-            if (!hash.equals(returned)) {
-                throw new IllegalStateException(
-                        "blob hash mismatch on upload: computed " + hash + " but server returned " + returned);
+            pending.add(hash);
+        }
+        if (pending.isEmpty()) {
+            return 0; // nothing to say, so nothing is said: an empty task is a flicker with no information in it
+        }
+
+        int uploaded = 0;
+        sink.begin("Uploading attachments", pending.size());
+        try {
+            for (String hash : pending) {
+                byte[] bytes = cache.get(hash);
+                if (bytes == null) {
+                    continue; // evicted between the two passes — it was never ours to upload
+                }
+                sink.step(shortHash(hash));
+                String returned = transport.putBlob(bytes);
+                if (!hash.equals(returned)) {
+                    throw new IllegalStateException(
+                            "blob hash mismatch on upload: computed " + hash + " but server returned " + returned);
+                }
+                onServer.add(hash);
+                uploaded++;
+                sink.worked(1);
             }
-            onServer.add(hash);
-            uploaded++;
+        } finally {
+            // In a finally because a hash mismatch throws from the middle of the loop, and a task left open is a
+            // progress dialog that never closes over an operation that has already failed.
+            sink.done();
         }
         return uploaded;
+    }
+
+    /** Enough of a hash to tell two attachments apart in a status line, without filling it with hex. */
+    private static String shortHash(String hash) {
+        return hash.length() <= 12 ? hash : hash.substring(0, 12);
     }
 }

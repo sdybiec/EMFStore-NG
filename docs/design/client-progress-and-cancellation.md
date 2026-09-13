@@ -1,8 +1,9 @@
 # Client progress and cancellation
 
-**Status:** §6 steps 1 (partly) and 2 built · **Built:** the non-mutating work of all three handlers runs off the
-display thread through `BackgroundWork`; every retry loop reports each wait before taking it, through `SyncWait`
-· **Not built:** steps 3–5, and the mutating phases of Update and Sync, which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
+**Status:** §6 steps 1 (partly), 2 and 3 built · **Built:** the non-mutating work of all three handlers runs off
+the display thread through `BackgroundWork`; every retry loop reports each wait before taking it, through
+`SyncWait`; `ProgressSink` is the toolkit-free progress seam, bound in the RCP and produced by blob upload
+· **Not built:** steps 4–5, and the mutating phases of Update and Sync, which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
 already exists somewhere in the client.
 
@@ -209,7 +210,7 @@ both — the same finding `ClientHealth` records about deriving a state from mon
    while the loop is running, instead of only in the give-up message.~~ **Built.** `SyncRetry.reportingWaitsTo`
    takes a listener; `SyncWait` carries the operation, project, reason, holder, lease, attempt, elapsed time and
    the delay about to be taken; all three retry loops feed it — see §6b.
-3. **Add `ProgressSink` (option B)** with the null object, and bind it in the RCP.
+3. **Add `ProgressSink` (option B)** with the null object, and bind it in the RCP. **Built** — see §6c.
 4. **Give `update` and `commit` their denominators**, in that order — `update` because its two phases are the
    most misleading as one bar, `commit` because its denominator is free.
 5. **Decide cancellation** as (1)+(2) above, with the safe points named in code rather than in a comment.
@@ -266,6 +267,32 @@ gone wrong.
 **Carried across the policy's copies.** `SyncRetry` is immutable-with-copies, so a `withBackoff` that dropped the
 listener would silence the reports depending on the *order* the caller configured in — a defect with no symptom at
 the call site, where the code reads correctly and reports nothing.
+
+## 6c. The seam, and choosing a producer that already had a denominator
+
+`ProgressSink` lives in `client.progress`: four no-op defaults (`begin`, `step`, `worked`, `done`), a `NONE` null
+object, `UNKNOWN` for an honest indeterminate, and `guarded` applied wherever a sink is *accepted* so a producer
+never has to wrap its own reporting and cannot forget to. The RCP binds it to an Eclipse `IProgressMonitor`
+through `BackgroundWork.reporting`.
+
+**It lives in `repository-client`, not beside `UiExecutor` in `clientkit/host` as §3 B proposed.** The dependency
+runs clientkit → client, so a seam in clientkit cannot be used by `WorkspaceSdk`, which is where step 4 needs it.
+The package is deep enough not to be transpiled — the closure takes `client/*.java` at one level only.
+
+**The producer was chosen for having a real denominator, not for being the biggest wait.** Attachments are the
+one place in this client where a determinate total exists *before* the work: `uploadPending` can settle the set
+of blobs needing upload and then count them. `update` cannot — its total arrives with the span, which is step 4's
+whole problem. So the seam ships with a producer that exercises `begin/worked/done` honestly rather than with one
+that would have to invent a number.
+
+Settling that set costs an extra pass over a set of strings and is the difference between a true denominator and a
+plausible one: most referenced hashes are already on the server or are checked-out blobs with no local bytes, so
+`referencedHashes().size()` produces a bar that races through the skips and then crawls, having counted the wrong
+thing quickly.
+
+Two smaller decisions, each one bug avoided: nothing pending opens **no task at all**, because an empty task is a
+flicker with no information in it; and `done()` is in a `finally`, because a hash mismatch throws from inside the
+loop and a task left open is a progress dialog that never closes over an operation that has already failed.
 
 ## 7. What this note does not settle
 

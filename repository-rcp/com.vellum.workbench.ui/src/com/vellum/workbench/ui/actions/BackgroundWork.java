@@ -1,6 +1,8 @@
 package com.vellum.workbench.ui.actions;
 
 import java.lang.reflect.InvocationTargetException;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jface.dialogs.ProgressMonitorDialog;
@@ -72,6 +74,70 @@ public final class BackgroundWork {
         @SuppressWarnings("unchecked")
         T value = (T) result[0];
         return value;
+    }
+
+    /**
+     * Runs {@code work} off the display thread, handing it a {@link ProgressSink} bound to the dialog's monitor.
+     *
+     * <p>The sink is what makes the dialog say anything beyond its title: without it the monitor is opened,
+     * pinned at indeterminate for the length of the call, and closed. With it, a producer that knows a real
+     * denominator — blob upload is the one that does — turns the same dialog into <em>3 of 7</em>.
+     *
+     * <p>Eclipse's monitor from {@code IRunnableWithProgress} is documented safe to call from the forked thread,
+     * so nothing is marshalled here. The sink is {@linkplain ProgressSink#guarded guarded} by the seam that
+     * accepts it, so a disposed widget cannot take the commit down with it.
+     */
+    public static <T> T reporting(Shell shell, String taskName, Function<ProgressSink, T> work) {
+        Object[] result = new Object[1];
+        try {
+            new ProgressMonitorDialog(shell).run(true, false, monitor -> {
+                monitor.beginTask(taskName, IProgressMonitor.UNKNOWN);
+                try {
+                    result[0] = work.apply(new MonitorSink(monitor));
+                } finally {
+                    monitor.done();
+                }
+            });
+        } catch (InvocationTargetException failed) {
+            throw rethrow(failed.getCause());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while " + taskName, interrupted);
+        }
+        @SuppressWarnings("unchecked")
+        T value = (T) result[0];
+        return value;
+    }
+
+    /**
+     * The Eclipse binding of {@link ProgressSink}.
+     *
+     * <p>A nested {@code beginTask} on the same monitor is not allowed, so a producer's task becomes a
+     * {@code subTask} under the one this dialog already opened, and its units are forwarded as {@code worked}.
+     * An {@link ProgressSink#UNKNOWN} total leaves the outer monitor indeterminate, which is what it already is —
+     * the honest rendering of a producer that does not yet know how much there is to do.
+     */
+    private record MonitorSink(IProgressMonitor monitor) implements ProgressSink {
+
+        @Override
+        public void begin(String task, int total) {
+            monitor.subTask(total == ProgressSink.UNKNOWN ? task : task + "…");
+        }
+
+        @Override
+        public void step(String detail) {
+            monitor.subTask(detail);
+        }
+
+        @Override
+        public void worked(int units) {
+            monitor.worked(units);
+        }
+
+        @Override
+        public void done() {
+            monitor.subTask("");
+        }
     }
 
     /** Runs {@code work} with no result. */

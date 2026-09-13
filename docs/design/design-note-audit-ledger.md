@@ -10189,3 +10189,61 @@ Adding rows failed `theReadinessChecklistQuotesTheRealRowCount` — the producti
 manifest's size in prose, and a guard recomputes it. Updated to 286. Worth noting as the pleasant case: a document
 that quotes a number, with a test that checks the quote, failed the moment the number moved. That is what the two
 paragraphs above were missing.
+
+## The progress seam, and picking the producer that already had a denominator
+
+Step 3 of [the progress note](client-progress-and-cancellation.md) §6. `ProgressSink` in `client.progress`: four
+no-op defaults, a `NONE` null object, `UNKNOWN` for an honest indeterminate, and `guarded` applied wherever a sink
+is *accepted* so a producer never wraps its own reporting and cannot forget to. The RCP binds it to an Eclipse
+`IProgressMonitor` through `BackgroundWork.reporting`.
+
+### Two places the note was wrong about its own design
+
+**It does not live beside `UiExecutor`.** §3 B said `clientkit/host`, which reads well and does not compile: the
+dependency runs clientkit → client, so a seam there could never be used by `WorkspaceSdk`, which is exactly where
+step 4 needs it. In `repository-client`, in a package deep enough to stay out of the transpile closure.
+
+**The producer is attachments, not sync.** The note's own §2 table says where a denominator exists, and reading it
+back the answer is unambiguous: `uploadPending` is the one operation in this client that can know its total
+*before* doing the work. `update` cannot — its total arrives with the span, which is step 4's entire problem.
+Shipping the seam against a producer that would have had to invent a number would have made `UNKNOWN` decorative
+on its first day.
+
+> That is the lesson from `DiagnosticBundle.addIncidents`, which shipped with only test callers and so existed in
+> the module but not the product. A seam's first producer is not a detail to fill in later; it is what decides
+> whether the seam is a design or a sketch.
+
+### The denominator costs one extra pass and is the whole point
+
+Most referenced hashes are already on the server, or are checked-out blobs with no local bytes. So
+`referencedHashes().size()` — the obvious total — produces a bar that races through the skips and then crawls,
+having counted the wrong thing quickly. The pending set is settled first, and the number the user sees is the
+number of uploads that will happen.
+
+Two smaller calls, each one bug avoided: nothing pending opens **no task at all**, since an empty task is a
+flicker carrying no information; and `done()` is in a `finally`, since a hash mismatch throws from inside the loop
+and a task left open is a dialog that never closes over an operation that has already failed.
+
+### Falsified, after an injection that proved nothing
+
+Four injections, each caught by the assertion whose message names it: the guard stops swallowing (two tests error
+with the sink's own exception, including the `StackOverflowError` case); the denominator becomes
+`referencedHashes().size()` (`begin:3` against an expected `begin:1`); and `done()` leaves the `finally`
+(`[begin:1]` with no `done` after a throw).
+
+The first attempt at that run reported **BUILD SUCCESS with no tests executed**: Maven's incremental compiler
+said *"Nothing to compile — all classes are up to date"* and surefire matched nothing, so the injected sources
+were never built.
+
+> A falsification run that does not recompile is a green tick over code nobody changed, and it looks exactly like
+> a passing test. The tell was "Tests run" appearing nowhere in the output — and the habit worth keeping is that
+> an injection which does not produce a *named failure* has not been observed, whatever the build says.
+
+### One OSGi step the compiler caught
+
+Tycho refused `ProgressSink` with *"Access restriction: the type is not API"*. That is not a missing export — the
+bnd wrap exports the package — but the consuming bundle not importing it, which is Tycho building JDT access
+rules from the consumer's `Import-Package`. The same one-line addition `client.health` needed. Worth writing down
+because the message points at the producing jar and the fix is in the consumer's manifest.
+
+Reactor green: 3,445 tests, 0 failures, 57 skipped. RCP tier 3/3.

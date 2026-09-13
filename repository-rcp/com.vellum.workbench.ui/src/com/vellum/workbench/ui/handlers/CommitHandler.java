@@ -86,8 +86,8 @@ public final class CommitHandler extends AbstractHandler {
             // The whole server conversation runs off the display thread. A commit does not mutate the project
             // model — the SDK's own outbox drain commits off the writer loop for exactly this reason — so unlike
             // Update's apply there is nothing here that has to be serialized with editing.
-            Outcome outcome = BackgroundWork.run(shell, "Committing " + projectId + "…", () -> {
-                int sent = blobs.uploadPending();
+            Outcome outcome = BackgroundWork.reporting(shell, "Committing " + projectId + "…", progress -> {
+                int sent = blobs.uploadPending(progress);
                 return new Outcome(sent, WorkbenchSession.tracedVersioned("commit", projectId, base,
                         () -> commit.commit(author, message), r -> r.status().name(),
                         r -> r.isCommitted() ? r.newVersion().value() : null));

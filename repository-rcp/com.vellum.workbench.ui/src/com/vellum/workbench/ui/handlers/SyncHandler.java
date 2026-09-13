@@ -71,8 +71,8 @@ public final class SyncHandler extends AbstractHandler {
             }
             BlobService blobs = new BlobService(
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
-            int uploaded = BackgroundWork.run(shell, "Uploading attachments for " + project.projectId() + "…",
-                    blobs::uploadPending);
+            int uploaded = BackgroundWork.reporting(shell,
+                    "Uploading attachments for " + project.projectId() + "…", blobs::uploadPending);
             String base = space.baseVersion().value(); // the version this sync applies onto (M10 §5 range)
             // STILL ON THE DISPLAY THREAD, and this one is not simply waiting for the fetch/apply split.
             //
