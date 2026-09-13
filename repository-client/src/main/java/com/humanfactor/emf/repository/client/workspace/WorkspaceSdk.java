@@ -289,7 +289,7 @@ public final class WorkspaceSdk {
     private ProjectSpace register(String serverId, String projectId, String localName,
                                   Project base, VersionId version, ServerConnection conn) {
         ServerInfo server = server(serverId);
-        String stateKey = locator.projectSlot(projectId);
+        String stateKey = locator.projectSlot(projectId, localName);
         ProjectSpace ps = new ProjectSpace(projectId, base, version);
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, server.ref(), version, stateKey);
         locator.checkpoint(handle, ps);   // enable durability (header + pending.log) + state.snap
@@ -374,7 +374,7 @@ public final class WorkspaceSdk {
         closeSpace(localName);
         workspace.removeHandle(localName);
         if (purge) {
-            locator.deleteProject(handle.projectId());
+            locator.deleteProject(handle.stateKey());
         }
         persist();
     }

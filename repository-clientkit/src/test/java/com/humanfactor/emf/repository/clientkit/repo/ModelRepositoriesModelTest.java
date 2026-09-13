@@ -169,6 +169,6 @@ class ModelRepositoriesModelTest {
         @Override public ProjectSpace open(ProjectSpaceHandle handle) {
             return new ProjectSpace(handle.projectId(), new InMemoryProject(), handle.baseVersion());
         }
-        @Override public String projectSlot(String projectId) { return "/state/" + projectId; }
+        @Override public String projectSlot(String projectId, String localName) { return "/state/" + localName; }
     }
 }

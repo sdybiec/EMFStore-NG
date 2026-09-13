@@ -138,18 +138,62 @@ public final class FilesystemWorkspaceStore implements WorkspaceStore {
         }
     }
 
-    @Override public String projectSlot(String projectId) {
-        return projectPath(projectId).toString();
+    /**
+     * Allocates a directory for one replica, derived from its <b>local name</b> and never shared with another.
+     *
+     * <p>Two things this has to survive, both learned the hard way:
+     *
+     * <ul>
+     *   <li><b>Two checkouts of one project.</b> Keyed on the project id, they collided — the second opened a second
+     *       pending log on the first one's file. That is an {@code AccessDeniedException} on Windows and silent loss
+     *       of the first replica's pending edits on Linux.</li>
+     *   <li><b>A name that is not a filename.</b> A local name is user-supplied and may hold {@code : \ ? *}, a
+     *       trailing dot, or be {@code CON} — every one of which is legal on Linux and refused by Windows. Sanitised
+     *       here rather than discovered there.</li>
+     * </ul>
+     *
+     * <p>If the derived directory is already taken — a replica renamed away from this name still owns its slot — a
+     * numeric suffix is appended rather than the slot reused. Allocation, not derivation: the key that comes back is
+     * persisted in the handle and never recomputed.
+     */
+    @Override public String projectSlot(String projectId, String localName) {
+        Path projects = root.resolve("projects");
+        String base = safeName(localName == null || localName.isBlank() ? projectId : localName);
+        Path candidate = projects.resolve(base);
+        for (int n = 2; Files.exists(candidate); n++) {
+            candidate = projects.resolve(base + "-" + n);
+        }
+        return candidate.toString();
     }
 
-    /** The concrete state directory for a project — the filesystem interpretation of its opaque slot key. */
-    private Path projectPath(String projectId) {
-        return root.resolve("projects").resolve(projectId);
+    /** Device names Windows refuses as a path segment; all of them ordinary directory names on Linux. */
+    private static final java.util.Set<String> RESERVED = java.util.Set.of(
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+
+    /** A user-supplied name reduced to something every platform accepts as one path segment. */
+    static String safeName(String name) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < name.length() && out.length() < 80; i++) {
+            char c = name.charAt(i);
+            out.append(c < 0x20 || "<>:\"/\\|?*".indexOf(c) >= 0 ? '_' : c);
+        }
+        // Windows silently strips a trailing dot or space from a path segment, so a name ending in one would
+        // resolve to a *different* directory than the key says. Trim rather than let the OS do it quietly.
+        while (out.length() > 0 && (out.charAt(out.length() - 1) == '.' || out.charAt(out.length() - 1) == ' ')) {
+            out.setLength(out.length() - 1);
+        }
+        String safe = out.isEmpty() ? "project" : out.toString();
+        // A device name is reserved with any extension too ("CON.txt" is CON), so the test is on the stem.
+        int dot = safe.indexOf('.');
+        String stem = (dot < 0 ? safe : safe.substring(0, dot)).toUpperCase(java.util.Locale.ROOT);
+        return RESERVED.contains(stem) ? safe + "_" : safe;
     }
 
-    /** Recursively delete the project's state directory (snapshot + pending log). Best-effort: ignores I/O errors. */
-    @Override public void deleteProject(String projectId) {
-        Path dir = projectPath(projectId);
+    /** Recursively delete one replica's state directory (snapshot + pending log). Best-effort: ignores I/O errors. */
+    @Override public void deleteProject(String stateKey) {
+        Path dir = Path.of(stateKey);
         if (!Files.exists(dir)) {
             return;
         }

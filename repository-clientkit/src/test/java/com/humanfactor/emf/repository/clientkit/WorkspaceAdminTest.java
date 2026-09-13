@@ -146,12 +146,12 @@ class WorkspaceAdminTest {
         }
 
         @Override
-        public String projectSlot(String projectId) {
-            return "/state/" + projectId;
+        public String projectSlot(String projectId, String localName) {
+            return "/state/" + localName;   // per replica, not per project — see WorkspaceStore's class note
         }
 
         @Override
-        public void deleteProject(String projectId) {
+        public void deleteProject(String stateKey) {
         }
     }
 }

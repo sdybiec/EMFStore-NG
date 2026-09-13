@@ -140,11 +140,19 @@ class WorkspaceSdkLifecycleTest {
         sdk.share("s1", "projB", "b", project("B"));
         assertEquals(2, sdk.list().size());
 
+        // Read the slots from the handles rather than recomputing a path. A slot is allocated by the store and
+        // opaque to everyone else; a test that spells out the directory is asserting the store's private layout,
+        // and it went red when that layout was fixed rather than when anything about forget() changed.
+        Path slotA = Path.of(sdk.list().stream().filter(h -> h.localName().equals("a"))
+                .findFirst().orElseThrow().stateKey());
+        Path slotB = Path.of(sdk.list().stream().filter(h -> h.localName().equals("b"))
+                .findFirst().orElseThrow().stateKey());
+
         sdk.forget("a", true);                                  // purge
         assertEquals(1, sdk.list().size());
         assertEquals("projB", sdk.list().get(0).projectId());
-        assertFalse(Files.exists(root.resolve("projects").resolve("projA")), "purged state removed");
-        assertTrue(Files.exists(root.resolve("projects").resolve("projB")), "other project untouched");
+        assertFalse(Files.exists(slotA), "purged state removed");
+        assertTrue(Files.exists(slotB), "the other replica is untouched");
     }
 
     @Test void removeServerRejectsWhileHandlesRemainThenSucceeds(@TempDir Path root) {

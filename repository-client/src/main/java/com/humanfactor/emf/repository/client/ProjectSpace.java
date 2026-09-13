@@ -541,6 +541,12 @@ public final class ProjectSpace implements EditSessionSpace {
      * header and persists anything already pending, so the space is durable from this point on.
      */
     public void enableDurability(PendingLog pendingLog) {
+        // Release the previous log first. Replacing the field alone leaks its handle, and on Windows a leaked
+        // handle is not a leak — it is an AccessDeniedException the next time anything renames over that file.
+        // Free on Linux, which is exactly why it survived to be found on somebody else's machine.
+        if (this.log != null && this.log != pendingLog) {
+            this.log.close();
+        }
         this.log = pendingLog;
         this.closed = false; // a space handed a fresh log is durable again, so it is open again
         writeHeader();

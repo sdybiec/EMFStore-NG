@@ -32,11 +32,13 @@ public final class WorkspaceLocator {
     /** Materialize a handle offline: base snapshot + replayed pending (spec §5.3). */
     public ProjectSpace open(ProjectSpaceHandle handle) { return store.open(handle); }
 
-    /** The opaque key for a project's slot under the managed store (spec §5.1). */
-    public String projectSlot(String projectId) { return store.projectSlot(projectId); }
+    /** Mints the opaque key for one replica's slot under the managed store (spec §5.1). */
+    public String projectSlot(String projectId, String localName) {
+        return store.projectSlot(projectId, localName);
+    }
 
-    /** Delete a project's durable state from the managed store (offline-client spec §4.5 workspace removal). Best-effort. */
-    public void deleteProject(String projectId) { store.deleteProject(projectId); }
+    /** Delete one replica's durable state from the managed store (offline-client spec §4.5). Best-effort. */
+    public void deleteProject(String stateKey) { store.deleteProject(stateKey); }
 
     /**
      * First-time checkpoint at checkout: enable durability (header + pending.log), then snapshot the base. Durability

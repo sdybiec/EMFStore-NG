@@ -10,9 +10,15 @@ import java.util.Optional;
  * Default: {@link FilesystemWorkspaceStore}.
  *
  * <p>The per-project slot is addressed by an <b>opaque {@code String} key</b> — {@link ProjectSpaceHandle#stateKey()},
- * minted by {@link #projectSlot(String)}. Only the store interprets it (a directory path on the filesystem, a database
- * key in a browser). Keeping it a {@code String} rather than a {@code java.nio.file.Path} is what lets this seam — and
- * so the whole client tier — transpile to the browser without a filesystem type (ADR 0015 phase 2).
+ * minted by {@link #projectSlot(String, String)}. Only the store interprets it (a directory path on the filesystem, a
+ * database key in a browser). Keeping it a {@code String} rather than a {@code java.nio.file.Path} is what lets this
+ * seam — and so the whole client tier — transpile to the browser without a filesystem type (ADR 0015 phase 2).
+ *
+ * <p><b>A slot belongs to a replica, not to a project.</b> One project checked out twice under two local names is
+ * two replicas with two pending logs, and the key must separate them. It did not: keyed on the project id alone,
+ * the second checkout opened a second durable log on the first one's file and rewrote it underneath. On Windows
+ * that throws {@code AccessDeniedException} from the rename; on Linux it succeeds, the first replica's handle is
+ * left on an unlinked inode, and its pending edits are lost with no error at all.
  */
 public interface WorkspaceStore {
 
@@ -40,14 +46,25 @@ public interface WorkspaceStore {
     default void enableDurability(ProjectSpace space, ProjectSpaceHandle handle) {
     }
 
-    /** The opaque key for a project's slot under the managed store (spec §5.1); see the class note. */
-    String projectSlot(String projectId);
+    /**
+     * Mints the opaque key for one replica's slot under the managed store (spec §5.1); see the class note.
+     *
+     * <p>Takes the local name as well as the project id because the local name is what distinguishes two checkouts
+     * of one project, and they must not land in the same slot. Allocation rather than a pure function: a store is
+     * entitled to avoid a slot it is already using, and the caller persists what it gets back in the handle rather
+     * than recomputing it later.
+     */
+    String projectSlot(String projectId, String localName);
 
     /**
-     * Delete a project's durable state from the managed store — its snapshot, pending log, and state directory (spec
-     * §4.5 workspace removal). Local-only: the server copy, if any, is untouched. Best-effort; a store with no durable
-     * per-project state leaves this a no-op.
+     * Delete one replica's durable state from the managed store — its snapshot, pending log, and state directory
+     * (offline-client spec §4.5 workspace removal). Local-only: the server copy, if any, is untouched.
+     * Best-effort; a store with no durable per-project state leaves this a no-op.
+     *
+     * <p>Addressed by {@code stateKey} rather than by project id, because the id no longer identifies a slot and
+     * recomputing a location from it would delete somebody else's replica or nothing at all. The caller always has
+     * the key: it is in the handle.
      */
-    default void deleteProject(String projectId) {
+    default void deleteProject(String stateKey) {
     }
 }

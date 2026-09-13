@@ -220,7 +220,7 @@ public final class WorkspaceView {
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(localName, "localName");
         Objects.requireNonNull(base, "base");
-        String stateKey = locator.projectSlot(projectId);
+        String stateKey = locator.projectSlot(projectId, localName);
         VersionId localBase = VersionId.of("0");     // never shared → no server version yet
         ProjectSpace space = new ProjectSpace(projectId, base, localBase);
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, null, localBase, stateKey);
@@ -281,7 +281,7 @@ public final class WorkspaceView {
         Objects.requireNonNull(base, "base");
         Objects.requireNonNull(version, "version");
         Objects.requireNonNull(origin, "origin");
-        String stateKey = locator.projectSlot(projectId);
+        String stateKey = locator.projectSlot(projectId, localName);
         ProjectSpace space = new ProjectSpace(projectId, base, version);
         ProjectSpaceHandle handle = new ProjectSpaceHandle(projectId, localName, origin, version, stateKey);
         locator.checkpoint(handle, space);           // durable state (header + snapshot)
@@ -308,7 +308,7 @@ public final class WorkspaceView {
         projects.removeIf(p -> p.localName().equals(node.localName()));
         persist();                              // registry no longer references it — authoritative
         node.close();                           // drop the open pending-log handle so the file is unlocked for delete
-        locator.deleteProject(node.projectId()); // best-effort durable cleanup
+        locator.deleteProject(node.handle().stateKey()); // best-effort cleanup, addressed by slot not by id
         fire(WorkspaceEvent.removed(node));
     }
 

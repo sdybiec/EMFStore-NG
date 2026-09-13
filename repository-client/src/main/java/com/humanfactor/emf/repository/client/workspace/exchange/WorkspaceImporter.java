@@ -55,7 +55,10 @@ public final class WorkspaceImporter {
         for (ProjectEntry e : export.projects()) {
             String localName = resolveName(workspace, e, onConflict);
             if (localName == null) continue;   // SKIP
-            String slot = store.projectSlot(e.projectId());
+            // An upsert of a local name that already exists must land in the slot that replica already owns;
+            // minting a fresh one would write the imported files beside the live ones and orphan the originals.
+            String slot = workspace.handle(localName).map(ProjectSpaceHandle::stateKey)
+                    .orElseGet(() -> store.projectSlot(e.projectId(), localName));
             writeProjectFiles(Path.of(slot), e); // host-only bundle I/O: the FS store's slot key is a directory path
             workspace.addHandle(new ProjectSpaceHandle(e.projectId(), localName,
                     new ServerRef(e.originServerId()), e.baseVersion(), slot));

@@ -9792,3 +9792,87 @@ Reactor green: 3,416 tests, 0 failures, 57 skipped. Doc guards 126. RCP tier 3/3
 four of them new. The RCP jar-freshness guard in `repository-rcp/pom.xml` refused the first attempt — `ClientHealth`
 had changed and the installed jar had not — which is the third of the three freshness guards to earn its place
 this week.
+
+## A Windows build failure that was a data-loss bug on Linux
+
+A `mvn clean install` on Windows failed the Golden Paths tour:
+
+```
+UncheckedIOException: cannot rewrite pending log at ...\projects\preview-library
+Caused by: AccessDeniedException: ...\pending.log.rewriting -> ...\pending.log
+    at FilePendingLog.rewrite   <- WorkspaceSdk.checkout <- previewUpdateDryRun
+```
+
+### What it actually was
+
+The tour shares a project as `pv-ada` and checks the same project out again as `pv-bob` — two users, on purpose.
+`WorkspaceSdk.register` asked the store for a slot with `projectSlot(projectId)`, **keyed on the project id alone**,
+so both replicas were handed one directory. Ada's durable space holds `pending.log` open; Bob's registration opens
+a second log on the same file and immediately rewrites it. Windows refuses a rename over a file somebody holds
+open, and that refusal is the entire reason anyone found out.
+
+Probed on Linux rather than reasoned about, with the detector `OpenHandles` already in the tree:
+
+```
+HANDLES after ada = [.../projects/preview-library/pending.log]
+HANDLES after bob = [.../projects/preview-library/pending.log,
+                     .../projects/preview-library/pending.log (deleted)]
+RECOVERED TITLE   = (element gone)
+```
+
+> Ada's handle is left on an **unlinked inode** and her recorded edit is gone from recovered state. No exception,
+> no log line, nothing for the tour to notice. **The platform that crashed is the one that failed safe** — Windows
+> turned a silent loss of a user's pending edits into a build failure with a stack trace.
+
+This is the second time this exact asymmetry has produced a defect here, and the ledger entry for the first one
+said so: *a test that leaves a handle open is a Windows failure written on Linux.* That entry fixed the tests and
+built the detector. It did not occur to anybody — me included — that the same asymmetry was sitting in the
+production slot allocator, where the second handle is not a leak but a second writer.
+
+### What changed
+
+- **A slot belongs to a replica, not to a project.** `projectSlot(projectId, localName)` allocates per local name,
+  which is what distinguishes two checkouts of one project.
+- **Allocation, not derivation.** If the derived directory is taken — a replica renamed away from a name still owns
+  its slot — a numeric suffix is used rather than the slot reused. The key is persisted in the handle and never
+  recomputed, which the first version of the new test got wrong and the store was right to answer literally.
+- **`deleteProject(stateKey)`, not `(projectId)`.** A project id no longer locates a slot, so recomputing one from
+  it would delete the wrong replica or nothing. Every caller already had the handle.
+- **A local name is not a filename.** It is user-supplied and may contain `: \ ? *`, end in a dot or space, or be
+  `CON` — all legal on Linux, all refused or silently altered by Windows. Sanitised at the seam, with the cases
+  asserted rather than commented.
+- **`ProjectSpace.enableDurability` closes the log it is replacing.** It overwrote the field, which leaks a handle
+  on POSIX and arms an `AccessDeniedException` on Windows.
+
+### The doubles were keying on the project id too
+
+Three `WorkspaceStore` test doubles returned `"/state/" + projectId`. Left alone they would have re-created the
+collision inside the tests that exist to catch it — a fixed seam and a double that still models the defect is how
+a fixed bug comes back. They key on the local name now, and say why.
+
+### Two tests that were asserting the store's private layout
+
+`WorkspaceSdkLifecycleTest` spelled out `root/projects/projA`, and went red at this change rather than at any
+change to the behaviour it names. It reads the slot from the handle now. A slot is opaque by construction; a test
+that writes the path out has quietly made the layout part of the contract.
+
+The spec-citation guard also fired, on `WorkspaceStore.java`: `spec §4.5` exists only in the offline-client spec.
+The citation was already wrong — it had been split across two source lines, and the checker matches within a line.
+**A guard that reads line by line cannot see a claim that wraps**, and a reflow is enough to change whether it is
+checked at all. Noted, not fixed here: making the citation check span lines is its own change.
+
+### Falsified
+
+Reverting `projectSlot` to project-id keying fails both new assertions by name — the slot rule and, separately,
+the recovered-state one that shows the harm. Two assertions on purpose: a scheme returning two different strings
+for one directory would satisfy the first and still lose the edit.
+
+Reactor green: 3,420 tests, 0 failures, 57 skipped. Doc guards 126. RCP tier 3/3. The Golden Paths tour, which is
+where the report came from, passes.
+
+### The gap this leaves
+
+**There is no Windows in CI**, and both defects in this entry were POSIX-invisible. `OpenHandles` catches the
+test-side shape on Linux and caught nothing here, because the second handle was opened by production code doing
+what it was told. The honest position is that this class of bug is currently found by somebody running the build
+on Windows, and that is a person rather than a check.

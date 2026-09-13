@@ -80,7 +80,7 @@ class WorkspaceStoreTest {
 
     @Test void snapshotRoundTripsThroughTheStreamingFormat(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
-        String slot = store.projectSlot("p1");
+        String slot = store.projectSlot("p1", "mine");
         Path dir = Path.of(slot);
         InMemoryProject project = sampleProject();
 
@@ -95,7 +95,7 @@ class WorkspaceStoreTest {
 
     @Test void aLegacyJavaSerializedSnapshotIsRejectedWithAnActionableMessage(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
-        String slot = store.projectSlot("p1");
+        String slot = store.projectSlot("p1", "mine");
         Path dir = Path.of(slot);
         Files.createDirectories(dir);
 
@@ -127,14 +127,43 @@ class WorkspaceStoreTest {
 
     @Test void deleteProjectRemovesTheStateDirAndIsANoOpWhenAbsent(@TempDir Path root) throws Exception {
         FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
-        Path dir = Path.of(store.projectSlot("p1"));
+        String slot = store.projectSlot("p1", "mine");
+        Path dir = Path.of(slot);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("state.snap"), "x");
         assertTrue(Files.exists(dir));
 
-        store.deleteProject("p1");
-        assertFalse(Files.exists(dir), "the project's state directory is deleted");
+        store.deleteProject(slot);
+        assertFalse(Files.exists(dir), "the replica's state directory is deleted");
 
-        store.deleteProject("never-existed"); // best-effort: absent project is a safe no-op
+        store.deleteProject(root.resolve("projects/never-existed").toString()); // absent slot is a safe no-op
+    }
+
+    /**
+     * A slot name is derived from a user-supplied local name, so it must be a name every platform will accept.
+     *
+     * <p>Each case below is legal as a Linux directory and refused or silently altered by Windows, which means each
+     * is a defect that cannot be found where this is developed. They are asserted rather than trusted to a comment
+     * for exactly that reason.
+     */
+    @Test void aLocalNameIsReducedToSomethingEveryPlatformAccepts() {
+        assertEquals("my_project", FilesystemWorkspaceStore.safeName("my:project"), "a colon is a drive separator");
+        assertEquals("a_b_c_d", FilesystemWorkspaceStore.safeName("a<b>c|d"), "redirection and pipe characters");
+        assertEquals("draft", FilesystemWorkspaceStore.safeName("draft. "),
+                "Windows strips a trailing dot or space, so the name would resolve to a different directory");
+        assertEquals("CON_", FilesystemWorkspaceStore.safeName("CON"), "a reserved device name");
+        assertEquals("con.txt_", FilesystemWorkspaceStore.safeName("con.txt"), "reserved with any extension too");
+        assertEquals("project", FilesystemWorkspaceStore.safeName("..."), "a name that reduces to nothing still needs one");
+        assertTrue(FilesystemWorkspaceStore.safeName("x".repeat(300)).length() <= 80, "bounded for MAX_PATH");
+    }
+
+    /** The allocation half: a name already in use gets its own slot rather than the one that is taken. */
+    @Test void aSlotAlreadyOnDiskIsNotHandedOutTwice(@TempDir Path root) throws Exception {
+        FilesystemWorkspaceStore store = new FilesystemWorkspaceStore(root);
+        String first = store.projectSlot("p1", "mine");
+        Files.createDirectories(Path.of(first));
+
+        assertEquals(root.resolve("projects/mine-2").toString(), store.projectSlot("p1", "mine"),
+                "a replica renamed away from this name still owns its directory, so the next one gets a new slot");
     }
 }

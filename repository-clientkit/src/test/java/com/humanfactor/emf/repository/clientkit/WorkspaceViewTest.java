@@ -173,7 +173,7 @@ class WorkspaceViewTest {
         assertTrue(model.project("Drafts").isEmpty(), "the node is gone from the model");
         assertEquals(1, model.projects().size());
         assertTrue(store.workspace.handle("Drafts").isEmpty(), "the registry handle is dropped");
-        assertEquals("id-Drafts", store.deletedProject, "the project's durable state is deleted by id");
+        assertEquals("/state/Drafts", store.deletedSlot, "the replica's durable state is deleted by slot");
         assertSame(store.workspace, store.persisted, "the registry drop is flushed");
         assertEquals(WorkspaceEvent.Kind.PROJECT_REMOVED, events.get(events.size() - 1).kind());
         assertEquals(drafts, events.get(events.size() - 1).project());
@@ -201,7 +201,7 @@ class WorkspaceViewTest {
         model.remove(drafts);
 
         assertFalse(drafts.isOpen(), "the durable pending-log handle is released before the delete");
-        assertEquals("id-Drafts", store.deletedProject, "and the durable state is then deleted");
+        assertEquals("/state/Drafts", store.deletedSlot, "and the durable state is then deleted");
     }
 
     @Test
@@ -290,7 +290,7 @@ class WorkspaceViewTest {
         final Map<String, ProjectSpace> spaces = new HashMap<>();
         Workspace persisted;
         int openCount;
-        String deletedProject;
+        String deletedSlot;
 
         FakeStore() {
             this.workspace = new Workspace("test-ws", this);
@@ -324,13 +324,16 @@ class WorkspaceViewTest {
         }
 
         @Override
-        public String projectSlot(String projectId) {
-            return "/state/" + projectId;
+        // Keyed on the LOCAL NAME, as the filesystem store is. A double that keys on the project id would hand
+        // two replicas of one project the same slot, which is the defect this seam was changed to make impossible
+        // — and a double is exactly where such a defect gets to keep living.
+        public String projectSlot(String projectId, String localName) {
+            return "/state/" + localName;
         }
 
         @Override
-        public void deleteProject(String projectId) {
-            this.deletedProject = projectId;
+        public void deleteProject(String stateKey) {
+            this.deletedSlot = stateKey;
         }
     }
 }
