@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.client.workspace;
 
 import java.time.Duration;
+import java.util.function.Consumer;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -54,6 +55,15 @@ public final class SyncRetry {
     private final int maxAttempts;      // 0 = bounded only by the deadline
     private final Sleeper sleeper;
 
+    /**
+     * Told about each wait before it is taken. {@link #SILENT} until a caller asks, because a client nobody is
+     * watching should not pay to describe itself.
+     */
+    private Consumer<SyncWait> reporter = SILENT;
+
+    /** The null object: a budget with nowhere to report keeps every call site unconditional. */
+    public static final Consumer<SyncWait> SILENT = wait -> { };
+
     private SyncRetry(Duration deadline, Duration minBackoff, Duration maxBackoff, int maxAttempts,
                       Sleeper sleeper) {
         this.deadline = deadline;
@@ -88,17 +98,41 @@ public final class SyncRetry {
 
     /** How long to keep retrying before giving up. */
     public SyncRetry withDeadline(Duration newDeadline) {
-        return new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper);
+        return copyWithReporter(new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper));
     }
 
     /** The backoff bounds; the delay doubles from {@code min}, capped at {@code max}, jittered on each wait. */
     public SyncRetry withBackoff(Duration min, Duration max) {
-        return new SyncRetry(deadline, min, max, maxAttempts, sleeper);
+        return copyWithReporter(new SyncRetry(deadline, min, max, maxAttempts, sleeper));
     }
 
     /** Substitutes the wait, so a test can assert the schedule rather than endure it. */
     public SyncRetry withSleeper(Sleeper newSleeper) {
-        return new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper);
+        return copyWithReporter(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper));
+    }
+
+    /**
+     * A copy of this policy that reports each wait to {@code listener} before taking it.
+     *
+     * <p>On the policy rather than on the budget because the policy is what a caller already passes in — a CLI
+     * hands one down from its command, the workbench would hand one down from its progress dialog — and a
+     * per-operation registration would have to be threaded through every façade method that takes a
+     * {@link SyncRetry} today.
+     *
+     * <p>The listener runs on the waiting thread, immediately before the sleep. A listener that throws would fail
+     * the operation it is describing, so a throw is swallowed after it is given its chance — the rule every
+     * listener in this client follows, for the reason a diagnostic that destroys its subject is worse than none.
+     */
+    public SyncRetry reportingWaitsTo(Consumer<SyncWait> listener) {
+        SyncRetry copy = new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper);
+        copy.reporter = listener == null ? SILENT : listener;
+        return copy;
+    }
+
+    /** Carries the reporter across the other {@code with…} copies, so configuring order cannot silence it. */
+    private SyncRetry copyWithReporter(SyncRetry copy) {
+        copy.reporter = this.reporter;
+        return copy;
     }
 
     /** The real wait. Spelled out rather than {@code Thread::sleep}, whose Duration overload is not on every target. */
@@ -144,7 +178,12 @@ public final class SyncRetry {
          *         stand rather than treating it as a refusal to retry
          */
         public boolean pause() {
-            return pauseAtMost(null);
+            return pauseAtMost(null, null);
+        }
+
+        /** {@link #pause()}, saying why — so a caller watching can be told what is being waited for. */
+        public boolean pause(SyncWait.Cause cause) {
+            return pauseAtMost(null, cause);
         }
 
         /**
@@ -163,6 +202,11 @@ public final class SyncRetry {
          * @param cap the longest this pause may sleep, or {@code null} for no cap
          */
         public boolean pauseAtMost(Duration cap) {
+            return pauseAtMost(cap, null);
+        }
+
+        /** {@link #pauseAtMost(Duration)}, saying why. */
+        public boolean pauseAtMost(Duration cap, SyncWait.Cause cause) {
             if (nextBackoffMillis <= 0) {
                 return true; // the immediate-attempts shape: no wait, and none to grow
             }
@@ -170,6 +214,10 @@ public final class SyncRetry {
             if (cap != null) {
                 jittered = Math.min(jittered, Math.max(0, cap.toMillis()));
             }
+            // Reported before the sleep, not after: a report that arrives when the wait is over describes
+            // something the reader can no longer be waiting for, which is the defect this whole seam is about.
+            // The jittered, capped figure is the one reported, because it is the one that will actually elapse.
+            report(cause, Duration.ofMillis(jittered));
             try {
                 sleeper.sleep(Duration.ofMillis(jittered));
             } catch (InterruptedException e) {
@@ -178,6 +226,18 @@ public final class SyncRetry {
             }
             nextBackoffMillis = Math.min(Math.max(1, maxBackoff.toMillis()), nextBackoffMillis * 2);
             return true;
+        }
+
+        private void report(SyncWait.Cause cause, Duration sleepingFor) {
+            if (cause == null || reporter == SILENT) {
+                return;
+            }
+            try {
+                reporter.accept(cause.at(attempts, elapsed(), sleepingFor));
+            } catch (RuntimeException listenerFailed) {
+                // Swallowed: the caller is mid-retry on the user's work, and a progress listener must not be able
+                // to turn a recoverable wait into a failed sync.
+            }
         }
 
         /** Attempts made so far — carried into the give-up report so the reader knows what was tried. */

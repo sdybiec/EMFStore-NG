@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
 import com.humanfactor.emf.repository.clientkit.realtime.ConflictResolution;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
+import com.humanfactor.emf.repository.client.workspace.SyncWait;
 import com.humanfactor.emf.repository.clientkit.sync.SyncEngine.PushOutcome;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
@@ -149,7 +150,7 @@ public final class OutboxPusher implements SyncEngine.Pusher {
             if (settled.isPresent()) {
                 return settled.get();
             }
-            if (!budget.pause()) {
+            if (!budget.pause(SyncWait.Cause.headMoved("drain", projectId))) {
                 return PushOutcome.FAILED; // interrupted (shutting down) — keep it queued rather than losing it
             }
         }

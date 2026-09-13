@@ -159,7 +159,7 @@ public final class WorkspaceProject {
                     // distinction CommitRejectedException.Reason exists for; before it, both refusals were one
                     // REJECTED and this loop had to answer them identically.
                     if (r.isLockedByOther()) {
-                        if (!budget.pause()) {
+                        if (!budget.pause(SyncWait.Cause.lockHeld("push", name, null, null))) {
                             break;
                         }
                         continue;
@@ -170,7 +170,7 @@ public final class WorkspaceProject {
                     }
                     // UPDATED / MERGED / UP_TO_DATE → head advanced. Wait before re-committing: without the
                     // pause every contender re-asks the instant the winner lands, and none of them converges.
-                    if (!budget.pause()) {
+                    if (!budget.pause(SyncWait.Cause.headMoved("push", name))) {
                         break; // interrupted — let the interrupt stand rather than spinning through it
                     }
                 }

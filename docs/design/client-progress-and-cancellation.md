@@ -1,8 +1,8 @@
 # Client progress and cancellation
 
-**Status:** §6 step 1 built (partly) · **Built:** the non-mutating work of all three handlers runs off the
-display thread, through `BackgroundWork` · **Not built:** steps 2–5, and the mutating phases of Update and Sync,
-which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
+**Status:** §6 steps 1 (partly) and 2 built · **Built:** the non-mutating work of all three handlers runs off the
+display thread through `BackgroundWork`; every retry loop reports each wait before taking it, through `SyncWait`
+· **Not built:** steps 3–5, and the mutating phases of Update and Sync, which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
 already exists somewhere in the client.
 
@@ -205,9 +205,10 @@ both — the same finding `ClientHealth` records about deriving a state from mon
    update-then-commit **mutate the project model** and stay on the display thread, because that loop is where
    mutation is serialized with editing. So Update still blocks for the length of its apply, and Sync still
    blocks for all of it — see §6a.
-2. **Report the wait.** Surface `SyncRetry.Budget.attempts()` and the refusal's holder and remaining lease while
-   the loop is running, instead of only in the give-up message. This is the highest value per line in the note,
-   and it needs no denominator.
+2. **Report the wait.** ~~Surface `SyncRetry.Budget.attempts()` and the refusal's holder and remaining lease
+   while the loop is running, instead of only in the give-up message.~~ **Built.** `SyncRetry.reportingWaitsTo`
+   takes a listener; `SyncWait` carries the operation, project, reason, holder, lease, attempt, elapsed time and
+   the delay about to be taken; all three retry loops feed it — see §6b.
 3. **Add `ProgressSink` (option B)** with the null object, and bind it in the RCP.
 4. **Give `update` and `commit` their denominators**, in that order — `update` because its two phases are the
    most misleading as one bar, `commit` because its denominator is free.
@@ -243,6 +244,28 @@ Correct while every `traced` call came from the display thread — which was eve
 Commit's does not, against the Sync Trace view's refresh. Guarded now, with the lock around the buffer only and
 never around the action, since a recorder that serialized the operations it observes would change the behaviour
 it exists to report.
+
+## 6b. What reporting the wait turned out to need
+
+**A reason, because there are two of them.** The three loops wait for two different things and already tell them
+apart, because they must: a commit refused by a *held lock* is not stale and updating it would be a wasted round
+trip, while one refused by a *moved head* cannot be retried until it is rebased. Collapsing both into "retrying"
+would throw away a distinction the code had already paid for — and the two call for different patience from the
+person waiting. `SyncWait.Reason` is `LOCK_HELD` or `HEAD_MOVED`, and the two descriptions do not read alike.
+
+**Reporting before the sleep, not after.** A report that arrives when the wait is over describes something the
+reader can no longer be waiting for, which is this note's own complaint in miniature. The reported figure is the
+*jittered and capped* delay, not the nominal backoff: the lease cap routinely shortens a ten-second backoff to
+milliseconds, and a report that ignored it would promise a wait four times longer than the one about to happen.
+
+**One composer for the holder.** `SyncWait.describeHolder` is used by the live report and by the give-up message
+in `SyncNotConvergedException`. Two sentences describing one refusal, in two files, are two sentences that will
+disagree — and the one a user reads most is maintained least, because it only appears after something has already
+gone wrong.
+
+**Carried across the policy's copies.** `SyncRetry` is immutable-with-copies, so a `withBackoff` that dropped the
+listener would silence the reports depending on the *order* the caller configured in — a defect with no symptom at
+the call site, where the code reads correctly and reports nothing.
 
 ## 7. What this note does not settle
 

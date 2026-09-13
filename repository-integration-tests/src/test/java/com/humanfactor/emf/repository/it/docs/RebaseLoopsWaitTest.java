@@ -131,7 +131,12 @@ class RebaseLoopsWaitTest {
                 // step along: "SyncRetry.Budget budget = ..." satisfies it while the loop still never waits.
                 // Any exemption broader than the call is an exemption for code that declares an intention to wait
                 // and then does not.
-                boolean waits = body.contains(".pause()");
+                // ".pause(" and not ".pause()": the waiting call now carries the reason it is waiting, so the
+                // exact-arity spelling stopped matching a loop that does wait. This is NOT the broadening the
+                // paragraph above warns about. Those two holes — "budget." and "SyncRetry." — matched a
+                // DECLARATION, so a loop could satisfy them while never calling anything; there is no way to
+                // write ".pause(" without calling pause. The guard still accepts exactly one thing: the call.
+                boolean waits = body.contains(".pause(");
                 boolean declared = body.contains(MARKER) || preamble(lines, i).contains(MARKER);
                 if (!waits && !declared) {
                     undeclared.add(RepoPaths.slashed(root.relativize(src)) + ":" + (i + 1));

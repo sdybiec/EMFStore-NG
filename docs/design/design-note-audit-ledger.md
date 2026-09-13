@@ -10003,3 +10003,77 @@ every offline commit to an error dialog and dropped the work the offline-first d
 that looks harmless and loses data is the reason that assertion is about object identity and not about a message.
 
 Reactor green: 3,422 tests, 0 failures, 57 skipped. Doc guards 126. RCP tier 3/3 with 84 SWTBot-runtime tests.
+
+## Reporting the wait, and two guards that were right to object
+
+Step 2 of [the progress note](client-progress-and-cancellation.md) §6. `SyncRetry.reportingWaitsTo` takes a
+listener; `SyncWait` carries the operation, project, reason, holder, lease, attempt, elapsed time and the delay
+about to be taken; all three retry loops — `WorkspaceProject.push`, `WorkspaceSdk.syncWhenFree` and
+`OutboxPusher`'s drain — feed it.
+
+Every field was already being computed and thrown away. That is the whole feature: the client that waited thirty
+seconds and then succeeded said nothing at all, and the one that waited thirty seconds and gave up explained
+itself once, at the end, inside an exception.
+
+### A reason, because there are two of them
+
+The loops wait for two different things and already told them apart, because they must: a commit refused by a
+**held lock** is not stale and updating it would be a wasted round trip, while one refused by a **moved head**
+cannot be retried until it is rebased. Collapsing both into "retrying…" would discard a distinction the code had
+already paid for, and the two call for different patience from the person waiting.
+
+### Three decisions that are each one bug avoided
+
+**Report before the sleep.** A report arriving when the wait is over describes something the reader can no longer
+be waiting for — this note's own complaint in miniature. Asserted on ordering, not on presence.
+
+**Report the jittered, capped delay.** The lease cap routinely shortens a ten-second backoff to milliseconds; a
+report of the nominal figure would promise a wait four times longer than the one about to happen.
+
+**One composer for the holder**, shared with the give-up message. Two sentences describing one refusal, in two
+files, are two sentences that will disagree, and the one a user reads most is maintained least because it only
+appears after something has already gone wrong.
+
+### My own test asserted a clock reading
+
+`theGiveUpMessageAgreesWithWhatTheWaitsSaid` required the live report and the give-up to contain the same string,
+and it failed:
+
+```
+waits said 'holder, whose lease has 30s left'
+give-up said '… (last refused by holder, whose lease has 29s left)'
+```
+
+Both are correct. One composer, called a third of a second apart, over a lease that is counting down. The claim
+worth making is that the two agree on **phrasing**; requiring them to agree on the reading is testing the clock.
+
+> A shared-composer assertion has to compare what the composer decides, not what its inputs happened to be. The
+> failure was mine and the code was right, which is the cheaper way round and only because it failed immediately.
+
+### Two guards objected, and both were right to
+
+**`RebaseLoopsWaitTest`** scans for the literal `.pause()`, and the waiting call now carries its reason. Its
+javadoc records the token being narrowed **twice** already, each time after a broader pattern let a non-waiting
+loop through: `budget.` and `SyncRetry.` both matched a *declaration*, so a loop could satisfy them while calling
+nothing. Widened to `.pause(` — which is not that class of hole, because there is no way to write it without
+calling pause. Recorded rather than done quietly, since a guard whose token moves is exactly the kind of change
+that should be visible.
+
+**`FalsificationManifestTest`** caught the row `push-waits-between-attempts` anchored on the old `budget.pause()`
+text. Re-established by **replaying it** — `replay-falsifications.py push-waits-between-attempts` → *red, naming
+the injected defect* — rather than by editing the row to match, which is the move the manifest's own rules exist
+to refuse.
+
+### Four falsifications with nowhere to live
+
+Injected by hand and each caught by the assertion whose message names it: reporting after the sleep, dropping the
+reporter in `withBackoff`, reporting the nominal delay instead of the capped one, and unwiring `syncWhenFree` from
+the report — the last failing the end-to-end test with *"a client that waited said nothing — the loop is not wired
+to the report"*.
+
+None of the four is in the manifest, because **the manifest is at 282 rows against a capacity of exactly 282**.
+This is the first time the ceiling has actually blocked work rather than merely been near. The options are
+unchanged — re-measure `SECONDS_PER_ROW`, make rows cheaper, or raise the ceiling with an argument — and the
+choice is a decision rather than something to slip into this entry.
+
+Reactor green: 3,433 tests, 0 failures, 57 skipped. Doc guards 126.

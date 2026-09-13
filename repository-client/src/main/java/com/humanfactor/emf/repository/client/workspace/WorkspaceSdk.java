@@ -218,14 +218,18 @@ public final class WorkspaceSdk {
                 // Capped by the holder's remaining lease, so a retry never sleeps past the moment the lock is
                 // certainly free. NOT slept out: the lease is ~30,000x a measured hold, so waiting for it would
                 // turn a millisecond into thirty seconds on almost every refusal. See LockUnavailableException.
-                if (!budget.pauseAtMost(remainingLease(heldByAnother))) {
+                if (!budget.pauseAtMost(remainingLease(heldByAnother), SyncWait.Cause.lockHeld(
+                        "sync", localName, heldByAnother.holder(), remainingLease(heldByAnother)))) {
                     break; // interrupted — let the interrupt stand rather than retrying through it
                 }
             } catch (com.humanfactor.emf.repository.api.CommitRejectedException refused) {
                 if (!refused.isLocked()) {
                     throw refused; // a stale base is the caller's to handle: it needs an update, not a wait
                 }
-                if (!budget.pause()) {
+                // The narrow race: the lock was taken between our acquiring it and our commit. Same reason to
+                // wait as above, and the refusal that carries the holder is a different type, so it is reported
+                // with what this one knows rather than with a guess.
+                if (!budget.pause(SyncWait.Cause.lockHeld("sync", localName, null, null))) {
                     break;
                 }
             }
@@ -251,10 +255,7 @@ public final class WorkspaceSdk {
         if (refused == null) {
             return null;
         }
-        String who = refused.holder() == null ? "another client" : refused.holder();
-        return refused.hasRemainingLease()
-                ? "last refused by " + who + ", whose lease had " + refused.remainingLeaseMillis() + " ms left"
-                : "last refused by " + who;
+        return "last refused by " + SyncWait.describeHolder(refused.holder(), remainingLease(refused));
     }
 
     /** Locked update-then-commit under {@code policy} (spec §7.3) — see {@link SynchronizationController#sync}. */
