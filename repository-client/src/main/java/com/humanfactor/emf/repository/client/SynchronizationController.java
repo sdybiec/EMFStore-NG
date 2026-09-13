@@ -4,6 +4,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import java.util.Objects;
 import java.time.Duration;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
@@ -774,10 +775,48 @@ public final class SynchronizationController {
 
     /** Pulls remote change packages and integrates them (spec §7.2). */
     public UpdateResult update() {
+        return applyUpdate(fetchUpdate(), ProgressSink.NONE);
+    }
+
+
+    /**
+     * The network half of {@link #update()}: ask what has happened since our base. <b>Mutates nothing.</b>
+     *
+     * <h2>Why the two halves are separable at all</h2>
+     * {@code update()} is one call that does a round trip and then rewrites the model, and a caller that wants
+     * the wait off its UI thread cannot have that — the rewrite has to be serialized with editing, and in a
+     * GUI host that means the writer loop. Split, the wait goes to a worker and only the rewrite hops back,
+     * which is the difference between a workbench that paints while it waits and one that does not.
+     *
+     * <p>It is also the only way {@code update} can report a denominator: the number of incoming operations is
+     * not knowable until this returns, so a single call can offer a bar over a total it does not yet have or no
+     * bar at all. See {@code docs/design/client-progress-and-cancellation.md}.
+     */
+    public PendingUpdate fetchUpdate() {
         requireBase();
-        String projectId = projectSpace.projectId();
         VersionId base = projectSpace.baseVersion();
-        UpdateSpan span = server.update(projectId, branch, base);
+        return new PendingUpdate(server.update(projectSpace.projectId(), branch, base), base);
+    }
+
+    /**
+     * The local half: integrate a span {@link #fetchUpdate} returned. <b>Mutates the model</b>, so a GUI host
+     * runs this on its writer loop.
+     *
+     * @throws IllegalStateException if the workspace's base has moved since the span was fetched, which makes
+     *         the span an answer to a question about a state this workspace is no longer in
+     */
+    public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
+        Objects.requireNonNull(fetched, "fetched");
+        requireBase();
+        VersionId base = projectSpace.baseVersion();
+        if (!base.equals(fetched.base())) {
+            // Refused rather than integrated: the operations were diffed against fetched.base() and would land on
+            // a state nothing compared them to. Cheap to detect, silent and divergent to ignore.
+            throw new IllegalStateException("the workspace moved from " + fetched.base().value() + " to "
+                    + base.value() + " between fetching this update and applying it; fetch again");
+        }
+        ProgressSink sink = ProgressSink.guarded(progress);
+        UpdateSpan span = fetched.span();
         VersionId head = span.head();
         if (head.equals(base)) {
             // Nothing to apply, and still worth checking — when the server handed a digest over for free. The
@@ -794,7 +833,7 @@ public final class SynchronizationController {
         if (!pending.isEmpty() && conflictDetection.hasConflict(Canonization.canonize(raw), pending)) {
             return conflict(head); // hard conflicts → interactive merge (Phase 5)
         }
-        applyRaw(raw);
+        applyRaw(raw, sink);
         report(h -> h.updateApplied(raw.size()));
         projectSpace.setBaseVersion(head);
         // Option C, opportunistically: the span carries the head's digest when option B stored one, so the common
@@ -818,10 +857,28 @@ public final class SynchronizationController {
      * the replica (the ordered-list convergence defect the torture harness surfaced). The canonized span is still
      * fine for the conservative conflict <em>detection</em> above, which may only shed false conflicts.
      */
+    /**
+     * Applies a span with nobody watching — the merge overload's path, which has no sink to report to because no
+     * caller of {@code update(policy)} has one yet. Named rather than defaulted so that the day one does, the
+     * place to thread it through is this line and not a search.
+     */
     private void applyRaw(List<AbstractOperation> raw) {
+        applyRaw(raw, ProgressSink.NONE);
+    }
+
+    private void applyRaw(List<AbstractOperation> raw, ProgressSink sink) {
         applyListener.accept(raw);
-        for (AbstractOperation op : raw) {
-            op.apply(projectSpace.project());
+        // The one place in this client where a denominator is both real and reached a step at a time: the span's
+        // size is known before the loop and each operation is an observable unit. A commit knows its count too and
+        // is not like this — it is one round trip, so a bar over it would sit at zero and then jump.
+        sink.begin("Applying incoming changes", raw.size());
+        try {
+            for (AbstractOperation op : raw) {
+                op.apply(projectSpace.project());
+                sink.worked(1);
+            }
+        } finally {
+            sink.done();
         }
     }
 

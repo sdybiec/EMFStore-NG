@@ -10247,3 +10247,62 @@ rules from the consumer's `Import-Package`. The same one-line addition `client.h
 because the message points at the producing jar and the fix is in the consumer's manifest.
 
 Reactor green: 3,445 tests, 0 failures, 57 skipped. RCP tier 3/3.
+
+## Splitting update, and a row in the note's own table that was wrong
+
+Step 4 of [the progress note](client-progress-and-cancellation.md) §6, which asked for denominators on `update`
+and `commit`. `update` has one now. **`commit`'s is withdrawn**, and the withdrawal is the more useful half.
+
+### A known count is not a denominator
+
+`commit` does know its pending operation count before it starts. But `doCommit` validates, canonizes, makes **one**
+`server.commit` round trip and confirms — it never walks the count. A bar over it would sit at zero for the whole
+network call and then jump to full, which is the "wrong in a way the reader cannot detect" that the note's own §2
+warns about two paragraphs above the row asserting `commit`'s denominator is free.
+
+> The question to ask of a total is not *do we know it* but **will anything happen between 0 and it**. Blob upload
+> walks its set; an update's apply walks its span; a commit walks nothing. The table said "determinate
+> immediately", which was true of the number and false of the work.
+
+The table now says none, with the reason. Corrected rather than deleted, because a design note that quietly drops
+a claim reads as if it never made one.
+
+### The split buys two things, which is why it was worth doing here
+
+`SynchronizationController.update()` is now `applyUpdate(fetchUpdate(), NONE)` — the same statements in the same
+order with a seam between the round trip and the rewrite. It removes the residual [§6a](#moving-the-handlers-off-the-display-thread-and-the-half-that-cannot-move)
+recorded (Update's wait leaves the display thread) *and* gives `update` a denominator that is real before the
+first operation applies. The RCP fetches on a worker and hops the apply back with `syncExec` **inside the dialog
+the fetch opened**, which is what gives the number somewhere to render.
+
+It costs one new hazard: a workspace can move between the two calls, and operations diffed against the old base
+would land on a state nothing compared them to, silently. So the base travels with the span in a `PendingUpdate`
+and a mismatch is refused by name. That hazard did not exist while `update()` was one statement; it is the price
+of the split and it is guarded.
+
+### Two guards objected, and the second found a real defect
+
+**`FalsificationManifestTest`** — the row `update-single-call-controller` anchored on `update()`'s old body. Its
+claim (an update is *one* endpoint call, not `headOf` + `getChanges`) is still true and simply moved into
+`fetchUpdate`. Re-anchored and **re-established by replay**, not by editing the row to match.
+
+**`SeamContractCoverageTest`** — the two new `SyncGateway` members carried throwing defaults and no contract
+covered them, so *"every binding is then conformant without implementing them"*. Covered in
+`SyncGatewayContract` rather than exempted — and that immediately failed
+`InMemorySyncGatewayConformanceTest` with `UnsupportedOperation: this gateway cannot separate the fetch from the
+apply`.
+
+> Which is the `RepositoryGateway` story repeating verbatim, one seam over: a default meant for a *reduced*
+> implementation, inherited by a complete one, with a conformance run that passed because nothing exercised it.
+> The testkit's in-memory gateway can perfectly well separate a fetch from an apply — it models a server as a list
+> of spans — so it now does, including the same stale-span refusal. Had I recorded the two members in
+> `NOT_EXERCISED` instead, that binding would still be claiming an incapacity it does not have.
+
+### One design correction the guard forced
+
+`PendingUpdate` began as a record nested inside `SynchronizationController`, which compiled and was wrong: a seam
+declared by `SyncGateway` had a type belonging to one concrete implementation, so every other binding had to name
+that implementation to satisfy it. The in-memory gateway owns no controller at all. Lifted to a top-level type in
+the client tier, where a binding can produce one without pretending to be a controller.
+
+Reactor green: 3,456 tests, 0 failures, 57 skipped. RCP tier 3/3.

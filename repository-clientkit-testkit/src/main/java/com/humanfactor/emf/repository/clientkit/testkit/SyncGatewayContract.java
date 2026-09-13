@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.merge.MergeChoice;
@@ -148,6 +149,37 @@ public abstract class SyncGatewayContract {
         assertEquals(UpdateResult.Status.UPDATED, result.status());
         assertNotNull(result.version());
         assertTrue(gateway.previewUpdate().isUpToDate(), "after updating there is nothing left incoming");
+    }
+
+    /**
+     * The split lands what the single call lands.
+     *
+     * <p>In the contract rather than exempted, because the two members carry throwing defaults on the seam: a
+     * binding that inherits them would otherwise be conformant while being unable to do the thing a host needs in
+     * order to keep the fetch off its writer loop. That is the failure {@code RepositoryGateway}'s note describes
+     * — a default meant for a reduced implementation, reachable by accident in a complete one — and this contract
+     * is where a binding finds out.
+     */
+    @Test
+    void fetchingAndApplyingSeparatelyLandsWhatUpdateLands() {
+        SyncGateway gateway = gateway(Scenario.STALE);
+
+        UpdateResult result = gateway.applyUpdate(gateway.fetchUpdate(), ProgressSink.NONE);
+
+        assertEquals(UpdateResult.Status.UPDATED, result.status());
+        assertNotNull(result.version());
+        assertTrue(gateway.previewUpdate().isUpToDate(), "after applying there is nothing left incoming");
+    }
+
+    /** The fetch mutates nothing — the property that makes it safe off a writer loop. */
+    @Test
+    void fetchingAloneAppliesNothing() {
+        SyncGateway gateway = gateway(Scenario.STALE);
+
+        gateway.fetchUpdate();
+
+        assertFalse(gateway.previewUpdate().isUpToDate(),
+                "the span is still incoming after a fetch, because a fetch does not apply it");
     }
 
     @Test

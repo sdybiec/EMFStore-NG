@@ -8,6 +8,9 @@ import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.clientkit.sync.UpdateViewModel;
+import com.humanfactor.emf.repository.client.PendingUpdate;
+import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
@@ -20,6 +23,7 @@ import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.window.Window;
 import org.eclipse.jface.wizard.WizardDialog;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.handlers.HandlerUtil;
 
@@ -84,16 +88,28 @@ public final class UpdateHandler extends AbstractHandler {
         UpdateResult result;
         try {
             String base = space.baseVersion().value(); // the version this update applies onto (M10 §5 range)
-            // STILL ON THE DISPLAY THREAD, and deliberately. SynchronizationController.update fetches the span and
-            // applies it in one call, and the apply mutates the project model — which the single-writer contract
-            // says must be serialized with editing on this loop. Moving the pair to a worker thread would race a
-            // Model Explorer repaint against a mutating model, which is the rare unreproducible kind of defect.
+            final UpdateViewModel updating = updates;
+            final Display display = shell.getDisplay();
+            // Fetch on a worker, apply on the writer loop — the split the client tier now offers.
             //
-            // So an Update still blocks for the length of the apply. Separating the fetch from the apply is what
-            // removes the rest, and it is a change to the client tier rather than to this handler — see
-            // docs/design/client-progress-and-cancellation.md §6.
-            result = WorkbenchSession.tracedVersioned("update", project.projectId(), base,
-                    updates::update, r -> r.status().name(), UpdateHandler::landedVersion);
+            // The round trip is the part that varies with the server, the link and the other clients, and it
+            // mutates nothing, so it belongs off this thread. The apply mutates the project model, so it must be
+            // serialized with editing, which in this workbench means the display thread: it is hopped back with
+            // syncExec, INSIDE the modal dialog the fetch opened. That placement is what gives the apply's
+            // denominator somewhere to render — the dialog is up, its monitor is live, and the span's size is
+            // known by the time the apply begins.
+            result = BackgroundWork.reporting(shell, "Updating " + project.projectId() + "…", progress ->
+                    WorkbenchSession.tracedVersioned("update", project.projectId(), base, () -> {
+                        progress.begin("Fetching incoming changes", ProgressSink.UNKNOWN);
+                        PendingUpdate fetched = updating.fetchUpdate();
+                        progress.done();
+                        // syncExec, not asyncExec: the result is this call's return value, and the exception a
+                        // failed apply throws has to come back to the catch below rather than vanish into the
+                        // event loop. The display thread is inside the dialog's nested loop and services it.
+                        UpdateResult[] applied = new UpdateResult[1];
+                        display.syncExec(() -> applied[0] = updating.applyUpdate(fetched, progress));
+                        return applied[0];
+                    }, r -> r.status().name(), UpdateHandler::landedVersion));
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Update failed",
                     "Could not update " + project.projectId() + ".\n\n" + failed.getMessage());

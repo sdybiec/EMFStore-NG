@@ -1,6 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.client.PendingUpdate;
+import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -48,6 +51,23 @@ public interface SyncGateway {
 
     /** Apply incoming changes; a CONFLICT hands off to the Merge Wizard (M6). */
     UpdateResult update();
+
+    /**
+     * The network half of {@link #update()} — ask what is incoming, mutate nothing.
+     *
+     * <p>Exposed so a host can take the round trip off its writer loop and hop back only for
+     * {@link #applyUpdate}, and so an update can report a denominator it cannot know until this returns. A
+     * gateway with no controller behind it (a test double, a reduced binding) inherits a default that fetches
+     * nothing and reports it, rather than pretending the split is available.
+     */
+    default PendingUpdate fetchUpdate() {
+        throw new UnsupportedOperationException("this gateway cannot separate the fetch from the apply");
+    }
+
+    /** The local half: integrate a span {@link #fetchUpdate} returned. <b>Mutates the model.</b> */
+    default UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
+        throw new UnsupportedOperationException("this gateway cannot separate the fetch from the apply");
+    }
 
     /**
      * Locked update-then-commit as a single unit of work (spec §7.3). The server holds a lock across the update and

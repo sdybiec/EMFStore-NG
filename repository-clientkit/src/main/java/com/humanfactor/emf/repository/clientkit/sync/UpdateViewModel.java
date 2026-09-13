@@ -1,5 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.sync;
 
+import com.humanfactor.emf.repository.client.PendingUpdate;
+import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
+
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import java.util.Objects;
 
@@ -30,6 +34,16 @@ public final class UpdateViewModel {
     /** Apply incoming changes. Inspect the result; {@link #isConflict} routes to the Merge Wizard. */
     public UpdateResult update() {
         return gateway.update();
+    }
+
+    /** The network half — mutate nothing, and learn how much is coming. */
+    public PendingUpdate fetchUpdate() {
+        return gateway.fetchUpdate();
+    }
+
+    /** The local half — integrate what {@link #fetchUpdate} returned, reporting each operation applied. */
+    public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
+        return gateway.applyUpdate(fetched, progress);
     }
 
     /** True when the update could not be applied because local pending conflicts — open the Merge Wizard. */

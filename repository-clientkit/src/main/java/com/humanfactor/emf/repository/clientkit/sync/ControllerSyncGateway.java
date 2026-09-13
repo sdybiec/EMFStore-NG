@@ -4,7 +4,9 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.PendingUpdate;
 import com.humanfactor.emf.repository.client.SynchronizationController;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
 import com.humanfactor.emf.repository.change.LogMessage;
@@ -109,6 +111,16 @@ public final class ControllerSyncGateway implements SyncGateway {
     @Override
     public UpdateResult update() {
         return controller.update();
+    }
+
+    @Override
+    public PendingUpdate fetchUpdate() {
+        return controller.fetchUpdate();
+    }
+
+    @Override
+    public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
+        return controller.applyUpdate(fetched, progress);
     }
 
     @Override

@@ -1,9 +1,10 @@
 # Client progress and cancellation
 
-**Status:** §6 steps 1 (partly), 2 and 3 built · **Built:** the non-mutating work of all three handlers runs off
+**Status:** §6 steps 1, 2, 3 and 4 built (4 in part) · **Built:** the non-mutating work of all three handlers runs off
 the display thread through `BackgroundWork`; every retry loop reports each wait before taking it, through
-`SyncWait`; `ProgressSink` is the toolkit-free progress seam, bound in the RCP and produced by blob upload
-· **Not built:** steps 4–5, and the mutating phases of Update and Sync, which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
+`SyncWait`; `ProgressSink` is the toolkit-free progress seam, bound in the RCP and produced by blob upload;
+`update` is split into a fetch and an apply, so its round trip leaves the display thread and its apply reports a
+real denominator · **Not built:** step 5, and `commit`'s denominator — which §2 was wrong about, and the mutating phases of Update and Sync, which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
 already exists somewhere in the client.
 
@@ -52,7 +53,7 @@ options are a label and a spinner.
 
 | Action | Denominator | Known when |
 |---|---|---|
-| `commit` | pending operation count | up front — determinate immediately |
+| `commit` | ~~pending operation count~~ **none** | the count is known; the work is one round trip — see §6d |
 | `update` | operations in the fetched span | after the fetch — indeterminate, then determinate |
 | `checkout` / `share` | element count | after materialize, before the snapshot write |
 | `syncWhenFree` | `SyncRetry` attempts and deadline | up front — and it is the interesting one |
@@ -211,8 +212,8 @@ both — the same finding `ClientHealth` records about deriving a state from mon
    takes a listener; `SyncWait` carries the operation, project, reason, holder, lease, attempt, elapsed time and
    the delay about to be taken; all three retry loops feed it — see §6b.
 3. **Add `ProgressSink` (option B)** with the null object, and bind it in the RCP. **Built** — see §6c.
-4. **Give `update` and `commit` their denominators**, in that order — `update` because its two phases are the
-   most misleading as one bar, `commit` because its denominator is free.
+4. **Give `update` and `commit` their denominators.** **`update`: built.** **`commit`: withdrawn** — its
+   denominator is free and is not progress; see §6d.
 5. **Decide cancellation** as (1)+(2) above, with the safe points named in code rather than in a comment.
 
 Steps 1 and 2 are worth doing whether or not 3 to 5 ever happen, which is the test of whether an order is real.
@@ -293,6 +294,38 @@ thing quickly.
 Two smaller decisions, each one bug avoided: nothing pending opens **no task at all**, because an empty task is a
 flicker with no information in it; and `done()` is in a `finally`, because a hash mismatch throws from inside the
 loop and a task left open is a progress dialog that never closes over an operation that has already failed.
+
+## 6d. A denominator is not progress
+
+Building step 4 found the §2 table wrong about `commit`, in a way worth keeping rather than quietly editing.
+
+`commit` does know its pending operation count up front. But `doCommit` validates, canonizes, makes **one**
+`server.commit` round trip and confirms — the count is never walked. A bar over it would sit at zero for the
+whole network call and then jump to full, which is the "wrong in a way the reader cannot detect" that §2 warns
+about two paragraphs above the row asserting it.
+
+> **A known count is not a denominator.** Progress needs the work to happen in units the producer passes through,
+> and the question to ask of any total is not *do we know it* but *will anything happen between 0 and it*. Of the
+> three producers considered here, blob upload walks its set, an update's apply walks its span, and a commit walks
+> nothing.
+
+So `commit` gets an indeterminate task and no bar, and the table now says so.
+
+### What the split cost and bought
+
+`SynchronizationController.update()` is now `applyUpdate(fetchUpdate(), NONE)` — the same statements in the same
+order, with the seam between the round trip and the rewrite. `fetchUpdate` mutates nothing; `applyUpdate` mutates
+the model and reports one unit per operation.
+
+**It buys two things at once**, which is why it was worth doing here rather than as a threading change later: the
+wait leaves the display thread (the residual §6a recorded), and `update` gets a denominator that is real before
+the first operation is applied. The RCP fetches on a worker and hops the apply back with `syncExec` **inside the
+dialog the fetch opened** — which is what gives the denominator somewhere to render.
+
+**It costs one new hazard, and the guard for it.** A workspace can move between the two calls, and operations
+diffed against the old base would land on a state nothing compared them to — silently. So the base travels with
+the span and a mismatch is refused by name. That hazard did not exist while `update()` was one statement, and it
+is the honest price of the split.
 
 ## 7. What this note does not settle
 

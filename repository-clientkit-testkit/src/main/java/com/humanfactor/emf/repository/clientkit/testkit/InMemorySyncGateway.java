@@ -6,6 +6,9 @@ import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
+import com.humanfactor.emf.repository.client.PendingUpdate;
+import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.humanfactor.emf.repository.api.UpdateSpan;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.UpdatePreview;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
@@ -128,6 +131,47 @@ public final class InMemorySyncGateway implements SyncGateway {
             return new UpdateResult(UpdateResult.Status.CONFLICT, version(serverSpans.size())); // untouched
         }
         applyIncoming(incoming());
+        return new UpdateResult(UpdateResult.Status.UPDATED, version(base));
+    }
+
+    /**
+     * The network half, modelled: what this "server" has that we do not, and the base we asked from.
+     *
+     * <p>Implemented rather than inherited. The seam gives both members a throwing default for a binding that
+     * genuinely cannot separate the two, and this one can — so inheriting it would have made a complete binding
+     * report an incapacity it does not have, and made every conformance run pass without exercising the split.
+     * {@code SyncGatewayContract} covers both members precisely so a binding finds that out here.
+     */
+    @Override
+    public PendingUpdate fetchUpdate() {
+        return new PendingUpdate(new UpdateSpan(version(serverSpans.size()), incoming()), version(base));
+    }
+
+    @Override
+    public UpdateResult applyUpdate(PendingUpdate fetched, ProgressSink progress) {
+        if (!version(base).equals(fetched.base())) {
+            // The same refusal the controller makes, for the same reason: these operations were diffed against a
+            // state this workspace has left. A test double that accepted them would let a host ship a bug the
+            // production binding refuses.
+            throw new IllegalStateException("the workspace moved from " + fetched.base().value() + " to "
+                    + version(base).value() + " between fetching this update and applying it; fetch again");
+        }
+        if (base >= serverSpans.size()) {
+            return new UpdateResult(UpdateResult.Status.UP_TO_DATE, version(base));
+        }
+        if (!pending.isEmpty()) {
+            return new UpdateResult(UpdateResult.Status.CONFLICT, version(serverSpans.size())); // untouched
+        }
+        ProgressSink sink = ProgressSink.guarded(progress);
+        List<AbstractOperation> span = fetched.span().operations();
+        sink.begin("Applying incoming changes", span.size());
+        try {
+            span.forEach(op -> op.apply(project));
+            base = serverSpans.size();
+            span.forEach(op -> sink.worked(1));
+        } finally {
+            sink.done();
+        }
         return new UpdateResult(UpdateResult.Status.UPDATED, version(base));
     }
 
