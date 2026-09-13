@@ -9016,3 +9016,64 @@ as true of a workflow trigger as of a counter nobody writes.
 All fifteen counted tiers execute, and each agrees with its published row: the four contracts at 33, 27, 9 and
 11, which nothing had checked in two days. The vitest file written to stand in for the four unrunnable tiers has
 had that test removed — its premise is gone — and keeps only the parser edges no tier run would catch.
+
+## The first gate run that checked its own numbers
+
+Parity and the browser tiers at `56df4bc`. Nineteen invocations, every one exit 0, and two things are new about
+it.
+
+Mergecore transpiled to **one** app-closure bundle; **no runner refused with `STALE`**. Parity green across all
+five runners — text 32/32, state-digest 32/32, cross-order 8/8 (4 must agree, 4 must not), torture-oracle 8/8,
+merge 32/32, conflicts 18/18, session write-lock 64/64 with 32/32 fixtures, store-loop 32/32, worker write-lock
+32/32 with merge 32/32. Every parity number is identical to the runs at `8e24e5e`, `241e9da`, `e4ab6ff` and
+`5fa6854`.
+
+| tier | base | soak |
+|---|---|---|
+| WA | 19 scenarios | 59 scenarios |
+| WB | 42 checks | 55 checks |
+| WC | 22 checks, 2 processes | 22 checks, 3 processes |
+
+Contracts: endpoint 33, gateway 27, blob 9, realtime 11. Live-server: engine loop 19, tags 7, adapters offline 10
+and online 6. SPA: 2, 4, 5, 5, 4.
+
+### The gate script had been running six of fifteen
+
+Every gate run recorded in this ledger — four of them — covered WA, WB and WC and nothing else. That was never
+stated as a limit; the entries say "the browser tiers" and meant six of them. It is why the contract tiers could
+go dark on 2026-09-11 and stay dark through four green gate runs and four green reactors: **nothing that ran was
+looking at them.**
+
+> The script covered the tiers somebody thought of, which is the same shape as the defect two entries above this
+> one, arrived at from the third direction in three days. A list of things to run has no floor, and it is the
+> only artifact in this sequence still without one.
+
+This run used all nineteen invocations, and that fixes this run rather than the next one. **The script is a
+session scratch file, not something in the tree**, so there is nothing here to guard and nothing to inherit: the
+durable list of what CI runs is `browser-e2e.yml`, and the local script has always been a hand-copied subset of
+it — a second list, kept in step by memory, which is the failure named in three different places above.
+
+> The fix that would hold is a runner that derives its tier list from the workflow the way
+> `BrowserTierCountsTest` already does — same resolution through `package.json`, no second list. Not built here,
+> and named so the next person does not have to rediscover why six became fifteen.
+
+### Every number here was checked by the run, not read off the page
+
+The other new thing, and the reason this entry is not just a table. Each count passed through
+`assertDeclaredCount` against the row [the verification map](verification-map.md) publishes; a tier that
+converged but reported the wrong size would have exited 1 *after* printing its green line. So the figures above
+are not a transcription of what the runners said — the runners compared themselves to the document and agreed.
+
+And the published total is now arithmetic over things that executed: 80 contracts + 42 live-server + 20 SPA =
+142, plus WB and WC soak at 77, is the 219 the map states. Previously that sum could only be taken over the
+table.
+
+### What the run is worth, stated rather than implied
+
+`56df4bc` changes three methods on two test doubles and some prose. It cannot fail a transpile and it cannot
+reach the merge algebra, so the identical parity numbers are evidence that nothing *else* drifted rather than
+evidence that anything risky was checked. The contract tiers are the part that matters here, and they matter
+because they ran at all.
+
+> Recorded with the limit attached because a green gate invites being quoted as though the worry had been
+> tested. Here the worry was that four tiers were dark, and this run is the direct answer to that one.
