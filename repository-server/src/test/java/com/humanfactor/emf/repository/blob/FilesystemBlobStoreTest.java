@@ -9,6 +9,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import java.time.Duration;
 import java.util.Set;
@@ -120,5 +122,63 @@ class FilesystemBlobStoreTest {
 
         assertTrue(fs.contains(keep));
         assertTrue(Files.exists(dir.resolve("README")), "non-blob files are left untouched");
+    }
+
+    /** The one blob file under {@code root}, for a test that needs to reach past the store and touch it. */
+    private static Path soleBlobFile(Path root, BlobRef ref) throws Exception {
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().equals(ref.hash()))
+                    .findFirst().orElseThrow();
+        }
+    }
+
+    /**
+     * A zero grace means reachability alone decides, so the clock must not get a vote.
+     *
+     * <h2>The Windows failure this reproduces on Linux</h2>
+     * {@code mvn clean install} on Windows failed here with {@code expected: <1> but was: <0>}. The age filter was
+     * {@code mtime.isBefore(now.minus(grace))} — <em>strictly</em> before — so a zero grace still asked "did this
+     * arrive at least one clock tick ago?". On ext4 a nanosecond mtime is always strictly in the past and the
+     * question is free; on NTFS, and on every network filesystem, the recorded timestamp is coarse enough that a
+     * blob written microseconds earlier comes back equal to or later than {@code now}. Nothing was collected, and
+     * the collector reported zero rather than failing.
+     *
+     * <p>Asserted here by stamping the blob into the <b>future</b>, which is the same condition — a timestamp that
+     * is not in the past — produced deterministically on any filesystem. Without the fix this fails on Linux too,
+     * which is the whole point: the defect was invisible where the code is developed and total where it runs.
+     *
+     * <p>The future is not a hypothetical, either. Clock skew against a network filesystem, a restored backup and
+     * a VM resumed from a snapshot all produce mtimes ahead of the reader's clock.
+     */
+    @Test
+    void aZeroGraceCollectsEvenABlobWhoseTimestampIsNotInThePast(@TempDir Path dir) throws Exception {
+        FilesystemBlobStore fs = new FilesystemBlobStore(dir);
+        BlobRef keep = fs.put(bytes("keep"));
+        BlobRef drop = fs.put(bytes("drop"));
+        Files.setLastModifiedTime(soleBlobFile(dir, drop), FileTime.from(Instant.now().plusSeconds(3600)));
+
+        assertEquals(1, fs.gc(Set.of(keep), Duration.ZERO),
+                "a zero grace asks only about reachability, so a timestamp cannot veto a collection");
+        assertTrue(fs.contains(keep));
+        assertFalse(fs.contains(drop));
+    }
+
+    /**
+     * The grace still protects when there is one — the other half, without which the fix above could be "never
+     * look at the clock" and every assertion here would still pass.
+     */
+    @Test
+    void aNonZeroGraceStillProtectsARecentUpload(@TempDir Path dir) throws Exception {
+        FilesystemBlobStore fs = new FilesystemBlobStore(dir);
+        BlobRef drop = fs.put(bytes("drop"));
+
+        assertEquals(0, fs.gc(Set.of(), Duration.ofHours(1)),
+                "an unreferenced blob that arrived just now is inside the upload grace and is kept");
+        assertTrue(fs.contains(drop));
+
+        // And is collected once it is older than the grace, so the protection is a window rather than a wall.
+        Files.setLastModifiedTime(soleBlobFile(dir, drop), FileTime.from(Instant.now().minusSeconds(7200)));
+        assertEquals(1, fs.gc(Set.of(), Duration.ofHours(1)));
     }
 }

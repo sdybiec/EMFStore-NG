@@ -133,12 +133,21 @@ public final class FilesystemBlobStore implements BlobStore {
             keep.add(ref.hash());
         }
         Instant cutoff = Instant.now().minus(minimumAge);
+        // A zero grace means "reachability alone decides", which is what the seam documents and what an operator
+        // who passes Duration.ZERO is asking for. It must NOT be implemented as "older than this instant": that
+        // makes the answer depend on the filesystem's timestamp granularity, and on a filesystem coarser than the
+        // microseconds between the write and this call — NTFS, and every network filesystem — a blob written a
+        // moment ago has an mtime equal to or later than `now`, so nothing is ever collected and the collector
+        // reports zero. Free on ext4, where nanosecond mtimes are always strictly in the past; a silent, total
+        // leak everywhere else.
+        boolean protectRecentUploads = !minimumAge.isZero();
         int[] collected = {0};
         try (Stream<Path> files = Files.walk(root)) {
             files.filter(Files::isRegularFile)
                     .filter(p -> isBlobFile(p.getFileName().toString()))
                     .filter(p -> !keep.contains(p.getFileName().toString()))
-                    .filter(p -> arrivedBefore(p, cutoff)) // a recent upload's commit may still be coming
+                    // a recent upload's commit may still be coming
+                    .filter(p -> !protectRecentUploads || arrivedBefore(p, cutoff))
                     .forEach(p -> {
                         try {
                             Files.delete(p);
@@ -166,10 +175,14 @@ public final class FilesystemBlobStore implements BlobStore {
      * one: the alternative is a blob that can never be collected because its mtime cannot be read, which turns a
      * transient filesystem problem into a permanent leak. Reachability is still the primary guard, so an
      * unreadable timestamp only removes the secondary protection from a blob nothing references.
+     *
+     * <p>The comparison is <b>not strict</b>, for the same reason a zero grace skips it entirely: a timestamp
+     * exactly on the cutoff is one the grace has expired for, and deciding that boundary by whether the
+     * filesystem happened to record the same instant would make collection depend on timestamp resolution.
      */
     private static boolean arrivedBefore(Path blob, Instant cutoff) {
         try {
-            return Files.getLastModifiedTime(blob).toInstant().isBefore(cutoff);
+            return !Files.getLastModifiedTime(blob).toInstant().isAfter(cutoff);
         } catch (IOException unreadable) {
             return true;
         }
