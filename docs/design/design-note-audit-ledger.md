@@ -8769,3 +8769,73 @@ could no longer be replayed as written.
 is **not** wired. The counter has writers in `repository-client`, so the guard passes — which is the guard being
 honest about what it checks: it proves a writer exists, never that every site has one. EMF-handle exhaustions will
 undercount until that loop reports too.
+
+*That paragraph was true when it was written and is quoted as it stood. The next entry closes it, and records that
+writing the gap down is not the same as having a guard that would have found it.*
+
+## The gap that was written down, and the guard that would have found it anyway
+
+The entry above ends by naming an unwired give-up site in `EmfWorkspaceProject`. Wiring it is three lines. The
+interesting part is that **a gap recorded in prose is still a gap nothing checks** — the ledger paragraph would
+have aged into a false statement the moment somebody fixed it or the moment somebody added a sixth loop, and
+neither event has a test attached.
+
+### Four loops, and why not four tests
+
+This tree has four retry loops that can give up — the SDK's locked sync, the neutral handle's push, and the EMF
+handle's push and sync — plus one in the sample. Each owns a loop for a real reason: the EMF handle must update
+through the managed controller so the recorder is suspended around the incoming apply, which is not something the
+neutral handle's loop can do for it.
+
+A behavioural test per site would have had the same shape as the defect it was meant to catch. The duplicated-loop
+bug already in this tree's history is the proof: `EmfWorkspaceProject.push` kept its own fixed-attempt retry long
+after `WorkspaceProject.push` was fixed, and survived because **two copies of a loop are two chances to hold a
+defect and one place people remember to fix.** Four tests cover the loops somebody thought of. A scan covers the
+loops that exist, including the ones written after it.
+
+`EveryGiveUpIsCountedTest` requires a report within six lines above every `SyncNotConvergedException` throw. It
+proves wiring and not correctness — that each give-up has a report beside it, never that the report is the right
+one — which is the same honesty the previous entry's guard has about writers.
+
+### The first run failed, and the test was the thing that was wrong
+
+It named `WorkspaceProject` and `WorkspaceSdk`, both of which report. The scan matched the literal
+`recordRetriesExhausted()`, empty parens included; those two call the one-argument overload, because an SDK
+holding several projects has to say *which* one gave up.
+
+> **A scan that pins the argument list is asserting a calling convention, not the property it set out to check.**
+> Worse than a missed defect: it fails on correct code, and a guard that cries wolf about correct code is a guard
+> somebody eventually deletes. The fix matches the name and the open paren, and excludes the declaration so a
+> method defined just above a throw cannot answer for it.
+
+That failure is the reason the sample's loop got wired rather than excluded. An exclusion list is where a guard
+starts accumulating the exceptions that hollow it out; the sample gives up the same way the product does, so it
+reports the same way.
+
+### Both halves were injected against
+
+Removing the EMF push report names exactly that site. Separately, breaking the scan's own search string drops it
+to **0 give-up sites found** — and without the population floor that is an empty `unreported` list, which is to
+say a pass. *"No unreported site" is trivially true of no sites at all*, and that is precisely what a scan whose
+pattern has stopped matching reports. The floor is the assertion; the emptiness check alone would be decoration.
+
+The first injection is now manifest row `every-give-up-is-counted`, replayed red.
+
+### And the row cost a minute, which is the point of having a budget
+
+Adding it put the manifest one row over its replay ceiling, and the reactor went red on
+`aFullReplayStaysWithinItsBudget` — a guard whose entire job is to make the 279th row argue for itself instead of
+being added because adding one is easy.
+
+The ceiling moved 70 → 71 minutes rather than a row being retired. The argument is on the budget entry, where the
+guard requires it to be, and it is the same silent-failure criterion the previous raise used: a retry loop that
+gives up without reporting under-counts the one number an operator alerts on, and **nobody was looking must stay
+distinguishable from nothing went wrong.**
+
+> One minute and not ten. Ten would have bought about eighteen rows of headroom, and the entry before this one
+> ended by asking that the next raise be argued rather than pre-paid — headroom is exactly how a budget stops
+> binding. One minute buys this row and two more, which means the next observability row arrives at this same
+> argument instead of inside space somebody already bought for it.
+
+The tempting move was the one the failure message names as illegitimate: drop the row you were about to add and
+call the claim covered. It is tempting precisely because it looks like restraint.

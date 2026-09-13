@@ -219,6 +219,12 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 }
             }
         }
+        // Reported through the controller, which is where a ClientHealth is attached. This handle owns its own
+        // push loop — it must, because it updates through the managed controller so the recorder is suspended
+        // around the incoming apply — and owning a loop means owning the duty to report its exhaustion. The
+        // duplicated-loop defect this class already carried is the same shape: two copies of a loop are two
+        // chances to miss something one place remembers.
+        managed.controller().recordRetriesExhausted();
         throw new SyncNotConvergedException("push", projectId, budget.attempts(), budget.elapsed());
     }
 
@@ -270,6 +276,7 @@ public final class EmfWorkspaceProject implements AutoCloseable {
                 }
             }
         }
+        managed.controller().recordRetriesExhausted();
         throw new SyncNotConvergedException("sync", projectId, budget.attempts(), budget.elapsed());
     }
 

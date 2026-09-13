@@ -310,6 +310,7 @@ public final class ExtendedLibraryTour {
                     break; // interrupted — let the interrupt stand rather than spinning through it
                 }
             }
+            controller.recordRetriesExhausted();
             throw new SyncNotConvergedException("sync", name, budget.attempts(), budget.elapsed());
         }
 

@@ -27,6 +27,7 @@ commit-token-bounds-the-retry-loop	1eb6ce4d09ffcaa62216d6184b7140f40fc8a415	4e4d
 confirmed-commit-trims-before-advancing	b5b331cc6dcea78bb18b079d3905fc6cd07dddfb	f9cb3a01939b7de2
 cookbook-refusal-recipe-matches-the-doc	f13ca49b8c3e0c523e84482919fad22175c774be	69295915f101603a
 emf-push-waits-between-rounds	9b271c9c6ee99affb631ebc04bb311e1fc1a7fab	b88f5a3220219250
+every-give-up-is-counted	041bdcded77f3a663af3f2011d0022e1d38f26e2	16b36a54cc655878
 failed-command-partial-edit	1a23ccadf1004dfc46778bacccc0778c63f99351	f28da6da82c1f85e
 fleet-client-follows-the-restarted-node	38ba291832ef0f89a6803e5a7310f0f2203be79b	48fb0a47281a41a6
 fleet-node-death-axis-actually-kills	38ba291832ef0f89a6803e5a7310f0f2203be79b	340786ea6314c6bb

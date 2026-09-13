@@ -364,7 +364,21 @@ class FalsificationManifestTest {
                             + "retiring one of these to stay under an hour would have been the illegitimate move "
                             + "the message names. Ten minutes and not thirty because the audit is unattended but "
                             + "not unbounded, and the next time this binds the argument should have to be made "
-                            + "again rather than being pre-paid."));
+                            + "again rather than being pre-paid."),
+            new Budget(71, "2026-09-12",
+                    "reached at 279 rows, one over, and the argument the entry above asked to be made again. "
+                            + "What the single minute buys is every-give-up-is-counted: a client retry loop that "
+                            + "gives up without reporting it under-counts the one number an operator alerts on, "
+                            + "and does so SILENTLY — the counter stays quiet and everything else about the "
+                            + "client looks identical, so a fleet that has stopped converging reads exactly like "
+                            + "a fleet with nothing to report. Nobody was looking must stay distinguishable from "
+                            + "nothing went wrong, and that is the same silent-failure criterion the ten minutes "
+                            + "above were bought under. ONE minute and not ten, deliberately: it buys this row "
+                            + "and two more, so the observability rows that follow it have to argue here rather "
+                            + "than arriving inside headroom somebody pre-paid. The alternative was retiring a "
+                            + "row to stay at seventy, and the only rows cheap enough to lose are the ones whose "
+                            + "own tests carry a floor that would fail loudly instead -- which is to say, not "
+                            + "cheap for this reason at all."));
 
     /**
      * A full replay stays inside the budget.
