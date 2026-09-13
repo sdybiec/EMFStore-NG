@@ -23,7 +23,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "tiers": "node run-ci-tiers.mjs",
+    "tiers:list": "node run-ci-tiers.mjs --list"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

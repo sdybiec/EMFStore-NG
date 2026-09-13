@@ -325,6 +325,18 @@ than of somebody's memory of one.
 > thing that finds it: running them. The doubles now answer those members, all fifteen tiers run, and each agrees
 > with its row.
 
+**To run them locally: `npm --prefix vellum-client-web run tiers`** — all twenty-two invocations `transpiled-engine`
+and `browser-e2e` run, in their order, about two and a half minutes. It takes no list of its own: `ci-tiers.mjs`
+reads the workflow files and resolves each step to a runner, so a tier added to CI is run here without anyone
+editing anything, and one removed stops being run. `run tiers -- --workflow=browser-e2e` narrows it and
+`run tiers:list` resolves without running. It does **not** build the server dist or the transpiled bundle; those
+are the workflows' own earlier steps, and a stale bundle surfaces as a parity runner refusing with `STALE` rather
+than as a comparison against yesterday's engine.
+
+> This replaces a hand-copied list that had been running six of fifteen browser tiers across four recorded gate
+> runs, and was wrong in both directions — it ran a WA invocation CI does not and skipped the `--selftest-shrink`
+> one CI does.
+
 A `—` in the wall-clock column means *not measured*, not *free*. The timings below were taken for the tiers this
 section was written to argue about; the rows added when the counts moved here have their counts checked and their
 cost unmeasured, and saying so is cheaper than implying a stopwatch nobody held. The last three rows are counted by

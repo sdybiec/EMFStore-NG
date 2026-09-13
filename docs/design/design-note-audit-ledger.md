@@ -9057,6 +9057,8 @@ it — a second list, kept in step by memory, which is the failure named in thre
 > `BrowserTierCountsTest` already does — same resolution through `package.json`, no second list. Not built here,
 > and named so the next person does not have to rediscover why six became fifteen.
 
+*It was built in the next commit; the entry below is what deriving the list turned up, which was more than tidiness.*
+
 ### Every number here was checked by the run, not read off the page
 
 The other new thing, and the reason this entry is not just a table. Each count passed through
@@ -9077,3 +9079,53 @@ because they ran at all.
 
 > Recorded with the limit attached because a green gate invites being quoted as though the worry had been
 > tested. Here the worry was that four tiers were dark, and this run is the direct answer to that one.
+
+## The list stops being remembered, and it was wrong in both directions
+
+`ci-tiers.mjs` reads the workflow files; `run-ci-tiers.mjs` runs what they resolve to, in their order. Nothing
+enumerates tiers any more — `npm --prefix vellum-client-web run tiers`.
+
+### What deriving it found immediately
+
+Twenty-two invocations, against the nineteen the scratch script had grown to. The difference is not that the
+hand-copied list was short. **It was wrong in both directions at once**: it ran `wa-harness.mjs` with no flags,
+which CI never runs, and it omitted `wa-harness.mjs --selftest-shrink`, which CI does — the self-test that proves
+the shrinker deterministically minimises a planted fault, which is the thing standing between a torture failure
+and a reproducer somebody can act on.
+
+> A subset maintained by memory drifts toward what was interesting when it was written, and neither direction
+> announces itself. The extra tier costs six seconds and reports a green nobody asked for; the missing one is the
+> entire point of the exercise.
+
+### A tier is a step that ends in a Node runner
+
+Nothing declares which steps are tiers. It falls out of the resolution: a workflow step whose command does not
+ultimately reach `node something.mjs` is an install or a build. `npm ci` and `npm run build` therefore need no
+exclusion — **an exclusion list is the second list coming back**, wearing the clothes of a filter.
+
+Two invocation forms exist and both had to be handled, which is itself a finding: `transpiled-engine` runs
+`node <repo-relative path> --flags` directly, while `browser-e2e` goes through npm scripts that must be resolved
+in the package's own `package.json`. A resolver that handled one form would have covered half the tiers and
+reported a clean run over the half it could see.
+
+### The floor, and the one outcome that must never look like a pass
+
+Each workflow declares a minimum. A parse that stops matching returns an empty list, an empty list runs in no
+time, and *a gate that ran nothing exits 0* — which is the failure this whole run of work keeps arriving at from
+new directions. The floor is a bound, not a count: adding a tier needs no edit here, losing all of them fails.
+
+### Two computations of one number, which is what makes two parsers survivable
+
+The Java side resolves the same workflow to sum the map's published 219. The Node side now does it too, in
+`ci-tiers.test.ts`, and both must reach 219. Neither is trusted because it is careful; each is checked by the
+other going red. That is the same argument the two table parsers rest on, and it is the only argument that makes
+duplicated parsing honest rather than merely tolerated.
+
+### Watched fail
+
+Understating WA's soak by one in the map makes that tier exit 1; the runner reports `FAIL`, exits 1, and names
+the failure as `transpiled-engine / "Tier WA — torture harness (soak: 59 seeded scenarios)"` — the workflow's own
+step title, because matching a local failure to its CI counterpart by hand is work someone does under pressure.
+Pointing the resolver at a workflow that runs no tiers throws on the floor rather than reporting a clean nothing.
+
+All twenty-two pass, in about two and a half minutes.
