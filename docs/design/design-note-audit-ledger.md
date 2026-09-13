@@ -9592,3 +9592,63 @@ rejected session token leaves `lastExchangeReachedTheServer()` true. Its monitor
 javadoc says so — the monitor is already ONLINE when the refusal arrives and the health reports changes only, so
 there is no transition available to observe. Written down because the alternative is a green assertion in a file
 whose name promises the wiring is covered, when only the test above it covers that.
+
+## The gate results at `74bd97c`, and a number that is no longer explainable as load
+
+Parity and the browser tiers, clean tree, through the derived runner: `transpiled-engine` **7/7** in 73 s,
+`browser-e2e` **15/15** in 121 s. Parity 32/32 across the one-shot merge, worker RPC, session loop and store loop;
+18/18 conflict/resolve; engine-soak 59/59 converged with its shrink self-test green. Tiers: browser-storage 55,
+multi-process 22, contracts 33/27/9/11, live-loop 19, tags 7, adapters 10 and 6, SPA 2/4/5/5/4 — 219 checks, each
+count checked by its runner against the row the map publishes.
+
+### The freshness guard refused first, for the same reason, on a different file
+
+`ClientHealth.java` lives under `repository-client/src/main/java`, which is the source root `freshness.mjs` scans;
+`client/health/` is not in the transpile closure, which is a single-level `client/*.java` wildcard. So the bundle
+could not have been stale in any way these twenty-two checks can see, and the guard stopped them anyway. Cost: one
+18-second rebuild.
+
+The previous entry argued this trade at length and the argument stands. What the *second* occurrence adds is that
+the cost is now known rather than estimated — it is an 18-second rebuild, it recurs on any change under two large
+source roots, and it is the price of not keeping a second copy of the pom's include/exclude rules in JavaScript.
+Cheap enough that nothing needs doing; recorded so that if it ever stops being cheap, there is a baseline to
+notice it against.
+
+### The engine-soak timing was explained away last entry, and the explanation was wrong
+
+The previous entry recorded `engine-soak --soak` at 65.8 s against a usual ~37 s, attributed it to machine load
+because the reactor and the mergecore rebuild had just finished, and declined to pursue it. That was the wrong
+call and this run is why.
+
+| Reading | Conditions | Time |
+|---|---|---|
+| `71bf5ee`, ledger table | in-tier | 35.7 s |
+| `5a04599`, previous entry | in-tier, after a reactor | 65.8 s |
+| `74bd97c`, this run | in-tier, after a mergecore rebuild | 67.1 s |
+| `74bd97c`, bare, idle machine | nothing else running | 67.6 s |
+| `74bd97c`, bare, idle machine | nothing else running | 64.9 s |
+
+**Four readings clustered at ~66 s against one at 35.7 s.** The soak is seeded, so the work is identical run to
+run; two of the four were taken with nothing else on the machine. Machine load does not survive that, and
+`run-spa-conflict` — the other number the previous entry flagged — sits at 36.2 s against ~34 s, which is the
+shape noise actually has. One number moved by a factor of 1.85 and stayed there, and the other did not move.
+
+Nothing in the commits between `71bf5ee` and here obviously explains it: the incident recorder is in
+`client/health/`, outside the transpile closure, and `SynchronizationController` is explicitly excluded from it.
+So the cause is not identified, and this entry does not claim one.
+
+> The point worth keeping is the process failure rather than the timing. **A number that moves once has an
+> explanation available; a number that moves and stays has a cause.** The previous entry reached for the
+> explanation that was nearest to hand — a reactor had just run — and the two-minute check that would have tested
+> it was to run the thing again on an idle machine. It was not run, and the observation went into the ledger with a
+> conclusion attached that a single re-run falsifies.
+
+Left open deliberately rather than chased here. Bisecting it is four mergecore rebuilds and four soaks, about six
+minutes, and it is a decision about where the next six minutes go rather than something to spend on the way past.
+
+### What this run cannot say about this commit
+
+`74bd97c` is the shared reachability classifier, the health-to-monitor link and the RCP wiring — **all Java, none
+of it reachable from these twenty-two checks.** The browser client is a separate TypeScript implementation with no
+`ClientHealth` to exercise. The green here means the reachability work disturbed nothing in the engine or the
+browser stack; the evidence about the work itself is the reactor's 3,416 tests and the RCP tier's 78.
