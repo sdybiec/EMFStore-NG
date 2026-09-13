@@ -1,0 +1,68 @@
+# Working conventions
+
+Things that cost time to re-derive. Not a style guide — each line below is here because getting it wrong
+has already produced a wrong result or a wasted run.
+
+## Running the checks
+
+CI is 48 checks across 6 workflow files. Do not maintain a list of them by hand; it was wrong in both
+directions when it was hand-maintained. The runner derives the list from the workflow YAML:
+
+```
+node vellum-client-web/run-ci-tiers.mjs --list
+node vellum-client-web/run-ci-tiers.mjs --all
+node vellum-client-web/run-ci-tiers.mjs --workflow=browser-e2e
+```
+
+A check is skipped only when a **probe** says the machine lacks what it needs — a TCP connect, not a flag
+read and not an inference about the environment. Three checks were once skipped by reasoning about the
+machine and two of the three were wrong. The flag says what a check wants; only a probe says whether this
+machine has it.
+
+## The transpiled engine bundle
+
+Five parity harnesses, the engine-soak tier and most browser tiers run against a prebuilt bundle. A
+freshness guard refuses them when it is older than its sources. Rebuild it:
+
+```
+mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+```
+
+**Never set `VELLUM_SKIP_FRESHNESS=1`.** A green tier against a stale bundle is a result about code that is
+not in the tree, which is the entire failure the guard exists for.
+
+The guard scans the whole `repository-core` / `repository-client` source roots, not the narrower transpile
+closure the pom declares, so it over-refuses on files that are not transpiled at all. That is deliberate:
+the alternative is a second copy of the pom's include/exclude rules in JavaScript, which can drift silently.
+Over-refusing costs one ~18-second rebuild.
+
+## Timing
+
+Compare **ratios inside one run**, never absolutes across runs. The machine is not a controlled variable:
+a CPU-bound tier once appeared to regress by 1.85× across commits and bisected to no commit at all — the
+container had become slower, and every tier dominated by fixed waits had not moved. A tier that doubles
+while its neighbours hold is a signal; a tier that doubles while everything doubles is a datacentre.
+
+## Don't disturb a running build
+
+No edits and no `mvn install` while a reactor build or a measurement is in flight. Both read the tree as
+they go and will report on something that was never a commit.
+
+## The falsification manifest
+
+`docs/design/falsification-manifest.tsv` — each row is an injection that must break a named guard, replayed
+by `docs/design/tools/replay-falsifications.py`. A guard whose falsification is not in the manifest is
+unproven. The manifest is budgeted in wall-clock minutes, not rows, and a budget guard enforces it; raising
+the ceiling is meant to be uncomfortable, so an expensive injection (anything needing a Tycho build) is
+guarded in its own test and recorded in the ledger rather than added as a row.
+
+## The design ledger
+
+`docs/design/design-note-audit-ledger.md` is append-only and carries the reasoning, including the wrong
+turns. Record what a run **cannot** say as well as what it can — a table of passes under a commit message
+about something those checks never reach invites exactly the wrong inference.
+
+## Infrastructure defects found in passing
+
+Fix them rather than filing them. Anything that changes what a check *asserts* is a decision to raise
+first, not a fix to apply.
