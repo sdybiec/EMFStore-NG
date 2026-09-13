@@ -1372,6 +1372,10 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
             // others (the retry-once path), which is exactly how a site gets missed and a counter quietly
             // under-reports the thing it exists to count.
             reportHealth(h -> h.exchangeFailed());
+            // Typed, at the throw site: the class name is the diagnosis. A record saying NodeOverloadedException
+            // carries "wait here" where NodeDrainingException carries "leave this node", and a capture that
+            // flattened both into "the exchange failed" would throw away the only thing the wire distinction buys.
+            reportHealth(h -> h.incidents().recordThrown("exchange", noAnswer));
             throw noAnswer;
         }
     }

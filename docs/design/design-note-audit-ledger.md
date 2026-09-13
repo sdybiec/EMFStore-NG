@@ -9390,3 +9390,78 @@ The unchanged part is worth repeating in the same breath: `rcp-resolve` still ru
 `web-ci`, `starter-template`, `browser-e2e` and `supply-chain` on PR and push to default. Nothing on this branch
 has triggered any of them. **Every check in this table passes here and none of them has run in CI** — which is
 the condition this whole run of entries has been about, and it is not fixed by a local gate going green.
+
+## The incident recorder, and two defects the tests found before the reactor did
+
+Steps 3, 4 and 5 of [the diagnostics note](client-diagnostics-and-metrics.md) §6: a typed, deduplicated, bounded
+incident recorder; a pluggable sink with age-and-size retention; and one export that carries incidents and
+counters beside the Sync Trace. The note's own status line said *"Built: nothing in this note"* and is corrected.
+
+### The shape the retries force
+
+A classic first-failure capture writes a file per throw. That is wrong here and the reason is a property of this
+system rather than a preference: **`SyncRetry`, the SSE reconnect loop and the load-shed 503 path all mean a
+correct client throws and recovers routinely.** Capture at every throw and the record fills with successful
+retries; capture only where an exception finally surfaces and the throw-site context is already gone.
+
+> So both happen, and the split is the design: **record at the throw, persist at the escape.** Twenty retried
+> disconnects are one in-memory row with a count of twenty and nothing on disk; the give-up that follows writes
+> one line carrying that count — because *failed immediately* and *failed after seven retries* are different
+> defects with different causes, and a capture that flattened them leaves a support engineer unable to tell which
+> they are looking at.
+
+### The rule that decides what a record may contain
+
+`DriftReport.differences()` is element-level detail *including* `expected = …` and `actual = …` values. A recorder
+that folded that list into a record would be copying the model into a diagnostic that outlives the operation — the
+exact thing the operator audit record refuses when it stores a canonical form's digest and never the form, so that
+an audit log does not become a second copy of data a tenant may need shredded. A file on a laptop has the same
+obligation with less supervision.
+
+So a drift incident carries both digests and the **count** of differences. The test plants a distinctive string in
+the differences and asserts it never appears in the record; injecting the obvious "improvement" — putting the
+differences in — fails it by name.
+
+### Two defects, both found by a test rather than by review
+
+**The recorder could be broken by the thing it was recording.** `recordThrown` read `thrown.getMessage()` in the
+argument list of the guarded call — and an argument list is evaluated *before* the call it belongs to. A throwable
+with a hostile `getMessage()` escaped the recorder and broke the caller at the exact moment the caller was already
+failing, in a class whose javadoc promises the opposite.
+
+> **The argument list is not inside the try, however much it looks like it.** The guarantee was written, asserted
+> and wrong, and the assertion is what noticed.
+
+**Retention read two clocks.** The sink names a file from its own clock and was ordering and ageing files by the
+filesystem's mtime. Those agree in production and diverge everywhere else: a backup, a restore, a copy between
+machines or an image rebuild all rewrite mtime without the incidents inside getting any newer, and retention would
+then keep what it should drop. A test with an injected clock found it by disagreeing with the filesystem — which
+is the same disagreement a backup tool would cause, in a form somebody notices. The filename is now the only
+clock.
+
+### Where the bound turns away
+
+Deduplication collapses a storm to one row, so the bound is on *distinct* incidents. When it is reached the
+recorder keeps what it has and counts what it refused, rather than evicting the oldest — evicting the oldest
+discards the first failure, which is the one the whole idea is named after. The bundle prints
+`NOTE: the bound was reached, so this is not a complete list of what went wrong`, because **a truncated list that
+does not say it is truncated is read as the whole story.**
+
+The same rule runs through the export: it prints `capture: OFF` when nothing was being recorded and
+`persistence-error:` when the sink cannot write, because an empty `incidents.txt` otherwise means both *nothing
+went wrong* and *nothing was kept*, and telling those apart is the first exchange of every support conversation.
+
+### No manifest rows, and the cost that is not a benchmark
+
+Both injections above fail their tests by name and immediately: they are direct assertions over a subject nothing
+is moving, which is the loud kind of decay rather than the silent kind a manifest row is for. The manifest also
+sits at capacity, so saying this out loud matters — *we are out of room* is exactly the pressure that turns a
+criterion into a rationalisation, and it is not the reason here.
+
+§5.8 of that note says price a standing cost rather than argue it. The honest answer is that there is nothing to
+price: **every capture site is on a path that has already failed** — the `catch` in the HTTP exchange, the
+drift-detected branch, the chain-mismatch branch, the bisection's result, the give-up hook. A benchmark comparing
+two identical success paths would measure its own noise. That is a reviewed claim about five call sites and not a
+guarded one; nothing fails if a sixth is added somewhere hot.
+
+Reactor green: 3,489 tests, 0 failures, 57 skipped.

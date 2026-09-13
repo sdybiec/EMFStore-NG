@@ -178,7 +178,26 @@ public final class SynchronizationController {
      * client.
      */
     public void recordRetriesExhausted() {
+        recordRetriesExhausted("(unspecified)", 0);
+    }
+
+    /**
+     * The same, naming the operation and how many attempts it took to give up.
+     *
+     * <p>The attempt count is in the record because <b>failed immediately and failed after seven retries are
+     * different defects with different causes</b> — the first is a refusal, the second is a contention problem —
+     * and a capture that flattened them would leave a support engineer unable to tell which they were looking at.
+     *
+     * <p>This is the canonical <em>escape</em>: the retry envelope is spent, so the incident is persisted as well
+     * as counted.
+     */
+    public void recordRetriesExhausted(String operation, int attempts) {
         report(ClientHealth::retriesExhausted);
+        report(h -> h.incidents().escaped("SyncNotConverged", "retry-budget",
+                "a retry budget was spent without converging",
+                java.util.Map.of("operation", String.valueOf(operation),
+                        "attempts", String.valueOf(attempts),
+                        "project", String.valueOf(projectSpace.projectId()))));
     }
 
     public SynchronizationController withLeaseRenewalEvery(Duration interval) {
@@ -313,8 +332,10 @@ public final class SynchronizationController {
         projectSpace.recordHistoryChain(span.head(), folded);
         if (!folded.equals(span.headChain())) {
             report(ClientHealth::historyMismatch);
-            historySink.accept(new HistoryChainMismatch(
-                    projectSpace.projectId(), span.head(), span.headChain(), folded));
+            HistoryChainMismatch mismatch = new HistoryChainMismatch(
+                    projectSpace.projectId(), span.head(), span.headChain(), folded);
+            report(h -> h.incidents().recordHistoryMismatch(mismatch));
+            historySink.accept(mismatch);
         }
     }
 
@@ -389,12 +410,18 @@ public final class SynchronizationController {
             return null; // every recorded version agrees
         }
         VersionId firstDisagreed = recorded.get(high);
-        return new HistoryDivergence(projectId,
+        HistoryDivergence divergence = new HistoryDivergence(projectId,
                 low < 0 ? null : recorded.get(low),
                 firstDisagreed,
                 disagreeingServerChain,
                 projectSpace.chainAt(firstDisagreed),
                 calls);
+        // The bisection's result is an incident in its own right, not just a return value: somebody went looking,
+        // the search cost real round trips, and the span it narrowed to is the most actionable thing this client
+        // can say about a divergence. Dropping it at the call site is what "returned to a policy and then dropped"
+        // meant before any of this existed.
+        report(h -> h.incidents().recordHistoryDivergence(divergence));
+        return divergence;
     }
 
     /**
@@ -547,6 +574,10 @@ public final class SynchronizationController {
         report(ClientHealth::driftDetected);
         DriftReport report = new DriftReport(projectSpace.projectId(), at, expected, actual,
                 differencesAgainstServer(at));
+        // Recorded before the policy runs, deliberately. Under LOG the report was previously dropped on the floor;
+        // under REFUSE it escapes as an exception and the context goes with it. Either way the incident happened,
+        // and an incident that is only kept when a policy happens to want it is not a capture.
+        report(h -> h.incidents().recordDrift(report));
         DriftAction action = driftPolicy.onDrift(report);
         switch (action) {
             case LOG:

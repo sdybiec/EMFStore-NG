@@ -34,6 +34,19 @@ public final class ClientHealth {
     private final ClientMetrics metrics = new ClientMetrics();
     private final List<Consumer<ClientState>> listeners = new CopyOnWriteArrayList<>();
 
+    /**
+     * Where incidents go, {@link IncidentRecorder#OFF} until an embedder asks for capture.
+     *
+     * <p>A null object rather than a nullable field, so every call site is a plain call: the alternative is a check
+     * at each of a dozen places, and the one somebody forgets is a {@code NullPointerException} thrown from the
+     * diagnostics while handling the failure the diagnostics exist for.
+     *
+     * <p>Off by default because a capture is a standing cost and a standing obligation, and because
+     * {@link IncidentRecorder#isCapturing()} then answers honestly for an application that wants to say
+     * <em>nobody was looking</em> rather than <em>nothing went wrong</em>.
+     */
+    private volatile IncidentRecorder incidents = IncidentRecorder.OFF;
+
     // The latest-transition facts a state needs and counters cannot supply. Guarded by `this`; the state itself
     // is volatile so a reader never blocks on a writer.
     private boolean everExchanged;
@@ -53,6 +66,23 @@ public final class ClientHealth {
     /** What to show a user right now. */
     public ClientState state() {
         return state;
+    }
+
+    /**
+     * Turns on incident capture, into {@code recorder}.
+     *
+     * <p>Separate from the counters on purpose. A counter answers <em>how often</em> and a state answers <em>what
+     * now</em>; an incident answers <em>what went wrong, the first time it did</em>, and those are three questions
+     * asked by three different people. Folding them into one instrument serves all three badly.
+     */
+    public ClientHealth withIncidents(IncidentRecorder recorder) {
+        this.incidents = recorder == null ? IncidentRecorder.OFF : recorder;
+        return this;
+    }
+
+    /** Where incidents are going. Never null — {@link IncidentRecorder#OFF} when capture is not on. */
+    public IncidentRecorder incidents() {
+        return incidents;
     }
 
     /**

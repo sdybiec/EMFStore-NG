@@ -1,7 +1,13 @@
 # Client diagnostics and metrics
 
-**Status:** analysis and proposal · **Built:** nothing in this note (see §2 for what already exists and is
-*not* this) · **Audience:** three of them, and telling them apart is most of the design.
+**Status:** §6 steps 1–5 built · **Built:** counters and a snapshot, the state and its listener, the incident
+recorder, the pluggable persistent sink, and the fold into `DiagnosticBundle` · **Not built:** automatic upload
+(§4 D), which this note argues against · **Audience:** three of them, and telling them apart is most of the
+design.
+
+> That line read *"Built: nothing in this note"* until 2026-09-13, which was true when it was written and stopped
+> being true in stages. A design note whose status is not maintained becomes a proposal for work already done,
+> and the next reader cannot tell which.
 
 Troubleshooting a Vellum client means answering three different questions for three different people. An
 application asks *is my work safe right now?*; a developer asks *why did that call behave that way?*; a support
@@ -167,11 +173,44 @@ the drift work by measuring it at several times the commit critical section rath
 Step 4 is the one that makes this feel like FFDC, and it is the one carrying every question in §5.2. Doing
 1–3 first means that when persistence arrives, what it persists is already the right thing.
 
+### What each step turned into
+
+| Step | Built as | Where |
+|---|---|---|
+| 1 | `ClientMetrics` + `ClientMetricsSnapshot` — 19 counters, each naming its consumer | `client.health` |
+| 2 | `ClientState` + `ClientHealth.onStateChange` — 7 states, precedence declared | `client.health` |
+| 3 | `IncidentRecorder` + `IncidentRecord` — typed, deduplicated, bounded, drift and divergence first-class | `client.health` |
+| 4 | `IncidentSink` + `FileIncidentSink` — NDJSON per day, age **and** size, purge on startup and on write | `client.health` |
+| 5 | `DiagnosticBundle.addIncidents` / `addClientMetrics` — `incidents.txt` and `client-metrics.txt` | `clientkit.diag` |
+
+Three decisions made in the building that this note had not settled:
+
+**The escape is where persistence happens, and the throw is where the record is made.** §5.1 asked for this and
+the sink made it buildable: every throw is deduplicated in memory, and only an incident that leaves its retry
+envelope is written out, carrying the occurrence count. Twenty retried disconnects write nothing; the give-up
+writes one line saying ×20.
+
+**Retention reads the day out of the filename, never the filesystem's mtime.** Two clocks deciding one thing
+agree in production and diverge everywhere else — a backup, a restore, a copy between machines all rewrite mtime
+without the incidents inside getting any newer. A test with an injected clock found this by disagreeing with the
+filesystem, which is the same disagreement in a form somebody notices.
+
+**The bound turns away rather than evicts.** Evicting the oldest would discard the first failure, which is the
+one the idea is named after; so the recorder keeps the first N distinct kinds and *counts what it refused*, and
+the bundle prints `NOTE: the bound was reached, so this is not a complete list`. A truncated list that does not
+say it is truncated is read as the whole story.
+
 ## 7. What this note does not settle
 
 - **Whether the client should log at all.** Adding slf4j to a library is a decision with an embedder-visible
   cost, and the counter/incident route above deliberately does not require it.
-- **The cost of capture on the sync path.** Unmeasured; see §5.8.
+- **The cost of capture on the sync path.** Still unmeasured, and now answerable without a benchmark: **nothing
+  was added to any success path.** The capture sites are the `catch` in `RepositoryHttpClient.exchange`, the
+  drift-detected branch, the chain-mismatch branch, the bisection's result and the give-up hook — every one of
+  them is a path that has already failed. §5.8 says price it rather than argue it, and the honest version of that
+  here is that there is no standing cost to price: a benchmark comparing two identical success paths would be
+  measuring its own noise. **This is a reviewed claim about five call sites and not a guarded one** — nothing
+  fails if a sixth is added on a hot path.
 - **Whether `DEGRADED` is one state or several.** The projection in §3 B is a sketch, and the useful version
   will be decided by what an application can actually show a user.
 - **Anything about the server side**, which already has its metrics, health probes and audit record; see
