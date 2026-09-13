@@ -9252,3 +9252,37 @@ here. Adding a `Require-Bundle` on a bundle `org.eclipse.ui` already requires is
 judgement rather than a result, which is why it is written down as one.
 
 All 45 runnable checks pass, in about nine minutes, six of which is the reactor.
+
+## The gate results at `92a15e8`, with a limit the run itself cannot see
+
+Parity and the browser tiers, clean tree, both through the derived runner: `transpiled-engine` **7/7** in 39 s,
+`browser-e2e` **15/15** in 94 s.
+
+Parity 32/32 across the one-shot merge, worker, session and store runners, 18/18 conflict/resolve, WA 59/59
+converged and its shrink self-test green. Tiers: WB soak 55, WC soak 22, endpoint 33, gateway 27, blob 9,
+realtime 11, live-loop 19, tags 7, adapters 10 and 6, SPA 2/4/5/5/4 — every count checked by its runner against
+the row the map publishes. The parity figures are identical to the runs at `8e24e5e`, `241e9da`, `e4ab6ff`,
+`5fa6854` and `71bf5ee`.
+
+**Nothing chose which checks ran.** Two `--workflow=` arguments, and the twenty-two under them came out of the
+YAML. That is the first gate run where the invocation list was not something a person could have got wrong.
+
+### The limit, which is the only part worth reading twice
+
+`92a15e8` edited `web-ci.yml` and `starter-template.yml` — and **neither is one of the two workflows this run
+covered.** A gate run over the tiers is not a gate run over the change, and here they barely overlap: the commit
+touched two workflow files, an OSGi manifest, the resolver and prose, none of which the parity or browser tiers
+can reach.
+
+> So the identical parity numbers say nothing about this commit beyond *nothing drifted*. What actually covers the
+> change is elsewhere: the 45-check run made before committing, which exercised `web-ci` and `starter-template`
+> end to end and went green; `ci-tiers.test.ts`, which asserts `web-ci` resolves only verifying verbs, so the
+> `npm run build` lines added by this very commit are correctly read as setup rather than silently becoming two
+> new "checks"; and the lint, for the manifest.
+
+That last one is the reason to write this down rather than file a green run and move on. **A run that cannot reach
+the change is not evidence about the change**, however many checks it contains, and a table of twenty-two passes
+is exactly the shape of thing that gets quoted as though it were.
+
+The Tycho resolve is still unrun — it needs a P2 target platform and is one of the three skipped checks — so the
+manifest fix in the previous entry remains verified against the lint alone.
