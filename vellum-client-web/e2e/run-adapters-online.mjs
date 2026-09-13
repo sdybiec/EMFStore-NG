@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer, SKIP } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLIENT = resolve(HERE, "..");
@@ -129,4 +130,8 @@ console.log(
         "opening the presence WebSocket — closing the real-browser coverage the example SPA already gives React ✓"
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(exitCode);

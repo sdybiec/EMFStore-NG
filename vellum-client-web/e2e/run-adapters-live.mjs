@@ -17,6 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { runHarness, SKIP } from "./harness.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -87,4 +88,8 @@ console.log(
         "head with the edited value — closing the real-browser coverage gap the example SPA already covers for React ✓"
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(exitCode);

@@ -37,6 +37,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runHarness } from "./harness.mjs";
 import { DRIVEN_FAMILIES, divergences, familiesIn, normalise as normFull } from "./model-oracle.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -712,4 +713,8 @@ console.log(
         (S ? `\n(+ soak: ${S.users} users × ${S.rounds} rounds all converged over real stores)` : "")
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(exitCode);

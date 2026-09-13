@@ -34,6 +34,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { runHarness } from "./harness.mjs";
 import { divergences, normalise as norm } from "./model-oracle.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -416,4 +417,8 @@ console.log(
         "dropping a peer whose whole browser was killed without a withdraw ✓"
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(exitCode);

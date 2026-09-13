@@ -14,6 +14,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runHarness } from "./harness.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -84,4 +85,8 @@ console.log(
         "through a real HTTP 409 → reconcile → retry, landing COMMITTED on the live head (spec §7.1) ✓"
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(exitCode);

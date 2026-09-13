@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { requirePrereqs, startServer } from "./harness.mjs";
 import { VellumClient } from "../dist/index.js";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 // Exit 2 for a genuine "prerequisite absent" skip, matching `harness.mjs`'s convention. A human running
 // this by hand reads the SKIP: line and does not look at the code; CI reads only the code, and a skip there
@@ -241,4 +242,8 @@ console.log(
         "advanced the live server head with the edited value ✓"
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(exitCode);

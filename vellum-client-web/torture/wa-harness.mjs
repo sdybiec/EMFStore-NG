@@ -16,6 +16,7 @@
  *   node vellum-client-web/torture/wa-harness.mjs --soak     # gated larger soak
  */
 import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -1245,6 +1246,11 @@ for (const spec of specs) {
   }
 }
 
+// The map publishes this tier's scenario count; this compares what was published with what was built. The
+// floor above is a different claim -- it catches scenarios vanishing, never the document overstating them.
+// Placed before the verdict so a run that converged but built the wrong number still fails: a green that
+// reports the wrong size is the failure this whole mechanism exists for.
+assertDeclaredCount(specs.length);
 if (failures === 0) {
   console.log(
     `\nTier-WA torture harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +

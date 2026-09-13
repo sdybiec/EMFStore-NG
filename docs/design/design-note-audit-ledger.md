@@ -8884,3 +8884,71 @@ those floors would assert that a floor equals a count, which is the error this t
 Three injections: restoring 19 names the floor-versus-size confusion in the failure message; removing one mention
 drops it to one site and fails on the population floor; pointing the scan at a moved corpus reports 0 fixtures and
 fails against the gate's own minimum. The first is manifest row `parity-count-is-the-corpus`.
+
+## The counts a file cannot hold, and the four tiers that turned out not to run
+
+The parity count could be guarded by comparing a document against a directory, because the merge-parity corpus
+*is* files on disk. The browser tiers are the case that method cannot reach: a tier's count is `checks.length` at
+the end of a run, and nothing short of running it knows the number.
+
+### Why the floors were the wrong thing to compare against
+
+The obvious shortcut is to check the map against each runner's `MINIMUM`. It is wrong, and four tiers say so
+immediately: blob's floor is 8 against 9 checks, endpoint's 30 against 33, gateway's 24 against 27, realtime's 10
+against 11. The floors sit below the counts **on purpose** — each carries a comment saying adding a check must
+never break the guard.
+
+> So a guard built that way would assert something false about four tiers and nothing at all about the rest, and
+> **a guard that is wrong about its subject is worse than an absent one**: it gets deleted, and it takes the idea
+> with it. The same shape as the give-up scan's first run two entries ago, arrived at from the other direction.
+
+### Where the check went, and what was left for the reactor
+
+Into the runners. Each ends by comparing what it actually ran against the row the map publishes, through
+`declared-count.mjs`, and fails the run on a mismatch — *after* printing its green line, because a tier that
+converged and reported the wrong size is exactly the failure being bought.
+
+The invocation is **derived from `process.argv`**, never passed: basename plus the flags that change what runs. A
+runner naming its own row would be a third copy of a string free to drift from both the file and the table.
+
+What a runtime check cannot say about itself is that anything invokes it, so `BrowserTierCountsTest` makes that
+claim instead — every counted tier's runner calls the helper, every counted row names a runner that exists, and
+the published 219 equals the sum of the tiers `browser-e2e` actually invokes, resolved through the workflow and
+`package.json` rather than assumed.
+
+> **Two parsers read that table now, in two languages, because the reactor cannot depend on Node and the tiers
+> cannot depend on Maven.** That is ordinarily how one of them quietly stops matching. Neither is trusted alone:
+> the runner files the Java side finds must be exactly the runners that call the helper, so a row this parser
+> loses shows up as a set mismatch, and a row the Node parser loses fails that tier's next run. The division is
+> not symmetric and the test says so — *this test guards files, the runtime check guards invocations* — so losing
+> one of a runner's two rows is caught only when that variant runs.
+
+The counts had been in three places: this row's prose, the cost table, and the floors. They are in one now, and
+the prose row keeps only the total.
+
+### The finding was not in the counts
+
+Invoking all fifteen tiers to prove the wiring turned up something the six-tier gate script has been missing all
+week: **the four TCK contract tiers cannot run at all.** They build `vellum-testkit-web`, which stopped
+typechecking on 2026-09-11 — `digestJson`, `canonicalFormJson` and `stateDigest` entered the client's interfaces
+and the in-memory doubles never got them. `browser-e2e` runs on PR and on push to default, so nothing has told
+anyone.
+
+Their 80 checks remain inside the published 219, recorded in the map as unrunnable rather than netted out of the
+total, because the total's job is to say what these tiers cover when they work. The map opens by promising to be
+blunt about the difference between a check that exists and a check that runs; this is that difference, found by
+running them.
+
+> Their four `assertDeclaredCount` calls are therefore wired and unexecuted. Rather than let that pass as eleven
+> proofs and four assumptions, the helper has its own vitest file, and its explicit subject is resolving those
+> four rows. It is a smaller claim than a run — it proves the helper would find and compare their rows, not that
+> the tiers pass — and the smaller claim is the one that can honestly be made.
+
+Four injections: understating WB's soak by one fails the soak run after it converges; deleting WC's base row makes
+that tier unrecorded and it says so; unwiring a runner names both its rows in the reactor; overstating the total
+by one fails against the fifteen tiers the workflow resolves to. The last two are manifest rows — the first two
+patch Node runners, which the replay tool drives Maven subjects for, so they live here and in the vitest file.
+
+**The manifest is now at 282 rows against a capacity of 282.** The minute bought two entries ago was argued as
+buying "this row and two more"; these are the two. The next row raises the ceiling or retires something, which is
+what that argument was for.

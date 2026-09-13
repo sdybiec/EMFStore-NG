@@ -19,7 +19,7 @@ Surefire never ran).
 |---|---|---|
 | **Maven reactor** — `mvn verify` | `supply-chain` workflow, on PR + push to default + tags | The engine, server, transport, clientkit, integration scenarios — every `src/test/java` tree in the reactor. Roughly 2,500 tests; derive the exact figure rather than quoting one (see below). |
 | **Browser unit tier** — typecheck + vitest | `web-ci` workflow, on PR + push to default | 10 npm packages: `@vellum/client`, the React/Svelte/Vue adapters, `@vellum/desktop`, `@vellum/testkit`, three example SPAs, `create-vellum-app`. |
-| **Live browser tiers** — 219 checks | `browser-e2e` workflow, on PR + push to default | Fifteen tiers against a real server in real Chromium; 142 + 77 torture = 219, counted as CI runs them — `--soak` for both torture tiers — and each runner fails if its own list is shorter than its own floor. (That floor and this number are maintained separately and had drifted: this row read 43 for WB, which was its soak total when the base was 34, and the base has since grown to 42 and the soak to 55. A count in prose has no guard; the runner's floor does.) Torture: WB across isolated contexts (55 under `--soak`, 42 without — OPFS, IndexedDB, Web Locks, two branches side by side) and WC across separate browser *processes* (22 — attachments, presence over real WebSockets, contention on a non-default branch). Conformance: the **live half** of each TCK — endpoint (33), gateway (27), blob (9), realtime (11) — held to the same lists the in-memory doubles are held to under vitest. Live-server: the transpiled-engine loop (19), the tag write path (7), and the Svelte/Vue bindings offline (10) and online (6) — the last two are the only real-browser coverage those two adapters have. SPA: five exercises driving the example app's actual UI — offline editor (2), server-serves-UI (4), two-client SSE auto-update (5), same-attribute conflict (5), two-user presence (4). |
+| **Live browser tiers** — 219 checks | `browser-e2e` workflow, on PR + push to default | Fifteen tiers against a real server in real Chromium; 142 + 77 torture = 219, counted as CI runs them — `--soak` for both torture tiers. **Per-tier counts are published once, in [the cost table below](#what-the-gated-tiers-actually-cost), and each runner checks its own row at the end of its run.** This row used to restate all fifteen, and this total is the last number in it. (The restatement is why the previous version of this sentence had to confess that its WB figure of 43 was the soak total from when the base was 34. It read: *a count in prose has no guard; the runner's floor does.* Half right — the floor guards against checks vanishing, never against the document overstating them, and the two failures look nothing alike.) Torture: WB across isolated contexts — OPFS, IndexedDB, Web Locks, two branches side by side — and WC across separate browser *processes*: attachments, presence over real WebSockets, contention on a non-default branch. Conformance: the **live half** of each TCK — endpoint, gateway, blob, realtime — held to the same lists the in-memory doubles are held to under vitest. Live-server: the transpiled-engine loop, the tag write path, and the Svelte/Vue bindings offline and online — the last two are the only real-browser coverage those two adapters have. SPA: five exercises driving the example app's actual UI — offline editor, server-serves-UI, two-client SSE auto-update, same-attribute conflict, two-user presence. |
 | **Starter templates** — 12 checks | `starter-template` workflow, on PR + push to default | That `create-vellum-app` scaffolds all three templates (React, Svelte, Vue), each builds with the engine bundles emitted, typechecks, and passes its own starter tests. `web-ci` runs this package's drift guards; this runs what those guards describe. |
 | **Transpiled-engine tiers** — 5 parity gates + Tier WA | `transpiled-engine` workflow, on PR + push to default | Node-only, over the J2CL engine. **Parity**: 32 merge-parity fixtures through the one-shot merge, the Worker RPC boundary, the session loop and the offline store loop, plus 18 conflict/resolve checks — the only thing between "the Java engine is correct" and "the engine users run in a browser is correct". (This row and the timing table below both read 19 until 2026-09-13, which is `MINIMUM_FIXTURES` in `load-bundle.mjs` — the corpus's *floor*, quoted where its *size* belongs. Both numbers are true and they answer different questions, which is exactly why one can sit in the other's place unnoticed. `ParityCorpusCountTest` now compares this figure against the committed corpus.) **Tier WA**: 59 seeded torture scenarios carrying the deep oracles (serial replay, reverse-cancellation, INV-1, the algebra axiom, detector self-agreement) plus adversarial delete-vs-reference, crash recovery and exactly-once. |
 | **RCP workbench** — resolve + 76 tests / 39 classes | `rcp-resolve` workflow, on PR + manual dispatch | That every workbench bundle resolves and compiles under a real Tycho target-platform resolve, **and** that the 76 SWTBot tests pass, driving the real workbench in a forked product launch under `xvfb`. Resolve and tests are separate steps so the two kinds of break are separate red. The one tier still not run on push — see below. |
@@ -280,21 +280,55 @@ thing to see in a build log.
 Every tier above is gated on a person choosing to run it, and the reason given has always been cost. That premise
 had never been measured. It is wrong by one to two orders of magnitude:
 
+This table is also **the one place any of these counts is published**, and every `.mjs` row is checked by the run
+itself: each runner ends by comparing what it actually ran against its row here, through `declared-count.mjs`, and
+fails if they differ. The counts used to appear here, again in the live-browser row above, and a third time as each
+runner's `MINIMUM` — three statements that could disagree, and did. *A floor is a bound and a published count is a
+measurement; the substitution between them fails silently,* which is how the WB soak row read 43 while the tier ran
+55. The floors are still there and still floors; what changed is that this table is now downstream of a run rather
+than of somebody's memory of one.
+
 | tier | invocation | scenarios / checks | wall clock |
 |---|---|---|---|
-| WA base | `wa-harness.mjs` | 19 scenarios | **6 s** |
-| WA soak | `wa-harness.mjs --soak` | 59 scenarios | **36 s** |
-| WB soak | `run-wb.mjs --soak` | 43 checks (34 + 9 `SOAK:`) | **8 s** |
-| WC soak | `run-wc.mjs --soak` | 22 checks, 3 Chromium processes | **6 s** |
-| Endpoint contract | `run-endpoint-contract.mjs` | 33 checks | **15 s** |
-| Gateway contract | `run-gateway-contract.mjs` | 27 checks | **6 s** |
-| Blob contract | `run-blob-contract.mjs` | 9 checks | **5 s** |
-| Realtime contract | `run-realtime-contract.mjs` | 11 checks | **5 s** |
-| Merge parity (all 5) | `parity/run-parity*.mjs` | 32 merge-parity fixtures ×4 + 18 checks | **~2 s** |
+| WA base | `torture/wa-harness.mjs` | 19 scenarios | **6 s** |
 | WA soak | `torture/wa-harness.mjs --soak` | 59 scenarios | **28-36 s** |
-| SPA exercises (all 5) | `run-spa-*.mjs` | 20 checks | **57 s** |
+| WB base | `e2e/run-wb.mjs` | 42 checks | — |
+| WB soak | `e2e/run-wb.mjs --soak` | 55 checks | **8 s** |
+| WC base | `e2e/run-wc.mjs` | 22 checks, 2 Chromium processes | — |
+| WC soak | `e2e/run-wc.mjs --soak` | 22 checks, 3 Chromium processes | **6 s** |
+| Endpoint contract | `e2e/run-endpoint-contract.mjs` | 33 checks | **15 s** |
+| Gateway contract | `e2e/run-gateway-contract.mjs` | 27 checks | **6 s** |
+| Blob contract | `e2e/run-blob-contract.mjs` | 9 checks | **5 s** |
+| Realtime contract | `e2e/run-realtime-contract.mjs` | 11 checks | **5 s** |
+| Live-server engine loop | `e2e/run-live-loop.mjs` | 19 checks | — |
+| Tag write path | `e2e/run-tags.mjs` | 7 checks | — |
+| Svelte/Vue bindings offline | `e2e/run-adapters-live.mjs` | 10 checks | — |
+| Svelte/Vue bindings online | `e2e/run-adapters-online.mjs` | 6 checks | — |
+| SPA offline editor | `e2e/run-spa-live.mjs` | 2 checks | — |
+| SPA server-serves-UI | `e2e/run-spa-server-ui.mjs` | 4 checks | — |
+| SPA two-client SSE | `e2e/run-spa-two-client.mjs` | 5 checks | — |
+| SPA same-attribute conflict | `e2e/run-spa-conflict.mjs` | 5 checks | — |
+| SPA two-user presence | `e2e/run-spa-presence.mjs` | 4 checks | — |
+| Merge parity (all 5) | `parity/run-parity*.mjs` | 32 merge-parity fixtures ×4 + 18 checks | **~2 s** |
+| SPA exercises (all 5) | `run-spa-*.mjs` | — | **57 s** |
 | Starter templates | `vellum-create-app run verify` | 12 checks | **32 s** |
 | RCP workbench | `xvfb-run mvn -Ptycho …` | 76 tests / 39 classes | **2 m 49 s** |
+
+> **Four of these tiers cannot currently run, and the row above still counts them.** Wiring the checks meant
+> invoking all fifteen, and the four TCK contract tiers — endpoint, gateway, blob, realtime — die before their
+> first check: they build `vellum-testkit-web`, which stopped typechecking on 2026-09-11 when `digestJson`,
+> `canonicalFormJson` and `stateDigest` entered the client's interfaces and the in-memory doubles were not given
+> them. Their 80 checks are in the 219 as a claim about what CI runs, and `browser-e2e` runs on PR and on push to
+> default, so it has not run since. *This is exactly the distinction this document opens by promising to be blunt
+> about* — a check that exists versus a check that runs — and it is recorded here rather than quietly netted out
+> of the total, because the total's job is to say what the tiers cover when they work. The other eleven were run,
+> and each agreed with its row.
+
+A `—` in the wall-clock column means *not measured*, not *free*. The timings below were taken for the tiers this
+section was written to argue about; the rows added when the counts moved here have their counts checked and their
+cost unmeasured, and saying so is cheaper than implying a stopwatch nobody held. The last three rows are counted by
+other means — parity by `ParityCorpusCountTest` against its committed corpus, the other two outside this mechanism
+entirely — and `declared-count.mjs` reads only `.mjs` rows so it cannot appear to guard them.
 
 All four browser-tier numbers were taken twice, on a warm machine with the prebuilt artifacts already present, and
 they are stable; WA's two soak runs produced an identical family distribution, which is the expected behaviour of a

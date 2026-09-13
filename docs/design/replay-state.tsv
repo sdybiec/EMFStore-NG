@@ -19,6 +19,8 @@ already-exists-is-a-conflict-not-a-fault	25df0831da551516d268f48d980fa61b927e695
 blob-gc-upload-grace	37e9a67eb260973b7632bd79e7c09c077649d8cb	f9387e2817156279
 browser-client-can-renew-a-lease	2111dff34f698c5af3d4115ab63926de5223d4be	c72f8d47a32c6002
 browser-closure-host-only	935c24822edb027ec3740d2f911212ba926b80c8	35a4b82dbd901736
+browser-count-checked-at-runtime	cc7694120758b88da65a497ea5bf6eb8d8d62d0d	c4ce6180181f1c89
+browser-total-is-what-ci-runs	cc7694120758b88da65a497ea5bf6eb8d8d62d0d	c8c43cab6e2e28d0
 command-failure-ordering	1a23ccadf1004dfc46778bacccc0778c63f99351	637265c41b3e681f
 command-failure-signal	1a23ccadf1004dfc46778bacccc0778c63f99351	f2bc0c6d9f1f81c5
 command-start-signal	1a23ccadf1004dfc46778bacccc0778c63f99351	1604ebc26fbdfd47

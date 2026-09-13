@@ -1,5 +1,6 @@
 // Live round-trip for the tag write path: mock fetch cannot tell us the server accepts these.
 import { runHarness } from "./harness.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 const r = await runHarness({
   pages: [{ path: "/main.bundle.js", entry: new URL("./tags.browser.ts", import.meta.url).pathname }],
   async drive({ browser, origin }) {
@@ -35,4 +36,8 @@ if (checks.length < MINIMUM) {
 for (const [n, ok] of checks) { console.log(`${ok ? "PASS" : "FAIL"}  ${n}`); if (!ok) code = 1; }
 if (code) console.log(JSON.stringify(r, null, 2).slice(0, 1500));
 console.log(code ? "\nFAILED" : `\ntag write path: ${checks.length}/${checks.length} checks pass against a live server ✓`);
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(checks.length);
 process.exit(code);

@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { requirePrereqs, resolveHeadlessShell, startServer } from "./harness.mjs";
+import { assertDeclaredCount } from "../declared-count.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TESTKIT = resolve(HERE, "../../vellum-testkit-web");
@@ -113,4 +114,8 @@ console.log(
         + "frames, so a notice the server sends and the client never reads now fails ✓"
     : "\nFAILED",
 );
+// The map publishes this tier's count; this is where the number that was published gets compared with the
+// number that ran. The floor above is a different claim -- it catches checks vanishing, never the document
+// overstating them, and those two failures look nothing alike.
+assertDeclaredCount(results.length);
 process.exit(exitCode);
