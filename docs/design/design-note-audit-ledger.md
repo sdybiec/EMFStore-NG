@@ -9128,4 +9128,58 @@ the failure as `transpiled-engine / "Tier WA — torture harness (soak: 59 seede
 step title, because matching a local failure to its CI counterpart by hand is work someone does under pressure.
 Pointing the resolver at a workflow that runs no tiers throws on the floor rather than reporting a clean nothing.
 
-All twenty-two pass, in about two and a half minutes.
+All twenty-two pass, in about two and a half minutes. *That run was on the working tree; the entry below repeats
+it at the commit, which is the run worth quoting.*
+
+## The gate results at `71bf5ee`, run by the thing that derives them
+
+Twenty-two tiers, all PASS, **2 m 21 s** wall clock, clean tree at `71bf5ee` — the first gate results produced by
+`run-ci-tiers.mjs` rather than by a script somebody maintained.
+
+| tier | result | s |
+|---|---|---|
+| `run-parity.mjs` | 32/32 fixtures against the Java goldens | 1.4 |
+| `run-parity-worker.mjs` | 32/32 behind the RPC boundary under the write lock | 0.5 |
+| `run-parity-session.mjs` | 32/32 through the record → applyIncoming loop | 0.4 |
+| `run-parity-store.mjs` | 32/32 open → record → update → reopen | 0.4 |
+| `run-parity-conflicts.mjs` | 18/18 | 0.3 |
+| `wa-harness.mjs --soak` | 59/59 scenarios converged | 35.7 |
+| `wa-harness.mjs --selftest-shrink` | planted fault minimised deterministically | 1.7 |
+| `run-wb.mjs --soak` | 55/55 | 11.1 |
+| `run-wc.mjs --soak` | 22/22, 3 processes | 6.6 |
+| `run-endpoint-contract.mjs` | 33/33 | 5.7 |
+| `run-gateway-contract.mjs` | 27/27 | 5.1 |
+| `run-blob-contract.mjs` | 9/9 | 4.8 |
+| `run-realtime-contract.mjs` | 11/11 | 4.1 |
+| `run-live-loop.mjs` | 19/19 | 3.8 |
+| `run-tags.mjs` | 7/7 | 3.2 |
+| `run-adapters-live.mjs` | 10/10 | 3.8 |
+| `run-adapters-online.mjs` | 6/6 | 3.7 |
+| `run-spa-live.mjs` | 2/2 | 3.6 |
+| `run-spa-server-ui.mjs` | 4/4 | 3.5 |
+| `run-spa-two-client.mjs` | 5/5 | 4.1 |
+| `run-spa-conflict.mjs` | 5/5 | 34.3 |
+| `run-spa-presence.mjs` | 4/4 | 3.4 |
+
+### Why it was run again rather than quoted
+
+The twenty-two-tier run in the entry above happened before the last few edits landed — the verdict-line fix, the
+npm script, this file. None of them can change what a tier does, and that sentence is a judgement rather than an
+observation. **The discipline here has been to run instead of judging**, and re-running cost two and a half
+minutes, so the numbers above are from the commit rather than from something near it.
+
+### Two tiers are half the run
+
+`wa-harness.mjs --soak` at 35.7 s and `run-spa-conflict.mjs` at 34.3 s are 70 s of the 141. Everything else
+averages under four seconds.
+
+> Worth knowing before anyone proposes trimming the gate for speed: the twenty tiers a trim would reach are half
+> the cost of the two it would not want to touch. The cost argument this map made about the torture tiers —
+> *a whole torture tier costs less than a typical unit-test module* — survives the tiers tripling in number.
+
+### What it confirms, and what it cannot
+
+Every published count matched, checked by each runner against its own row. `71bf5ee` adds a runner, a resolver, a
+vitest file and prose; it changes no tier and no engine, so identical results are evidence that deriving the list
+did not disturb what the list runs. The claim it *does* settle is the one worth having: **these twenty-two are
+what CI runs, because CI's own files chose them.**
