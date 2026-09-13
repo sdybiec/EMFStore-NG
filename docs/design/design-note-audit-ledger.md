@@ -8952,3 +8952,67 @@ patch Node runners, which the replay tool drives Maven subjects for, so they liv
 **The manifest is now at 282 rows against a capacity of 282.** The minute bought two entries ago was argued as
 buying "this row and two more"; these are the two. The next row raises the ceiling or retires something, which is
 what that argument was for.
+
+## Two members, two different right answers, and a double that should say no
+
+The four TCK contract tiers were dark because `vellum-testkit-web` had stopped typechecking: `digestJson`,
+`canonicalFormJson` and `stateDigest` entered `@vellum/client`'s interfaces and its in-memory doubles never got
+them. Making it compile again is three methods. **What they return is the whole question**, and the two doubles
+get opposite answers.
+
+### The engine double refuses
+
+A digest is not "a hash". Its entire claim is byte-identity with what the Java server computes for the same
+model — that is what the transpiled SHA-256 and the formatter-independent wire form were built for. So a
+stand-in has two options and both are bad: return a well-formed `sha256:` string that agrees with nothing, or
+carry a third canonicaliser beside the Java one and its transpile.
+
+> This class already refuses that trade for the merge algebra, in its own words: *duplicating it here would
+> produce a second implementation to keep in step, which is exactly how a test double starts telling comfortable
+> lies.* The digest is where it is least survivable, because **agreement is the entire product** — a merge double
+> that is approximately right is still useful, and a digest that is approximately right is worthless.
+
+So it throws, with a message naming the way forward. Safe because nothing reaches it by accident: `digestJson`
+has exactly two callers, `baseDigest()` and `verifyAgainstServer()`, both asked for deliberately. The ordinary
+sync loop never digests, so a testkit workspace behaves normally right up to the point where someone asks this
+double for a number it cannot have.
+
+### The server double answers `null`, and that is not the same compromise
+
+`null` is what a real endpoint returns for a version option B stored no digest for, which is most versions. This
+server stores none at all, so `null` is *true about it* rather than a stand-in — and it puts a client into
+`unverified`, the state that says nothing checked this.
+
+> The asymmetry rests on one property. `HttpSyncEndpoint.stateDigest` is documented against an endpoint inventing
+> an answer, because then **"cannot compute a digest" arrives looking exactly like "checked, and fine"**. `null`
+> cannot be mistaken for agreement; it is the one answer that says the comparison did not happen. A fabricated
+> digest could be. That is why one double refuses and the other answers, and it is not a matter of taste.
+
+Refusing here would have been the opposite error — modelling a *broken* server rather than a digest-less one.
+
+### Watched fail, and not recorded in the manifest
+
+Injecting a plausible digest into the engine double fails two of the five new tests by name; fabricating one in
+the server double fails the other two. No manifest rows, and the reason is the criterion rather than the budget:
+these are direct assertions that a method throws, over a subject nothing is moving. *A row earns its seconds when
+its test could stop catching its defect silently* — somebody "helpfully" implementing `digestJson` makes these go
+red immediately, which is the loud kind.
+
+> Worth saying because the manifest is at capacity, and "we are out of room" is exactly the pressure that turns a
+> criterion into a rationalisation. It would have been the wrong reason to skip a row that deserved one.
+
+### Two workflows would have caught it, and the reason neither did is worth naming
+
+`web-ci` typechecks and tests `vellum-testkit-web` directly; `browser-e2e` builds it before the contract tiers.
+Either would have gone red on the day. **Both run on PR and on push to the default branch, and neither event has
+happened since**, so the guards were present, correct, and unexecuted for two days — which is the same shape as
+everything else in this pair of entries, one level up. A check that exists is not a check that runs, and that is
+as true of a workflow trigger as of a counter nobody writes.
+
+> Nothing here fixes that. It is a property of feature-branch work, and naming it is the honest half.
+
+### What running them found is that they now run
+
+All fifteen counted tiers execute, and each agrees with its published row: the four contracts at 33, 27, 9 and
+11, which nothing had checked in two days. The vitest file written to stand in for the four unrunnable tiers has
+had that test removed — its premise is gone — and keeps only the parser edges no tier run would catch.

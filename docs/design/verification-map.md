@@ -314,15 +314,16 @@ than of somebody's memory of one.
 | Starter templates | `vellum-create-app run verify` | 12 checks | **32 s** |
 | RCP workbench | `xvfb-run mvn -Ptycho …` | 76 tests / 39 classes | **2 m 49 s** |
 
-> **Four of these tiers cannot currently run, and the row above still counts them.** Wiring the checks meant
-> invoking all fifteen, and the four TCK contract tiers — endpoint, gateway, blob, realtime — die before their
-> first check: they build `vellum-testkit-web`, which stopped typechecking on 2026-09-11 when `digestJson`,
-> `canonicalFormJson` and `stateDigest` entered the client's interfaces and the in-memory doubles were not given
-> them. Their 80 checks are in the 219 as a claim about what CI runs, and `browser-e2e` runs on PR and on push to
-> default, so it has not run since. *This is exactly the distinction this document opens by promising to be blunt
-> about* — a check that exists versus a check that runs — and it is recorded here rather than quietly netted out
-> of the total, because the total's job is to say what the tiers cover when they work. The other eleven were run,
-> and each agreed with its row.
+> **Four of these tiers had stopped running, and nothing said so.** Wiring the checks meant invoking all fifteen,
+> and the four TCK contract tiers — endpoint, gateway, blob, realtime — died before their first check: they build
+> `vellum-testkit-web`, which stopped typechecking on 2026-09-11 when `digestJson`, `canonicalFormJson` and
+> `stateDigest` entered the client's interfaces and the in-memory doubles were not given them. Their 80 checks sat
+> inside the 219 for two days as a claim about what CI runs. Two workflows would have caught it — `web-ci`
+> typechecks the testkit directly, `browser-e2e` builds it — and **both run on PR and on push to default, neither
+> of which had happened**: the guards were present, correct and unexecuted. *This is the distinction this document
+> opens by promising to be blunt about*, one level up from where it usually applies, and it was found by the one
+> thing that finds it: running them. The doubles now answer those members, all fifteen tiers run, and each agrees
+> with its row.
 
 A `—` in the wall-clock column means *not measured*, not *free*. The timings below were taken for the tiers this
 section was written to argue about; the rows added when the counts moved here have their counts checked and their

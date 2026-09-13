@@ -182,6 +182,23 @@ export class MemoryVellumServer implements SyncEndpoint {
     return [...this.headsOf(projectId)].map(([name, head]) => ({ name, head }));
   }
 
+  /**
+   * `null`, always — and unlike the engine double's digest methods this is a real answer rather than a refusal.
+   *
+   * A server returns `null` here when option B stored no digest for that version, which is most of them: a digest
+   * lands where a snapshot lands. This server stores none at all, so `null` is simply true about it, and a client
+   * reading it reaches `unverified` — the state that says *nothing checked this*, which is exactly the situation.
+   *
+   * <p>The distinction that makes this safe is the one {@code HttpSyncEndpoint.stateDigest} is documented against:
+   * an endpoint inventing an answer would make <b>"cannot compute a digest" arrive looking like "checked, and
+   * fine"</b>. `null` cannot be mistaken for agreement — it is the one answer that says a comparison did not
+   * happen. Returning a fabricated digest would be the failure that warning describes; refusing outright would
+   * be modelling a broken server rather than a digest-less one.
+   */
+  async stateDigest(_projectId: string, _version: string): Promise<string | null> {
+    return null;
+  }
+
   /** The version record for `version`, for asserting on the graph — notably `mergedFrom` after a merge. */
   version(projectId: string, version: string): MemoryVersion {
     const found = this.versionsOf(projectId).find((v) => v.version === version);

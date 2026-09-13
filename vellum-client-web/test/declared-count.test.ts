@@ -6,13 +6,14 @@ import { declaredCounts, invocation } from "../declared-count.mjs";
 /**
  * The helper the browser tiers use to check the count the verification map publishes about them.
  *
- * Every tier calls it at the end of its run, so for eleven of the fifteen it is covered by the run itself. It is
- * covered *here* because of the other four: the TCK contract tiers cannot execute in this tree — `vellum-testkit-web`
- * has not implemented `digestJson`, `canonicalFormJson` or `stateDigest` since they entered the client's interfaces —
- * and wiring a runtime check into four runners nobody can run would otherwise be four claims with no evidence.
+ * Every tier calls it at the end of its run, so all fifteen cover it by running. This file covers what a run does
+ * not: the parser's edges, each of which was a real near-miss rather than a hypothetical.
  *
- * These tests do not run those tiers. They prove the helper resolves those tiers' rows and would fail on a
- * mismatch, which is a smaller claim, and the smaller claim is the one that can honestly be made.
+ * It was written for a different reason. When the check was wired, four of the fifteen — the TCK contract tiers —
+ * could not execute at all, because `vellum-testkit-web` had stopped typechecking, and four runtime checks in
+ * runners nobody can run would have been four claims with no evidence. That is fixed and those tiers run, so the
+ * test asserting their rows resolve has been replaced by the runs themselves. The edge cases below stay: no tier
+ * run would have caught the parser silently dropping WC or silently adopting the parity row's 18.
  */
 describe("declared-count", () => {
   const counts = declaredCounts();
@@ -26,15 +27,6 @@ describe("declared-count", () => {
     expect(counts.get("run-wb.mjs")?.count).toBe(42);
     expect(counts.get("run-wb.mjs --soak")?.count).toBe(55);
     expect(counts.get("run-wb.mjs")?.count).not.toBe(counts.get("run-wb.mjs --soak")?.count);
-  });
-
-  it("resolves the four contract tiers that cannot run in this tree", () => {
-    // The whole reason this file exists. If the testkit is ever fixed these become redundant with the runs
-    // themselves, which is the good outcome — delete them then, not before.
-    expect(counts.get("run-endpoint-contract.mjs")?.count).toBe(33);
-    expect(counts.get("run-gateway-contract.mjs")?.count).toBe(27);
-    expect(counts.get("run-blob-contract.mjs")?.count).toBe(9);
-    expect(counts.get("run-realtime-contract.mjs")?.count).toBe(11);
   });
 
   it("reads a count cell that says more after its unit", () => {

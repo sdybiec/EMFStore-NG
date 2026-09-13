@@ -51,6 +51,41 @@ export class MemoryMergeCoreBundle implements MergeCoreBundle {
   openSession(baseJson: string, _projectId: string, baseVersion: string): WorkspaceSession {
     return new MemoryWorkspaceSession(JSON.parse(baseJson) as TestProject, baseVersion);
   }
+
+  /**
+   * Refused, loudly, and this is the only honest implementation available.
+   *
+   * The digest's entire claim is byte-identity with what the Java server computes for the same model — not "a
+   * hash", *that* hash. A double could produce a well-formed `sha256:` string agreeing with nothing, and every
+   * caller would treat it as comparable, which is worse than a throw by exactly the margin between a wrong answer
+   * and no answer. The alternative is a third canonicaliser beside the Java one and its transpile, kept in step by
+   * hand — the same trade this class already refuses for the merge algebra, where **duplicating it here would
+   * produce a second implementation to keep in step, which is exactly how a test double starts telling comfortable
+   * lies.** The digest is the case where that is least survivable, because agreement is the whole product.
+   *
+   * <p>Safe to refuse because nothing reaches it by accident: `digestJson` has exactly two callers, the facade's
+   * `baseDigest()` and `verifyAgainstServer()`, both of which a test asks for deliberately. The ordinary sync loop
+   * never digests, so a testkit workspace behaves normally right up to the point where someone asks this double
+   * for a number it cannot have.
+   *
+   * <p>Pass a real bundle through `openTestWorkspace`'s `bundle` option to exercise drift for real.
+   */
+  digestJson(_projectJson: string): string {
+    throw new Error(
+      "MemoryMergeCoreBundle cannot compute a state digest. The digest is only meaningful as the same function the "
+        + "Java server computes, and a stand-in would return a plausible hash that agrees with nothing -- so this "
+        + "refuses rather than answering. Drive drift checks against the transpiled engine (pass `bundle` to "
+        + "openTestWorkspace), or against a live server through the browser tiers.",
+    );
+  }
+
+  /** Refused for the same reason as {@link digestJson}: it is the exact text that digest is taken over. */
+  canonicalFormJson(_projectJson: string): string {
+    throw new Error(
+      "MemoryMergeCoreBundle cannot produce the canonical form. It is the input the state digest is taken over, so "
+        + "a stand-in would be a second canonicaliser to keep in step with the Java one -- see digestJson.",
+    );
+  }
 }
 
 /** The outcome of one reconcile, in the shape both the session verbs and {@link MergeCoreBundle.mergeJson} report. */
