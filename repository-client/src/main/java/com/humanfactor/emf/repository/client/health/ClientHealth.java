@@ -47,6 +47,21 @@ public final class ClientHealth {
      */
     private volatile IncidentRecorder incidents = IncidentRecorder.OFF;
 
+    /**
+     * Listeners for the narrower question <em>did the server answer?</em>, separate from the state listeners.
+     *
+     * <p>Separate because the two answer different questions and a caller that wants one does not want the other.
+     * {@code ClientState} carries a precedence — {@code DRIFTED} outranks {@code OFFLINE}, because a user whose
+     * replica has diverged needs to be told that before they are told about the network — so <b>a state listener
+     * cannot be used to derive reachability</b>: a client that is both drifted and offline reports {@code DRIFTED},
+     * and anything mapping states to reachability would call that reachable. This fires on the underlying fact
+     * instead, which has no precedence to lose.
+     */
+    private final List<Consumer<Boolean>> reachabilityListeners = new CopyOnWriteArrayList<>();
+
+    /** The last thing the transport told us, so a transition is only reported when it is one. */
+    private volatile Boolean lastReported;
+
     // The latest-transition facts a state needs and counters cannot supply. Guarded by `this`; the state itself
     // is volatile so a reader never blocks on a writer.
     private boolean everExchanged;
@@ -83,6 +98,32 @@ public final class ClientHealth {
     /** Where incidents are going. Never null — {@link IncidentRecorder#OFF} when capture is not on. */
     public IncidentRecorder incidents() {
         return incidents;
+    }
+
+    /**
+     * Registers a listener called when the answer to <em>is the server reachable?</em> changes.
+     *
+     * <p>True when an exchange completed — <b>including one the server refused</b>, because a 403, a 409 or a 423
+     * all mean the round trip finished and the answer was no. False only when no answer arrived at all. This is
+     * the same rule {@link TransportFailures#isUnreachable} applies to a caught exception, stated once and observed
+     * from the side that already knows structurally rather than inferred from a {@code Throwable}.
+     *
+     * <p>Changes only, and nothing is fired until the first exchange: before then there is no evidence either way,
+     * and a monitor told "reachable" on the strength of nothing would be reporting a guess as an observation.
+     */
+    public ClientHealth onReachabilityChange(Consumer<Boolean> listener) {
+        reachabilityListeners.add(Objects.requireNonNull(listener, "listener"));
+        return this;
+    }
+
+    /**
+     * Whether the last exchange completed, or null when none has been attempted.
+     *
+     * <p>Null rather than false, for the reason the state starts at {@code UNKNOWN}: <em>nobody has tried</em> is
+     * not <em>it did not work</em>, and a client that has just started is not offline.
+     */
+    public Boolean lastExchangeReachedTheServer() {
+        return lastReported;
     }
 
     /**
@@ -293,8 +334,15 @@ public final class ClientHealth {
     /** Applies the precedence declared on {@link ClientState} and notifies listeners if the answer changed. */
     private void recompute() {
         ClientState next;
+        boolean reachable;
+        boolean tried;
         synchronized (this) {
             next = project();
+            tried = everExchanged;
+            reachable = !lastExchangeFailed;
+        }
+        if (tried) {
+            reportReachability(reachable);
         }
         if (next == state) {
             return;
@@ -306,6 +354,22 @@ public final class ClientHealth {
             } catch (RuntimeException broken) {
                 // Swallowed after the others have run: a listener must not be able to fail the commit that
                 // caused the transition. See the class note.
+            }
+        }
+    }
+
+    /** Fires the reachability listeners on a change only, with the same swallow rule as the state listeners. */
+    private void reportReachability(boolean reachable) {
+        if (lastReported != null && lastReported == reachable) {
+            return;
+        }
+        lastReported = reachable;
+        for (Consumer<Boolean> listener : reachabilityListeners) {
+            try {
+                listener.accept(reachable);
+            } catch (RuntimeException broken) {
+                // Swallowed after the others have run, as above: a monitor that throws must not be able to fail
+                // the exchange that told it the truth.
             }
         }
     }

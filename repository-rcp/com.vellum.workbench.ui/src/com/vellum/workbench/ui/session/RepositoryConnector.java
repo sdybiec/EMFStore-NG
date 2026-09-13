@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.workspace.Protocol;
 import com.humanfactor.emf.repository.client.workspace.ServerInfo;
 import com.humanfactor.emf.repository.client.workspace.SessionAuthenticator;
 import com.humanfactor.emf.repository.clientkit.history.HttpHistoryGateway;
+import com.humanfactor.emf.repository.client.health.ClientHealth;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.repo.HttpRepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
@@ -82,11 +83,22 @@ public final class RepositoryConnector {
         // GET /readyz probe (checkNow) actively confirms recovery when a Reconnect is requested. Starts ONLINE.
         ConnectivityMonitor connectivity = ConnectivityMonitor.overReadyz(baseUri);
 
+        // The transport's own counters and state, and the monitor following them. Before this, the workbench
+        // caught an exception around every call and handed it to the monitor to classify -- while the transport
+        // underneath had already decided the same thing structurally. One fact, read twice, in two modules.
+        //
+        // `traced` still reports outcomes too, for any path that does not go through this client. Both report the
+        // same truth and the monitor only transitions on a change, so the overlap is idempotent rather than a
+        // second opinion -- and what has actually gone is the second COPY OF THE RULE, not the second reporter.
+        ClientHealth health = new ClientHealth();
+        client.withHealth(health);
+        connectivity.follow(health);
+
         ServerSession connection = new ServerSession(new ServerInfo(host, host, port, Protocol.HTTPS, null));
         SessionAuthenticator authenticator = credentials -> new SessionId(sessionId);
         connection.login(new Credentials(user, password), authenticator);
 
         return new RepositorySession(connection, client, new HttpRepositoryGateway(client),
-                new HttpHistoryGateway(client), clientSession, connectivity);
+                new HttpHistoryGateway(client), clientSession, connectivity, health);
     }
 }

@@ -17,7 +17,7 @@ import static org.junit.Assert.assertEquals;
 public final class SourceProviderInjectionTest {
 
     private static RepositorySession session(String id) {
-        return new RepositorySession(null, null, null, null, new ClientSession(id), null);
+        return new RepositorySession(null, null, null, null, new ClientSession(id), null, null);
     }
 
     private static Object connected(WorkbenchSessionSourceProvider provider) {

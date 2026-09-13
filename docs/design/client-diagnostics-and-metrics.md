@@ -200,6 +200,42 @@ one the idea is named after; so the recorder keeps the first N distinct kinds an
 the bundle prints `NOTE: the bound was reached, so this is not a complete list`. A truncated list that does not
 say it is truncated is read as the whole story.
 
+### Wiring it into the workbench: one fact, read once
+
+The RCP already had a reachability signal — `ConnectivityMonitor`, fed by `WorkbenchSession.traced`, which
+catches around every server call, classifies the exception and reports the verdict. Underneath it, the transport
+had already decided the same thing structurally: `RepositoryHttpClient.exchange` knows whether a round trip
+completed without having to read a stack trace to find out. One fact, decided twice, in two modules, by two
+copies of the same rule.
+
+What actually got shared is the **rule**, not the state machine:
+
+- `TransportFailures.isUnreachable` in `client.health` is now the single definition of *did the server answer?*
+  — a `TransportException` or an `IOException` anywhere in the cause chain means absence; anything else (401,
+  403, a quota refusal, a validation error) means the server was there and said no. `ConnectivityMonitor`
+  delegates to it rather than carrying its own copy.
+- `ClientHealth.onReachabilityChange` reports that verdict, change-only, after the first exchange; the monitor
+  `follow(health)`s it, and `RepositoryConnector` wires the two together for every connection.
+
+Two things were deliberately **not** merged. `CHECKING` stays the monitor's own: it is the interval during which
+a probe *the monitor started* is in flight, and a health fed by outcomes has no event for "something began" —
+every one of its nineteen is something that finished. And `ClientState` is not a source of reachability, because
+its precedence (`DRIFTED > OFFLINE > …`) means a client that is both drifted and offline reports `DRIFTED`;
+deriving "can we reach the server" from it would silently report a disconnected client as online. Both are
+guarded: `ConnectivityFollowsHealthTest.anOfflineAndDriftedClientIsStillReportedOffline` fails if anyone tries.
+
+`traced` still reports outcomes, for any path that does not go through this client. Both report the same truth
+and the monitor transitions only on a change, so the overlap is idempotent rather than a second opinion — what
+has gone is the second *copy of the rule*, not the second reporter.
+
+The RCP wiring has its own test, `ConnectorWiresHealthToMonitorTest`, which connects to an in-process server,
+stops it, and makes a **direct gateway call** — never through `traced`, because a test that went through
+`traced` would pass with the health wiring deleted and would be reporting on the path it was not testing.
+Deleting `connectivity.follow(health)` fails it on the monitor assertion, with the health assertion above it
+still green, which is exactly the line the test is drawn along. It is not in the falsification manifest: a
+replay costs a two-minute Tycho build against a manifest budgeted at 15.1 s a row, so it is guarded where it is
+cheap to guard rather than counted where it would distort the budget.
+
 ## 7. What this note does not settle
 
 - **Whether the client should log at all.** Adding slf4j to a library is a decision with an embedder-visible

@@ -26,7 +26,7 @@ public final class WorkbenchContextTest {
 
     /** A session distinguished by its {@link ClientSession} id, so record-equality treats each as distinct. */
     private static RepositorySession session(String id) {
-        return new RepositorySession(null, null, null, null, new ClientSession(id), null);
+        return new RepositorySession(null, null, null, null, new ClientSession(id), null, null);
     }
 
     /**

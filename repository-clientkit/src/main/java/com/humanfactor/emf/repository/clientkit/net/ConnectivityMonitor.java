@@ -1,5 +1,7 @@
 package com.humanfactor.emf.repository.clientkit.net;
 
+import com.humanfactor.emf.repository.client.health.ClientHealth;
+import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.clientkit.server.ReadinessProbe;
 import com.humanfactor.emf.repository.transport.TransportException;
 import java.io.IOException;
@@ -81,6 +83,32 @@ public final class ConnectivityMonitor {
 
     public boolean isOffline() {
         return state == Connectivity.OFFLINE;
+    }
+
+    /**
+     * Drives this monitor from a {@link ClientHealth}, so reachability is observed once rather than classified
+     * twice.
+     *
+     * <p>The health knows structurally: it is told by the transport whether a round trip completed, without having
+     * to infer it from an exception. Following it means the workbench no longer has to catch, classify and report
+     * around every call — {@link #reportFailure} stays for paths that are not instrumented, and becomes the
+     * exception rather than the rule.
+     *
+     * <p><b>{@link Connectivity#CHECKING} is untouched by this and stays this class's own.</b> It is the interval
+     * during which a probe <em>this monitor started</em> is in flight, and a health fed by outcomes has no event
+     * for "something began" — every one of its nineteen is something that finished. That is not a gap in the
+     * health's event set but a difference in kind: one records what happened, the other can go and ask.
+     */
+    public ConnectivityMonitor follow(ClientHealth health) {
+        Objects.requireNonNull(health, "health");
+        health.onReachabilityChange(reachable -> {
+            if (reachable) {
+                reportReachable();
+            } else {
+                reportUnreachable();
+            }
+        });
+        return this;
     }
 
     /** A call reached the server (any response, even an error status) — proof it is reachable. */
@@ -166,15 +194,16 @@ public final class ConnectivityMonitor {
     }
 
     /** Only a failure to complete the round trip (transport/IO/connect-timeout) means the server is unreachable. */
+    /**
+     * Delegated to the one definition in {@code repository-client}.
+     *
+     * <p>This walked the cause chain itself until 2026-09-13. The rule it applied was correct and was the same rule
+     * {@code RepositoryHttpClient} applies structurally when it decides between
+     * {@code ClientHealth.exchangeAnswered()} and {@code exchangeFailed()} — <b>a server that refuses you is not a
+     * server you cannot reach</b> — written out twice, in two modules, with nothing to notice if one changed.
+     * Kept as a method rather than inlined at the call site so this class's own tests still name it.
+     */
     static boolean isUnreachable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof TransportException || cause instanceof IOException) {
-                return true; // connection refused/reset, DNS failure, read/connect timeout, …
-            }
-            if (cause.getCause() == cause) {
-                break; // self-referential cause chain — stop
-            }
-        }
-        return false;
+        return TransportFailures.isUnreachable(failure);
     }
 }

@@ -1,6 +1,7 @@
 package com.vellum.workbench.ui.session;
 
 import com.humanfactor.emf.repository.clientkit.history.HistoryGateway;
+import com.humanfactor.emf.repository.client.health.ClientHealth;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.repo.RepositoryGateway;
 import com.humanfactor.emf.repository.clientkit.repo.ServerSession;
@@ -28,8 +29,11 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
  * @param history      the M7 history gateway (version graph, tags, compare)
  * @param clientSession the client-side session state machine for this connection
  * @param connectivity the reachability monitor for this connection
+ * @param health       this connection's client counters and state, which the monitor follows for reachability —
+ *                     and the handle a diagnostics view reads for the counters and the incident recorder
  */
 public record RepositorySession(ServerSession connection, RepositoryHttpClient client,
                                 RepositoryGateway repositories, HistoryGateway history,
-                                ClientSession clientSession, ConnectivityMonitor connectivity) {
+                                ClientSession clientSession, ConnectivityMonitor connectivity,
+                                ClientHealth health) {
 }

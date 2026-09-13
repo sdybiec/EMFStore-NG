@@ -9519,3 +9519,76 @@ seeded, so the work is identical run to run; the reactor and the mergecore rebui
 machine load the obvious explanation and the timing not worth pursuing. Noted rather than investigated, and noted
 rather than silently dropped — a number that moves and is never mentioned is how a real regression gets its first
 free pass.
+
+## One fact, read once: sharing the reachability rule instead of the state machine
+
+The question that started this was narrower than what it turned into: *is `CHECKING` derivable from
+`ClientHealth`?* The answer is no, and establishing why identified what the actual duplication was.
+
+### What was duplicated, and what was not
+
+The workbench had `ConnectivityMonitor` — ONLINE / OFFLINE / CHECKING, fed by `WorkbenchSession.traced`, which
+catches around every server call, classifies the exception and reports a verdict. The transport underneath had
+already decided the same thing structurally: `RepositoryHttpClient.exchange` knows whether a round trip completed
+without reading a stack trace to find out. Two modules, two classifiers, one fact.
+
+The tempting fix — derive connectivity from `ClientHealth` and delete the monitor — is wrong, and wrong in the
+dangerous direction. `ClientState` has a declared precedence, `DRIFTED > OFFLINE > REAUTHENTICATING > BLOCKED >
+DEGRADED > ONLINE`. A client that is both drifted and offline reports `DRIFTED`, because for the application
+audience drift is the more urgent thing to show. Read that state as reachability and a disconnected client reads
+as online. The precedence is correct for what it is for and unusable for this.
+
+`CHECKING` is a second reason, and a more interesting one. It is the interval during which a probe *the monitor
+started* is in flight. The health has nineteen counters and not one event for "something began" — every one of
+them is something that finished. That is not a gap to be filled but a difference in kind: **one records what
+happened, the other can go and ask.**
+
+> So what got shared is the **rule**, not the state machine. `TransportFailures.isUnreachable` in `client.health`
+> is now the single definition of *did the server answer?* — transport or IO failure anywhere in the cause chain
+> means absence, and a 401, a 403, a quota refusal or a validation error means the server was there and said no.
+> `ConnectivityMonitor` delegates to it; `ClientHealth.onReachabilityChange` reports its verdict change-only after
+> the first exchange; `ConnectivityMonitor.follow(health)` joins them; `RepositoryConnector` wires it per
+> connection. `traced` still reports, for paths this client does not carry — the same truth from a second
+> reporter, which is idempotent, rather than a second copy of the rule, which was not.
+
+Both refusals are guarded rather than commented. Deriving reachability from `ClientState` fails
+`ConnectivityFollowsHealthTest.anOfflineAndDriftedClientIsStillReportedOffline` with `expected: <OFFLINE> but was:
+<ONLINE>`. Breaking the shared definition fails the *pre-existing* `ConnectivityMonitorTest`, which is the useful
+part: it proves the delegation is real and not a second implementation that happens to agree today.
+
+### A name clash that was informative
+
+The shared classifier was called `Reachability` until it collided with `ConnectivityMonitor.Reachability`, the
+probe interface. Renaming it to `TransportFailures` was not a cosmetic fix around a compiler complaint. The two
+names wanted the same word because they are adjacent and they are not the same idea: one classifies a failure that
+already happened, the other goes and asks. That is the same distinction `CHECKING` is made of, surfacing a second
+time in a second place — which is usually what a name clash is.
+
+### The RCP wiring, and the test that had to avoid the older path
+
+`connectivity.follow(health)` is one line in `RepositoryConnector`, and until this entry nothing would have failed
+if it were deleted. That is the shape of gap worth naming: the RCP tier was green, and green over a wiring line
+nothing covers reads as coverage it does not have.
+
+`ConnectorWiresHealthToMonitorTest` closes it — an in-process server, a real connection, the server stopped, and
+then a **direct gateway call**. The direct part is the whole design. `traced` catches and reports to the monitor
+itself, so a test that went through it would pass with the health wiring deleted: it would be exercising the older
+of the two paths and reporting on the newer. With `traced` out of the picture the health is the only route from a
+failed round trip to the monitor.
+
+Falsified rather than asserted: removing `connectivity.follow(health)` fails it on the monitor assertion, with the
+health assertion one line above it *still green* — which is exactly where the line is drawn.
+
+It is deliberately not a falsification-manifest row. A replay costs a two-minute Tycho build against a manifest
+budgeted at 15.1 seconds a row, and the manifest is at 282 of a 282-row capacity. Adding it would mean raising the
+ceiling for a single row eight times the cost of the average one, and the ceiling's whole value is that raising it
+is uncomfortable. Guarded where guarding is cheap, and recorded here rather than counted where it would distort
+the budget.
+
+### The second test says what it does not prove
+
+`aServerThatRefusesTheCallIsStillAServerThatAnswered` checks the classifier end to end over a real socket: a
+rejected session token leaves `lastExchangeReachedTheServer()` true. Its monitor assertion is a negative and its
+javadoc says so — the monitor is already ONLINE when the refusal arrives and the health reports changes only, so
+there is no transition available to observe. Written down because the alternative is a green assertion in a file
+whose name promises the wiring is covered, when only the test above it covers that.
