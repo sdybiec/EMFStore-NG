@@ -10077,3 +10077,76 @@ unchanged — re-measure `SECONDS_PER_ROW`, make rows cheaper, or raise the ceil
 choice is a decision rather than something to slip into this entry.
 
 Reactor green: 3,433 tests, 0 failures, 57 skipped. Doc guards 126.
+
+## The replay budget, measured — and a correction to the entry above it
+
+The entry [Reporting the wait](#reporting-the-wait-and-two-guards-that-were-right-to-object) ends by saying the
+manifest "sits at 282 rows against a capacity of exactly 282" and calls that the first time the ceiling has
+blocked work. **That was true of the constant and not of the tree.** A measured full replay puts capacity at 346.
+
+### What was measured
+
+A full `--isolated` replay — its own worktree, its own Maven repository, the same conditions the original figure
+was taken under: **282 rows in 3,464 s (57.7 minutes) = 12.28 s a row**, against a recorded 15.1 and a 71-minute
+ceiling. Capacity is 346 rows, so the manifest has **64 rows of headroom**, not none.
+
+And rows got cheaper by more than 19%, because the machine got slower in the same period. Re-running the
+100-client contention benchmark against the table its own commit message recorded on 2026-09-09:
+
+| elements | locked, then → now | optimistic, then → now |
+|---|---|---|
+| 200 | 0.41 → 1.31 s (3.2×) | 0.26 → 0.74 s (2.8×) |
+| 1,000 | 0.88 → 1.91 s (2.2×) | 0.92 → 1.91 s (2.1×) |
+| 5,000 | 2.48 → 9.57 s (3.9×) | 5.47 → 8.21 s (1.5×) |
+
+A 1.5–3.9× slower machine still replayed each row in 12.28 s against 15.1. The like-for-like improvement is
+several times the raw one, and the cause is almost certainly cache warmth rather than anything in the rows:
+`--isolated` seeds its Maven repository by hard-linking the shared one, so a warmer `~/.m2` makes every row
+cheaper without a line of the manifest changing.
+
+> **A measured constant needs a co-measured reference or it cannot be compared to anything.** Nothing was recorded
+> beside the 15.1, so establishing *how much* rows had changed required trawling commit messages for a benchmark
+> with a printed wall clock — found by luck, four days off the date that was wanted. The constant now names the
+> benchmark it was normalised against, and asks the next re-measurement to do the same.
+
+### The row guarding the budget had been dead for five days
+
+The replay's one failure, and it is the best argument for running a full one:
+
+```
+replay-budget-binds   GREEN   the injection no longer makes
+                              FalsificationManifestTest#aFullReplayStaysWithinItsBudget fail
+```
+
+The row injects a 1-minute ceiling into the **first** `BUDGET` entry. The guard reads
+`BUDGET.get(BUDGET.size() - 1)` — the **last**. So from the moment a second ceiling was appended on 2026-09-08,
+the injection changed a value nothing read, and the row passed while proving nothing.
+
+**No incremental replay could have found it.** The incremental rule skips a row whose subject has not changed, and
+this row's subject had not: the list it indexes into had merely grown. It is the periodic full audit's entire
+reason for existing, and what it caught was the row guarding the audit's own budget.
+
+> A row anchored on one element of a growing list is a row that goes vacuous when the list grows, silently, with
+> no diff touching it. Re-pointed at the entry in force, replayed, and now red for the right reason — and
+> `BUDGET`'s javadoc says that appending an entry means updating this row, since that is the act that breaks it.
+
+### What this corrects
+
+The previous entry's "four falsifications with nowhere to live" stands as a description of what I did — they were
+run by hand and are not in the manifest — but its reason was wrong. There was room. The four rows can be added,
+and the decision it framed as urgent (re-measure, make rows cheaper, or raise the ceiling) is not needed: the
+first of the three, done, gave back 64 rows.
+
+Left for a decision rather than taken here: whether to add those four rows now. They are worth about 49 seconds of
+a full replay between them.
+
+### One process note
+
+The interim figure I quoted while the replay ran — "36 rows in ~26 minutes, roughly 43 s/row" — was invented. The
+row count was real and the elapsed time was assumed, never measured, and the division was reported as a
+measurement. The true rate at that moment was near 8 s/row, so the projection was wrong by a factor of five and in
+the direction that made the ceiling look binding.
+
+> It is the exact failure this ledger has recorded twice this week in other people's numbers, committed while
+> writing about how to avoid it. The guard against it is not more care; it is refusing to divide by a number
+> nobody read off a clock.

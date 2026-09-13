@@ -330,11 +330,24 @@ class FalsificationManifestTest {
     /**
      * Seconds a row costs in a full replay, measured rather than assumed.
      *
-     * <p>2026-09-06: 191 rows in 48 minutes, isolated, against a warm worktree — 15.1 s a row. The cost is
-     * dominated by Maven rather than by the tests, so it moves when the install strategy moves and not when a
-     * test gets slower. Re-measure it after any change to how a row is built, and say so below.
+     * <p>2026-09-06: 191 rows in 48 minutes, isolated, against a warm worktree — 15.1 s a row.
+     *
+     * <p><b>2026-09-13: 282 rows in 3,464 s (57.7 minutes), isolated — 12.28 s a row.</b> Rows got cheaper, and
+     * by more than that comparison shows, because the machine also got slower: the 100-client contention
+     * benchmark re-run the same day against its 2026-09-09 recording came out <b>1.5–3.9× slower</b> across its
+     * three model sizes. So the like-for-like improvement is larger than the 19% the raw figures suggest. The
+     * cost is dominated by Maven rather than by the tests, so it moves with the install strategy and with cache
+     * warmth — not when a test gets slower.
+     *
+     * <h2>Why a bare number here cannot be compared to a later one</h2>
+     * Both figures above are wall clock on whatever machine happened to run them, and nothing was recorded
+     * beside the first one to say how fast that machine was. That is why the 2026-09-13 re-measurement could
+     * establish <em>that</em> rows had changed but needed a separate benchmark, found by trawling a commit
+     * message from four days later, to say by how much. <b>A measured constant needs a co-measured reference or
+     * it cannot be compared to anything.</b> The benchmark named above is that reference for this entry; quote a
+     * fresh one when re-measuring, and say which.
      */
-    private static final double SECONDS_PER_ROW = 15.1;
+    private static final double SECONDS_PER_ROW = 12.28;
 
     /** A ceiling on what a full replay may cost, the date it was set, and the argument for setting it there. */
     private record Budget(int minutes, String since, String why) { }
@@ -346,6 +359,13 @@ class FalsificationManifestTest {
      * minutes buy. What this exists to stop is not growth but <em>drift</em> — 107 rows to 191 in two days, each
      * one added because adding one is easy, none of them weighed against the twelve minutes a day they were
      * putting onto every later full replay.
+     *
+     * <p><b>Appending here also means updating the manifest row {@code replay-budget-binds}</b>, whose injection
+     * anchors on the entry in force. It anchored on the <em>first</em> entry, and the guard reads the
+     * <em>last</em>, so the row silently stopped injecting anything the moment a second entry was appended on
+     * 2026-09-08 — and stayed dead for five days. No incremental replay could find it: nothing in the row's
+     * subject had changed, the list it indexes into had merely grown. The full replay of 2026-09-13 found it,
+     * which is the audit doing precisely the job it exists for, on the row guarding this very budget.
      */
     private static final List<Budget> BUDGET = List.of(
             new Budget(60, "2026-09-06",
