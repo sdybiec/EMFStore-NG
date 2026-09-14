@@ -11389,3 +11389,53 @@ the finding is gone is the gate that raised it. Both claims are owed a run.
 run of identical code, and again locally here. Load-dependent race in the test's own fixture — it asserts it can
 take the shedder's only permit without waiting for the server to release it. Real, worth fixing, not a blocker,
 and **not** environmental: a slower machine exposed it, it did not cause it.
+
+## 2026-09-14 — The shedder race, diagnosed by reading because it would not reproduce
+
+`UnavailableKindTest.aShedRequestIsOverloadedRatherThanDraining` has now failed **two of four** runs on GitHub
+runners — `supply-chain` on 162af2b and `windows-build` on bed5fd4 — and passed every run here. Not a rare
+flake: a coin flip, on the hardware the gates actually run on, which is enough on its own to make the six
+workflows we just switched on untrustworthy.
+
+### The mechanism, which is not in doubt
+
+`node()` ends with `client.login(...)`, a request through the shedder. `RepositoryHttpServer` holds the permit
+across the whole exchange:
+
+```java
+try {
+    respond(exchange, 200, result);   // the client is unblocked HERE
+} finally {
+    loadShedder.release();            // …and the permit comes back HERE
+}
+```
+
+`login()` returns while the server thread is between those two lines. The test then called
+`assertTrue(full.tryAcquire())` and raced it. On an idle machine the server wins every time, which is why this
+was invisible until a contended runner saw it.
+
+**The server is not what is wrong.** A permit that covers writing the response is a permit that covers the
+work; releasing before the write would admit a second request while the first is still on the wire. So the
+fixture waits — bounded at 10 s, failing loudly on timeout rather than proceeding against a shedder that still
+has capacity, which would invert the precondition and quietly void every assertion after it.
+
+### The falsification came back negative, and that is the entry
+
+Ran the **pre-fix** line eight times against four saturated cores: **eight passes**. Ran the fixed line the same
+way: eight passes. So the comparison establishes nothing, and "verified under load" would have been a false
+claim built out of a real-looking measurement.
+
+What backs the change is the code path above plus 2-of-4 red on GitHub against 0-of-many here. That is a
+diagnosis by reading, and the only instrument that can confirm it is the CI that produced the red. It is
+recorded in the test's own javadoc as such, including the falsifying condition: if this fails again after this
+commit, the reading was wrong and the cause is elsewhere.
+
+**No manifest row.** A row is an injection that must reliably break a named guard; a race that would not
+reproduce in sixteen attempts cannot be one. Recording it here is the honest alternative to a row that would
+pass for the wrong reason.
+
+### Also settled, having been asserted wrongly first
+
+The `windows-build` failure on bed5fd4 was NOT the new `GateWorkflowTriggersTest`. That test passed on Windows
+— 1203 run, 1 failure, and the one failure was this shedder race. The reflex that a new test is the culprit
+when the only diff is a new test was wrong, and checking took one query.

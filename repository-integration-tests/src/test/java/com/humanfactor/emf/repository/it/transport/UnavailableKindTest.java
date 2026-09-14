@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * <b>A 503 says which kind of unavailable it is</b>, because the two kinds ask the caller to do opposite things.
@@ -74,6 +75,56 @@ class UnavailableKindTest {
     }
 
     /** A live node, optionally health-gated, returning a logged-in client against it. */
+    /**
+     * Take the shedder's only permit, WAITING for the login in {@link #node} to give it back.
+     *
+     * <p>This was {@code assertTrue(full.tryAcquire())}, and it failed on two of four GitHub runs while passing
+     * every time here. Not flake in the useless sense — a real ordering the fixture assumed away.
+     * {@code node()} ends with {@code client.login(...)}, which is a request through the shedder, and
+     * {@code RepositoryHttpServer} holds the permit across the whole exchange:
+     *
+     * <pre>
+     *     try {
+     *         respond(exchange, 200, result);   // the client is unblocked HERE
+     *     } finally {
+     *         loadShedder.release();            // …and the permit comes back HERE
+     *     }
+     * </pre>
+     *
+     * So {@code login()} returns while the server thread is still between those two lines, and the test raced
+     * it. On an idle machine the server wins that race every time, which is why this was invisible until the
+     * gate workflows were switched on and met a contended runner.
+     *
+     * <p><b>The server is not what is wrong.</b> A permit that covers writing the response is a permit that
+     * covers the work, which is what an admission control is for; releasing before the write would admit a
+     * second request while the first is still on the wire. So the fixture waits, rather than the production
+     * ordering changing to suit it.
+     *
+     * <p>Bounded, and it FAILS on timeout rather than proceeding — a test that gave up waiting and carried on
+     * would be asserting against a shedder that still has capacity, which is the precondition inverted and
+     * every assertion below it made meaningless.
+     *
+     * <p><b>WHAT THIS FIX IS NOT BACKED BY.</b> It was not watched fail here. The pre-fix line was run eight
+     * times against four saturated cores and passed eight times; so did this one, which means that comparison
+     * establishes nothing about the change. The justification is the code path above — {@code respond()} inside
+     * the {@code try}, {@code release()} in the {@code finally}, therefore a window in which the client has its
+     * answer and the permit is still held — plus two observed failures on GitHub runners against zero here.
+     * That is a diagnosis by reading, and the only instrument that can confirm it is the CI that produced the
+     * red. If this line fails again after this commit, the reading was wrong and the cause is elsewhere;
+     * nothing below should be trusted to have ruled that out.
+     */
+    private static void takeTheOnlyPermit(LoadShedder shedder) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (!shedder.tryAcquire()) {
+            if (System.nanoTime() > deadline) {
+                fail("the server never released the login's permit within 10s, so the shedder cannot be "
+                        + "emptied and this test's precondition does not hold (inFlight=" + shedder.inFlight()
+                        + " of " + shedder.maxConcurrent() + ")");
+            }
+            Thread.onSpinWait();
+        }
+    }
+
     private RepositoryHttpClient node(LoadShedder shedder, NodeHealth health, int maxStreams) {
         SessionManager sessions = new SessionManager(
                 new InMemoryAuthenticationStrategy().addUser("alice", "pw"));
@@ -109,7 +160,7 @@ class UnavailableKindTest {
     void aShedRequestIsOverloadedRatherThanDraining() {
         LoadShedder full = new LoadShedder(1);
         RepositoryHttpClient client = node(full, null, 0);
-        assertTrue(full.tryAcquire(), "the test needs the only permit; the server has not released it");
+        takeTheOnlyPermit(full);
 
         RuntimeException refused = assertThrows(RuntimeException.class,
                 () -> client.share("P", new InMemoryProject(), LOG));
