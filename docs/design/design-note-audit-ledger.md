@@ -10466,7 +10466,18 @@ interrupt fix edits the method it is anchored in.
 
 Reactor green: 3,573 tests, 0 failures, 57 skipped. Doc guards 127. RCP tier 3/3.
 
-What this run does not cover: the transpiled-engine and browser tiers were not run. Nothing here is inside the
-transpile closure — `client/workspace/` is not copied at all — but the freshness guard scans the whole source
-root on purpose, so those tiers would refuse until a rebuild. That is the documented over-refusal, not a
-regression, and it is written here rather than left as an unexplained gap in the table above.
+### The transpiled-engine and browser tiers, run after the fact
+
+They were **not** run before the commit above, and the line here said so. Run since, at `804e46e`:
+**transpiled-engine 7/7, browser-e2e 15/15** — all 22 green, so the entry's table now covers them.
+
+Nothing in this change is inside the transpile closure — `client/workspace/` is not copied at all — so the
+expectation was that the tiers had nothing to say about it, and they did not. The bundle was rebuilt first
+rather than after watching the guard refuse, which is worth being exact about: **the refusal was predicted, not
+observed.** The prediction is the documented over-refusal (the guard scans the whole `repository-client` source
+root, deliberately, rather than the narrower closure the pom declares), and this change does edit that root.
+
+The rebuild cost **16 s** against the ~18 s `CLAUDE.md` quotes. That is one reading against one reading on a
+machine that is not a controlled variable, so it is recorded as agreeing with the order of magnitude and
+nothing more — the whole point of the ratios-inside-one-run rule is that two absolutes taken days apart are not
+a comparison.
