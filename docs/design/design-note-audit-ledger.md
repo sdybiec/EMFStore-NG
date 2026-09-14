@@ -10556,5 +10556,17 @@ it would sit in a manifest advertised as *all reproducing*.
 Browser suite: 439 tests, 33 files, green. Tiers: web-ci 19/19, browser-e2e 15/15. Reactor green: 3,575 tests,
 0 failures, 57 skipped. Doc guards 129.
 
-The transpiled-engine tier was not re-run: nothing here touches the engine or the transpile closure, and the
-browser tiers above exercise the same bundle it does. Said rather than implied.
+Transpiled-engine 7/7, run after the fact — and it is worth one paragraph, because of what it did **not** do.
+
+**The freshness guard did not refuse, and this time that was observed rather than predicted.** The previous
+entry recorded the opposite gap: a bundle rebuilt pre-emptively, so the refusal it assumed was never seen. Here
+nothing was rebuilt and the tier ran, which says something the earlier run could not — the guard's over-refusal
+tracks the `repository-core` / `repository-client` source roots specifically, not any change to the tree. This
+commit edits `vellum-client-web` and one integration test and neither is in those roots.
+
+That is a small result and it is the complement of the earlier one. The pair together is what the two entries
+are worth: the guard refuses more than the pom's transpile closure, and less than the whole repository.
+
+Engine-soak came in at 43.8 s against 43.5 s an hour earlier, and no claim is made from that. Two absolutes are
+not a comparison, even an hour apart on the same container; what is being reported is that the tier's shape is
+unchanged, not that the two numbers differ by 0.3 s.
