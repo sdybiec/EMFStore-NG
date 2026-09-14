@@ -5,7 +5,8 @@ the display thread through `BackgroundWork`; every retry loop reports each wait 
 `SyncWait`; `ProgressSink` is the toolkit-free progress seam, bound in the RCP and produced by blob upload;
 `update` is split into a fetch and an apply, so its round trip leaves the display thread and its apply reports a
 real denominator; `Cancellation` stops an operation at two declared `SafePoint`s and nowhere else, bound to the
-progress dialog in the RCP and to the interrupt flag in the CLI's `sync --wait` · **Not built:** `commit`'s
+progress dialog in the RCP, to the interrupt flag in the CLI's `sync --wait`, and to an `AbortSignal` in the
+browser · **Not built:** `commit`'s
 denominator — which §2 was wrong about — and the mutating phases of Update and Sync, which §6
 step 1 turns out not to cover; the workbench reaches no retry loop, so it offers the attachment safe point only · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
@@ -445,13 +446,60 @@ has said an interrupt means a user.
 does: the line underneath prints `error: …`, and a stop printed as an error is the misreport arriving at the
 frontend instead of the loop.
 
+## 6g. The browser tier, which took the design and refused the type
+
+§7 asked whether the browser wants the same seam. For cancellation the answer is **the design yes, the type no**,
+and the reason is not a preference.
+
+The browser already has a cancellation primitive that every fetch-based API in this client takes — `AbortSignal`
+— and it composes: `AbortSignal.any`, `AbortSignal.timeout`, and `fetch` itself. A transliterated `Cancellation`
+beside it would hand an app two ways to stop things, only one of which plugs into the platform. §5's rule about
+not growing a second progress vocabulary is about words; this is the same rule about types.
+
+So `uploadPending({ signal })` takes an `AbortSignal`, and everything §4 decided crosses intact: the signal is
+consulted at a declared safe point and nowhere else, stopping undoes nothing, and it **throws**, so
+`commitWithAttachments` cannot commit after a partial upload.
+
+### What the platform does not supply
+
+An `AbortError` says *stopped*. It does not say **what is now true**, and that sentence is §4's whole argument.
+So `OperationAbandonedError` carries the safe point and its consequence — and sets `name = "AbortError"`, because
+browser code branches on the name (`DOMException` cannot usefully be subclassed) and anything written against the
+platform should keep working unchanged. Idiomatic on the outside, the safe-point vocabulary on the inside.
+
+The caller's own `abort(reason)` is kept on the error rather than replacing the message: their reason says *why
+they stopped*, ours says *what that left behind*, and each is the half the other cannot supply.
+
+### One wording, checked across the tiers
+
+`SafePointsAreDeclaredTest` now reads the browser's `SAFE_POINTS` and requires every entry to name a Java
+`SafePoint` **with the same `where` and the same `consequence`, character for character**. Two independently
+maintained sentences drift silently and neither looks wrong on its own; a support engineer reading a browser
+message and a workbench message about one situation must not have to work out that they mean the same thing.
+
+The asymmetry is deliberate: every browser point must exist in Java, not the reverse. The browser has no
+`SyncRetry`, so demanding it declare a retry safe point it cannot reach would be asking for exactly the
+decoration the rest of this guard forbids.
+
+### The safe point is checked twice, and the second one is not redundant
+
+Once at the top of the upload loop, and once in `commitWithAttachments` **between the last upload and the
+commit**. Everything the safe point promises — uploads stay up, the rest stay pending, nothing was committed —
+is still true at that second point and stops being true on the next line, which puts a request on the wire.
+
+Without it, the one-attachment case breaks the promise: the loop finishes its only upload and exits normally, so
+a check living only inside it sees nothing, and a caller who aborted while that blob was in flight gets their
+commit sent anyway — believing it had not. Each check was falsified by hand against the other in place, because
+each one alone leaves a different test red.
+
 ## 7. What this note does not settle
 
 - **Whether attachments need byte-level progress.** They cannot have it while `BlobTransport` exchanges whole
   `byte[]`s, and changing that is a transport decision rather than a progress one.
-- **Whether the browser frontend wants the same seam.** It has a different concurrency model and an event loop
-  that is not a thread, and the answer may be that it binds `ProgressSink` to something that looks nothing like
-  an `IProgressMonitor`.
+- ~~**Whether the browser frontend wants the same seam.**~~ **Settled for cancellation, open for progress.** The
+  browser takes the design and refuses the type: an `AbortSignal`, because the platform has one and it composes,
+  with the safe point's vocabulary carried on the error — see §6g. Progress is still open, and the guess above
+  still stands: whatever it binds will look nothing like an `IProgressMonitor`.
 - **What a "background operations" view would be.** Option D is the right foundation for one and this note does
   not argue for building either.
 - **Whether `traced` and a progress sink should be the same bracket.** They wrap the same three calls and have

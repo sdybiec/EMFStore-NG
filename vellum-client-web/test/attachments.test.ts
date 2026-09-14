@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AttachmentService, BlobUnavailableError } from "../src/files/attachments.js";
+import { OperationAbandonedError } from "../src/progress/safe-points.js";
 import { MemoryBlobCache } from "../src/files/blob-cache.js";
 import type { BlobTransport } from "../src/files/blob-transport.js";
 import { transportBlobs } from "../src/files/blob-transport.js";
@@ -95,6 +96,27 @@ async function openWorkspace(): Promise<WorkspaceFacade> {
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
+/**
+ * A facade that counts commits, wrapped rather than spread.
+ *
+ * Spreading it loses every method: the facade's are on a prototype, so `{...ws, commitWithRebase}` yields an
+ * object whose `edit` is undefined and whose failure looks nothing like the thing under test. A proxy forwards
+ * the rest untouched.
+ */
+function countingCommits(ws: WorkspaceFacade, counter: { n: number }): WorkspaceFacade {
+  return new Proxy(ws, {
+    get(target, prop, receiver) {
+      if (prop === "commitWithRebase") {
+        return (...args: unknown[]) => {
+          counter.n += 1;
+          return (Reflect.get(target, prop, receiver) as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      }
+      return Reflect.get(target, prop, target);
+    },
+  }) as WorkspaceFacade;
+}
+
 describe("content addressing", () => {
   it("computes the lowercase-hex SHA-256 the server files content under", async () => {
     // The empty string's SHA-256 — a fixed, independently checkable value. If this ever changes, every reference
@@ -156,6 +178,135 @@ describe("AttachmentService", () => {
     expect(await files.isPendingUpload(a)).toBe(false);
 
     expect(await files.uploadPending()).toBe(0); // idempotent: the server already has it
+    expect(blobs.uploads).toBe(1);
+  });
+
+  it("stops between uploads, leaving the sent ones up and the rest pending", async () => {
+    // The safe point's own sentence, asserted rather than trusted. Both halves matter: what went up stays up
+    // (content-addressed, so it costs nothing twice) and what did not is still pending for the next commit.
+    const blobs = new FakeBlobs();
+    const stop = new AbortController();
+    const stopping: BlobTransport = {
+      putBlob: async (b) => {
+        const hash = await blobs.putBlob(b);
+        stop.abort(); // pressed while the first upload was in flight
+        return hash;
+      },
+      getBlob: (h) => blobs.getBlob(h),
+    };
+    const files = new AttachmentService(await openWorkspace(), stopping, { cache: new MemoryBlobCache() });
+    await files.attach(null, "a.txt", bytes("alpha"));
+    await files.attach(null, "b.txt", bytes("beta"));
+    await files.attach(null, "c.txt", bytes("gamma"));
+    expect(await files.pendingUploadCount()).toBe(3);
+
+    const abandoned = await files.uploadPending({ signal: stop.signal }).catch((e: unknown) => e);
+
+    expect(abandoned).toBeInstanceOf(OperationAbandonedError);
+    expect((abandoned as OperationAbandonedError).safePoint).toBe("BETWEEN_ATTACHMENT_UPLOADS");
+    expect((abandoned as Error).name).toBe("AbortError"); // platform code branches on the name, not the type
+    expect((abandoned as Error).message).toContain("the rest stay pending");
+    expect(blobs.uploads).toBe(1); // the upload in flight finished; the next one never began
+    expect(await files.pendingUploadCount()).toBe(2);
+
+    // And the claim in full: a later call sends what was left, not everything again.
+    expect(await files.uploadPending()).toBe(2);
+    expect(blobs.uploads).toBe(3);
+    expect(await files.pendingUploadCount()).toBe(0);
+  });
+
+  it("does not commit after a stopped upload", async () => {
+    // The reason stopping throws instead of returning short. A caller that treated a partial upload as an
+    // ordinary return would publish references to bytes the server does not have — and nothing would look wrong
+    // until somebody opened the file.
+    const blobs = new FakeBlobs();
+    const stop = new AbortController();
+    const stopping: BlobTransport = {
+      putBlob: async (b) => {
+        const hash = await blobs.putBlob(b);
+        stop.abort();
+        return hash;
+      },
+      getBlob: (h) => blobs.getBlob(h),
+    };
+    const commits = { n: 0 };
+    const files = new AttachmentService(
+      countingCommits(await openWorkspace(), commits),
+      stopping,
+      { cache: new MemoryBlobCache() },
+    );
+    await files.attach(null, "a.txt", bytes("alpha"));
+    await files.attach(null, "b.txt", bytes("beta"));
+
+    await expect(files.commitWithAttachments("adds two files", undefined, { signal: stop.signal }))
+      .rejects.toThrow(/nothing was committed/);
+
+    expect(commits.n).toBe(0);
+  });
+
+  it("stops before dispatching the commit when the abort lands on the last upload", async () => {
+    // The one-blob case, which is the whole reason the safe point is consulted twice. The loop finishes its only
+    // upload and exits normally, so a check that lived only inside it would have seen nothing — and the commit
+    // would have gone out after a stop the user believed had worked.
+    const blobs = new FakeBlobs();
+    const stop = new AbortController();
+    const stopping: BlobTransport = {
+      putBlob: async (b) => {
+        const hash = await blobs.putBlob(b);
+        stop.abort();
+        return hash;
+      },
+      getBlob: (h) => blobs.getBlob(h),
+    };
+    const commits = { n: 0 };
+    const files = new AttachmentService(
+      countingCommits(await openWorkspace(), commits),
+      stopping,
+      { cache: new MemoryBlobCache() },
+    );
+    await files.attach(null, "only.txt", bytes("alpha"));
+
+    await expect(files.commitWithAttachments("adds one file", undefined, { signal: stop.signal }))
+      .rejects.toBeInstanceOf(OperationAbandonedError);
+
+    expect(blobs.uploads).toBe(1); // it did go up, and it stays up
+    expect(commits.n).toBe(0);
+  });
+
+  it("uploads nothing at all when the signal was already aborted", async () => {
+    const blobs = new FakeBlobs();
+    const files = new AttachmentService(await openWorkspace(), blobs, { cache: new MemoryBlobCache() });
+    await files.attach(null, "a.txt", bytes("alpha"));
+
+    await expect(files.uploadPending({ signal: AbortSignal.abort() }))
+      .rejects.toBeInstanceOf(OperationAbandonedError);
+
+    expect(blobs.uploads).toBe(0); // a stop asked for up front does not get one more blob in first
+    expect(await files.pendingUploadCount()).toBe(1);
+  });
+
+  it("keeps the caller's own abort reason alongside what the safe point says", async () => {
+    // The two say different things and both are wanted: the caller's reason is why they stopped, and the safe
+    // point's is what that left behind. Replacing one with the other loses half the story.
+    const files = new AttachmentService(await openWorkspace(), new FakeBlobs(), { cache: new MemoryBlobCache() });
+    await files.attach(null, "a.txt", bytes("alpha"));
+    const stop = new AbortController();
+    stop.abort("the user navigated away");
+
+    const abandoned = (await files
+      .uploadPending({ signal: stop.signal })
+      .catch((e: unknown) => e)) as OperationAbandonedError;
+
+    expect(abandoned.abortReason).toBe("the user navigated away");
+    expect(abandoned.message).toContain("Stopped before uploading the remaining attachments");
+  });
+
+  it("is unaffected by a signal that was never aborted", async () => {
+    const blobs = new FakeBlobs();
+    const files = new AttachmentService(await openWorkspace(), blobs, { cache: new MemoryBlobCache() });
+    await files.attach(null, "a.txt", bytes("alpha"));
+
+    expect(await files.uploadPending({ signal: new AbortController().signal })).toBe(1);
     expect(blobs.uploads).toBe(1);
   });
 

@@ -10481,3 +10481,80 @@ The rebuild cost **16 s** against the ~18 s `CLAUDE.md` quotes. That is one read
 machine that is not a controlled variable, so it is recorded as agreeing with the order of magnitude and
 nothing more — the whole point of the ratios-inside-one-run rule is that two absolutes taken days apart are not
 a comparison.
+
+## 2026-09-14 — The browser tier takes the cancellation design and refuses the type
+
+Asked to bind the attachment safe point in the browser client. The interesting decision was made in the first
+five minutes and everything else followed from it.
+
+### `AbortSignal`, not a transliterated `Cancellation`
+
+The browser already has a cancellation primitive that every fetch-based API in this client takes, and it
+composes — `AbortSignal.any`, `AbortSignal.timeout`, `fetch` itself. Porting the Java seam next to it would hand
+an app two ways to stop things, only one of which plugs into the platform.
+
+> §5 says do not grow a second progress **vocabulary**. This is the same rule about **types**, and it points the
+> other way from the instinct that a shared design should be a shared interface. The design is what crosses; the
+> mechanism is the tier's own.
+
+Everything §4 decided survives the crossing: the signal is consulted at a declared safe point and nowhere else,
+stopping undoes nothing, and it throws — so `commitWithAttachments` cannot commit after a partial upload.
+
+### What the platform does not supply, and what it would have cost to accept that
+
+An `AbortError` says *stopped*. It does not say **what is now true**, which is the entire content of §4's rule
+that a stop the user cannot trust is worse than none. So `OperationAbandonedError` carries the safe point and its
+consequence — and sets `name = "AbortError"`, because browser code branches on the name (`DOMException` cannot
+usefully be subclassed) and anything written against the platform keeps working. Idiomatic outside, the
+safe-point vocabulary inside.
+
+The caller's own `abort(reason)` is kept on the error rather than replacing the message. Their reason is *why
+they stopped*; ours is *what that left behind*; discarding either loses a half nothing else can supply.
+
+### One wording, and now checked rather than intended
+
+`SafePointsAreDeclaredTest` reads the browser's `SAFE_POINTS` and requires every entry to name a Java
+`SafePoint` **with the same `where` and `consequence`, character for character**. Two sentences maintained in two
+languages drift silently and neither looks wrong on its own.
+
+The asymmetry is deliberate: every browser point must exist in Java, not the reverse. The browser has no
+`SyncRetry`, and demanding it declare a retry safe point it cannot reach would be asking for the exact
+decoration the rest of this guard forbids — the vacuity recorded two entries ago, invited back in as a rule.
+
+The guard's other new half — nothing outside the seam reads a signal's `aborted` — needed **one exclusion, and
+it is written down**: `this.aborted` does not count, because `vellum-testkit-web`'s memory engine has a field of
+that name holding an aborted *merge*. A blunt `.aborted` scan reported it, and a guard whose first finding is a
+false positive teaches its reader to skim the next one. `RebaseLoopsWaitTest` paid for that lesson three times;
+this is the cheap version.
+
+### The safe point is checked twice, and the second one is not redundant
+
+Once at the top of the upload loop, once between the last upload and the commit. Everything the point promises is
+still true at the second and stops being true on the next line, which puts a request on the wire.
+
+**The one-attachment case is why.** The loop finishes its only upload and exits normally, so a check living
+only inside it sees nothing — and a caller who aborted while that blob was in flight gets their commit sent
+anyway, believing it had not. Each check was falsified by hand with the other left in place, and each leaves a
+different test red: removing the loop check reds three, removing the pre-dispatch check reds exactly one.
+
+### Falsified, and one thing that cannot be
+
+Two new manifest rows (294 → 296), both reproducing:
+
+| Row | Injection | What went red |
+|---|---|---|
+| `browser-safe-point-vocabulary` | reword the browser's `where` string | the two tiers describe one safe point differently |
+| `browser-consults-only-the-seam` | `if (options.signal?.aborted) break;` | production code read a signal's flag directly |
+
+**The behaviour itself is not replayable and is recorded here instead.** `replay-falsifications.py` drives
+`mvn -Dtest=…`; the tests that prove the stop actually stops are vitest, and the tool has no way to run them.
+So both injections above were run by hand, with the results named in the section above, under the same rule
+`CLAUDE.md` states for an injection needing a Tycho build: guard it in its own test and record it in the ledger
+rather than adding a row that the replayer cannot honour. A row that cannot be replayed is worse than no row —
+it would sit in a manifest advertised as *all reproducing*.
+
+Browser suite: 439 tests, 33 files, green. Tiers: web-ci 19/19, browser-e2e 15/15. Reactor green: 3,575 tests,
+0 failures, 57 skipped. Doc guards 129.
+
+The transpiled-engine tier was not re-run: nothing here touches the engine or the transpile closure, and the
+browser tiers above exercise the same bundle it does. Said rather than implied.

@@ -686,7 +686,9 @@ same six-point structural contract (identity, type, features, containment, order
   safe point in the CLI (§6f) found that **no frontend had a retry loop at all** — a reached safe point inside
   an unreached loop, which passes every guard here — so `sync --wait` exists now, and the interrupt flag is the
   press, claimed by a frontend rather than read everywhere: the same flag means *shutting down* to the SDK's
-  own workers.
+  own workers. The browser (§6g) takes the design and **refuses the type**: an `AbortSignal`, because the
+  platform has one and it composes, with the safe point's words carried on the error and checked character for
+  character against the Java enum — §5's rule about a second vocabulary, applied to types.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the

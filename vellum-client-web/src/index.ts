@@ -41,6 +41,8 @@ export type { BranchInfo, VersionLink } from "./branches.js";
 export { BranchWorkspaces } from "./workspace/branch-workspaces.js";
 export type { BranchWorkspacesDeps, OpenBranch } from "./workspace/branch-workspaces.js";
 export { AttachmentService, BlobUnavailableError } from "./files/attachments.js";
+export { SAFE_POINTS, OperationAbandonedError, abandonIfAborted, describeSafePoint } from "./progress/safe-points.js";
+export type { SafePointName } from "./progress/safe-points.js";
 export { MemoryBlobCache, IndexedDbBlobCache } from "./files/blob-cache.js";
 export type { BlobCache } from "./files/blob-cache.js";
 export { transportBlobs } from "./files/blob-transport.js";

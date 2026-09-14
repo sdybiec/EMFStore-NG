@@ -1,4 +1,5 @@
 import { VellumError } from "../errors.js";
+import { abandonIfAborted } from "../progress/safe-points.js";
 import type { WorkspaceFacade } from "../runtime/facade.js";
 import type { BlobCache } from "./blob-cache.js";
 import { MemoryBlobCache } from "./blob-cache.js";
@@ -140,10 +141,24 @@ export class AttachmentService {
    * The server's returned hash is checked against the one the reference was recorded under: if they ever disagree
    * the client and server are addressing content differently, and failing here is far better than committing a
    * reference to bytes filed under another name.
+   *
+   * Pass `signal` to make it stoppable. It is consulted **between uploads**, never inside one, and stopping
+   * rejects with an {@link OperationAbandonedError} — an `AbortError` to anything checking the platform way —
+   * whose message says what is still true: the uploads that happened stay on the server and cost nothing twice,
+   * the rest stay pending for the next commit, and nothing was committed. See `src/progress/safe-points.ts`.
    */
-  async uploadPending(): Promise<number> {
+  async uploadPending(options: { signal?: AbortSignal } = {}): Promise<number> {
     let uploaded = 0;
     for (const hash of await this.pendingHashes()) {
+      // The declared safe point, at the top of the loop so stopping is always *between* two uploads and never
+      // inside one. Free because blobs are content-addressed and the server deduplicates: an uploaded one stays
+      // up and costs nothing twice, and one not yet sent is still referenced by the pending change set.
+      //
+      // It throws rather than returning short, and that is load-bearing rather than stylistic: a caller that
+      // treated a partial upload as an ordinary return and went on to commit would publish references to bytes
+      // the server does not have. The hash check below cannot catch that, because the upload it would have
+      // checked never ran.
+      abandonIfAborted(options.signal, "BETWEEN_ATTACHMENT_UPLOADS");
       const bytes = await this.cache.get(hash);
       if (!bytes) continue; // referenced but not ours to upload — another client attached it
       const stored = await this.transport.putBlob(bytes);
@@ -164,8 +179,21 @@ export class AttachmentService {
    * reference before its bytes were on the server would be checked out by someone who cannot open the file, and
    * nothing about the project would look wrong.
    */
-  async commitWithAttachments(message: string, policy?: string): Promise<{ uploaded: number; outcome: unknown }> {
-    const uploaded = await this.uploadPending();
+  async commitWithAttachments(
+    message: string,
+    policy?: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{ uploaded: number; outcome: unknown }> {
+    const uploaded = await this.uploadPending(options);
+    // The last instant at which the safe point's sentence is still true, and the reason it is checked twice.
+    // Everything it promises — uploads stay up, the rest stay pending, nothing was committed — holds here and
+    // stops holding on the next line, which puts a request on the wire. A caller who aborted while the last blob
+    // was in flight would otherwise have their commit go out anyway, and believe it had not: exactly the stop
+    // that means neither "stopped" nor "undone" that §4 calls worse than offering none.
+    //
+    // Past this line the signal reaches nothing, and that is the design rather than an omission. A dispatched
+    // commit is the ack-lost case the idempotent commit token exists to survive.
+    abandonIfAborted(options.signal, "BETWEEN_ATTACHMENT_UPLOADS");
     const outcome = policy === undefined
       ? await this.workspace.commitWithRebase(message)
       : await this.workspace.commitWithRebase(message, policy);
