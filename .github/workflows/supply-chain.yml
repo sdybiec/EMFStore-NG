@@ -46,8 +46,22 @@ jobs:
           path: target/bom.json
 
       # --- Dependency / vulnerability scan, gating the release ---
+      # The pin carries its `v`. It used to read `@0.24.0`, and that tag has never existed: every release of
+      # this action is tagged `v0.24.0`, `v0.36.0`. GitHub resolves an action ref before running any step, so
+      # the job died in *Set up job* — before checkout, before the build, before the SBOM — with
+      # "unable to find version `0.24.0`". Nothing downstream of it has ever executed.
+      #
+      # It survived from 2026-08-30 to the first release because of the trigger three lines from the top of
+      # this file: `branches: [main]`, in a repository whose only branch is not named main. An unresolvable pin
+      # inside a workflow that never fires is undetectable by construction — the outer absence hides the inner
+      # one, and neither is visible to a reader of the YAML, where both look correct.
+      #
+      # v0.36.0 rather than v0.24.0, which is what the missing `v` was reaching for: this step has never run,
+      # so there is no behaviour to preserve by choosing the older one, and a two-year-old scanner is a worse
+      # default than a current one. All five inputs below exist at v0.36.0 and `scan-ref` still defaults to `.`,
+      # checked against that tag's action.yaml rather than assumed.
       - name: Vulnerability scan (Trivy, gate on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scanners: vuln

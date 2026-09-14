@@ -11150,3 +11150,60 @@ shape five times in one day. It needs one external fact — which versions of th
 
 That the release published. At the time of writing `publish` is inside `mvn deploy` to GitHub Packages, and
 `gh release create` has not run. Those are still the two steps verified only by reading.
+
+## 2026-09-14 — The trivy pin never resolved, and the reason it survived is the larger finding
+
+`sbom-scan-sign` dies in *Set up job*: `unable to find version 0.24.0` for `aquasecurity/trivy-action@0.24.0`.
+Every release of that action is tagged with a `v` — `v0.24.0`, `v0.36.0`; a bare `0.24.0` has never existed
+(`git ls-remote --tags`, not inferred). GitHub resolves action refs before running any step, so the job died
+before checkout, before the build, before the SBOM. **Nothing downstream of that pin has ever executed** — not
+the container build, not the smoke test, not cosign.
+
+Pinned `v0.36.0` rather than the `v0.24.0` the missing `v` was reaching for. There is no behaviour to preserve
+by choosing the old one, because the step has never run, and a two-year-old scanner is a worse default than a
+current one. All five inputs the step passes exist at v0.36.0 and `scan-ref` still defaults to `.` — read out
+of that tag's `action.yaml`, not assumed. `SupplyChainConfigTest` still passes.
+
+### Why it survived from 2026-08-30 to the first release
+
+```
+on:
+  push:
+    branches: [main]
+```
+
+This repository has one branch. It is the default branch. It is not named `main`.
+
+That is true of **all six gate workflows** — `browser-e2e`, `starter-template`, `supply-chain`,
+`transpiled-engine`, `web-ci`, `windows-build`. Checked, not assumed:
+
+```
+supply-chain.yml   total_count: 1   run_number: 1     ← today, on the tag, and never before
+```
+
+`supply-chain` has run **once in its life**, and only because it also carries `tags: ["v*"]`, which is the one
+trigger a tag push matches. The other five carry no `tags:`, so they have never run on this repository at all.
+Their `pull_request` trigger is equally inert: there are no pull requests, because the default branch is where
+the work lands.
+
+So an unresolvable pin sat inside a workflow that never fires. The outer absence hid the inner one, and from
+inside the YAML both look correct — which is why reading them found nothing for two weeks.
+
+### What this does to a claim in CLAUDE.md
+
+> CI is 50 checks across 6 gate workflows
+
+True of the YAML, and the runner derives it correctly from the YAML. It is not a statement about GitHub, where
+those six have collectively fired once. The local runner is what has actually been executing these checks;
+`git push` has been contributing nothing. A roster derived from a declaration is a roster of what is declared —
+*a check that cannot fail is not a check*, now at the level of the trigger rather than the assertion, where it
+is invisible to every tool in the repository because they all read the same declaration.
+
+### Not fixed here, deliberately
+
+- **The `branches: [main]` filters.** Correcting six of them turns on roughly fifty checks that have never run
+  in this environment, plus a GHCR image push and keyless cosign signing — outward-facing side effects. That is
+  a decision to raise, not a fix to apply, and it wants its own run with somewhere to put the fallout.
+- **`SupplyChainConfigTest`.** It asserts `wf.contains("trivy")`, which a pin that resolves to nothing satisfies
+  perfectly. Teaching it to require a well-formed, resolvable `@v<semver>` ref would have caught this on the day
+  it landed — but that changes what the check asserts, so it is raised rather than applied.
