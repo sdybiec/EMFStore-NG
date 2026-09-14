@@ -56,6 +56,10 @@ FOREIGN_VERSIONS = {
 # rather than an absence nobody notices.
 NPM_PACKAGES_ARE_SEPARATE = True
 
+# The number `--self-test` injects. Not a version this project will ever state, so finding it in a gate's output
+# can only mean the injection reached the rule.
+BAD_NUMBER = "0.9.9"
+
 
 def read(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
@@ -228,51 +232,88 @@ def self_test():
 
     A gate made of absences passes when its own parsing stops matching, which is the failure every scan in this
     repository is written against. So each rule is exercised against a known-bad input rather than trusted.
-    """
-    import copy  # noqa: F401  (kept so the intent of an in-memory mutation is obvious)
 
+    THE INJECTIONS ARE DERIVED FROM THE STATED VERSION, NOT SPELLED OUT. They used to be literals — replace
+    `0.1.0-SNAPSHOT` here, `0.1.0.qualifier` there. The release bump rewrote every surface to plain `0.1.0`, so
+    all six needles became strings that occur nowhere in the tree. `str.replace` of an absent needle is a no-op
+    that raises nothing: each "corrupted" file was the original file, the gate correctly reported agreement, and
+    this self-test read that agreement as six rules that do not work. Which is precisely the failure the
+    self-test exists to catch, one level up — a check whose literal stopped matching — and it reported the
+    diagnosis exactly backwards, blaming six working rules.
+
+    Two things prevent the repeat. The number comes from `project_version()`, so a bump carries the injections
+    with it. And an injection that finds no site is now reported AS a missing site, separately from a rule that
+    failed to detect one: they need opposite fixes, and a run that cannot tell them apart sends its reader to
+    rewrite the wrong half.
+    """
     real = read
+
+    stated = project_version()                          # 0.1.0, or 0.2.0-SNAPSHOT between releases
+    bad = re.sub(r"^[^-]+", BAD_NUMBER, stated)         # the same syntax carrying a different number
+    stated_osgi, bad_osgi = osgi_form(stated), osgi_form(bad)
+
+    def at(pattern):
+        """Rewrite the version captured by `pattern`'s single group; None when the anchor matches nothing."""
+        def corrupt(text):
+            hit = re.search(pattern, text)
+            if not hit:
+                return None
+            replacement = bad_osgi if hit.group(1) == stated_osgi else bad
+            return text[: hit.start(1)] + replacement + text[hit.end(1):]
+        return corrupt
+
+    # Anchored on the surrounding markup rather than on indentation, which a reformat moves and which made two
+    # of these injections depend on the exact tab run in a .target file.
+    maven_version = "(" + re.escape(stated) + ")"
+    osgi_version = "(" + re.escape(stated_osgi) + ")"
     cases = [
         ("a module's parent version", "repository-client/pom.xml",
-         lambda t: t.replace("<version>0.1.0-SNAPSHOT</version>", "<version>0.9.9-SNAPSHOT</version>", 1)),
+         at(r"<artifactId>repository-parent</artifactId>\s*<version>" + maven_version + r"</version>")),
         ("an OSGi bundle version", "repository-rcp/com.vellum.workbench.ui/META-INF/MANIFEST.MF",
-         lambda t: t.replace("Bundle-Version: 0.1.0.qualifier", "Bundle-Version: 0.9.9.qualifier")),
+         at(r"Bundle-Version: " + osgi_version)),
         ("a feature version", "repository-rcp/com.vellum.sdk.feature/feature.xml",
-         lambda t: t.replace('version="0.1.0.qualifier"', 'version="0.9.9.qualifier"')),
+         at(r'\bversion="' + osgi_version + r'"')),
         ("a version-bearing artifact path", "vellum-engine-mergecore/parity/freshness.mjs",
-         lambda t: t.replace("vellum-engine-mergecore-0.1.0-SNAPSHOT",
-                             "vellum-engine-mergecore-0.9.9-SNAPSHOT")),
+         at(r"vellum-engine-mergecore-" + maven_version)),
         ("the target-platform artifact reference", "repository-rcp/pom.xml",
-         lambda t: t.replace("<artifactId>com.vellum.workbench.target</artifactId>\n"
-                             "                  <version>0.1.0-SNAPSHOT</version>",
-                             "<artifactId>com.vellum.workbench.target</artifactId>\n"
-                             "                  <version>0.9.9-SNAPSHOT</version>")),
+         at(r"<artifactId>com\.vellum\.workbench\.target</artifactId>\s*<version>" + maven_version
+            + r"</version>")),
         ("the target platform's coordinates",
          "repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target",
-         lambda t: t.replace("<artifactId>repository-clientkit</artifactId>\n\t\t\t\t   "
-                             "<version>0.1.0-SNAPSHOT</version>",
-                             "<artifactId>repository-clientkit</artifactId>\n\t\t\t\t   "
-                             "<version>0.9.9-SNAPSHOT</version>")),
+         at(r"<artifactId>repository-clientkit</artifactId>\s*<version>" + maven_version + r"</version>")),
     ]
 
-    wrong = []
+    unanchored, wrong = [], []
     for name, path, corrupt in cases:
-        def patched(p, _path=path, _corrupt=corrupt):
-            return _corrupt(real(p)) if p == _path else real(p)
+        injected = corrupt(real(path))
+        if injected is None:
+            print(f"  {name:<40} NO INJECTION SITE")
+            unanchored.append(name)
+            continue
+
+        def patched(p, _path=path, _text=injected):
+            return _text if p == _path else real(p)
 
         globals()["read"] = patched
         try:
-            caught = any("0.9.9" in stated for _, stated, _ in disagreements(project_version()))
+            caught = any(BAD_NUMBER in found for _, found, _ in disagreements(project_version()))
         finally:
             globals()["read"] = real
         print(f"  {name:<40} {'ok' if caught else 'NOT DETECTED'}")
         if not caught:
             wrong.append(name)
 
+    if unanchored:
+        print(f"\n{len(unanchored)} injection(s) found nothing to corrupt, so THIS SELF-TEST is stale, not the "
+              f"rules it names.")
+        print(f"The tree no longer states {stated!r} / {stated_osgi!r} where the anchor above looks for it. "
+              f"Those rules are\nunproven rather than broken — re-anchor them before concluding anything about "
+              f"the gate itself.")
     if wrong:
         print(f"\n{len(wrong)} rule(s) did not detect their own injection, so this gate is not checking them")
+    if unanchored or wrong:
         return 1
-    print("\nevery rule detected its injection")
+    print(f"\nevery rule detected its injection against the stated version {stated}")
     return 0
 
 

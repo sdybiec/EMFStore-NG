@@ -11090,3 +11090,63 @@ steps the rehearsal skips by design (`mvn deploy` to GitHub Packages, `gh releas
 reading, and now so does the trigger that would reach them. The tag has to be pushed by a principal that can
 write `refs/tags/*` — a person with push rights, from a checkout of this branch — and the first real run is
 still the first run.
+
+## 2026-09-14 — The tag pushed, and the first real run found the self-test lying about itself
+
+`v0.1.0` is on origin at `8c4874a`. Two workflows fire on a tag (`release` and `supply-chain`; the other push-
+triggered ones carry `branches:` filters that exclude tags). `release` is doing what the rehearsal said it
+would. `supply-chain` failed two jobs, **neither caused by the tag** — both reproduce on any commit.
+
+### The release gate's self-test reported six working rules as broken
+
+```
+  a module's parent version                NOT DETECTED
+  an OSGi bundle version                   NOT DETECTED
+  ... all six ...
+6 rule(s) did not detect their own injection, so this gate is not checking them
+```
+
+The message is false in the most expensive direction. The six rules are fine — `release-gate.py` with no
+arguments passed in the same job, genuinely. What broke is the **self-test**: its injections were literals
+spelling the pre-release syntax (`0.1.0-SNAPSHOT`, `0.1.0.qualifier`), and `release: 0.1.0` rewrote every
+surface to plain `0.1.0`. `str.replace` of a needle that occurs nowhere is a no-op that raises nothing, so each
+"corrupted" file was the original file, the gate correctly found agreement, and the self-test read that
+agreement as six dead rules.
+
+So: *a check whose literal stopped matching* — the exact failure this self-test was written to catch in the
+rules below it — occurring in the self-test itself, and reporting its diagnosis exactly backwards. A reader
+following that output would have gone to rewrite six rules that work.
+
+The version bump caused it, and the bump is the one event guaranteed to precede every release. The self-test
+would have been dead at the moment it mattered, on every release, for as long as it existed.
+
+### Fixed in two parts, because one of them is the part that generalises
+
+1. The injections derive their number from `project_version()` and their spelling from `osgi_form()`, and
+   anchor on the surrounding markup instead of on indentation — two of the old cases matched an exact tab run
+   in a `.target` file, which a reformat would have broken the same way.
+2. **An injection that finds no site is now reported as a missing site**, separately from a rule that failed to
+   detect one. They need opposite fixes. The old code could not tell them apart because `str.replace` does not
+   distinguish "changed nothing" from "was not asked to change anything", and neither did the report.
+
+Falsified both directions: all six report `ok` against the real tree, and forcing `project_version()` to return
+`0.1.0-SNAPSHOT` reproduces today's failure exactly — six `NO INJECTION SITE` lines under a message naming the
+self-test as the stale thing.
+
+### The other failure is not ours and is not fixed here
+
+`sbom-scan-sign` dies in *Set up job*, two seconds in:
+
+```
+Unable to resolve action `aquasecurity/trivy-action@0.24.0`, unable to find version `0.24.0`
+```
+
+The pin has been in `supply-chain.yml` since `b880ce6` (2026-08-30) and stopped resolving upstream, not here.
+Deliberately **not** repaired by guessing a replacement tag: re-pinning a vulnerability scanner to a version
+nobody checked exists is the same move as the stale literal above, and this repository has now produced that
+shape five times in one day. It needs one external fact — which versions of that action exist — and then a pin.
+
+### What this entry cannot say
+
+That the release published. At the time of writing `publish` is inside `mvn deploy` to GitHub Packages, and
+`gh release create` has not run. Those are still the two steps verified only by reading.
