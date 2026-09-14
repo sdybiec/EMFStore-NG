@@ -11268,3 +11268,59 @@ Nothing in the repository asserts that a workflow's trigger can match anything. 
 gate workflow's push filter matches this repository's default branch would have caught this on the day it
 landed and would catch the `'*'` variant above — but it is a new assertion, so it is named here rather than
 added.
+
+## 2026-09-14 — A guard on the triggers, and what it refuses to assert
+
+`GateWorkflowTriggersTest`, plus manifest row `gate-trigger-matches-a-branch` (302 rows; 61.8 min against the
+71-minute ceiling, so no budget argument is owed).
+
+### It asserts a property, not a name
+
+The obvious guard is "the push filter names this repository's default branch". That is the defect with an extra
+step: a filter built on a name goes dark the moment the name changes, which is exactly what happened. The
+assertion is instead that a gate's filter matches **every** branch — a property no rename can remove.
+
+The corpus it matches against contains `claude/emf-repository-spec-g0h856`, and the slash is the entire reason:
+
+```
+assertFalse(matches("*", slashed))   // the obvious repair, and it matches nothing
+assertTrue (matches("**", slashed))
+```
+
+A guard written without a slashed name in its corpus would have passed `branches: ['*']` — the plausible fix
+that reproduces the original bug behind a filter reading as if it matched everything.
+
+### Three falsifications, one of them in the test itself
+
+Watched red, all three: `[main]` (the original), `['*']` (the plausible repair), and **deleting the
+`branches:` line**, which for `supply-chain` inverts to tags-only because GitHub matches only the ref kind a
+push trigger names. The third is the one a reviewer would wave through as a simplification.
+
+Only the first is a manifest row. The other two are assertions inside
+`theMatcherRejectsTheFiltersThatWentDark`, which needs no injection because the matcher is called directly —
+the same split as `release-gate.py --self-test`. A row buys a machine-replayable proof that the *wiring* is
+live; a unit assertion is the cheaper instrument where the subject is a pure function.
+
+### The parser is the weak point, and it is bounded rather than trusted
+
+There is no YAML library on this module's classpath, so `on: → push: → branches:/tags:` is read by
+indentation. That is precisely the kind of thing that stops matching and leaves a scan agreeing with
+everything, so two properties bound it:
+
+- **A roster, not a count.** Six gate workflows named explicitly; each must be found with a readable push
+  trigger. If the parser breaks, six named files go missing and the test says so. A total would have absorbed
+  the same breakage as a smaller number.
+- **The glob is narrowed in the safe direction only.** `+`, character classes and `!` are unimplemented and
+  treated literally, so this can report "does not match" for a filter that really does — a false failure,
+  loud. It cannot report a match that is not there, which is the direction that would make the test vacuous.
+
+`release.yml` is exempt from the branch rule and the exemption is *checked*: it must declare `tags:` and must
+not declare `branches:`, so a release workflow that quietly gained a branch filter — and would then publish
+from a branch — fails here.
+
+### What this guard cannot say
+
+That a workflow which fires does anything useful. It asserts reachability, nothing downstream of it. The trivy
+pin was a second, independent absence hiding inside the first, and this test would not have found it — only
+running the workflow did. Nothing here checks that an action reference resolves, and after today that is a
+known gap rather than an unexamined one.
