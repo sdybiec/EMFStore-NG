@@ -11731,3 +11731,59 @@ transpile, and the transpile runs only in a tier that is not part of `verify`. W
 rather than applied, because it changes what a check asserts — is a guard over the transpiled source root for
 `Stream.toList()` and any other emulation gap already known to have bitten. That is a cheap, deterministic
 per-push check for a constraint currently carried entirely by convention.
+
+## 2026-09-14 — The transpile guard, added to the check that already said it did not do this
+
+`BrowserSourceClosureTest` gains a third question. **It was nearly a new test class**, and the first thing worth
+recording is that it should not have been: the pom comments mention `BrowserSourceClosureTest` twice, and
+reading it showed it already parses the `copy-browser-closure` execution to derive the closure — the hard part,
+already pom-driven, already floored. A second guard would have duplicated that derivation and given the
+closure two definitions, which is the defect this repository's whole `drift` package exists to detect.
+
+Its own javadoc had already named the gap:
+
+> It cannot prove the transpile succeeds — J2CL has its own reasons to refuse, and **the JRE emulation is not
+> modelled here**.
+
+That sentence was accurate, honest, and exactly where `Stream.toList()` walked in.
+
+### A different axis, not a wider net
+
+The existing check reads **imports**. `Stream.toList()` is a method on an already-imported type, so nothing about
+the import list is wrong and the transpile still refuses. The new check reads **calls**, over the same file set.
+
+**The roster has one entry.** One gap, observed, with the date it bit and what to write instead. The temptation
+was to add plausible companions — `String.formatted`, `Optional.stream`, the `copyOf` family — and every one of
+them would have been a guess. `List.copyOf` in particular *looks* like a gap and is not: `ConflictResult` uses it
+in the closure today and transpiles fine. A banned call that never bit is a rule someone meets as an unexplained
+failure.
+
+### Scope had to come from the pom, and this is why
+
+The first instinct was to scan `repository-core` and `repository-client` whole, as the freshness guard does. That
+would be **wrong here**: `EditViewHttpClient` uses `Stream.toList()` legitimately, because it is not in the
+transpile closure. Over-refusal is cheap for a freshness check and is a false positive for this one. Reusing the
+existing pom-reading derivation was therefore not just tidier — it was the only correct scope.
+
+### The stripper, which is the part that would otherwise have been ironic
+
+The commit that introduced the first roster entry also wrote a javadoc containing the literal text
+`.toList()` — to explain why not to write it. A naive scan reports that as a violation: **the guard reading its
+own documentation as the defect**, arriving as a failure nobody can act on. So the scan runs over source with
+comments and literals blanked out. Stripping is safe in the one direction that matters: anything removed was not
+code, so the scan can only lose sightings it should never have had.
+
+An anchor keeps that from going vacuous — the closure must still contain at least three `Collectors.toList()`
+sightings. A stripper that ate the source, or a walk over the wrong files, then fails loudly instead of
+returning a clean verdict about nothing. Same device as the sibling check's `guarded >= 3`.
+
+### Falsified
+
+`browser-closure-jre-method-gap` — swap `ConflictResult`'s `collect(Collectors.toList())` for `.toList()` and the
+guard goes red naming the file. 306 rows, 62.6 min against the 71-minute ceiling. Reactor 1206.
+
+### What it still cannot say
+
+That the transpile will succeed. It models one method-level gap and one import-level family; J2CL has other
+reasons to refuse, and the only thing that knows them all is the transpile. The tier remains the authority — this
+just moves the cheapest, most recently paid-for failure into the commit that would cause it.

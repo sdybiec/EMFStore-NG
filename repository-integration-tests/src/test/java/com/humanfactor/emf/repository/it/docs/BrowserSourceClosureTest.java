@@ -179,6 +179,113 @@ class BrowserSourceClosureTest {
     }
 
     /**
+     * JRE <em>methods</em> the emulation does not carry — a different axis from {@link #HOST_ONLY_IMPORT}, which
+     * can only see imports. One entry per gap actually observed, never a guess: a banned call that never bit is
+     * a rule someone will meet as an unexplained failure.
+     */
+    private record JreGap(String name, Pattern call, String since, String instead) {
+    }
+
+    private static final List<JreGap> JRE_GAPS = List.of(
+            // Bit on 2026-09-14: FineGrainedConflictStrategy grew a subtree-delete helper ending in .toList().
+            // `mvn verify` was green — the reactor compiles against the real JDK and never runs the transpiler —
+            // and three gate workflows went red on `cannot find symbol`, each reporting it as a STALE bundle
+            // because the build that refreshes the bundle is what had failed.
+            new JreGap("Stream.toList()", Pattern.compile("(?<!Collectors)\\.toList\\(\\)"), "Java 16",
+                    "collect(java.util.stream.Collectors.toList())"));
+
+    /**
+     * Does any source copied into the browser build call a JRE method J2CL cannot emulate?
+     *
+     * <p>The sibling check above reads <em>imports</em>, and that is why this one exists: {@code Stream.toList()}
+     * is a method on an already-imported type, so nothing about the import list is wrong and the transpile still
+     * refuses. The class javadoc says "the JRE emulation is not modelled here" — this models the part of it that
+     * has actually cost a red workflow, and no more.
+     */
+    @Test
+    void noBrowserSourceCallsAJreMethodTheEmulationLacks() throws IOException {
+        Path repo = repoRoot();
+        List<Path> copied = new ArrayList<>();
+        for (Resource resource : copyResources(repo)) {
+            copied.addAll(filesUnder(resource));
+        }
+        assertTrue(copied.size() >= 80, "only " + copied.size() + " sources resolved; see the sibling check");
+        assertTrue(!JRE_GAPS.isEmpty(), "the gap roster is empty, so this check iterates nothing and passes");
+
+        List<String> calls = new ArrayList<>();
+        int legalForms = 0;
+        for (Path file : copied) {
+            String code = codeOnly(Files.readString(file, StandardCharsets.UTF_8));
+            if (code.contains("Collectors.toList()")) {
+                legalForms++;
+            }
+            for (JreGap gap : JRE_GAPS) {
+                if (gap.call().matcher(code).find()) {
+                    calls.add(typeNameOf(repo, file) + " calls " + gap.name() + " (" + gap.since()
+                            + "), so the transpile fails with `cannot find symbol`; write "
+                            + gap.instead() + " instead");
+                }
+            }
+        }
+
+        // The anchor, same device as `guarded >= 3` above: the closure is full of the LEGAL form, so finding none
+        // of it means the scan is reading something other than code — blanked-out comments, the wrong files, a
+        // stripper that ate the source — and a clean result would be a scan finding nothing rather than finding
+        // nothing wrong.
+        assertTrue(legalForms >= 3, "no copied source was found using Collectors.toList() either, so this scan is "
+                + "not reading code it can see; a clean verdict from it would mean nothing");
+
+        assertEquals(List.of(), calls,
+                "a source copied into the browser build calls a JRE method J2CL's emulation lacks. `mvn verify` "
+                        + "cannot see this — it compiles against the real JDK and never runs the transpiler — so "
+                        + "the first report is three red gate workflows, each blaming a STALE bundle because the "
+                        + "build that refreshes it is the step that failed: " + calls);
+    }
+
+    /**
+     * The source with comments and literals blanked out, so a banned call is reported where it is <b>called</b>
+     * and not where it is discussed.
+     *
+     * <p>Not fastidiousness: the commit that added the first roster entry also added a javadoc containing the
+     * literal text {@code .toList()} to explain why not to write it. A guard that reads its own documentation as
+     * a violation is the instrument-not-subject error this repository keeps finding, and it would have arrived as
+     * a failure nobody could act on. Stripping is safe in the one direction that matters — anything removed was
+     * not code, so the scan can only lose sightings it should not have had.
+     */
+    private static String codeOnly(String source) {
+        StringBuilder out = new StringBuilder(source.length());
+        int i = 0;
+        while (i < source.length()) {
+            char c = source.charAt(i);
+            if (c == '/' && i + 1 < source.length() && source.charAt(i + 1) == '/') {
+                while (i < source.length() && source.charAt(i) != '\n') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 < source.length() && source.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 < source.length() && !(source.charAt(i) == '*' && source.charAt(i + 1) == '/')) {
+                    i++;
+                }
+                i = Math.min(i + 2, source.length());
+            } else if (c == '"' && source.startsWith("\"\"\"", i)) {
+                int end = source.indexOf("\"\"\"", i + 3);
+                i = end < 0 ? source.length() : end + 3;
+            } else if (c == '"' || c == '\'') {
+                char quote = c;
+                i++;
+                while (i < source.length() && source.charAt(i) != quote) {
+                    i += source.charAt(i) == '\\' ? 2 : 1;
+                }
+                i++;
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /**
      * Whether {@code imported} names a copied type, allowing a nested one.
      *
      * <p>{@code ...client.SyncResults.CommitResult} is an import of a record nested in {@code SyncResults}, which
