@@ -99,13 +99,33 @@ jobs:
           mvn -B -ntp -DskipTests -Ptycho -Dproject.build.outputTimestamp="$SOURCE_TIMESTAMP" \
               -f repository-rcp/pom.xml verify
 
+      # Found by the first rehearsal, which is what a rehearsal is for. The original glob was `*.zip` with
+      # `|| true`, and it collected THREE assets: the p2 repository and two Windows products. Tycho archives
+      # linux and macOS as .tar.gz and only win32 as .zip, so a release would have published a Windows-only
+      # product set — and `|| true` meant that finding no products at all would also have passed.
+      #
+      # So the extensions are both, and the step ASSERTS what it collected rather than trusting a glob. A
+      # platform token is checked for rather than a total counted: the claim is "an archive per platform", and
+      # that is what is verified, so adding a fourth platform needs one line here and not a new arithmetic.
       - name: Collect the assets
         run: |
           mkdir -p release-assets
           cp repository-rcp/com.vellum.sdk.repository/target/*.zip release-assets/
-          cp repository-rcp/com.vellum.workbench.product/target/products/*.zip release-assets/ || true
-          cp repository-rcp/com.vellum.workbench.minimal.product/target/products/*.zip release-assets/ || true
+          for product in com.vellum.workbench.product com.vellum.workbench.minimal.product; do
+            cp repository-rcp/"$product"/target/products/*.zip \
+               repository-rcp/"$product"/target/products/*.tar.gz release-assets/
+          done
           ls -l release-assets
+
+          missing=""
+          for expected in com.vellum.sdk.repository linux.gtk macosx.cocoa win32.win32; do
+            ls release-assets | grep -q "$expected" || missing="$missing $expected"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::the release would publish an incomplete asset set — nothing named:$missing"
+            exit 1
+          fi
+          echo "collected $(ls release-assets | wc -l) assets, covering every platform the target declares"
 
       - name: Create the release
         if: env.DRY_RUN != 'true'

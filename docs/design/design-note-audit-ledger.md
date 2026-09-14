@@ -10996,3 +10996,43 @@ rename. `tools/release-gate.py --tag v0.1.0` passes.
 **The tag is created and not pushed.** Pushing it triggers `release.yml`, which publishes to GitHub Packages and
 creates a GitHub Release — irreversible, from a workflow that has never executed, on a branch that is not
 merged. Those three facts are for the owner to weigh, not for this session to decide.
+
+## 2026-09-14 — The rehearsal, and what it caught on its first run
+
+Ran `release.yml`'s `workflow_dispatch` rehearsal for `v0.1.0`. All three jobs green, both publishing steps
+skipped, `SOURCE_TIMESTAMP` resolved to the tagged commit's own date (`2026-09-14T16:25:09Z`), and the Tycho
+build ran on a GitHub runner in 2 m 54 s — which incidentally settles that `download.eclipse.org` and JDK 21
+are there, a thing this repository had only ever asserted about its own container.
+
+### And then the asset list, which is the whole reason a rehearsal exists
+
+```
+com.vellum.sdk.repository-0.1.0.zip                            2.0 MB
+com.vellum.workbench.app.product-win32.win32.x86_64.zip       60.4 MB
+com.vellum.workbench.minimal.product-win32.win32.x86_64.zip   60.4 MB
+```
+
+Three assets. **Tycho archives linux and macOS as `.tar.gz` and only win32 as `.zip`**, and the collect step
+globbed `*.zip`. A real release would have published a Windows-only product set under a name that says nothing
+about Windows.
+
+> And the second half is worse than the first. Those two `cp` lines ended in `|| true`, so finding **no**
+> products at all would also have passed. An `|| true` on a copy is an absence made unreportable — the same
+> shape as a probe that assumes, a scan whose filter stops matching, and a flag honoured against a thing that
+> is not there. Fourth instance today of *a check that cannot fail is not a check*, and the first one I wrote
+> myself while writing about the others.
+
+Fixed by collecting both extensions and **asserting what was collected**: every expected platform token must
+name an asset, or the step fails with the list of what is missing. A platform token rather than a total, so a
+fourth platform costs one line here and not a new arithmetic. Verified locally against the real build output —
+seven assets, every platform present — before re-running the rehearsal.
+
+### What the rehearsal has now established, and what it still has not
+
+Established, by running: the gate on a clean checkout; the full reactor on a cold runner; `actions/setup-java`;
+the timestamp pin; the Tycho build and its network and JDK requirements; the asset collection.
+
+**Still unexercised, because a dry run skips them by design:** `mvn deploy` to GitHub Packages through the
+`server-id` credentials wiring, and `gh release create`. Those two steps remain verified by reading. A rehearsal
+cannot prove a publish without publishing; what it can do is make everything around the publish known, so that
+the first real run has two unknowns rather than nine.
