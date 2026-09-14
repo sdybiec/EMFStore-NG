@@ -11036,3 +11036,57 @@ the timestamp pin; the Tycho build and its network and JDK requirements; the ass
 `server-id` credentials wiring, and `gh release create`. Those two steps remain verified by reading. A rehearsal
 cannot prove a publish without publishing; what it can do is make everything around the publish known, so that
 the first real run has two unknowns rather than nine.
+
+## 2026-09-14 — The tag cannot be pushed from here, and the reason is not the one the error gave
+
+`v0.1.0` exists locally as an annotated tag on `8c4874a`, `tools/release-gate.py --tag v0.1.0` passes against
+it, and the rehearsal is green on that exact commit. `git push origin v0.1.0` fails. Five attempts — the
+initial one and four backoff retries at 2/4/8/16 s, per the session's documented retry policy — each produced:
+
+```
+send-pack: unexpected disconnect while reading sideband packet
+fatal: the remote end hung up unexpectedly
+```
+
+Which is the error shape the proxy README attributes to a lost tunnel, and would have been reported as one.
+It is not. Forcing `http.version=HTTP/1.1` — the HTTP/2 framing was swallowing the response — produced the
+actual answer:
+
+```
+=> POST /sdybiec/EMFStore-NG/git-receive-pack HTTP/1.1
+<= HTTP/1.1 403 Forbidden
+<= Content-Type: application/x-git-receive-pack-result
+```
+
+`application/x-git-receive-pack-result` is GitHub's own git backend replying. The CONNECT tunnel completed
+(`200 Connection Established`), the certificate chain verified, and the proxy's status endpoint reports
+`recentRelayFailures: []`. So the refusal is GitHub's, about this request, and the transport is a bystander.
+
+**A transport error and an authorization error are not distinguishable at this layer by default.** Git turns a
+403-with-a-body into a mid-stream disconnect, because it has already begun streaming the pack when the status
+arrives. Four of the five retries were spent on a diagnosis the first one had already made impossible to check.
+The one-line move that separated them — force HTTP/1.1 and read the headers — is worth reaching for before the
+backoff, not after it.
+
+### What is actually refused
+
+Writes to `refs/tags/*` from this session's credential. Three things fix the boundary:
+
+- `git push --dry-run origin v0.1.0` **succeeds**: `* [new tag] v0.1.0`. The ref name and the negotiation are
+  acceptable; only the update is refused.
+- Twelve commits reached `claude/emf-repository-spec-g0h856` today over the same transport with the same
+  credential. Branch writes are permitted.
+- The GitHub tool surface available here has `create_branch`, and on tags only `get_tag` and `list_tags`. The
+  API route is closed by the same scope that closes the git route, which is what a deliberate boundary looks
+  like rather than an oversight.
+
+The pack itself is one object a few hundred bytes long — `8c4874a` is already the remote's HEAD — so size,
+buffering and `postBuffer` are all irrelevant here, and were checked only because the disconnect suggested them.
+
+### What this entry cannot say
+
+It cannot say the release pipeline works. `release.yml` fires on a tag push that has not happened; the two
+steps the rehearsal skips by design (`mvn deploy` to GitHub Packages, `gh release create`) remain verified by
+reading, and now so does the trigger that would reach them. The tag has to be pushed by a principal that can
+write `refs/tags/*` — a person with push rights, from a checkout of this branch — and the first real run is
+still the first run.
