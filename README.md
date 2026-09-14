@@ -235,9 +235,21 @@ metamodel-neutral spine, `vellum-sdk-jsonld` for the JSON-LD binding). They are 
 right closure transitively — `repository-core`, `repository-client`, `repository-clientkit` and the binding —
 so an embedder writes one dependency rather than wiring the fine-grained modules by hand (ADR 0011).
 
-Nothing is published to a remote repository yet. Until it is, a consuming build gets the jars from `~/.m2`
-after a `mvn install -DskipTests` here; that takes about half a minute warm, which is cheap enough to do in a
-consuming project's session bootstrap while both repositories are still moving together.
+**Published since `v0.1.0`** to GitHub Packages at `https://maven.pkg.github.com/sdybiec/EMFStore-NG`. This
+repository is private, so GitHub Packages needs authentication *even to read* — a token with `read:packages`
+and a matching `<server><id>github</id>…</server>` in `~/.m2/settings.xml` — and then a `<repository>` entry
+with that same id in the consuming build:
+
+```xml
+<repository>
+  <id>github</id>
+  <url>https://maven.pkg.github.com/sdybiec/EMFStore-NG</url>
+</repository>
+```
+
+Resolving from `~/.m2` after a `mvn install -DskipTests` here still works and is the better choice while both
+repositories are moving together: half a minute warm, no token, and it cannot quietly resolve a *different*
+version from the one you are editing.
 
 **Eclipse RCP.** The SDK jars are **real OSGi bundles** — `bnd-maven-plugin` generates each manifest from the
 module that owns the packages, so a consumer's target platform reads them rather than inventing them. Their
@@ -274,7 +286,18 @@ and no `missingManifest="generate"`**:
 *these are bundles* and *we can make bundles of these*, and it fails by name if a jar ever ships without its
 manifest instead of silently wrapping it.
 
-**The p2 repository, for an RCP application.** `com.vellum.sdk.repository` builds one under the `tycho` profile:
+**The p2 repository, for an RCP application.** Since `v0.1.0` it ships as a release asset —
+`com.vellum.sdk.repository-0.1.0.zip`, about 2 MB — and that is the route to prefer for a consumer that is not
+also developing Vellum: no checkout, no Tycho build, no JDK 21 on the consuming side.
+
+Because this repository is private the download needs a token with `repo` scope, and p2 cannot authenticate to
+a release URL by itself. So **unzip it and commit it into the consuming repository** rather than fetching it
+during the build. Two megabytes buys a build that is hermetic, offline-capable, reproducible from the consumer's
+own history, and needs no credential at build time — and the alternative puts a secret into every build and
+every CI run of a downstream project to save nothing.
+
+To build it from source instead — which is what you want while Vellum and its consumer are moving together —
+`com.vellum.sdk.repository` produces it under the `tycho` profile:
 
 ```sh
 mvn -B install -DskipTests                                   # the SDK jars the bundles resolve from ~/.m2
