@@ -10570,3 +10570,83 @@ are worth: the guard refuses more than the pom's transpile closure, and less tha
 Engine-soak came in at 43.8 s against 43.5 s an hour earlier, and no claim is made from that. Two absolutes are
 not a comparison, even an hour apart on the same container; what is being reported is that the tier's shape is
 unchanged, not that the two numbers differ by 0.3 s.
+
+## 2026-09-14 — An IDE Problems view reported a build defect, and it was right
+
+Three errors in an Eclipse Problems view, on `vellum-engine-mergecore/target/browser-src/.../api/ProjectManagementEndpoint.java`:
+`Role cannot be resolved`, twice, and an unresolvable import of `com.humanfactor.emf.repository.security`.
+
+The tempting reading is *generated-code noise in the IDE*. It was a build defect, and the IDE was the only thing
+looking at it.
+
+### What was actually wrong
+
+`maven-resources-plugin` copies the browser-safe closure into `target/browser-src`. **It copies; it never
+deletes.** So when the closure was narrowed — `api/*.java` is a wildcard include, and
+`api/ProjectManagementEndpoint.java` an explicit exclude, because it reaches `repository-security` — the file it
+stopped copying stayed behind, and nothing removed it. J2CL still transpiles everything in that source root.
+
+An orphan there is by definition **a file the closure has decided is not browser-safe**, so it fails on whatever
+it was excluded for. Reproduced rather than reasoned about: planting the file back and running `package` without
+`clean` fails in 4 s with *exactly the three errors above*, from the transpiler rather than from JDT.
+
+> `clean package` — the command `CLAUDE.md` documents — passes, which is what kept this invisible. **The
+> documented command was masking the defect, and the undocumented one (an ordinary incremental `package`) was
+> the one that hit it.** A build whose correctness depends on always being told to clean is not reproducible;
+> it is lucky.
+
+### The fix, and what it cost
+
+A `maven-clean-plugin` execution bound to `generate-sources`, declared above the copy so it runs first, emptying
+`${browser.src}` before it is refilled. `excludeDefaultDirectories` is load-bearing: without it the execution
+deletes the whole build directory including the J2CL cache, turning every incremental build cold.
+
+Measured, four readings either side on the same container minutes apart: pre-fix incremental 5.06 s and 8.62 s,
+post-fix 5.15 / 5.31 / 5.03 s, post-fix clean 11.9 s. **No detectable cost** — the plugin keys its cache on
+content, so recopying identical bytes still hits. The ranges overlap and the claim is no more than that; two
+absolutes are not a comparison, which is why there are four.
+
+Falsified by hand, in both directions: orphan + old pom → build fails with the user's three errors; orphan + new
+pom → orphan deleted, build green, `api/` back to its 10 files. Not a manifest row, for the same reason as the
+browser tier's: the replayer drives `mvn -Dtest=…` and this injection is a J2CL build, which `CLAUDE.md` says to
+guard in its own test and record here rather than add as a row the tool cannot honour.
+
+### The other two problems were not defects, and the count said so
+
+`Unknown packaging: eclipse-plugin` on two projects. Everything Tycho lives inside the `tycho` profile — the
+`tycho-maven-plugin` build extension **and the `<modules>` list** — so a workspace without that profile active
+does not know those modules exist or what their packaging means. IDE configuration, not a repo defect.
+
+The diagnostic worth keeping is the arithmetic: there are **13** Tycho-packaged modules and the report named
+**two**. A missing profile or connector would flag all 13, so the difference is which projects that workspace
+imported as Maven projects — the poms are uniform. A count that does not match the population is a fact about
+the observer.
+
+Nothing in the tree said any of this, so `repository-rcp/README.md` now has an *Importing into the Eclipse IDE*
+section naming both requirements, listing the 13 modules so the count can be checked, and explaining that errors
+inside `target/browser-src` are worth reading rather than dismissing.
+
+### A fourth error arrived mid-investigation, and it was the profile again — but fixable here
+
+> `'build.plugins.plugin.version' for org.eclipse.tycho:tycho-surefire-plugin must be a valid version but is
+> '${tycho.version}'`
+
+`tycho.version` was defined **inside the `tycho` profile**, and the child bundles write
+`<version>${tycho.version}</version>` on their Tycho plugins. With the profile inactive the property does not
+resolve, so every tool that models these POMs without activating profiles reports the bundles as broken. True of
+the model, false of the build, and it reaches an IDE with no hint that a profile is the cause.
+
+Unlike the packaging errors this one **is** a repo defect, because the property did not need gating. What gates
+this tree is the `<modules>` list and the `tycho-maven-plugin` build extension; a version constant gates nothing
+and costs nothing when nothing reads it. Moved to the aggregator's top-level `<properties>`, which makes the
+model valid with the profile off and changes no build — it is still only ever *used* by modules that exist only
+inside the profile.
+
+Then the obvious follow-up question, asked because one instance of a class is rarely one instance: **are there
+other profile-gated properties that child poms reference?** Scanned; there are not. The only property references
+in the thirteen bundle poms are `${tycho.version}`, `${project.basedir}` and `${project.version}`, and the last
+two are built in. The class is closed, which is worth knowing rather than assuming.
+
+Reactor green: 3,575 tests, 0 failures, 57 skipped. Doc guards 129. transpiled-engine 7/7 after the
+`vellum-engine-mergecore` pom change; rcp-resolve 3/3 after the `repository-rcp` one, which is the check that
+matters for the property move — the Tycho build still resolves it.

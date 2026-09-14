@@ -113,6 +113,48 @@ Three requirements, and each fails in its own recognisable way:
 > Nothing here is gated on a developer workstation. The profile is off by default because it costs a p2 fetch and a
 > display, not because the tree is scaffolding — it builds, tests, and materializes runnable products today.
 
+## Importing into the Eclipse IDE
+
+The profile gate above has a consequence the command line never shows you, and it reaches the IDE as an error
+message that names neither cause:
+
+```
+Project build error: Unknown packaging: eclipse-plugin
+```
+
+**Everything Tycho is inside the `tycho` profile** — not just the plugin, but the `<modules>` list too. So a
+workspace that has not activated it is one where Maven does not know these modules exist *and* does not have the
+lifecycle that defines their packaging. Two things have to be true, and each fails with that same message:
+
+1. **The `tycho` profile is active for the workspace** — *Preferences → Maven → Active Maven Profiles: `tycho`*, or
+   per project under *Maven → Select Maven Profiles*.
+2. **m2e can map the Tycho lifecycle** — the Tycho m2e integration (`m2e-tycho` / "Tycho Project Configurators")
+   is installed.
+
+A useful piece of evidence before you start changing settings: **the error should appear on all 13
+Tycho-packaged modules, not a few.** The list is
+`com.vellum.emf.ui`, `…workbench.{app,dev,emf,minimal,minimal.tests,samples.extlibrary,samples.extlibrary.tests,tests,ui}`
+and the three `org.eclipse.emf.examples.library*`. If only some of them are flagged, the difference is which
+projects your workspace imported as Maven projects rather than anything about the projects themselves — the poms
+are uniform.
+
+### `target/browser-src` and the Problems view
+
+`vellum-engine-mergecore` registers `target/browser-src` as a generated source root (`build-helper:add-source`),
+so m2e puts it on the Java build path and the IDE compiles it. That is intended — J2CL needs it as a source root
+— and a correctly generated closure compiles cleanly.
+
+If you see Java errors *inside* `target/browser-src`, they are real and they are not yours: the same build fails
+the same way, and it is worth reading them rather than dismissing them as generated-code noise. Run
+
+```sh
+mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+```
+
+and they will be gone. (Before the copy step learned to empty its own output directory, narrowing the closure's
+include/exclude set left the dropped file behind there forever — see the comment at the top of that module's
+`pom.xml`.)
+
 ## Status
 
 - **M0/M1** (scaffolding + shell) — advisors, Modeling perspective, Model Explorer, branding, `.product`, feature,

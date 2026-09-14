@@ -56,6 +56,46 @@
 
   <build>
     <plugins>
+      <!--
+        0. Empty the generated source root before refilling it.
+
+        maven-resources-plugin copies; it never deletes. So NARROWING the include/exclude set below leaves the
+        file it stopped copying behind in target/browser-src, where nothing removes it and J2CL still transpiles
+        it. That is not cosmetic: the orphan is by definition a file the closure has decided is NOT browser-safe,
+        so the next incremental `package` fails on whatever it was excluded for — and a `clean package` passes,
+        which is what kept this hidden. It was found from an IDE Problems view reporting exactly the three errors
+        a non-clean build produces, on api/ProjectManagementEndpoint.java, excluded here since it reaches
+        repository-security.
+
+        Bound to generate-sources and declared above the copy so it runs first in that phase.
+        excludeDefaultDirectories is load-bearing: without it this execution deletes the whole build directory,
+        including the J2CL cache, and turns every incremental build into a cold one.
+
+        Measured: a cache-warm incremental package is unchanged by this (the plugin keys its cache on content,
+        not timestamps, so recopying identical bytes still hits).
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-clean-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>empty-browser-closure</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>clean</goal>
+            </goals>
+            <configuration>
+              <excludeDefaultDirectories>true</excludeDefaultDirectories>
+              <filesets>
+                <fileset>
+                  <directory>${browser.src}</directory>
+                </fileset>
+              </filesets>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
       <!-- 1. Copy the browser-safe merge closure into a generated source root (server/crypto/logging never copied). -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

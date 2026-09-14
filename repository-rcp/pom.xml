@@ -30,6 +30,26 @@
   <modules>
   </modules>
 
+  <properties>
+    <!--
+      Tycho lifecycle version. Pinned deliberately alongside the target platform (Eclipse 2025-09 / 4.37).
+
+      HERE AND NOT IN THE `tycho` PROFILE, where it used to live. The child bundles write
+      `<version>${tycho.version}</version>` on their Tycho plugins, so with the profile inactive the property does
+      not resolve and every tool that models this POM without activating profiles reports the bundles as broken:
+
+          'build.plugins.plugin.version' for org.eclipse.tycho:tycho-surefire-plugin must be a valid version
+          but is '${tycho.version}'
+
+      Which is true of the model and false of the build, and it arrives in an IDE Problems view with no hint that
+      a profile is the cause. What actually gates this tree is the `<modules>` list and the `tycho-maven-plugin`
+      build extension below; a version constant gates nothing and costs nothing when nothing reads it. Defining it
+      unconditionally makes the POM model valid whether or not the profile is on, and changes no build: it is
+      still only ever *used* by modules that exist only inside the profile.
+    -->
+    <tycho.version>4.0.8</tycho.version>
+  </properties>
+
   <profiles>
     <!--
       Tycho world. Off by default because it needs an Eclipse target platform (large p2 repositories, so a
@@ -44,11 +64,6 @@
     -->
     <profile>
       <id>tycho</id>
-
-      <properties>
-        <!-- Tycho lifecycle version. Pinned deliberately alongside the target platform (Eclipse 2025-09 / 4.37). -->
-        <tycho.version>4.0.8</tycho.version>
-      </properties>
 
       <modules>
         <module>com.vellum.workbench.target</module>
