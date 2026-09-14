@@ -10,7 +10,10 @@
 name: supply-chain
 on:
   push:
-    branches: [main]
+    # '**', not '*' or a literal name: a branch-filter glob does not match '/', and this repository's
+    # default branch has one. `branches: [main]` was here and matched nothing — this workflow had never
+    # run on a push. See the ledger, 2026-09-14, "the trivy pin never resolved".
+    branches: ['**']
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

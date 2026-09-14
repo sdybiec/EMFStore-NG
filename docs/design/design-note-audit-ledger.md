@@ -11207,3 +11207,64 @@ is invisible to every tool in the repository because they all read the same decl
 - **`SupplyChainConfigTest`.** It asserts `wf.contains("trivy")`, which a pin that resolves to nothing satisfies
   perfectly. Teaching it to require a well-formed, resolvable `@v<semver>` ref would have caught this on the day
   it landed — but that changes what the check asserts, so it is raised rather than applied.
+
+## 2026-09-14 — Turning the six gate workflows on, and the glob that would have repeated the bug
+
+`branches: [main]` replaced with `branches: ['**']` in all six: `browser-e2e`, `starter-template`,
+`supply-chain`, `transpiled-engine`, `web-ci`, `windows-build`.
+
+### `'**'`, not `'*'`, and not the branch's name
+
+A GitHub branch-filter glob does not match `/`. This repository's default branch is
+`claude/emf-repository-spec-g0h856`, which has one. Checked rather than assumed:
+
+```
+  main         -> False
+  *            -> False        ← the obvious fix, and it matches nothing
+  **           -> True
+```
+
+So the natural repair — swap the literal for a wildcard — reproduces the original defect exactly, silently,
+with a filter that reads as if it matches everything. That is the third time today a plausible-looking change
+would have produced an absence nobody could see.
+
+A literal branch list was the defect, so the fix is not a better literal. `'**'` cannot stop matching when a
+branch is renamed, which is the whole property being bought.
+
+### Why `'**'` rather than deleting the line
+
+GitHub's rule: if a `push` trigger names `branches` but not `tags`, tag pushes do not match, and vice versa.
+`supply-chain` carries `tags: ["v*"]`, so deleting its `branches:` would have left it firing on tags **only** —
+the precise opposite of the fix, and indistinguishable from success in a diff. Deleting it in the other five
+would have added a duplicate run on every release tag. Explicit in both directions instead.
+
+Verified by parsing each workflow and matching the real branch name through GitHub's glob semantics, not by
+reading the YAML: all six now fire on the default branch, `supply-chain` keeps its tag trigger, the other five
+gain no tag runs, and `release.yml` is untouched and still tag-only.
+
+### The blast radius, checked before flipping
+
+`sbom-scan-sign` is the only job with outward-facing steps. All three — `Install cosign`, `Push image`,
+`Sign image + attach SBOM attestation` — carry `if: startsWith(github.ref, 'refs/tags/')`. A branch push
+therefore adds build+test, SBOM, the Trivy scan, `docker build` and the `/healthz` smoke test, and **no GHCR
+push and no signing**. Read out of the workflow, not assumed from the section heading above them.
+
+Unchanged locally: `run-ci-tiers.mjs --list` still derives 50 checks across 6 workflows, 1 skipped by probe.
+`ci-tiers.test.ts` 12/12; `SupplyChainConfigTest`, `ContainerBuildTest`, `BrowserTierCountsTest`,
+`EnvGatedSuitesAreWiredTest` all pass.
+
+### What this entry cannot say
+
+Whether they pass on GitHub. Fifty checks that have only ever run in this container are about to run on a cold
+Actions runner for the first time, and the local runner's environment is not that one — CLAUDE.md's rule that a
+skip is earned by a probe was written about *this* machine. Expect red, and expect some of it to be
+environmental rather than a defect in the tree. The number to watch is not how many fail but how many fail for
+reasons the local runner cannot see, because that difference is the actual value of turning these on.
+
+### Still raised rather than applied
+
+Nothing in the repository asserts that a workflow's trigger can match anything. `ContainerBuildTest` reads
+`supply-chain.yml` and checks a *step body* for `refs/tags/`; no check reads an `on:` block. A guard that every
+gate workflow's push filter matches this repository's default branch would have caught this on the day it
+landed and would catch the `'*'` variant above — but it is a new assertion, so it is named here rather than
+added.
