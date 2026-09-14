@@ -11498,3 +11498,51 @@ vite's own `dist/` lines. No diagnosis is recorded here because none is earned �
 
 A guess written down as a finding is worse than an open question, and two guesses today (a Node-version cause,
 and a new test being blamed for a Windows failure) were both wrong within minutes of being checked.
+
+## 2026-09-14 — The undiagnosed one answered itself on the first run, and the answer was the instrument
+
+The diagnostic added one commit earlier did its whole job immediately. `starter-template` failed again, and the
+line it printed contradicted itself out loud:
+
+```
+missing from vite's output: bootstrap.bundle.js, jre.bundle.js, app.bundle.js
+  | dist/engine on disk: app.bundle.js, bootstrap.bundle.js, jre.bundle.js
+```
+
+**The bundles were there the entire time.** Vite dims the directory and colours the filename:
+
+```
+ESC[2m dist/ ESC[22m ESC[32m engine/bootstrap.bundle.js ESC[39m   167.05 kB
+```
+
+so the substring `dist/engine/bootstrap.bundle.js` does not occur in the output — two escape sequences sit in
+the middle of it. Colour is off when stdout is piped locally and **on** in GitHub Actions, so this check *could
+not fail* on a developer machine and *could not pass* in CI, for a reason with nothing whatever to do with the
+thing it was checking. Three of the twelve checks, dead in exactly one direction, since they were written.
+
+Reproduced both ways in one command each: `FORCE_COLOR=1 node scripts/verify.mjs` fails the same three before
+the fix, and passes 12/12 after it.
+
+### The fix is a change of instrument, not of assertion
+
+`dist/engine` on disk is what "the build emitted the bundles" *means*. Vite's log was only ever a proxy for it,
+and a proxy a dependency's formatting can invalidate without touching the product. The claim is unchanged; what
+it reads is now the filesystem. Vite's lines are kept as failure evidence, ANSI-stripped — an unreadable
+diagnostic would have hidden its own cause a second time.
+
+### What this vindicates, and what it cost
+
+Three hypotheses were offered for this failure before any evidence existed: a Node-version difference (tested,
+dead — 12/12 on both 20 and 22), a stale accumulated-state difference, and a plugin defect. **All three were
+wrong**, and the real cause was not on the list. The thing that settled it was not a better guess but printing
+what was actually seen next to what was expected, which took one commit and one run.
+
+Worth stating plainly, because the temptation each time was to ship the guess: *when a check fails somewhere you
+cannot reproduce, the next commit should make the check say more, not make the code do something different.*
+
+### And the same class, one more time
+
+This is a check that reads a **rendering** of a fact rather than the fact. So was the release gate's self-test
+(a literal spelling of a version), the asset collection (`*.zip` when half the products are `.tar.gz`), the
+trivy pin (a tag spelling), and the image tag (a case convention). Five in one day, each one an instrument that
+agreed with the thing it measured right up until the rendering moved.
