@@ -9,19 +9,19 @@ root's `mvn verify` stays green with no Eclipse target platform:
 | World | What | Built by |
 |---|---|---|
 | **Plain Maven** | the SWT-free view-models — promoted out of here into `repository-clientkit` / `repository-clientkit-emf` (ADR 0004/0005), fully unit-tested | the default reactor (`mvn verify` at the repo root) |
-| **Tycho / OSGi** | everything else here — 16 modules: the `target`, nine bundles, the `feature`, two product repositories and three test bundles (enumerated below) | the `tycho` profile only — needs a resolvable target platform |
+| **Tycho / OSGi** | everything else here — 19 modules: the `target`, nine bundles, the SDK feature and its p2 repository, the workbench `feature`, two product repositories and three test bundles (enumerated below) | the `tycho` profile only — needs a resolvable target platform |
 
 The default reactor builds **nothing** under `repository-rcp` — the SWT-free logic lives in `repository-clientkit`
 now, and everything here is Tycho/OSGi.
 
 ## Layout
 
-All seventeen are `tycho`-profile modules, listed in reactor order. The packaging in the right-hand column is what
+All nineteen are `tycho`-profile modules, listed in reactor order. The packaging in the right-hand column is what
 decides how each is built, so it is the honest grouping:
 
 ```
 repository-rcp/
-  com.vellum.workbench.target/                    pinned Eclipse + EMF + SWTBot + wrapped SDK   target-definition
+  com.vellum.workbench.target/                    pinned Eclipse + EMF + SWTBot + the SDK jars  target-definition
 
   com.vellum.emf.ui/                              VellumUndoAction — the EMF.Edit UI tier a
                                                   third-party editor can adopt (no workbench)   plugin
@@ -37,7 +37,12 @@ repository-rcp/
   org.eclipse.emf.examples.library.edit/          generated EMF sample — item providers         plugin
   org.eclipse.emf.examples.library.editor/        generated EMF sample — editor                 plugin
 
-  com.vellum.workbench.feature/                   bundles + wrapped SDK + the server dist       feature
+  com.vellum.sdk.feature/                         what a THIRD PARTY installs: the four client
+                                                  SDK bundles, com.vellum.emf.ui and slf4j      feature
+  com.vellum.sdk.repository/                      category.xml → the SDK p2 site + its zip,
+                                                  carrying no Eclipse platform of its own       repository
+
+  com.vellum.workbench.feature/                   bundles + the SDK + the server dist           feature
   com.vellum.workbench.product/                   .product + category.xml → Vellum Workbench    repository
   com.vellum.workbench.minimal.product/           .product → the minimal model-editor shell     repository
 
@@ -53,8 +58,9 @@ repository-rcp/
 ```
 
 Every bundle is **manifest-first**: it carries a checked-in `META-INF/MANIFEST.MF` rather than having one
-generated, and imports the Vellum SDK from the target platform's bnd-wrapped bundles
-(`com.humanfactor.emf.repository-*`). The six `com.vellum.*` manifests are hand-authored; the three
+generated, and imports the Vellum SDK bundles (`com.humanfactor.emf.repository-*`) from the target platform.
+Those are no longer wrapped here — each SDK jar now carries a manifest bnd generates in the module that owns its
+packages, and `com.vellum.workbench.target.target` reads it with `missingManifest="error"`. The six `com.vellum.*` manifests are hand-authored; the three
 `org.eclipse.emf.examples.library*` ones come from the upstream EMF example and are maintained with the generated
 sources.
 
@@ -91,12 +97,12 @@ xvfb-run mvn -Ptycho -pl repository-rcp -amd clean verify
 and `com.vellum.workbench.minimal.product/target/products/` — a per-platform archive for linux/gtk, macosx/cocoa
 and win32, plus the unpacked linux tree.
 
-**Verified 2026-08-28** — this ran green end to end in an ordinary headless Linux container:
+**Verified 2026-09-14** — this ran green end to end in an ordinary headless Linux container:
 
 | | |
 |---|---|
-| Modules | **17/17** — the aggregator, the target, 9 bundles (6 hand-authored + 3 generated Extended Library), the feature, both products, 3 test bundles |
-| Tests | **76 across 39 classes, 0 failures** (`com.vellum.workbench.tests` 67/34 · `…samples.extlibrary.tests` 6/4 · `…minimal.tests` 3/1) |
+| Modules | **20/20** — the aggregator, the target, 9 bundles (6 hand-authored + 3 generated Extended Library), the SDK feature and its p2 repository, the workbench feature, both products, 3 test bundles |
+| Tests | **93 across 48 classes, 0 failures** (`com.vellum.workbench.tests` 84/43 · `…samples.extlibrary.tests` 6/4 · `…minimal.tests` 3/1) |
 | Wall time | ~3 min with a warm `~/.m2` |
 
 Three requirements, and each fails in its own recognisable way:

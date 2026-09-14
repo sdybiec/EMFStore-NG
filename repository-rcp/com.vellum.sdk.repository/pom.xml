@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>repository-rcp</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.vellum.sdk.repository</artifactId>
+  <packaging>eclipse-repository</packaging>
+
+  <name>Vellum SDK (p2 repository)</name>
+  <description>The p2 repository a third-party Eclipse RCP application points its target platform at. Built under
+    the `tycho` profile; produces target/repository/, and target/com.vellum.sdk.repository-*.zip for publishing as
+    a release asset or serving over HTTP.</description>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-p2-repository-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <configuration>
+          <!--
+            includeAllDependencies is FALSE here, and that is the difference between this module and the two
+            product repositories, which set it true.
+
+            A product has to be self-contained: everything it runs is inside it. An SDK repository is added to a
+            target platform that ALREADY HAS the Eclipse platform, resolved from download.eclipse.org — so
+            mirroring org.eclipse.ui, EMF and their closure into this repository would turn a few hundred KB into
+            a few hundred MB of a second, staler copy of things the adopter already resolves. What ships is what
+            this project produces plus what the platform does not supply (slf4j.api, named in the feature).
+
+            The consequence, stated because it is the adopter's problem and not a defect: this repository alone is
+            not a target platform. It is one location among theirs, beside the Eclipse release they already
+            depend on.
+          -->
+          <includeAllDependencies>false</includeAllDependencies>
+          <!-- A zip beside the directory, so a release can attach one file. -->
+          <finalName>${project.artifactId}-${project.version}</finalName>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

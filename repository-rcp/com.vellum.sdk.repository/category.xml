@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<site>
+   <!-- One category, one feature. A p2 repository with no category-def still resolves, but shows nothing in the
+        Install dialog's tree, so an adopter browsing it sees an empty list and concludes it is broken. -->
+   <feature id="com.vellum.sdk.feature" version="0.0.0">
+      <category name="vellum-sdk"/>
+   </feature>
+   <category-def name="vellum-sdk" label="Vellum SDK">
+      <description>
+         The Vellum client SDK for Eclipse RCP applications.
+      </description>
+   </category-def>
+</site>

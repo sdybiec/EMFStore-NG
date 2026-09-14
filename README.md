@@ -274,10 +274,33 @@ and no `missingManifest="generate"`**:
 *these are bundles* and *we can make bundles of these*, and it fails by name if a jar ever ships without its
 manifest instead of silently wrapping it.
 
-Two things are still Maven-only and reachable no other way, because they are `eclipse-plugin` modules built
-under the `tycho` profile and published to no p2 repository: `com.vellum.emf.ui` (the reusable
-`VellumUndoAction`) and the workbench bundles. Consuming those needs an SDK p2 repository, which does not exist
-yet.
+**The p2 repository, for an RCP application.** `com.vellum.sdk.repository` builds one under the `tycho` profile:
+
+```sh
+mvn -B install -DskipTests                                   # the SDK jars the bundles resolve from ~/.m2
+mvn -Ptycho -pl repository-rcp -amd clean verify
+# → repository-rcp/com.vellum.sdk.repository/target/repository/          (a p2 site)
+#   repository-rcp/com.vellum.sdk.repository/target/*.zip                (the same, as one file)
+```
+
+It publishes the `Vellum SDK` feature — the four client bundles, `slf4j.api`, and **`com.vellum.emf.ui`**, the
+reusable `VellumUndoAction` that is an `eclipse-plugin` and therefore reachable no other way. Point a target
+definition at the directory or the unzipped archive:
+
+```xml
+<location includeAllPlatforms="false" includeMode="planner" includeSource="true" type="InstallableUnit">
+  <repository location="file:/path/to/com.vellum.sdk.repository/target/repository"/>
+  <unit id="com.vellum.sdk.feature.feature.group" version="0.0.0"/>
+</location>
+```
+
+It carries **only what this project produces**, not the Eclipse platform: `includeAllDependencies` is false, so
+the repository stays small and your target resolves org.eclipse.* from the Eclipse release you already depend
+on. This is one location among yours, not a target platform on its own.
+
+Not in it, each on purpose: `repository-server` (an adopter's client never links the server — ADR 0001),
+`repository-clientkit-samples` (Gutenberg evaluation content), and the workbench bundles, which are the sample
+application rather than the library. Source bundles are not published yet.
 
 ## The worked tutorial
 

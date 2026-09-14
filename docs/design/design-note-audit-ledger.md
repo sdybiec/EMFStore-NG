@@ -10734,3 +10734,73 @@ Two new rows (296 → 298), both reproducing:
 | `sdk-bundle-lists-agree` | rename one artifact in the target file | the two lists of SDK bundles disagree |
 
 Reactor green: 3,577 tests, 0 failures, 57 skipped. Doc guards 131.
+
+## 2026-09-14 — An SDK p2 repository, so the library can be installed without the application
+
+`com.vellum.emf.ui` — the reusable `VellumUndoAction`, written so that "any EMF editor can adopt Vellum" —
+was an `eclipse-plugin` published to no p2 repository, and therefore reachable from outside this repository by
+nothing at all. Its own description says what it is for; the packaging said otherwise.
+
+### Two modules, and the distinction between them is the design
+
+`com.vellum.sdk.feature` is the **library**: the four client bundles, `com.vellum.emf.ui` and `slf4j.api`.
+`com.vellum.sdk.repository` publishes it as a p2 site plus a zip.
+
+The obvious shortcut was to point adopters at `com.vellum.workbench.feature`, which already carries the same SDK
+bundles. It would work, and it would mean **a third party installing an application to obtain a library** —
+inheriting the workbench's perspectives, views, sample editors and both its products, along with every decision
+the workbench made about how a Vellum client should look. The two features now overlap on purpose and say so in
+each other's comments.
+
+Three things are deliberately absent, each named in the feature and enforced in the test rather than described
+in prose: `repository-server` (an adopter's client never links the server — ADR 0001; the workbench runs one as
+a *child process* from a plain-Maven dist), `repository-clientkit-samples` (Gutenberg evaluation content), and
+the workbench bundles.
+
+### `includeAllDependencies` is false, and that is the whole sizing decision
+
+The two product repositories set it true, because a product must be self-contained. An SDK repository is added
+to a target platform that **already has** the Eclipse platform, so mirroring `org.eclipse.*` and its closure
+would turn a few hundred KB into a few hundred MB of a second, staler copy of what the adopter already resolves
+from `download.eclipse.org`.
+
+> The consequence is the adopter's and is written down rather than discovered: **this repository is not a target
+> platform.** It is one location among theirs, beside the Eclipse release they already depend on.
+
+### Verified by looking inside it, not by the build succeeding
+
+A p2 repository that builds and contains nothing is a green build. So the produced `content.jar` was unpacked
+and its installable units read: `com.vellum.sdk.feature.feature.group`, the four `com.humanfactor.emf.*`
+bundles, `com.vellum.emf.ui`, `slf4j.api`, the category, and the feature jar — ten IUs, and `plugins/` holds
+exactly six bundle jars. That is the check that it publishes what it claims; `rcp-resolve` 3/3 is the check that
+it builds.
+
+### The guard, and the direction it has to point
+
+`SdkP2RepositoryTest` compares the feature's plugin list against the set of modules that build OSGi bundles, in
+both directions — a bundle missing from the feature must be named as an exception with its reason, and a plugin
+id in the feature must be something that exists.
+
+> The failure it exists for is silent in the worst way: **add an SDK module and everything stays green.** The
+> ordinary build passes, the Tycho tier passes, the p2 repository builds and publishes — and simply does not
+> contain it. The adopter finds out.
+
+The exclusions live in the test as a map from bundle id to reason, not as a comment on the feature, so adding a
+third means answering the question rather than editing prose.
+
+### Documentation that had gone stale under this change, corrected in passing
+
+`com.vellum.workbench.feature` still described the SDK bundles as "the target platform's bnd-wrapped bundles" —
+true this morning, false since the manifests moved into the modules. `repository-rcp/README.md` said 16 modules
+in one place, seventeen in another and 17/17 in its verification table; the Tycho tree is 19 modules plus the
+aggregator now. Its test row said 76 across 39 classes against a 2026-08-28 run; **the counts were re-read from
+the surefire reports of the run just made rather than adjusted by arithmetic** — 93 across 48, 0 failures — and
+the date moved with them. A verification table whose date and numbers come from different runs is worse than no
+table.
+
+One new row (298 → 299), reproducing. Reactor green: 3,579 tests, 0 failures, 57 skipped. Doc guards 133.
+rcp-resolve 3/3, including the SWTBot tiers.
+
+**Not done, and worth naming rather than leaving to be noticed:** the repository publishes no *source* bundles,
+so an adopter gets no source attachment in the IDE. That needs source jars from the Maven modules and a source
+feature — a separate piece of work, not a line of configuration.
