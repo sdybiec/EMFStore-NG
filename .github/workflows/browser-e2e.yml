@@ -53,11 +53,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # JDK 21 because this job's whole purpose is the J2CL bundle below, and
+      # org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8 refuses to run on anything older:
+      #
+      #     Required Java version 21 is not met by current version: 17.0.20.1
+      #
+      # This said 17 and had never been executed, because the workflow's branch filter matched no branch here.
+      # The first run after that was fixed failed on this line, then failed seven more times downstream with
+      # "transpiled bundle not found" -- one cause wearing eight hats. Invisible locally, where the default JDK
+      # is 21 and nothing ever sets JAVA_HOME to 17; release.yml already pinned '21' and was the counter-example
+      # sitting in the tree the whole time.
+      #
+      # Only the TOOLCHAIN moves. maven.compiler.release stays 17, so the bytecode is unchanged and still loads
+      # on a 17 runtime -- the same arrangement repository-rcp documents for Tycho. The gates that exist to
+      # prove 17 compatibility (supply-chain, windows-build) deliberately keep their JDK 17 and both pass on it.
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: maven
 
       - name: Set up Node 20

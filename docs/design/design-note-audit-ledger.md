@@ -11324,3 +11324,68 @@ That a workflow which fires does anything useful. It asserts reachability, nothi
 pin was a second, independent absence hiding inside the first, and this test would not have found it — only
 running the workflow did. Nothing here checks that an action reference resolves, and after today that is a
 known gap rather than an unexamined one.
+
+## 2026-09-14 — The JDK pins, and the first thing the security gate ever said
+
+Two fixes from the first real run of the six gate workflows.
+
+### JDK 21 on the three workflows that transpile
+
+`transpiled-engine`, `starter-template` and `browser-e2e` each have exactly one job, and each job exists to run
+
+```
+mvn -B -ntp -Pweb-engine-mergecore -pl vellum-engine-mergecore package
+```
+
+`org.kie.j2cl.tools:j2cl-maven-plugin:0.23.8` refuses to run below Java 21. All three pinned `java-version: "17"`
+and all three died on it, then failed seven more times downstream with `transpiled bundle not found` — one cause
+wearing eight hats, with the real error first and least visible.
+
+**Not a blanket bump, which is the part worth recording.** `supply-chain` and `windows-build` keep JDK 17
+deliberately: they are where release-17 compatibility is actually exercised, and both pass on it — `windows-build`
+built and tested the whole reactor on Windows in 10 m 55 s on its first run ever. Only the toolchain moves;
+`maven.compiler.release` stays 17, so the bytecode is unchanged. That is the arrangement `repository-rcp` already
+documents for Tycho, and `release.yml` already pinned `'21'` — **the counter-example was sitting in the tree the
+whole time**, which is worth being embarrassed by rather than relieved about.
+
+Invisible locally by construction: this container's default JDK is 21 and nothing ever sets `JAVA_HOME` to 17, so
+`run-ci-tiers.mjs` cannot see the constraint at all. The category the exercise was for, found on the first run.
+
+### Jetty 12.0.16 → 12.0.36
+
+The supply-chain Trivy step ran for the first time in its life and failed, correctly, on five fixable HIGH CVEs:
+
+```
+CVE-2025-1948   jetty-http2-common  HTTP/2 header-list-size                 -> 12.0.17
+CVE-2025-5115   jetty-http2-common  HTTP/2 design flaw                      -> 12.0.25
+CVE-2026-1605   jetty-server        DoS, unreleased JDK Inflater            -> 12.0.32
+CVE-2026-2332   jetty-http          request smuggling, chunked ext quoting  -> 12.0.33
+CVE-2026-10050  jetty-security      AUTH BYPASS, Digest encoding collision  -> 12.0.36
+```
+
+**Three of the five are in artifacts this POM never names.** `jetty-http2-common`, `jetty-http` and
+`jetty-security` arrive transitively from the five declared modules. They moved with them — confirmed by
+`dependency:list`, which now reports 12.0.36 for all 25 resolved Jetty artifacts, rather than by reading the five
+lines that were edited. A version bump verified at the five declared surfaces would have been verified in the
+wrong place.
+
+The version now lives in **one** `jetty.version` property. It was stated five times, so a bump was five edits that
+could half-land — the same shape as the six version surfaces `release-gate.py` exists to keep in step, with
+nothing watching this one. A sixth surface was in `docs/deployment.md`, which named `12.0.16` in prose and which
+no check reads.
+
+Full reactor green on the bump: 1203 tests, 0 failures, 51 skipped, 8 m 04 s.
+
+### What these two entries cannot say
+
+That the gates now pass. The JDK change is verified only by the argument above and by `release.yml` having
+already done it; the three workflows have not yet run green. And the CVE clearance is verified by resolved
+coordinates, not by a scan — `trivy` is not installed in this container, so the only instrument that can confirm
+the finding is gone is the gate that raised it. Both claims are owed a run.
+
+### And one classification settled
+
+`UnavailableKindTest.aShedRequestIsOverloadedRatherThanDraining` failed once on the runner and passed on the next
+run of identical code, and again locally here. Load-dependent race in the test's own fixture — it asserts it can
+take the shedder's only permit without waiting for the server to release it. Real, worth fixing, not a blocker,
+and **not** environmental: a slower machine exposed it, it did not cause it.

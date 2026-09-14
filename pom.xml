@@ -65,6 +65,26 @@
     <maven-clean-plugin.version>3.2.0</maven-clean-plugin.version>
     <bnd-maven-plugin.version>7.0.0</bnd-maven-plugin.version>
     <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
+
+    <!--
+      Jetty, in ONE place. It was five: the dependencyManagement block below stated 12.0.16 five times, and a
+      bump was five edits that could half-land — the same shape as the six version surfaces `tools/release-gate.py`
+      exists to keep in step, with nothing watching this one.
+
+      12.0.36 because the supply-chain Trivy gate, on the first run in its life, found five fixable HIGH CVEs
+      against 12.0.16 and 12.0.36 is the highest fix any of them requires:
+
+          CVE-2025-1948   jetty-http2-common  HTTP/2 header-list-size                 -> 12.0.17
+          CVE-2025-5115   jetty-http2-common  HTTP/2 design flaw (MadeYouReset class) -> 12.0.25
+          CVE-2026-1605   jetty-server        DoS, unreleased JDK Inflater            -> 12.0.32
+          CVE-2026-2332   jetty-http          request smuggling, chunked ext quoting  -> 12.0.33
+          CVE-2026-10050  jetty-security      AUTH BYPASS, Digest encoding collision  -> 12.0.36
+
+      That gate had never run — an unresolvable trivy-action pin inside a workflow whose branch filter matched
+      no branch — so these had been shipping unremarked. Staying on the 12.0.x line keeps EE10 and the servlet
+      6.0 API, so this is a patch bump and not a platform move.
+    -->
+    <jetty.version>12.0.36</jetty.version>
   </properties>
 
 
@@ -261,27 +281,27 @@
       <dependency>
         <groupId>org.eclipse.jetty.ee10</groupId>
         <artifactId>jetty-ee10-servlet</artifactId>
-        <version>12.0.16</version>
+        <version>${jetty.version}</version>
       </dependency>
       <dependency>
         <groupId>org.eclipse.jetty.http2</groupId>
         <artifactId>jetty-http2-server</artifactId>
-        <version>12.0.16</version>
+        <version>${jetty.version}</version>
       </dependency>
       <dependency>
         <groupId>org.eclipse.jetty</groupId>
         <artifactId>jetty-alpn-server</artifactId>
-        <version>12.0.16</version>
+        <version>${jetty.version}</version>
       </dependency>
       <dependency>
         <groupId>org.eclipse.jetty</groupId>
         <artifactId>jetty-alpn-java-server</artifactId>
-        <version>12.0.16</version>
+        <version>${jetty.version}</version>
       </dependency>
       <dependency>
         <groupId>org.eclipse.jetty.ee10.websocket</groupId>
         <artifactId>jetty-ee10-websocket-jetty-server</artifactId>
-        <version>12.0.16</version>
+        <version>${jetty.version}</version>
       </dependency>
 
 			<!-- Test-scoped libraries. -->
