@@ -61,6 +61,22 @@ const REPO = resolve(here, "..");
  * check needing a live PostgreSQL, and a Python self-test that runs anywhere — so a per-workflow flag would skip
  * two runnable checks to avoid one that is not, and a per-check roster would be the hand-maintained list this file
  * exists to delete. The requirement is read off the invocation instead; see {@link REQUIREMENTS}.
+ *
+ * ## `release` is absent, and that is a decision rather than an oversight
+ *
+ * `.github/workflows/release.yml` runs `mvn -B -ntp verify`, which is a verifying goal, so the parser below would
+ * happily resolve it as a check. It is left out because **it is the same check**: supply-chain already runs the
+ * full reactor, and a release runs it again on its own commit precisely so that publishing does not trust another
+ * invocation's history. Listing it would add a second identical `mvn verify` to every local `--all`, buying no
+ * coverage and several minutes.
+ *
+ * The rest of that workflow is publishing — `deploy`, `gh release create` — which this file never treats as a
+ * check, and one thing that genuinely is a gate: `tools/release-gate.py`. That is why the gate also runs in
+ * supply-chain, where it is picked up here like any other check. **A release-only gate is one that first speaks
+ * on the day its findings are least actionable.**
+ *
+ * Written down because the failure this file exists to end is a list that quietly covers what somebody thought
+ * of. An omission with a reason is a different object from an omission.
  */
 export const WORKFLOWS = [
   { name: "transpiled-engine", file: ".github/workflows/transpiled-engine.yml", minimum: 7 },
@@ -68,7 +84,7 @@ export const WORKFLOWS = [
   { name: "web-ci", file: ".github/workflows/web-ci.yml", minimum: 16 },
   { name: "starter-template", file: ".github/workflows/starter-template.yml", minimum: 1 },
   { name: "rcp-resolve", file: ".github/workflows/rcp-resolve.yml", minimum: 3 },
-  { name: "supply-chain", file: ".github/workflows/supply-chain.yml", minimum: 3 },
+  { name: "supply-chain", file: ".github/workflows/supply-chain.yml", minimum: 5 },
 ];
 
 /**

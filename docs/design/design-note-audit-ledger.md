@@ -10862,3 +10862,73 @@ not exist is a dangling requirement, and it fails **in the adopter's install dia
 
 Two new rows (299 → 301), reproducing. Reactor green: 3,581 tests, 0 failures, 57 skipped. Doc guards 135.
 rcp-resolve 3/3.
+
+## 2026-09-14 — A release workflow, and the one thing about it that could be tested here
+
+Asked for a release workflow. The honest constraint shaped the whole design: **a GitHub Actions workflow cannot
+be run anywhere but GitHub**, so logic written in YAML is logic nobody executes until the one commit where
+being wrong is least recoverable — a published version number cannot be withdrawn.
+
+So the YAML is wiring, and everything a release *decides* is in `tools/release-gate.py`, which runs here, runs
+on every pull request through `supply-chain`, and has a `--self-test`.
+
+### What the gate asks, and why nothing was asking it
+
+This project states its version in **six kinds of place, in four syntaxes**: `0.1.0-SNAPSHOT` in the Maven poms
+*and in the target platform's hand-written copy of this project's own coordinates*; `0.1.0.qualifier` in OSGi
+manifests, `feature.xml` and `.product`; `0.1.0` in the npm packages. Nothing reconciles them. The Tycho build
+reads the manifests, the Maven build reads the poms, the target file reads its own copy, and each is correct in
+isolation while disagreeing with the others.
+
+> Drift there is harmless right up to the moment it is expensive: a p2 repository saying one number and Maven
+> artifacts saying another, published together, resolved by an adopter against a jar they did not compile
+> against.
+
+Two exclusions, named in the script with reasons rather than filtered by a pattern: the three
+`org.eclipse.emf.examples.library*` bundles keep their upstream `1.0.0` (renumbering somebody else's sample to
+our version would be claiming authorship of it), and the npm packages are on their own cadence to their own
+registry.
+
+### A tag is a claim about a commit, not an instruction to mutate one
+
+The gate refuses unless every surface **already says** what the tag says. The alternative — a workflow that runs
+`versions:set` and commits — publishes something that never existed in the history anyone reviewed. This way a
+release is reproducible from its tag: check it out, build it, get those artifacts. The release also pins
+`project.build.outputTimestamp` to the tagged commit's own date, which is the bump the parent pom's comment has
+always asked for, taken from the commit rather than from a person.
+
+### The self-test earned its keep on its first run
+
+The feature/product rule matched the first `version="…"` in the file — which is the **XML declaration's
+`version="1.0"`**. So the gate's first output was four confident false positives, every feature and product in
+the tree accused of claiming version 1.0. The self-test said `NOT DETECTED` for that rule in the same breath,
+because a rule matching the XML declaration cannot notice a corrupted root element.
+
+> A gate whose first output is four false positives is a gate its reader learns to skip. Both halves ran before
+> the rule had ever been believed, which is the only reason that cost a minute instead of a release.
+
+### Where it runs, and the decision not to list `release` as a tier
+
+The gate runs in `supply-chain`, not only in `release`. **A release-only gate first speaks on the day its
+findings are least actionable** — when the options are ship-it-wrong or abandon the release — and it would have
+accumulated every drift since the last one.
+
+`release.yml` is deliberately absent from `ci-tiers.mjs`'s `WORKFLOWS`, and the reason is written into that
+file rather than left as an omission. It does run `mvn verify`, which the parser would resolve as a check, but
+it is the *same* check supply-chain runs — a release re-runs the reactor on its own commit precisely so that
+publishing does not trust another invocation's history. Listing it would add a duplicate to every local
+`--all`. The file exists to end lists that quietly cover what somebody thought of, so an omission with a reason
+is recorded as a different object from an omission.
+
+CI is 50 checks now (was 48); `CLAUDE.md` says so, and says `release.yml` is a seventh file that is not a gate.
+
+### What this run cannot say
+
+**The workflow itself has never executed.** Its YAML parses, its gate step runs here, and the Maven and Tycho
+commands in it are the ones this session has run repeatedly — but `actions/setup-java`'s `server-id` wiring,
+the `GITHUB_TOKEN` deploy to GitHub Packages, and `gh release create` have been verified by reading, not by
+running. The first real invocation should be the `workflow_dispatch` rehearsal, which builds everything and
+publishes nothing, and that path exists for exactly this reason.
+
+Reactor green: 3,581 tests, 0 failures, 57 skipped. Doc guards 135. supply-chain 4/4 (1 skipped after probing),
+including both new gate steps.

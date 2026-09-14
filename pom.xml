@@ -111,6 +111,28 @@
     pins the bytes.
   -->
 
+  <!--
+    Where a release publishes. Inert until `mvn deploy` runs, which nothing in CI does except the release
+    workflow: every other invocation stops at `verify` or `install`.
+
+    GitHub Packages rather than Maven Central, because this is a private product with one known consumer, and
+    Central is a one-way door — a version published there cannot be withdrawn. Both entries point at the same URL
+    because GitHub Packages serves releases and snapshots from one repository; the `id` is what a consumer's
+    settings.xml attaches a token to, and GitHub Packages requires one even for public reads.
+  -->
+  <distributionManagement>
+    <repository>
+      <id>github</id>
+      <name>GitHub Packages (sdybiec/EMFStore-NG)</name>
+      <url>https://maven.pkg.github.com/sdybiec/EMFStore-NG</url>
+    </repository>
+    <snapshotRepository>
+      <id>github</id>
+      <name>GitHub Packages (sdybiec/EMFStore-NG)</name>
+      <url>https://maven.pkg.github.com/sdybiec/EMFStore-NG</url>
+    </snapshotRepository>
+  </distributionManagement>
+
   <dependencyManagement>
     <dependencies>
 			<!-- Intra-reactor modules, version-managed so a module depends on a sibling without a version. -->

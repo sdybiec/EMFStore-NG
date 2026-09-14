@@ -5,7 +5,7 @@ has already produced a wrong result or a wasted run.
 
 ## Running the checks
 
-CI is 48 checks across 6 workflow files. Do not maintain a list of them by hand; it was wrong in both
+CI is 50 checks across 6 gate workflows (`release.yml` is a seventh file and is not a gate). Do not maintain a list of them by hand; it was wrong in both
 directions when it was hand-maintained. The runner derives the list from the workflow YAML:
 
 ```

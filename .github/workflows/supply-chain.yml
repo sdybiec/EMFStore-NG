@@ -175,3 +175,29 @@ jobs:
 
       - name: 'Replay: the incremental skip rule decides correctly'
         run: python3 docs/design/tools/replay-falsifications.py --self-test
+
+  # The release gate, run on every ordinary build rather than only on release day.
+  #
+  # It answers one question — does every place this project states a version agree? — across four syntaxes and
+  # six kinds of file that no single tool owns: Maven poms, OSGi manifests, feature.xml, .product, and the target
+  # platform's hand-written copy of this project's own coordinates. Each is correct in isolation while
+  # disagreeing with the others, and nothing reconciles them, so drift here is invisible right up to the moment
+  # it is expensive: a p2 repository saying one number and Maven artifacts saying another, published together.
+  #
+  # Running it here rather than only in `release` is the whole point. A gate that first runs on release day
+  # reports its findings when the only remaining options are "ship it wrong" and "abandon the release", and it
+  # will have accumulated every drift since the last one. Here it fails on the pull request that caused it.
+  #
+  # --self-test second, for the reason the replay tool has one: this is a check made entirely of absences, and a
+  # parse that stops matching finds nothing and passes. It corrupts each surface in memory and asserts the rule
+  # notices — which caught a false rule on its first run, before that rule had ever been believed.
+  release-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 'Release: every stated version agrees'
+        run: python3 tools/release-gate.py
+
+      - name: 'Release: the version gate detects its own injections'
+        run: python3 tools/release-gate.py --self-test

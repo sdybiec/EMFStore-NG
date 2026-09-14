@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Does every place that states this project's version agree, and is the tag one of them?
+
+WHY THIS IS A SCRIPT AND NOT STEPS IN A WORKFLOW
+------------------------------------------------
+A GitHub Actions workflow cannot be run here, so logic living in YAML is logic nobody executed before it ran
+for real — on the one commit where being wrong is least recoverable, because a published version number cannot
+be taken back. Everything a release decides that can be decided locally is decided here, where it is run on
+every ordinary build (`supply-chain`) and can be falsified. The workflow is left as wiring: checkout, set up a
+JDK, call this, build, publish.
+
+WHAT DRIFTS, AND WHY IT DRIFTS SILENTLY
+---------------------------------------
+This project states its version in six kinds of place, in four syntaxes:
+
+    0.1.0-SNAPSHOT   Maven poms, and the target platform's <dependency> entries
+    0.1.0.qualifier  OSGi bundle manifests, feature.xml, .product
+    0.1.0            the npm packages
+
+Nothing makes them agree. The Tycho build reads the manifests, the Maven build reads the poms, the target file
+reads its own copy of the coordinates, and each is correct in isolation while disagreeing with the others. A
+release is the moment that stops being harmless: the p2 repository says one number, the Maven artifacts say
+another, and an adopter's target platform resolves a bundle whose version does not match the jar they compiled
+against.
+
+`--tag v0.2.0` adds the release-day question: does the tag name the version this commit actually states? A tag
+is then a CLAIM ABOUT A COMMIT rather than an instruction to mutate one, which is what makes a release
+reproducible from the tag — check it out, build it, get those artifacts.
+
+USAGE
+    python3 tools/release-gate.py                 # do the surfaces agree? (a check, run on every build)
+    python3 tools/release-gate.py --tag v0.2.0    # …and does the tag agree, and is it a release version?
+    python3 tools/release-gate.py --self-test     # does this script detect the disagreements it claims to?
+"""
+
+import argparse
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# The upstream EMF example bundles keep the version they have upstream. They are the canonical
+# org.eclipse.emf.examples.library* ids, regenerated from extlibrary.genmodel and maintained with the generated
+# sources, so renumbering them to this project's version would be claiming authorship of somebody else's sample.
+# Named here rather than filtered by a pattern, because a pattern would also swallow the next one by accident.
+FOREIGN_VERSIONS = {
+    "repository-rcp/org.eclipse.emf.examples.library",
+    "repository-rcp/org.eclipse.emf.examples.library.edit",
+    "repository-rcp/org.eclipse.emf.examples.library.editor",
+}
+
+# The npm packages under their own version line. They are published to a different registry on their own cadence
+# and an adopter of @vellum/client never sees a Maven coordinate, so requiring one number across both would be
+# inventing a coupling rather than recording one. Listed so that "they are not checked" is a decision on the page
+# rather than an absence nobody notices.
+NPM_PACKAGES_ARE_SEPARATE = True
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        return f.read()
+
+
+def project_version():
+    """The reactor parent's version — the one number everything else is compared against."""
+    pom = read("pom.xml")
+    # The FIRST <version> after the artifactId that names this pom, not the first in the file: the parent block
+    # of a child pom and the dependencyManagement entries below are both <version> too.
+    match = re.search(r"<artifactId>repository-parent</artifactId>\s*<version>([^<]+)</version>", pom)
+    if not match:
+        sys.exit("cannot find the reactor parent's version in pom.xml — this gate is reading the wrong file")
+    return match.group(1)
+
+
+def osgi_form(maven_version):
+    """`0.1.0-SNAPSHOT` -> `0.1.0.qualifier`; `0.2.0` -> `0.2.0` — the spelling OSGi uses for the same number."""
+    if maven_version.endswith("-SNAPSHOT"):
+        return maven_version[: -len("-SNAPSHOT")] + ".qualifier"
+    return maven_version
+
+
+def walk(*suffixes):
+    for base, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs
+                   if d not in ("target", "node_modules", "dist", ".git", "third-party") and not d.startswith(".")]
+        for name in files:
+            if name.endswith(suffixes):
+                full = os.path.join(base, name)
+                yield os.path.relpath(full, ROOT).replace(os.sep, "/"), full
+
+
+def module_of(rel):
+    """`repository-rcp/com.vellum.workbench.ui/META-INF/MANIFEST.MF` -> `repository-rcp/com.vellum.workbench.ui`."""
+    parts = rel.split("/")
+    return "/".join(parts[:2]) if len(parts) > 2 else parts[0]
+
+
+def disagreements(version):
+    """Every place whose stated version is not `version`, as (where, found, expected) triples."""
+    found = []
+    osgi = osgi_form(version)
+
+    # 1. Maven: every module's parent reference. A module that has drifted resolves a different parent and
+    #    inherits a different dependencyManagement, which is a much larger failure than a wrong number.
+    for rel, full in walk("pom.xml"):
+        if module_of(rel) in FOREIGN_VERSIONS or rel == "pom.xml":
+            continue
+        parent = re.search(r"<parent>(.*?)</parent>", read(rel), re.S)
+        if not parent:
+            continue
+        stated = re.search(r"<version>([^<]+)</version>", parent.group(1))
+        if stated and stated.group(1) != version:
+            found.append((rel + " (parent)", stated.group(1), version))
+
+    # 2. OSGi manifests.
+    for rel, full in walk("MANIFEST.MF"):
+        if module_of(rel) in FOREIGN_VERSIONS:
+            continue
+        stated = re.search(r"^Bundle-Version:\s*(\S+)", read(rel), re.M)
+        if stated and stated.group(1) != osgi:
+            found.append((rel, stated.group(1), osgi))
+
+    # 3. Features and products, whose own version is the one on their ROOT ELEMENT.
+    #
+    #    Matched by element name and not by position. The first `version="…"` in either file is the XML
+    #    declaration's `version="1.0"`, so a positional rule reports every feature and product in the tree as
+    #    claiming version 1.0 — which it did, and which the self-test caught on its first run before this rule
+    #    had ever been believed. A gate whose first output is four false positives is a gate its reader learns
+    #    to skip.
+    for rel, full in walk("feature.xml", ".product"):
+        if module_of(rel) in FOREIGN_VERSIONS:
+            continue
+        root = re.search(r"<(feature|product)\s[^>]*>", read(rel), re.S)
+        if not root:
+            continue
+        # version="0.0.0" is p2 for "whatever is there" — it is what <plugin> lines carry, never a root element.
+        stated = re.search(r'\sversion="([^"]+)"', root.group(0))
+        if stated and stated.group(1) != "0.0.0" and stated.group(1) != osgi:
+            found.append((rel, stated.group(1), osgi))
+
+    # 4. The target platform's own copy of this project's coordinates. It names versions by hand, so it is the
+    #    surface most likely to be left behind — and the one whose staleness resolves an OLD JAR into the build
+    #    rather than failing.
+    target = "repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target"
+    for dep in re.finditer(r"<groupId>com\.humanfactor\.emf</groupId>\s*<artifactId>([^<]+)</artifactId>\s*"
+                           r"<version>([^<]+)</version>", read(target)):
+        artifact, stated = dep.group(1), dep.group(2)
+        if artifact in ("emodel", "partitioning"):
+            continue  # sibling products with their own versions, vendored rather than built here
+        if stated != version:
+            found.append((f"{target} ({artifact})", stated, version))
+
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--tag", help="the release tag, e.g. v0.2.0 — checked against the stated version")
+    parser.add_argument("--self-test", action="store_true", help="prove this script detects what it claims to")
+    args = parser.parse_args()
+
+    if args.self_test:
+        return self_test()
+
+    version = project_version()
+    problems = disagreements(version)
+
+    if args.tag:
+        expected = args.tag[1:] if args.tag.startswith("v") else args.tag
+        if expected != version:
+            problems.append((f"the tag {args.tag}", expected, version))
+        if version.endswith("-SNAPSHOT"):
+            problems.append(("the version being released", version, "a release version, not a -SNAPSHOT"))
+
+    if problems:
+        print(f"the project states version {version}, and {len(problems)} place(s) disagree:\n")
+        width = max(len(where) for where, _, _ in problems)
+        for where, stated, expected in problems:
+            print(f"  {where:<{width}}  says {stated!r}, expected {expected!r}")
+        print("\nA release publishes all of these at once. Reconcile them before tagging:")
+        print("  mvn versions:set -DnewVersion=X.Y.Z -DgenerateBackupPoms=false")
+        print("  mvn -Ptycho -f repository-rcp/pom.xml org.eclipse.tycho:tycho-versions-plugin:set-version "
+              "-DnewVersion=X.Y.Z")
+        print("  …then the target file's <version> entries, which no plugin owns.")
+        return 1
+
+    scope = f" and the tag {args.tag}" if args.tag else ""
+    print(f"every stated version agrees on {version}{scope}")
+    return 0
+
+
+def self_test():
+    """Break each surface in memory and check this script notices.
+
+    A gate made of absences passes when its own parsing stops matching, which is the failure every scan in this
+    repository is written against. So each rule is exercised against a known-bad input rather than trusted.
+    """
+    import copy  # noqa: F401  (kept so the intent of an in-memory mutation is obvious)
+
+    real = read
+    cases = [
+        ("a module's parent version", "repository-client/pom.xml",
+         lambda t: t.replace("<version>0.1.0-SNAPSHOT</version>", "<version>0.9.9-SNAPSHOT</version>", 1)),
+        ("an OSGi bundle version", "repository-rcp/com.vellum.workbench.ui/META-INF/MANIFEST.MF",
+         lambda t: t.replace("Bundle-Version: 0.1.0.qualifier", "Bundle-Version: 0.9.9.qualifier")),
+        ("a feature version", "repository-rcp/com.vellum.sdk.feature/feature.xml",
+         lambda t: t.replace('version="0.1.0.qualifier"', 'version="0.9.9.qualifier"')),
+        ("the target platform's coordinates",
+         "repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target",
+         lambda t: t.replace("<artifactId>repository-clientkit</artifactId>\n\t\t\t\t   "
+                             "<version>0.1.0-SNAPSHOT</version>",
+                             "<artifactId>repository-clientkit</artifactId>\n\t\t\t\t   "
+                             "<version>0.9.9-SNAPSHOT</version>")),
+    ]
+
+    wrong = []
+    for name, path, corrupt in cases:
+        def patched(p, _path=path, _corrupt=corrupt):
+            return _corrupt(real(p)) if p == _path else real(p)
+
+        globals()["read"] = patched
+        try:
+            caught = any("0.9.9" in stated for _, stated, _ in disagreements(project_version()))
+        finally:
+            globals()["read"] = real
+        print(f"  {name:<40} {'ok' if caught else 'NOT DETECTED'}")
+        if not caught:
+            wrong.append(name)
+
+    if wrong:
+        print(f"\n{len(wrong)} rule(s) did not detect their own injection, so this gate is not checking them")
+        return 1
+    print("\nevery rule detected its injection")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
