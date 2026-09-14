@@ -331,9 +331,22 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         return op instanceof CreateDeleteOperation cd && cd.isDelete();
     }
 
-    /** Every id a delete removes — the whole embedded subtree, not just the head {@code modelElementId()}. */
+    /**
+     * Every id a delete removes — the whole embedded subtree, not just the head {@code modelElementId()}.
+     *
+     * <p>A plain loop, NOT {@code stream().map(…).toList()}. This class is transpiled to JavaScript by J2CL,
+     * whose JRE emulation has no Java 16 {@code Stream.toList()}; the transpile fails with
+     * {@code cannot find symbol} while {@code mvn verify} stays green, because the reactor suite compiles
+     * against the real JDK and never runs the transpiler. Every other stream in this source root ends in
+     * {@code collect(java.util.stream.Collectors.toList())} for exactly this reason — a convention with no
+     * check behind it, which is why it was easy to miss.
+     */
     private static List<ModelElementId> deletedIds(AbstractOperation op) {
-        return ((CreateDeleteOperation) op).elements().stream().map(ModelElement::id).toList();
+        List<ModelElementId> ids = new ArrayList<>();
+        for (ModelElement removed : ((CreateDeleteOperation) op).elements()) {
+            ids.add(removed.id());
+        }
+        return ids;
     }
 
     /** Whether {@code op} touches or names any of {@code ids}. */

@@ -11680,3 +11680,54 @@ That deletes are now sound. This closed one hazard — the head-only read — ac
 Untouched and still open: delete-of-container-vs-edit-of-child is not expressible (the core has no containment
 metadata), delete-vs-delete has no detector-level test, no orphan/reachability oracle exists, and neither
 torture generator ever deletes an element that contains another.
+
+## 2026-09-14 — The subtree-delete fix broke the transpile, and I had not run the tier that says so
+
+`d84ddd9` was pushed green on `mvn verify` (1205 tests) and turned three gate workflows red. The cause was one
+line of mine:
+
+```java
+return ((CreateDeleteOperation) op).elements().stream().map(ModelElement::id).toList();
+```
+
+`FineGrainedConflictStrategy` is transpiled to JavaScript by J2CL, whose JRE emulation has **no Java 16
+`Stream.toList()`**. The transpile fails with `cannot find symbol`; the reactor suite compiles against the real
+JDK and never runs the transpiler, so `mvn verify` could not see it and did not.
+
+**The convention was already there and I did not look.** Every other stream in the transpiled source root ends
+in `collect(java.util.stream.Collectors.toList())` — `ConflictResult`, `CreateDeleteOperation`, `ViewCommand`.
+Mine was the only `Stream.toList()` in the whole root. A house rule with no check behind it, obeyed everywhere
+by people who knew it and invisible to someone who did not.
+
+### The failure reported itself as something else
+
+Every downstream step said
+
+```
+Error: STALE: the transpiled engine bundle is older than its sources
+       newer: …/web/mergecore/WorkspaceSession.java
+```
+
+naming a file nobody had touched. That is the freshness guard being *right* — the bundle genuinely was older
+than the tree, because the build that would have refreshed it had failed one step earlier. Seven steps each
+reported the consequence; the cause appeared once, in a step whose own log tail nothing printed. Reading the job's
+*step list* rather than its log tail is what found it, in one query.
+
+### The process failure is the finding
+
+CLAUDE.md says, in its own words, that five parity harnesses and the engine-soak tier run against a prebuilt
+bundle, gives the rebuild command, and says a green tier against a stale bundle is "a result about code that is
+not in the tree". I ran `mvn verify`, saw 1205 green, and pushed. **`mvn verify` is not the gate for a change to
+`repository-core`**; it cannot be, because the transpiler is not in it.
+
+After the fix: bundle builds in 13 s, `run-ci-tiers.mjs --workflow=transpiled-engine` passes 7/7 — including
+18/18 conflict fixtures still agreeing between Java and the transpiled engine, which is what says the grading
+change is consistent across both. Reactor 1205, unchanged.
+
+### What would have caught it
+
+Nothing in the repository, which is the honest answer. The transpile constraint is enforced only by the
+transpile, and the transpile runs only in a tier that is not part of `verify`. Worth considering — and raised
+rather than applied, because it changes what a check asserts — is a guard over the transpiled source root for
+`Stream.toList()` and any other emulation gap already known to have bitten. That is a cheap, deterministic
+per-push check for a constraint currently carried entirely by convention.
