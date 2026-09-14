@@ -59,6 +59,9 @@ class SdkJarsAreBundlesTest {
      */
     private static final String BND = "<artifactId>bnd-maven-plugin</artifactId>";
 
+    /** The plugin that attaches a {@code -sources.jar} beside the bundle. */
+    private static final String SOURCE = "<artifactId>maven-source-plugin</artifactId>";
+
     /** The wiring that makes maven-jar-plugin ship bnd's manifest rather than its own. */
     private static final String SHIPS_BND_MANIFEST = "${project.build.outputDirectory}/META-INF/MANIFEST.MF";
 
@@ -94,6 +97,41 @@ class SdkJarsAreBundlesTest {
                         + "target/classes/META-INF/MANIFEST.MF and the jar plugin overwrites it unless the "
                         + "default-jar execution names it, so this fails silently with a green build: "
                         + generatedButNotShipped);
+    }
+
+    /**
+     * A bundle without a source jar beside it gives an adopter a decompiler.
+     *
+     * <p>The target platform's Maven locations carry {@code includeSource="true"}, and Tycho turns a
+     * {@code -sources.jar} sitting beside a jar into an {@code Eclipse-SourceBundle}. <b>Only if one is
+     * there</b> — the flag is honoured, finds nothing, and says nothing. Nothing fails, nothing warns, and the
+     * p2 repository publishes a binary-only bundle that looks complete.
+     *
+     * <p>So the two wirings are one feature and are checked as one: every module that produces a bundle also
+     * produces its sources. They are separate plugins in separate blocks, which is exactly how one gets added
+     * without the other.
+     */
+    @Test
+    void everySdkModuleAlsoPublishesItsSources() throws IOException {
+        Path root = repoRoot();
+        List<String> binaryOnly = new ArrayList<>();
+        int bundles = 0;
+        for (Path pom : modulePoms(root)) {
+            String text = Files.readString(pom, StandardCharsets.UTF_8);
+            if (!declaresPlugin(text, BND)) {
+                continue;
+            }
+            bundles++;
+            if (!declaresPlugin(text, SOURCE)) {
+                binaryOnly.add(RepoPaths.slashed(root.relativize(pom.getParent())));
+            }
+        }
+
+        assertTrue(bundles >= 6, "found only " + bundles + " bundle modules, so this check is proving nothing");
+        assertEquals(List.of(), binaryOnly,
+                "a module publishes an OSGi bundle and no source jar, so the target platform's includeSource "
+                        + "finds nothing to make a source bundle from and an adopter gets a decompiler. Nothing "
+                        + "else in this build will mention it: " + binaryOnly);
     }
 
     @Test

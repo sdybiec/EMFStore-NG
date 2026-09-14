@@ -5,6 +5,16 @@
    <feature id="com.vellum.sdk.feature" version="0.0.0">
       <category name="vellum-sdk"/>
    </feature>
+   <!-- The source feature, in its own category so it is an explicit choice rather than a doubling of every
+        install. An adopter debugging wants it; a build server does not. -->
+   <feature id="com.vellum.sdk.feature.source" version="0.0.0">
+      <category name="vellum-sdk-source"/>
+   </feature>
+   <category-def name="vellum-sdk-source" label="Vellum SDK (sources)">
+      <description>
+         Source bundles for the Vellum SDK — install beside the SDK to read and step into it.
+      </description>
+   </category-def>
    <category-def name="vellum-sdk" label="Vellum SDK">
       <description>
          The Vellum client SDK for Eclipse RCP applications.

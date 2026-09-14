@@ -64,6 +64,7 @@
     <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
     <maven-clean-plugin.version>3.2.0</maven-clean-plugin.version>
     <bnd-maven-plugin.version>7.0.0</bnd-maven-plugin.version>
+    <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
   </properties>
 
 
@@ -361,6 +362,30 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-clean-plugin</artifactId>
           <version>${maven-clean-plugin.version}</version>
+        </plugin>
+
+        <!--
+          Source jars for the SDK modules, which is what an adopter's IDE attaches to a bundle.
+
+          Wired here and opted into by the same six modules as bnd below, because the two are one feature: the
+          target platform's Maven locations carry includeSource="true", and Tycho turns a `-sources.jar` sitting
+          beside a jar into an `Eclipse-SourceBundle` — but only if one is there. Without this the flag is
+          honoured and finds nothing, which is the quiet half of "no source attachment": nothing is missing,
+          nothing is wrong, and stepping into a Vellum class shows a decompiler.
+        -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-source-plugin</artifactId>
+          <version>${maven-source-plugin.version}</version>
+          <executions>
+            <execution>
+              <id>attach-sources</id>
+              <phase>package</phase>
+              <goals>
+                <goal>jar-no-fork</goal>
+              </goals>
+            </execution>
+          </executions>
         </plugin>
 
         <!--

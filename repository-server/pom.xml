@@ -136,6 +136,11 @@
         OSGi identity. The instructions live in the parent's pluginManagement; declaring the plugin here is the
         opt-in, because most modules in this reactor are not SDK artifacts and should carry no bundle identity.
       -->
+      <!-- Source jar, so an adopter's IDE can attach sources to this bundle. See the reactor parent. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+      </plugin>
       <plugin>
         <groupId>biz.aQute.bnd</groupId>
         <artifactId>bnd-maven-plugin</artifactId>

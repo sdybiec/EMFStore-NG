@@ -159,6 +159,43 @@ class SdkP2RepositoryTest {
         return n;
     }
 
+    /**
+     * Every Tycho bundle the SDK feature publishes also builds a source bundle.
+     *
+     * <p>An {@code eclipse-plugin} has no {@code maven-source-plugin} path to a source bundle — it needs
+     * {@code tycho-source-plugin}'s {@code plugin-source} goal — and the source FEATURE lists a
+     * {@code .source} bundle for every plugin whether or not one exists. A missing one is a dangling
+     * requirement in the source feature, which fails at install time in the adopter's IDE rather than here.
+     *
+     * <p>Scoped to plugins this repository builds: {@code slf4j.api} brings its own sources from Maven Central
+     * and is nobody here's to wire.
+     */
+    @Test
+    void everyTychoBundleInTheSdkFeatureBuildsItsSource() throws IOException {
+        Path root = repoRoot();
+        List<String> binaryOnly = new ArrayList<>();
+        int ours = 0;
+        for (String id : pluginIds(root.resolve(SDK_FEATURE))) {
+            Path module = root.resolve("repository-rcp").resolve(id);
+            if (!Files.isDirectory(module)) {
+                continue; // a Maven jar or a third-party bundle; neither is an eclipse-plugin here
+            }
+            ours++;
+            if (!Files.readString(module.resolve("pom.xml"), StandardCharsets.UTF_8)
+                    .contains("<artifactId>tycho-source-plugin</artifactId>")) {
+                binaryOnly.add(id);
+            }
+        }
+
+        assertTrue(ours >= 1,
+                "no plugin in the SDK feature resolved to a module under repository-rcp/, so this check found "
+                        + "nothing to look at and would agree with anything");
+        assertEquals(List.of(), binaryOnly,
+                "an eclipse-plugin in the SDK feature builds no source bundle, so the generated source feature "
+                        + "requires one that does not exist and the failure lands in an adopter's install "
+                        + "dialog: " + binaryOnly);
+    }
+
     private static Path repoRoot() {
         Path dir = Path.of("").toAbsolutePath();
         while (dir != null && !Files.exists(dir.resolve("docs/design/README.md"))) {

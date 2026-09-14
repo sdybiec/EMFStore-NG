@@ -298,9 +298,14 @@ It carries **only what this project produces**, not the Eclipse platform: `inclu
 the repository stays small and your target resolves org.eclipse.* from the Eclipse release you already depend
 on. This is one location among yours, not a target platform on its own.
 
+**Sources are published too**, in their own feature and their own category: `com.vellum.sdk.feature.source`,
+carrying an `Eclipse-SourceBundle` for every bundle above. Install it beside the SDK and your IDE attaches
+Vellum's sources instead of showing you a decompiler. It is a separate feature deliberately — an adopter
+debugging wants it and a build server does not.
+
 Not in it, each on purpose: `repository-server` (an adopter's client never links the server — ADR 0001),
 `repository-clientkit-samples` (Gutenberg evaluation content), and the workbench bundles, which are the sample
-application rather than the library. Source bundles are not published yet.
+application rather than the library.
 
 ## The worked tutorial
 

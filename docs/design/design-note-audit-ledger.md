@@ -10804,3 +10804,61 @@ rcp-resolve 3/3, including the SWTBot tiers.
 **Not done, and worth naming rather than leaving to be noticed:** the repository publishes no *source* bundles,
 so an adopter gets no source attachment in the IDE. That needs source jars from the Maven modules and a source
 feature — a separate piece of work, not a line of configuration.
+
+## 2026-09-14 — Source bundles, and the flag that was already on and finding nothing
+
+The SDK p2 repository published binary bundles only, so an adopter stepping into a Vellum class got a
+decompiler. Named as not-done in the previous entry rather than left to be discovered; done now.
+
+### Two halves, and the first one was already half-wired
+
+`com.vellum.workbench.target.target`'s Maven locations have carried `includeSource="true"` all along, and Tycho
+turns a `-sources.jar` sitting beside a jar into an `Eclipse-SourceBundle`. **No SDK module produced one.** So
+the flag was honoured on every build, found nothing, and said nothing.
+
+> That is the quiet shape of a missing feature: not an error, not a warning, not a disabled switch — a switch
+> that is on, wired to a thing that is absent, reporting success. The same shape as a declared safe point no
+> loop reaches, two commits ago.
+
+`maven-source-plugin` on the six SDK modules fixes that half. The second half is Tycho's: an `eclipse-plugin`
+has no such path, so `com.vellum.emf.ui` needed `tycho-source-plugin:plugin-source`, and the feature needed
+`feature-source` to generate `com.vellum.sdk.feature.source` — listing the `.source` bundle of every plugin it
+carries.
+
+### Verified by reading the bundles, not by counting files
+
+A source bundle that is empty is still a file, and a source feature that requires bundles which do not exist
+still builds. So the published jars were opened:
+
+| Source bundle | `.java` files | Header |
+|---|---|---|
+| `…repository-core.source` | 242 | `Eclipse-SourceBundle: com.humanfactor.emf.repository-core;version="0.1.0.SNAPSHOT"` |
+| `…repository-clientkit.source` | 161 | correct |
+| `…repository-client.source` | 93 | correct |
+| `…repository-clientkit-emf.source` | 42 | correct |
+| `com.vellum.emf.ui.source` | 1 | correct — a one-class bundle, and the count agreeing with that is the point |
+| `slf4j.api.source` | 47 | correct, and third-party: it brings its own |
+
+`plugins/` holds twelve jars now, six binary and six source, and `features/` holds both features.
+
+### The source feature is its own category, which is a product decision
+
+An adopter debugging wants sources; a build server provisioning a target platform does not want to double
+every download. Two categories — *Vellum SDK* and *Vellum SDK (sources)* — make that an explicit choice rather
+than a doubling nobody asked for.
+
+### Guards
+
+Two more, both in the shape this pair of modules keeps needing — **a wiring that is inert rather than broken
+when half-done**:
+
+| Row | Injection | What went red |
+|---|---|---|
+| `sdk-jar-publishes-sources` | swap `maven-source-plugin` for another plugin | a bundle with no source jar, so `includeSource` finds nothing |
+| `sdk-tycho-bundle-publishes-sources` | same for `tycho-source-plugin` | the generated source feature requires a bundle that is never built |
+
+The second one is worth the seconds for where its failure lands: a source feature listing a `.source` that does
+not exist is a dangling requirement, and it fails **in the adopter's install dialog**, not here.
+
+Two new rows (299 → 301), reproducing. Reactor green: 3,581 tests, 0 failures, 57 skipped. Doc guards 135.
+rcp-resolve 3/3.

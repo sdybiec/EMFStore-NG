@@ -18,4 +18,43 @@
   <description>What a third-party Eclipse RCP application installs to build on Vellum: the client SDK bundles and
     the reusable EMF.Edit UI tier. Distinct from com.vellum.workbench.feature, which is the sample application —
     an adopter wants the library, not the workbench it is demonstrated in.</description>
+
+  <build>
+    <plugins>
+      <!--
+        com.vellum.sdk.feature.source — the source counterpart of this feature, listing the .source bundle of
+        every plugin listed here. Installing it beside the SDK feature is what gives an adopter's IDE something
+        to attach, which is the difference between reading Vellum and decompiling it.
+      -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-source-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <executions>
+          <execution>
+            <id>feature-source</id>
+            <goals>
+              <goal>feature-source</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- Attach the generated source feature so the p2 repository publishes it alongside the binary one. -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-p2-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <executions>
+          <execution>
+            <id>attach-p2-metadata</id>
+            <phase>package</phase>
+            <goals>
+              <goal>p2-metadata</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
 </project>

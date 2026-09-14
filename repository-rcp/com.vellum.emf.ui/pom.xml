@@ -27,4 +27,28 @@
     would make the sample a demonstration of something nobody else can do. So the reusable half moved down to a
     bundle that requires neither the workbench nor the Eclipse UI, and both the workbench's reflective editor and
     the Extended Library sample now consume it the same way a third party would.</description>
+
+  <build>
+    <plugins>
+      <!--
+        A source bundle (com.vellum.emf.ui.source), so an adopter who installs the SDK feature can read and step
+        into this code. The Maven SDK jars get theirs from maven-source-plugin, which Tycho turns into source
+        bundles at the target-platform's Maven locations; an eclipse-plugin has no such path and needs this.
+      -->
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-source-plugin</artifactId>
+        <version>${tycho.version}</version>
+        <executions>
+          <execution>
+            <id>plugin-source</id>
+            <goals>
+              <goal>plugin-source</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
 </project>
