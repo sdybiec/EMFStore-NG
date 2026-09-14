@@ -11546,3 +11546,53 @@ This is a check that reads a **rendering** of a fact rather than the fact. So wa
 (a literal spelling of a version), the asset collection (`*.zip` when half the products are `.tar.gz`), the
 trivy pin (a tag spelling), and the image tag (a case convention). Five in one day, each one an instrument that
 agreed with the thing it measured right up until the rendering moved.
+
+## 2026-09-14 — Six for six, on one commit
+
+`5d79164`: `browser-e2e`, `starter-template`, `supply-chain`, `transpiled-engine`, `web-ci` and `windows-build`
+all green **on the same commit**, rather than assembled across several. The first time this repository's CI
+gates have passed, and — it needs saying in the same breath — only the eighth commit on which they have *run*.
+
+### The shedder race, now decided
+
+Six consecutive passes of the full Java suite since `469ce22`:
+
+```
+469ce22   windows-build  ✅     supply-chain Build + test  ✅
+52c7ad7   windows-build  ✅     supply-chain Build + test  ✅
+5d79164   windows-build  ✅     supply-chain Build + test  ✅
+```
+
+against two failures in four before it. At the pre-fix rate that is roughly a 1-in-64 coincidence, so the
+reading-based diagnosis — `respond()` inside the `try`, `release()` in the `finally`, the client unblocked in
+between — is now supported by evidence rather than only by argument. Recorded because the commit that made the
+change said explicitly that it was **not** backed by a reproduction and named the condition that would falsify
+it. That condition did not occur.
+
+### What one `branches: [main]` was hiding
+
+Every one of these was found by running the gates, and none was visible to any local instrument:
+
+| | |
+|---|---|
+| `trivy-action@0.24.0` | a tag that never existed; the job died before checkout |
+| `java-version: "17"` | the J2CL plugin requires 21 |
+| Jetty 12.0.16 | five HIGH CVEs, including an auth bypass in `jetty-security` |
+| `ghcr.io/…/EMFStore-NG` | not a valid OCI reference; the image could never build |
+| `@vellum/react` | linked but never built; five SPA tiers dead |
+| `UnavailableKindTest` | racing the server for the shedder's only permit |
+| the engine-bundle check | matching ANSI-coloured text |
+
+Seven, in a repository whose own runner had been reporting *50 checks across 6 workflows* the whole time — and
+was right about the YAML every time. A roster derived from a declaration describes the declaration.
+
+### What this still cannot say
+
+That the gates are *right*, only that they run and pass. Six of the seven defects above were in the scaffolding
+rather than in Vellum: an action pin, a JDK, a dependency version, a tag spelling, a build step, a test fixture,
+a string match. The one thing the gates have not yet done is fail on a real defect in the product and be
+believed for it, and nothing here establishes that they would.
+
+Also unproven: `Push image` and `Sign image + attach SBOM attestation`, still skipped on every branch push by
+their `refs/tags/` condition. They will first run on the next release tag, exactly like `mvn deploy` and
+`gh release create` did — which this morning was a list of two unknowns and is now a list of two different ones.
