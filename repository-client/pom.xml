@@ -34,6 +34,15 @@
 
   <build>
     <plugins>
+      <!--
+        OSGi identity. The instructions live in the parent's pluginManagement; declaring the plugin here is the
+        opt-in, because most modules in this reactor are not SDK artifacts and should carry no bundle identity.
+      -->
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-maven-plugin</artifactId>
+      </plugin>
+
       <!-- Always compile the test sources, even under -Dmaven.test.skip=true, so the published test-jar (below)
            exists for repository-integration-tests to resolve. maven.test.skip otherwise skips test compilation,
            leaving target/test-classes empty and the test-jar goal a no-op ("Skipping packaging of the test-jar"),
@@ -64,6 +73,17 @@
         <artifactId>maven-jar-plugin</artifactId>
         <!-- version inherited from the parent pluginManagement (pinned) -->
         <executions>
+          <!-- Ship the manifest bnd generated, instead of the one maven-archiver would invent. Scoped to this
+               execution rather than the plugin, so the test-jar below does NOT claim the bundle's identity. -->
+          <execution>
+            <id>default-jar</id>
+            <configuration>
+              <archive>
+                <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+              </archive>
+            </configuration>
+          </execution>
+
           <execution>
             <id>test-jar</id>
             <phase>package</phase>

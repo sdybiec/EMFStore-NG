@@ -63,6 +63,7 @@
     <maven-dependency-plugin.version>3.6.1</maven-dependency-plugin.version>
     <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
     <maven-clean-plugin.version>3.2.0</maven-clean-plugin.version>
+    <bnd-maven-plugin.version>7.0.0</bnd-maven-plugin.version>
   </properties>
 
 
@@ -360,6 +361,61 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-clean-plugin</artifactId>
           <version>${maven-clean-plugin.version}</version>
+        </plugin>
+
+        <!--
+          OSGi manifests on the SDK jars, so a consumer's target platform does not have to invent them.
+
+          WHY THE MANIFEST BELONGS HERE AND NOT IN A TARGET FILE. Before this, the jars were plain — three-line
+          manifests, no Bundle-SymbolicName — and com.vellum.workbench.target.target made them resolvable with
+          missingManifest="generate" plus a block of bnd instructions naming the exports. That works, and it puts
+          the rule about which packages this project publishes in the file of whoever is *consuming* it. Every
+          consumer keeps its own copy; change a package layout here and nothing tells any of them. It is the same
+          shape as two tiers maintaining one sentence, which this repository has already been bitten by and now
+          guards against — so the instructions moved to the module that owns the packages, and the target file
+          reads the result.
+
+          BEHAVIOUR-PRESERVING BY CONSTRUCTION. The instructions below are the ones the target file already
+          applied, moved rather than rewritten. The published surface stays the whole
+          com.humanfactor.emf.repository.* tree: narrowing it is an API decision worth making deliberately, not a
+          side effect of a packaging change, and rcp-resolve would be the thing that told us we had made it by
+          accident.
+
+          -exportcontents AND NOT Export-Package, which is the one instruction that is not a straight copy. In a
+          target file bnd processes one finished jar, so a wildcard export can only match what is already in it.
+          Here bnd processes a module against its dependencies on the buildpath, and `Export-Package` PULLS IN
+          whatever the wildcard matches — so `com.humanfactor.emf.repository.*` on repository-clientkit copied
+          repository-core's packages into it and bnd reported thirty split packages. `-exportcontents` marks what
+          the module already contains and absorbs nothing. Caught by reading the build's warnings rather than by
+          a test, which is worth knowing: nothing would have failed, the jars would just have grown copies of
+          each other.
+
+
+          Opt-in per module rather than inherited, because most modules here are not SDK artifacts — the CLI, the
+          integration tests, the engine builds and the samples have no business carrying an OSGi identity.
+          SdkJarsAreBundlesTest holds the two lists together.
+        -->
+        <plugin>
+          <groupId>biz.aQute.bnd</groupId>
+          <artifactId>bnd-maven-plugin</artifactId>
+          <version>${bnd-maven-plugin.version}</version>
+          <executions>
+            <execution>
+              <id>bnd-process</id>
+              <goals>
+                <goal>bnd-process</goal>
+              </goals>
+            </execution>
+          </executions>
+          <configuration>
+            <bnd><![CDATA[
+Bundle-SymbolicName:  ${project.groupId}.${project.artifactId}
+Bundle-Vendor:        Human Factor
+-exportcontents:      com.humanfactor.emf.repository.*;version="${Bundle-Version}"
+Import-Package:       com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
+-noextraheaders:      true
+]]></bnd>
+          </configuration>
         </plugin>
       </plugins>
     </pluginManagement>

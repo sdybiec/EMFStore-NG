@@ -111,31 +111,45 @@
          <unit id="org.hamcrest.core" version="0.0.0"/>
       </location>
 
-      <!-- TEST-ONLY server tier. repository-server is bnd-wrapped here so the UI-test bundle
-           (com.vellum.workbench.tests) can boot an in-process JDK-HttpServer repository and drive the real
-           Share → Commit flow against it. It is deliberately NOT referenced by any product bundle or the feature, so
-           the shipped client still never links the server (ADR 0001) — this location only makes the classes
-           RESOLVABLE for the test. Every non-com.humanfactor import (Jetty, servlet, H2, Postgres, LDAP,
-           com.sun.net.httpserver, …) is optional: the test exercises only RepositoryService / InMemoryPersistence /
-           RepositoryHttpServer (JDK HttpServer), so the Jetty/DB/LDAP classes are never loaded and their absence is
-           harmless. Only server-specific packages are exported, so nothing overlaps the client tier above. -->
-	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
+      <!--
+           THE VELLUM SDK AND SERVER JARS, which carry their own OSGi manifests.
+
+           They used to be bnd-wrapped here: missingManifest="generate" plus a block of instructions naming the
+           exports. That put the rule about which packages Vellum publishes in the file of whoever CONSUMES it, so
+           every consumer kept a copy and a package moved here told none of them. The instructions now live in the
+           modules that own the packages (bnd-maven-plugin, wired in the reactor parent's pluginManagement), and
+           this location simply reads the result.
+
+           missingManifest="error" IS THE POINT, not caution. It is the difference between "these are bundles" and
+           "we can make bundles of these": if anyone removes the bnd wiring from an SDK module, target resolution
+           fails here by name instead of silently falling back to generating a manifest that happens to work. The
+           claim and its check are the same line.
+
+           The server tier is in this set for the UI test bundle (com.vellum.workbench.tests), which boots an
+           in-process JDK-HttpServer repository and drives the real Share -> Commit flow. It is still referenced by
+           no product bundle and no feature, so the shipped client never links the server (ADR 0001) - this makes
+           the classes RESOLVABLE for a test, nothing more. Its non-com.humanfactor imports (Jetty, servlet, H2,
+           Postgres, LDAP, com.sun.net.httpserver) are optional in the manifest bnd generates, for the same reason
+           they were optional here: the test touches only RepositoryService / InMemoryPersistence /
+           RepositoryHttpServer, so those classes are never loaded and their absence is harmless.
+      -->
+	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="error" type="Maven">
 		   <dependencies>
 			   <dependency>
 				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>emodel</artifactId>
-				   <version>4.2.0</version>
-				   <type>jar</type>
-			   </dependency>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>partitioning</artifactId>
-				   <version>1.0.0</version>
+				   <artifactId>repository-core</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
 				   <type>jar</type>
 			   </dependency>
 			   <dependency>
 				   <groupId>com.humanfactor.emf</groupId>
 				   <artifactId>repository-client</artifactId>
+				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>repository-clientkit</artifactId>
 				   <version>0.1.0-SNAPSHOT</version>
 				   <type>jar</type>
 			   </dependency>
@@ -153,14 +167,28 @@
 			   </dependency>
 			   <dependency>
 				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-clientkit</artifactId>
+				   <artifactId>repository-server</artifactId>
 				   <version>0.1.0-SNAPSHOT</version>
+				   <type>jar</type>
+			   </dependency>
+		   </dependencies>
+	   </location>
+
+      <!-- THIRD-PARTY jars that are not bundles and are not ours to change, so they are still wrapped here. The
+           instructions are the ones this file has always used; what has left is everything they used to say about
+           com.humanfactor.emf.repository.*, which those modules now say about themselves. -->
+	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
+		   <dependencies>
+			   <dependency>
+				   <groupId>com.humanfactor.emf</groupId>
+				   <artifactId>emodel</artifactId>
+				   <version>4.2.0</version>
 				   <type>jar</type>
 			   </dependency>
 			   <dependency>
 				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-core</artifactId>
-				   <version>0.1.0-SNAPSHOT</version>
+				   <artifactId>partitioning</artifactId>
+				   <version>1.0.0</version>
 				   <type>jar</type>
 			   </dependency>
 			   <dependency>
@@ -174,25 +202,8 @@
 Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
 Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
 Bundle-Version:         ${version_cleanup;${mvnVersion}}
-Import-Package:         com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
-Export-Package:         com.humanfactor.emf.repository.*;version="${version_cleanup;${mvnVersion}}"
-]]></instructions>
-	   </location>
-	   <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="generate" type="Maven">
-		   <dependencies>
-			   <dependency>
-				   <groupId>com.humanfactor.emf</groupId>
-				   <artifactId>repository-server</artifactId>
-				   <version>0.1.0-SNAPSHOT</version>
-				   <type>jar</type>
-			   </dependency>
-		   </dependencies>
-		   <instructions><![CDATA[
-Bundle-Name:            ${mvnGroupId}.${mvnArtifactId}
-Bundle-SymbolicName:    ${mvnGroupId}.${mvnArtifactId}
-Bundle-Version:         ${version_cleanup;${mvnVersion}}
-Import-Package:         com.humanfactor.emf.*,*;resolution:=optional
-Export-Package:         com.humanfactor.emf.repository.server*;version="${version_cleanup;${mvnVersion}}",com.humanfactor.emf.repository.transport.http.server*;version="${version_cleanup;${mvnVersion}}"
+Import-Package:         com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
+Export-Package:         *;version="${version_cleanup;${mvnVersion}}"
 ]]></instructions>
 	   </location>
    </locations>

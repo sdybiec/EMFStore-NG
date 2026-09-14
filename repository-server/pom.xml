@@ -99,6 +99,7 @@
   <build>
     <pluginManagement>
       <plugins>
+
         <!-- m2e (Eclipse) only, ignored by command-line Maven: don't run copy-dependencies during Eclipse
              workspace builds. It copies runtime deps — including the reactor sibling repository-core — into
              server-dist, but an incremental IDE build has not packaged the reactor jars yet (MDEP-187), so the
@@ -131,6 +132,58 @@
       </plugins>
     </pluginManagement>
     <plugins>
+      <!--
+        OSGi identity. The instructions live in the parent's pluginManagement; declaring the plugin here is the
+        opt-in, because most modules in this reactor are not SDK artifacts and should carry no bundle identity.
+      -->
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-maven-plugin</artifactId>
+        <configuration>
+          <!--
+            The server tier overrides Import-Package, and the override is the whole reason this module is worth
+            reading rather than copying.
+
+            Everything outside com.humanfactor.emf is OPTIONAL here. The Vellum workbench's UI test bundle boots an
+            in-process repository to drive a real Share -> Commit, and it reaches only RepositoryService,
+            InMemoryPersistence and the JDK-HttpServer transport. Jetty, jakarta.servlet, H2, Postgres, LDAP and
+            com.sun.net.httpserver are all on this jar's compile classpath and none of their classes is ever
+            loaded on that path, so a mandatory import of each would demand a target platform contain six things
+            the test never touches. That is not hypothetical: with the shared instructions this module resolved to
+            "Missing requirement: jakarta.servlet [6.0.0,7.0.0)" and took the UI test bundle down with it.
+
+            com.humanfactor.emf.* stays mandatory, because a missing Vellum package is a real defect and the whole
+            point of an OSGi manifest is to say so at resolution time rather than at ClassNotFoundError time.
+
+            This is the instruction the target platform used to carry for this jar, moved to the module it
+            describes. The rest of the headers repeat the parent's because <bnd> is one element: a module-level
+            configuration replaces it rather than merging into it.
+          -->
+          <bnd><![CDATA[
+Bundle-SymbolicName:  ${project.groupId}.${project.artifactId}
+Bundle-Vendor:        Human Factor
+-exportcontents:      com.humanfactor.emf.repository.*;version="${Bundle-Version}"
+Import-Package:       com.humanfactor.emf.*,*;resolution:=optional
+-noextraheaders:      true
+]]></bnd>
+        </configuration>
+      </plugin>
+      <!-- Ship the manifest bnd generated, instead of the one maven-archiver would invent. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>default-jar</id>
+            <configuration>
+              <archive>
+                <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+              </archive>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
       <!-- Assemble a plain-Maven launchable "server dist" under target/server-dist: this module's own jar plus its
            runtime dependencies (repository-core + slf4j-api + the h2 JDBC driver). jetty is provided (JDK HTTP
            provider) and ldap/etc. are test-scoped; h2 is runtime so the child JVM can open its durable

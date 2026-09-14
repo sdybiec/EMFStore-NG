@@ -245,14 +245,26 @@ def link_tree(source, destination):
     Safety here is the same as it was: nothing WRITES through these links. Maven publishes an artifact by
     replacing the file, which breaks the link rather than following it, and the project's own group is copied for
     real by the caller precisely because that is the group a replay does replace.
+
+    TOPS UP AN EXISTING TREE rather than requiring an empty one, because the seeding used to happen exactly once
+    and the repository is offline. Add a third-party dependency the tree had never needed — a build plugin, say —
+    and every later isolated replay failed on "Cannot access central … in offline mode", naming an artifact that
+    has nothing to do with the injection. A verdict of "not reproduced" that is really "the cache predates your
+    change" is the worst kind this tool can give: it looks like a finding.
     """
     def link_or_copy(src, dst):
+        if os.path.exists(dst):
+            # Already seeded. Checked rather than attempted, because on a top-up the destination is a hard link
+            # to this very file: os.link then raises FileExistsError, and the copy2 fallback raises "are the same
+            # file", so an untested top-up fails on every artifact it has already got right.
+            return
         try:
             os.link(src, dst)
         except (OSError, NotImplementedError, AttributeError):
             shutil.copy2(src, dst)
 
-    shutil.copytree(source, destination, copy_function=link_or_copy, symlinks=True)
+    shutil.copytree(source, destination, copy_function=link_or_copy, symlinks=True,
+                    dirs_exist_ok=True, ignore_dangling_symlinks=True)
 
 
 def remove_tree(path):
@@ -810,17 +822,22 @@ def isolated(args):
     # through a hard link that would write into the shared repository, which is the hazard this whole function
     # exists to remove. Copied rather than deleted: `com.humanfactor.emf` also holds a build plugin that this
     # reactor does not produce, so deleting the group left the build unable to resolve its own codegen plugin.
-    if not os.path.isdir(repo):
-        shared = os.path.join(os.path.expanduser("~"), ".m2", "repository")
-        if os.path.isdir(shared):
-            print("seeding a private Maven repository from %s (hard links)" % shared)
-            link_tree(shared, repo)
-            group = os.path.join("com", "humanfactor")
-            if os.path.isdir(os.path.join(shared, group)):
-                shutil.rmtree(os.path.join(repo, group), ignore_errors=True)
-                shutil.copytree(os.path.join(shared, group), os.path.join(repo, group), symlinks=True)
-        else:
-            os.makedirs(repo, exist_ok=True)
+    shared = os.path.join(os.path.expanduser("~"), ".m2", "repository")
+    first_use = not os.path.isdir(repo)
+    if os.path.isdir(shared):
+        # Every run, not only the first. Hard links cost nothing for what is already there, and anything the
+        # shared repository has gained since — a plugin a new pom needs — arrives instead of failing the next
+        # replay offline. The project's own group is still copied for real, and still only once: after that it
+        # belongs to this private repository, and re-copying it would discard what the bootstrap installed.
+        print("%s a private Maven repository from %s (hard links)"
+              % ("seeding" if first_use else "topping up", shared))
+        link_tree(shared, repo)
+        group = os.path.join("com", "humanfactor")
+        if first_use and os.path.isdir(os.path.join(shared, group)):
+            shutil.rmtree(os.path.join(repo, group), ignore_errors=True)
+            shutil.copytree(os.path.join(shared, group), os.path.join(repo, group), symlinks=True)
+    else:
+        os.makedirs(repo, exist_ok=True)
 
     # The private repository holds no Vellum artifacts on its first use, and on later ones holds whatever the
     # previous run left. Rows that install nothing (`install` of `-`) run against what is already installed, so

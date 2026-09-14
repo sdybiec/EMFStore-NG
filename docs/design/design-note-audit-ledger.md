@@ -10650,3 +10650,87 @@ two are built in. The class is closed, which is worth knowing rather than assumi
 Reactor green: 3,575 tests, 0 failures, 57 skipped. Doc guards 129. transpiled-engine 7/7 after the
 `vellum-engine-mergecore` pom change; rcp-resolve 3/3 after the `repository-rcp` one, which is the check that
 matters for the property move — the Tycho build still resolves it.
+
+## 2026-09-14 — The SDK jars became bundles, and the instructions moved to the code that owns the packages
+
+Asked for OSGi manifests on the SDK jars, so an Eclipse RCP application in another repository can consume Vellum
+without re-deriving what Vellum publishes.
+
+### What was wrong with the previous arrangement, which worked
+
+The jars were plain — three-line manifests, no `Bundle-SymbolicName` — and `com.vellum.workbench.target.target`
+made them resolvable with `missingManifest="generate"` plus a block of bnd instructions naming the exports. That
+resolves, and it is what the Eclipse documentation suggests. It also puts the rule about which packages this
+project publishes **in the file of whoever is consuming it**.
+
+> One consumer, one copy, and the copy is invisible from here. Move a package and every consumer's target file
+> is quietly wrong — the same shape as two tiers maintaining one sentence, which this repository was bitten by
+> and now guards against. The instructions belong to the module that owns the packages.
+
+So `bnd-maven-plugin` now generates each manifest, wired in the reactor parent's `pluginManagement` and opted
+into by the six SDK modules. The target file was restructured into two locations: ours, with
+**`missingManifest="error"`**, and the third-party jars that are still wrapped because they are not ours to
+change. `error` rather than `generate` is the point — it is the difference between *these are bundles* and *we
+can make bundles of these*, and the claim and its check are then the same line.
+
+### Three things went wrong, and only one of them would have failed a build
+
+**`Export-Package` absorbs; `-exportcontents` marks.** Moving the target file's instruction verbatim was wrong in
+exactly one word. In a target file bnd processes one finished jar, so a wildcard export can only match what is
+already in it; here bnd processes a module against its dependencies on the buildpath, and `Export-Package:
+com.humanfactor.emf.repository.*` **pulled repository-core's packages into repository-clientkit**. bnd said so —
+thirty `Split package` warnings — and nothing failed. The jars would have shipped fat, with real split packages,
+and the build would have stayed green. Found by reading warnings, which is worth recording as the way it was
+found.
+
+**A block landed in `<pluginManagement>`.** A scripted edit inserted the plugin into `repository-server`'s
+managed section rather than its real one, so bnd never ran there. The symptom was three modules away and looked
+like a jar-plugin problem. `SdkJarsAreBundlesTest` now asks the question that would have answered it in one
+line: is this declaration somewhere it will actually run?
+
+**`target/classes` was polluted and `install` kept it.** After the `Export-Package` run, repository-clientkit's
+`target/classes` held repository-core's packages, and the next non-clean build exported them again — so the fix
+looked like it had not worked. This is *the same defect fixed in `vellum-engine-mergecore` eight hours ago*, in
+a different output directory: **a generated tree nobody owns retains what its generator stopped producing.**
+Twice in one day is a pattern, not a coincidence, and the general lesson is cheap to state — if a build step
+fills a directory, it should empty it first.
+
+### The server tier's imports are genuinely different, and now say so where it can be read
+
+The shared instructions left `jakarta.servlet` mandatory on `repository-server`, and Tycho refused the whole UI
+test bundle: *"Missing requirement: jakarta.servlet [6.0.0,7.0.0)"*. The old target file had made everything
+outside `com.humanfactor.emf` optional there, for a reason worth keeping: the UI test boots an in-process
+repository and touches only `RepositoryService`, `InMemoryPersistence` and the JDK-HttpServer transport, so
+Jetty, servlet, H2, Postgres and LDAP are on the classpath and never loaded. That override is now in
+`repository-server/pom.xml`, next to the jar it describes, with the reason attached.
+
+### An infrastructure defect in the replay tool, found in passing and fixed
+
+The isolated replay seeds its private Maven repository by hard-linking `~/.m2` **once**, and runs offline
+thereafter. Introducing a third-party plugin the tree had never needed therefore broke every subsequent
+isolated replay with *"Cannot access central … in offline mode"*, naming an artifact unrelated to the injection.
+
+> A verdict of *not reproduced* that really means *the cache predates your change* is the worst kind this tool
+> can give, because it looks like a finding.
+
+It now tops up on every run. Two attempts were needed: `copytree(dirs_exist_ok=True)` alone fails on every
+artifact it already has right, because the destination is a hard link to the source and `os.link` then raises
+`FileExistsError` while the `copy2` fallback raises *"are the same file"*. The link function skips an existing
+destination instead. Tool self-test green (0 cases wrong) before and after.
+
+### Verified
+
+`rcp-resolve` 3/3 — the workbench, its feature, both products and the SWTBot UI tiers resolve against the real
+manifests, which is the check that the manifests are *right* rather than merely present. Exports were also
+compared against jar contents directly: every bundle exports exactly the packages it contains, the one apparent
+exception being `…clientkit.samples.models`, a resource-only package of `.ecore` files that bnd is correct to
+export and a class-file scan is wrong to miss.
+
+Two new rows (296 → 298), both reproducing:
+
+| Row | Injection | What went red |
+|---|---|---|
+| `sdk-jar-ships-bnd-manifest` | drop the `default-jar` `manifestFile` wiring | bnd's manifest generated and then overwritten by maven-archiver — the silent one |
+| `sdk-bundle-lists-agree` | rename one artifact in the target file | the two lists of SDK bundles disagree |
+
+Reactor green: 3,577 tests, 0 failures, 57 skipped. Doc guards 131.

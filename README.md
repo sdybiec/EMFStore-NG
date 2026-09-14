@@ -228,6 +228,57 @@ part that touches Eclipse EMF, and its dependency is `provided`.
 - `vellum-testkit-web` (`@vellum/testkit`) — the **testing kit**: `openTestWorkspace` gives a real `WorkspaceFacade` over the real host, stores and RPC with only the J2CL bundle and the network in memory, plus an in-memory server that raises a real stale-base 409 and de-duplicates on the idempotency key — and a published conformance contract (`@vellum/testkit/contract`) with a drift self-test that shows it failing
 - `vellum-create-app` (`create-vellum-app`) — the **starter template**: scaffolds a working offline-first SPA in React / Svelte / Vue, with the classic engine worker and its Vite bundle plugin copied verbatim from the example apps and drift-guarded against them
 
+## Depending on Vellum from another project
+
+**Maven.** Take one coordinate, not five: `com.humanfactor.emf:vellum-sdk-emf` (or `vellum-sdk` for the
+metamodel-neutral spine, `vellum-sdk-jsonld` for the JSON-LD binding). They are `pom` aggregates that pull the
+right closure transitively — `repository-core`, `repository-client`, `repository-clientkit` and the binding —
+so an embedder writes one dependency rather than wiring the fine-grained modules by hand (ADR 0011).
+
+Nothing is published to a remote repository yet. Until it is, a consuming build gets the jars from `~/.m2`
+after a `mvn install -DskipTests` here; that takes about half a minute warm, which is cheap enough to do in a
+consuming project's session bootstrap while both repositories are still moving together.
+
+**Eclipse RCP.** The SDK jars are **real OSGi bundles** — `bnd-maven-plugin` generates each manifest from the
+module that owns the packages, so a consumer's target platform reads them rather than inventing them. Their
+bundle symbolic names are `groupId.artifactId`:
+
+| Bundle | Exports |
+|---|---|
+| `com.humanfactor.emf.repository-core` | the operation algebra, model, versions, api, transport |
+| `com.humanfactor.emf.repository-client` | `ProjectSpace`, `WorkspaceSdk`, the sync controller, client health and progress |
+| `com.humanfactor.emf.repository-clientkit` | the SWT-free view-models and injectable seams |
+| `com.humanfactor.emf.repository-clientkit-emf` | the EMF binding |
+| `com.humanfactor.emf.repository-clientkit-samples` | the sample models |
+| `com.humanfactor.emf.repository-server` | the server tier, for tests that boot one in process |
+
+A consuming target definition therefore needs only a Maven location naming them — **no `<instructions>` block
+and no `missingManifest="generate"`**:
+
+```xml
+<location includeDependencyDepth="none" includeDependencyScopes="compile"
+          includeSource="true" missingManifest="error" type="Maven">
+  <dependencies>
+    <dependency>
+      <groupId>com.humanfactor.emf</groupId>
+      <artifactId>repository-clientkit-emf</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+      <type>jar</type>
+    </dependency>
+    <!-- …and each other bundle you need, listed by hand: depth="none" resolves nothing transitively -->
+  </dependencies>
+</location>
+```
+
+`missingManifest="error"` is worth keeping rather than softening to `generate`: it is the difference between
+*these are bundles* and *we can make bundles of these*, and it fails by name if a jar ever ships without its
+manifest instead of silently wrapping it.
+
+Two things are still Maven-only and reachable no other way, because they are `eclipse-plugin` modules built
+under the `tycho` profile and published to no p2 repository: `com.vellum.emf.ui` (the reusable
+`VellumUndoAction`) and the workbench bundles. Consuming those needs an SDK p2 repository, which does not exist
+yet.
+
 ## The worked tutorial
 
 A worked `client` tutorial on the real Gutenberg library model exercises the whole product
