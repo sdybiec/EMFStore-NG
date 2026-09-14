@@ -638,17 +638,19 @@
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../client-progress-and-cancellation.md">Client progress and cancellation</a></span><span class="src">client-progress-and-cancellation.md</span></div>
-          <p>What a user sees while a long client action runs, and what they can do about it &mdash; analysis and
-          proposal, nothing in it built. Opens with the fact that reframes the question: the Workbench&rsquo;s
-          Commit, Update and Sync handlers call through <strong>on the UI thread</strong>, so a slow sync does not
-          draw a bad progress bar &mdash; it freezes the workbench, and a monitor threaded into a call that still
-          blocks the event loop would repaint nothing. Maps where a real denominator exists (commit up front,
-          update only after the fetch, attachments never &mdash; the blob transport exchanges whole byte arrays),
-          scores four seams against the three frontends, and notes that the best progress text in the system is
-          already computed on every lock refusal and shown only in the give-up message. Separates the two halves
-          of cancellation, which are not symmetric: before the request leaves the client it is free, and after it
-          is sent it is the ack-lost case the idempotent commit token exists to survive &mdash; so <em>stop
-          waiting</em> and <em>undo</em> must not share a button.</p>
+          <p>What a user sees while a long client action runs, and what they can do about it &mdash; &sect;6 all
+          five steps built, &sect;6a&ndash;&sect;6e written after each one. Opens with the fact that reframes the
+          question: the Workbench&rsquo;s Commit, Update and Sync handlers called through <strong>on the UI
+          thread</strong>, so a slow sync did not draw a bad progress bar &mdash; it froze the workbench, and a
+          monitor threaded into a call that still blocks the event loop would repaint nothing. The work had to
+          move first, and <strong>half of it could not</strong>: applying an update mutates the model, which is
+          serialized with editing on that same loop, so &sect;6d splits <code>update</code> into a fetch and an
+          apply and only the fetch leaves. Maps where a real denominator exists and then <strong>withdraws
+          commit&rsquo;s</strong> &mdash; a known count is not a denominator, because nothing happens between 0
+          and it. Cancellation is the asymmetric half: stopping is free at two <strong>declared safe
+          points</strong> and offered nowhere else, it throws rather than returning so the whole operation stops,
+          and reusing the retry loop&rsquo;s existing early return would have reported a deliberate stop as a
+          sync that did not converge.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../client-diagnostics-and-metrics.md">Client diagnostics and metrics</a></span><span class="src">client-diagnostics-and-metrics.md</span></div>

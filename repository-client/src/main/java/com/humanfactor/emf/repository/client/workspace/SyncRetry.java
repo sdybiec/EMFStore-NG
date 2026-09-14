@@ -1,5 +1,8 @@
 package com.humanfactor.emf.repository.client.workspace;
 
+import com.humanfactor.emf.repository.client.progress.Cancellation;
+import com.humanfactor.emf.repository.client.progress.SafePoint;
+
 import java.time.Duration;
 import java.util.function.Consumer;
 import java.util.concurrent.ThreadLocalRandom;
@@ -64,6 +67,12 @@ public final class SyncRetry {
     /** The null object: a budget with nowhere to report keeps every call site unconditional. */
     public static final Consumer<SyncWait> SILENT = wait -> { };
 
+    /**
+     * Asked, between attempts, whether the user wants to stop waiting. {@link Cancellation#NONE} until a caller
+     * binds one — see {@link SafePoint#BETWEEN_RETRY_ATTEMPTS} for why this is the safe point and not the loop.
+     */
+    private Cancellation stopSignal = Cancellation.NONE;
+
     private SyncRetry(Duration deadline, Duration minBackoff, Duration maxBackoff, int maxAttempts,
                       Sleeper sleeper) {
         this.deadline = deadline;
@@ -98,17 +107,17 @@ public final class SyncRetry {
 
     /** How long to keep retrying before giving up. */
     public SyncRetry withDeadline(Duration newDeadline) {
-        return copyWithReporter(new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper));
+        return carrying(new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper));
     }
 
     /** The backoff bounds; the delay doubles from {@code min}, capped at {@code max}, jittered on each wait. */
     public SyncRetry withBackoff(Duration min, Duration max) {
-        return copyWithReporter(new SyncRetry(deadline, min, max, maxAttempts, sleeper));
+        return carrying(new SyncRetry(deadline, min, max, maxAttempts, sleeper));
     }
 
     /** Substitutes the wait, so a test can assert the schedule rather than endure it. */
     public SyncRetry withSleeper(Sleeper newSleeper) {
-        return copyWithReporter(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper));
+        return carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper));
     }
 
     /**
@@ -124,14 +133,36 @@ public final class SyncRetry {
      * listener in this client follows, for the reason a diagnostic that destroys its subject is worse than none.
      */
     public SyncRetry reportingWaitsTo(Consumer<SyncWait> listener) {
-        SyncRetry copy = new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper);
+        SyncRetry copy = carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper));
         copy.reporter = listener == null ? SILENT : listener;
         return copy;
     }
 
-    /** Carries the reporter across the other {@code with…} copies, so configuring order cannot silence it. */
-    private SyncRetry copyWithReporter(SyncRetry copy) {
+    /**
+     * A copy of this policy that stops between attempts when {@code stop} has been requested.
+     *
+     * <p>Attached to the policy for the same reason the reporter is: the policy is what a caller already hands
+     * down, and the waiting is the only part of a retry loop this type owns. A user who stops a contended sync
+     * is stopping the <em>wait</em>, which is where all the time went.
+     *
+     * <p>{@linkplain Cancellation#guarded Guarded} here, where it is accepted, so a source that throws leaves the
+     * loop retrying rather than abandoning work nobody asked to abandon.
+     */
+    public SyncRetry stoppableBy(Cancellation stop) {
+        SyncRetry copy = carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper));
+        copy.stopSignal = stop == null ? Cancellation.NONE : Cancellation.guarded(stop);
+        return copy;
+    }
+
+    /**
+     * Carries the reporter and the stop signal across the other {@code with…} copies.
+     *
+     * <p>So that configuring order cannot silence either one — a {@code withDeadline} after a
+     * {@code reportingWaitsTo} used to return a policy that had quietly stopped reporting.
+     */
+    private SyncRetry carrying(SyncRetry copy) {
         copy.reporter = this.reporter;
+        copy.stopSignal = this.stopSignal;
         return copy;
     }
 
@@ -207,6 +238,12 @@ public final class SyncRetry {
 
         /** {@link #pauseAtMost(Duration)}, saying why. */
         public boolean pauseAtMost(Duration cap, SyncWait.Cause cause) {
+            // The declared safe point, checked before the wait and again after it. Before, because a stop asked
+            // for during the last attempt should not buy another one; after, because the wait is the thing the
+            // user is stopping and noticing only at the *next* pause would spend a whole further attempt first.
+            // Both moments are between attempts, which is the only place either loop can be left without a torn
+            // state — see SafePoint.BETWEEN_RETRY_ATTEMPTS.
+            stopSignal.stopIfRequested(SafePoint.BETWEEN_RETRY_ATTEMPTS);
             if (nextBackoffMillis <= 0) {
                 return true; // the immediate-attempts shape: no wait, and none to grow
             }
@@ -225,6 +262,7 @@ public final class SyncRetry {
                 return false;
             }
             nextBackoffMillis = Math.min(Math.max(1, maxBackoff.toMillis()), nextBackoffMillis * 2);
+            stopSignal.stopIfRequested(SafePoint.BETWEEN_RETRY_ATTEMPTS);
             return true;
         }
 

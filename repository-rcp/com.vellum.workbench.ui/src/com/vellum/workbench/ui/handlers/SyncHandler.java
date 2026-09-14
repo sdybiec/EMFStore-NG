@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
@@ -71,7 +72,11 @@ public final class SyncHandler extends AbstractHandler {
             }
             BlobService blobs = new BlobService(
                     new ProjectSpaceFileNodeStore(space), new HttpBlobTransport(session.client()));
-            int uploaded = BackgroundWork.reporting(shell,
+            // This round already stood alone, and it is the one round of a Sync where stopping is free: the
+            // uploads walk a set, and abandoning between two of them leaves the uploaded ones deduplicated on
+            // the server and the rest pending. So its dialog offers Stop waiting. The locked update-then-commit
+            // below does not, and could not honestly — the server is holding a fleet-wide lock across it.
+            int uploaded = BackgroundWork.abandonable(shell,
                     "Uploading attachments for " + project.projectId() + "…", blobs::uploadPending);
             String base = space.baseVersion().value(); // the version this sync applies onto (M10 §5 range)
             // STILL ON THE DISPLAY THREAD, and this one is not simply waiting for the fetch/apply split.
@@ -96,6 +101,10 @@ public final class SyncHandler extends AbstractHandler {
                 MessageDialog.openInformation(shell, "Sync",
                         "Synced " + project.projectId() + " at " + result.version().value() + blobNote + ".");
             }
+        } catch (OperationAbandoned stopped) {
+            // Ahead of the catch-all: a stop is not a failure, and "Could not sync" over a deliberate one is a
+            // misreport of exactly the kind §4 says makes a stop button worse than no stop button.
+            MessageDialog.openInformation(shell, "Sync — stopped", stopped.getMessage());
         } catch (RuntimeException failed) {
             MessageDialog.openError(shell, "Sync failed",
                     "Could not sync " + project.projectId() + ".\n\n" + failed.getMessage());

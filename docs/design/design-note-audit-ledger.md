@@ -10306,3 +10306,92 @@ that implementation to satisfy it. The in-memory gateway owns no controller at a
 the client tier, where a binding can produce one without pretending to be a controller.
 
 Reactor green: 3,456 tests, 0 failures, 57 skipped. RCP tier 3/3.
+
+## 2026-09-14 — Step 5: cancellation, and what "declared in code" had to become
+
+`client-progress-and-cancellation.md` §6 step 5 asked for §4's (1)+(2) — *cancel at declared safe points only*
+and *cancel means abandon the wait* — **with the safe points named in code rather than in a comment**. That last
+clause did most of the design work.
+
+### The naming is a closed enum, because a string would reopen the set
+
+`Cancellation.stopIfRequested(SafePoint)` is the only way to consult the seam. A `String` label or a bare
+boolean would let any call site announce itself a safe point, and the failure mode is concrete: the next person
+who wants a responsive button writes a check halfway through `applyRaw` and the model tears. Adding a safe point
+is now a diff to `SafePoint.java`, which is the file where someone will ask whether stopping there is free.
+
+An enum on its own is decoration, so `SafePointsAreDeclaredTest` reads the production sources and asserts **both
+directions**:
+
+- nothing consults cancellation another way — a bare `.requested()` read outside the seam package fails;
+- every declared constant is reached by something — a constant with no call site fails.
+
+Neither implies the other, and the second is what stops this being a comment with an enum around it. It is the
+manifest's own rule about guards, applied to a declaration: *a safe point nothing exercises has not been
+observed.* The guard is entirely made of absences, so it carries a population floor for the reason `RepoPaths`
+records — a filter that stops matching finds nothing, and finding nothing passes.
+
+### Two points exist; two are argued against by name
+
+Between attachment uploads (content-addressed and deduplicated: uploaded ones stay up, the rest stay pending)
+and between retry attempts (the refused attempt landed nothing; the local work is still pending). **Not** safe:
+mid-span apply, which would leave a workspace holding half a version — a state no server produced and nothing
+can name — and the dispatched request, which is the ack-lost case the idempotent commit token exists to survive.
+The contrast is the useful part; a set with no exclusions in it has not been chosen.
+
+### Stopping throws, and the second reason was a defect avoided rather than a preference
+
+It has to stop the *whole operation*: abandoning a blob upload and returning normally would let the following
+commit reference bytes the server does not have, and the hash-match guard cannot see that, because the upload it
+would have checked never ran.
+
+The other reason was sitting in the code. `Budget.pause` already has a stop-early return — false, for an
+interrupt — and **every caller answers it identically**: `break` into `recordRetriesExhausted` and
+`SyncNotConvergedException`. Reusing it would have been one line, and would have told a user who pressed *Stop
+waiting* that their sync did not converge while counting a retry exhaustion that never happened.
+
+> **A stop reported as a failure is §4's warning arriving from the other side.** The rule was written about a
+> button that does nothing; it applies just as much to one that does something and then misreports it. What
+> makes this more than a tidy distinction is that the misreport lands in two places at once — the message the
+> user reads and the instrument a support engineer reads — and the second one outlives the session.
+
+The same argument reaches the frontend and is sharper there: `CommitHandler`'s catch-all **queues the commit for
+the offline drain** when the connectivity monitor says offline. An abandonment caught there would have scheduled,
+behind the user's back, the work they had just asked to stop. Both handlers now catch `OperationAbandoned` ahead
+of their failure handling.
+
+### What the workbench can honestly offer is less than the seam supports
+
+Eclipse fixes cancellability when the dialog opens, so the scope of a cancellable dialog is the scope of the
+abandonable work. Commit's one background round became two — abandonable upload, then uncancellable commit —
+because one round would have shown a live button across both halves and honoured it for only the first. That is
+§4 option (1)'s *elsewhere the control is disabled*, implemented by not opening the control. Cost: one extra
+dialog on a commit with attachments.
+
+**And one thing this run cannot say.** The retry safe point is built, unit-tested and proven end-to-end against
+a really held lock — but **no RCP handler enters a retry loop at all**, so nothing in the workbench reaches it
+today. It is reachable by any caller that hands down a `SyncRetry` (`retry.stoppableBy(...)`), which is the SDK
+and the CLI. Recorded here rather than left for someone to discover from a green tier: the tests below prove the
+mechanism and the wiring in the client tier, and prove nothing about a workbench button that does not exist yet.
+
+### Falsified
+
+Four new rows (286 → 290), all reproducing, plus `wait-reporter-survives-policy-copies` re-anchored and replayed
+after `copyWithReporter` became `carrying` — the rename that had to carry a second field.
+
+| Row | Injection | What went red |
+|---|---|---|
+| `safe-point-must-be-named` | pass the point through a local variable | the check names no `SafePoint` constant |
+| `cancellation-bare-read` | `if (stopSignal.requested()) break;` | production code read the flag directly |
+| `safe-point-unreached` | add a constant nothing stops at | a declared safe point no production code reaches |
+| `stop-not-laundered-into-give-up` | return false instead of throwing | `SyncNotConvergedException` where the caller expected an abandonment |
+
+Reactor green: 3,567 tests, 0 failures, 57 skipped. Doc guards 127. RCP tier 3/3.
+
+**An infrastructure defect found in passing, and fixed.** Counting those tests turned up a surefire report for
+`it.client.UpdateFetchApplySplitTest` — a class that does not exist, left behind by a `-Dtest=` run in the
+previous commit when that test was written in the wrong module and then moved. It was carrying three errors, so
+any count taken by reading the XML reports — which is how the numbers in these entries are taken — silently
+inherited three failures from a class nothing runs. The reactor was green throughout; the *ledger* was the thing
+at risk. Deleted, and worth knowing about: `target/surefire-reports` is append-only across incremental runs, so
+a report is evidence about the run that wrote it and not about the tree.

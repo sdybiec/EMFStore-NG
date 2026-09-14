@@ -2,6 +2,7 @@ package com.vellum.workbench.ui.handlers;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.client.workspace.UserSession;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.files.BlobService;
@@ -31,10 +32,6 @@ import org.eclipse.ui.handlers.HandlerUtil;
  * first; a clean commit reports the new version.
  */
 public final class CommitHandler extends AbstractHandler {
-
-    /** What one background round produced: the blob count to mention, and the commit's result. */
-    private record Outcome(int uploaded, CommitResult result) {
-    }
 
     @Override
     public Object execute(ExecutionEvent event) {
@@ -86,14 +83,18 @@ public final class CommitHandler extends AbstractHandler {
             // The whole server conversation runs off the display thread. A commit does not mutate the project
             // model — the SDK's own outbox drain commits off the writer loop for exactly this reason — so unlike
             // Update's apply there is nothing here that has to be serialized with editing.
-            Outcome outcome = BackgroundWork.reporting(shell, "Committing " + projectId + "…", progress -> {
-                int sent = blobs.uploadPending(progress);
-                return new Outcome(sent, WorkbenchSession.tracedVersioned("commit", projectId, base,
-                        () -> commit.commit(author, message), r -> r.status().name(),
-                        r -> r.isCommitted() ? r.newVersion().value() : null));
-            });
-            int uploaded = outcome.uploaded();
-            CommitResult result = outcome.result();
+            //
+            // Two rounds, not one, and the seam between them is where stopping stops being free. The uploads
+            // walk a set and can be abandoned between any two of them, so that round's dialog offers Stop
+            // waiting. The commit is one round trip whose answer may be lost in flight — the ack-lost case the
+            // idempotent commit token exists to survive — so that round's dialog offers no button at all. One
+            // round would have shown one button across both halves and honoured it for only the first.
+            int uploaded = BackgroundWork.abandonable(shell, "Uploading attachments for " + projectId + "…",
+                    blobs::uploadPending);
+            CommitResult result = BackgroundWork.run(shell, "Committing " + projectId + "…",
+                    () -> WorkbenchSession.tracedVersioned("commit", projectId, base,
+                            () -> commit.commit(author, message), r -> r.status().name(),
+                            r -> r.isCommitted() ? r.newVersion().value() : null));
             if (result.isCommitted()) {
                 engine.clearConflicted(projectId); // a clean commit resolves any prior conflict flag
                 BlobActions.refreshNavigator(event);
@@ -106,6 +107,14 @@ public final class CommitHandler extends AbstractHandler {
                 MessageDialog.openWarning(shell, "Commit rejected",
                         "The branch moved on — update " + projectId + " and commit again.");
             }
+        } catch (OperationAbandoned stopped) {
+            // Ahead of the catch-all below, and that order is the whole reason this is a type of its own. The
+            // branch underneath queues the commit for the offline drain when the connectivity monitor says
+            // offline — so an abandonment landing there would schedule, behind the user's back, the very work
+            // they just asked to stop. Nothing to report as an error either: the safe point already says what is
+            // true. Information and not an error, because nothing went wrong: the message is the safe point's
+            // own, so the user is told what is still pending rather than being asked to interpret a stop.
+            MessageDialog.openInformation(shell, "Commit — stopped", stopped.getMessage());
         } catch (RuntimeException failed) {
             ConnectivityMonitor monitor = WorkbenchSession.connectivityMonitor();
             if (requestedMessage != null && monitor != null && monitor.isOffline()) {

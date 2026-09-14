@@ -1,10 +1,12 @@
 # Client progress and cancellation
 
-**Status:** §6 steps 1, 2, 3 and 4 built (4 in part) · **Built:** the non-mutating work of all three handlers runs off
+**Status:** §6 all five steps built (4 in part) · **Built:** the non-mutating work of all three handlers runs off
 the display thread through `BackgroundWork`; every retry loop reports each wait before taking it, through
 `SyncWait`; `ProgressSink` is the toolkit-free progress seam, bound in the RCP and produced by blob upload;
 `update` is split into a fetch and an apply, so its round trip leaves the display thread and its apply reports a
-real denominator · **Not built:** step 5, and `commit`'s denominator — which §2 was wrong about, and the mutating phases of Update and Sync, which §6 step 1 turns out not to cover · **Scope:** the client tier and its three
+real denominator; `Cancellation` stops an operation at two declared `SafePoint`s and nowhere else · **Not
+built:** `commit`'s denominator — which §2 was wrong about — and the mutating phases of Update and Sync, which §6
+step 1 turns out not to cover; the retry safe point is built but no frontend binds it · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
 already exists somewhere in the client.
 
@@ -215,6 +217,8 @@ both — the same finding `ClientHealth` records about deriving a state from mon
 4. **Give `update` and `commit` their denominators.** **`update`: built.** **`commit`: withdrawn** — its
    denominator is free and is not progress; see §6d.
 5. **Decide cancellation** as (1)+(2) above, with the safe points named in code rather than in a comment.
+   **Built.** The naming turned out to be a closed enum plus a guard that reads the sources from both ends;
+   two safe points exist, two are argued against by name, and stopping throws — see §6e.
 
 Steps 1 and 2 are worth doing whether or not 3 to 5 ever happen, which is the test of whether an order is real.
 
@@ -326,6 +330,75 @@ dialog the fetch opened** — which is what gives the denominator somewhere to r
 diffed against the old base would land on a state nothing compared them to — silently. So the base travels with
 the span and a mismatch is refused by name. That hazard did not exist while `update()` was one statement, and it
 is the honest price of the split.
+
+## 6e. Cancellation, and the two questions that decided its shape
+
+Step 5, built as §4's (1)+(2): the control is **Stop waiting**, and it is live exactly where stopping is free.
+`Cancellation` is the seam, beside `ProgressSink` and for the same reason — toolkit-free, null object, guarded
+where it is accepted, in the tier both `repository-client` and `repository-clientkit` can reach.
+
+### "Named in code rather than in a comment" turned out to be a type, not a docstring
+
+The argument the §4 option is making is about the word *declared*. A `boolean` parameter or a `String` label
+would let any call site announce itself a safe point, which is how a closed set becomes an open one without a
+review: the next person who wants a responsive button writes a check halfway through an apply and the model
+tears. So the only way to consult a `Cancellation` is `stopIfRequested(SafePoint)` over a closed enum, and
+**adding a safe point is a diff to `SafePoint.java`** — the file where someone will ask whether stopping there
+is actually free.
+
+An enum alone is still decoration, so `SafePointsAreDeclaredTest` reads the production sources and asserts both
+directions: nothing consults cancellation any other way (a bare `requested()` read outside the seam fails), and
+**every declared point is reached by something** (a constant with no call site fails). Neither implies the other,
+and the second is the one that stops this from being a comment with an enum around it — the same rule the
+falsification manifest applies to guards: a declaration nothing exercises has not been observed.
+
+### The two points that exist, and the two that deliberately do not
+
+| Safe point | Why stopping there is free |
+|---|---|
+| Between attachment uploads | Blobs are content-addressed and deduplicated: uploaded ones stay up and cost nothing twice, the rest stay pending for the next commit |
+| Between retry attempts | A refused commit or lock landed nothing; the local work is still pending. It is `syncWhenFree`'s deadline promise, taken sooner |
+
+Not safe, and each for a reason the design needs stated: **mid-span apply**, because stopping between two
+operations leaves a workspace holding half a version — a state no server produced and nothing can name; and
+**the dispatched request**, because that is exactly the ack-lost case the idempotent commit token exists to
+survive, where stopping undoes nothing and only chooses to stop listening.
+
+### Stopping throws, and both reasons were found rather than assumed
+
+**It has to stop the whole operation, not the loop it was in.** Abandoning a blob upload and returning normally
+would let the commit that follows reference bytes the server does not have — and the hash-match guard cannot
+see it, because the upload it would have checked never ran. The throw is what makes "stopping between two
+uploads is free" true past the end of the method.
+
+**And the obvious alternative was already wrong in this codebase.** `Budget.pause` has a "stop early" return —
+false, for an interrupt — and every caller answers it identically: `break` out of the loop, into
+`recordRetriesExhausted` and `SyncNotConvergedException`. A deliberate stop routed down that path would tell the
+user their sync *did not converge* and count a retry exhaustion that never happened, in the give-up message and
+in the instrument at once. Reusing the existing return would have been one line and a misreport.
+
+> **A stop that is reported as a failure is the failure §4 warns about, arriving from the other side.** The rule
+> was written about a button that does nothing; it applies just as much to one that does something and then
+> lies about what.
+
+The same argument decides the frontend. `CommitHandler` catches `RuntimeException` and, when the connectivity
+monitor says offline, **queues the commit for the reconnect drain** — so an abandonment caught there would
+schedule, behind the user's back, the work they just asked to stop. Both handlers catch `OperationAbandoned`
+ahead of their failure handling, and report it as information rather than an error.
+
+### What the workbench can honestly offer, which is less than the seam supports
+
+Eclipse decides cancellability when the dialog opens, so **the scope of a cancellable dialog is the scope of the
+abandonable work**. Commit's single background round therefore had to become two: an abandonable upload round,
+then an uncancellable commit round. One round would have shown one live button across both halves and honoured
+it for only the first. That costs one extra dialog and buys a button that is live exactly while stopping is
+free — the option (1) sentence *elsewhere the control is disabled*, implemented by not opening the control.
+
+The retry safe point is **built and not reachable from the workbench**, and that is worth writing down rather
+than leaving to be discovered: no RCP handler calls `push` or `syncWhenFree`, so the workbench never enters a
+retry loop. It is reachable by anything that hands down a `SyncRetry` — the SDK's callers and the CLI — via
+`retry.stoppableBy(...)`, and it is proven end-to-end against a really held lock in
+`StoppingAWaitAbandonsItTest`. A frontend binding it is a separate, small piece of work.
 
 ## 7. What this note does not settle
 

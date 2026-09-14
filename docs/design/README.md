@@ -670,16 +670,19 @@ same six-point structural contract (identity, type, features, containment, order
   and never the form; that a capture which throws destroys the failure it was capturing; and that *nobody was
   looking* must stay distinguishable from *nothing went wrong*.
 - **[client-progress-and-cancellation.md](client-progress-and-cancellation.md)** — *Client progress and
-  cancellation* (**analysis and proposal; nothing in it built**). What a user sees while a long client action
-  runs, and what they can do about it. Opens with the fact that reframes the question: the Workbench's Commit,
-  Update and Sync handlers call through **on the UI thread**, so a slow sync does not draw a bad progress bar —
-  it freezes the workbench, and a monitor threaded into a call that still blocks the event loop would repaint
-  nothing. Maps where a real denominator exists (`commit` up front, `update` only after the fetch, attachments
-  never — `BlobTransport` exchanges whole `byte[]`s), scores four seams against the three frontends, and notes
-  that the best progress text in the system is already computed on every lock refusal and shown only in the
-  give-up message. Separates the two halves of cancellation, which are not symmetric: before the request leaves
-  the client it is free, and after it is sent it is the ack-lost case the idempotent commit token exists to
-  survive, so *stop waiting* and *undo* must not share a button.
+  cancellation* (**§6 all five steps built; §6a–§6e written after each one**). What a user sees while a long
+  client action runs, and what they can do about it. Opens with the fact that reframes the question: the
+  Workbench's Commit, Update and Sync handlers called through **on the UI thread**, so a slow sync did not draw
+  a bad progress bar — it froze the workbench, and a monitor threaded into a call that still blocks the event
+  loop would repaint nothing. The work had to move first, and **half of it could not**: applying an update
+  mutates the model, which the single-writer contract serializes with editing on that same loop — so §6d splits
+  `update` into a fetch and an apply, and only the fetch leaves. Maps where a real denominator exists and then
+  **withdraws `commit`'s**: *a known count is not a denominator*, because the question is not whether the total
+  is known but whether anything happens between 0 and it. Cancellation is the asymmetric half and is built as
+  §4's (1)+(2): stopping is free at two **declared safe points** — a closed enum, guarded from both ends by a
+  source scan — offered nowhere else, and it *throws*, so abandoning a blob upload cannot be followed by a
+  commit referencing bytes the server does not have. Reusing the retry loop's existing early return would have
+  been one line and would have reported a deliberate stop as a sync that did not converge.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the

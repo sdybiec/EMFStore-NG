@@ -1,6 +1,9 @@
 package com.humanfactor.emf.repository.clientkit.files;
 
+import com.humanfactor.emf.repository.client.progress.Cancellation;
+import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.humanfactor.emf.repository.client.progress.SafePoint;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -91,6 +94,75 @@ class BlobServiceTest {
         assertEquals(0, service.uploadPending(), "already-uploaded blobs are not re-sent");
         assertEquals(2, transport.puts);
         assertTrue(transport.has(a.blobHash()) && transport.has(b.blobHash()));
+    }
+
+    /**
+     * The declared safe point: stopping between two uploads leaves nothing half-done and undoes nothing.
+     *
+     * <p>Both halves of the sentence the user is shown are asserted here, because that sentence is what makes
+     * the stop trustworthy — the already-uploaded blobs stay up (content-addressed, so they cost nothing twice)
+     * and the rest stay pending for the next commit.
+     */
+    @Test
+    void stoppingBetweenUploadsLeavesTheUploadedOnesUpAndTheRestPending() {
+        service.attach("/a", "one.txt", bytes("AAA"), "text/plain");
+        service.attach("/a", "two.txt", bytes("BBB"), "text/plain");
+        service.attach("/a", "three.txt", bytes("CCC"), "text/plain");
+        assertEquals(3, service.pendingUploadCount());
+
+        // Pressed once the first blob is up. The check sits at the top of the loop, so the safe point is always
+        // between two uploads and never inside one.
+        Cancellation afterTheFirst = () -> transport.puts >= 1;
+
+        OperationAbandoned stopped = assertThrows(OperationAbandoned.class,
+                () -> service.uploadPending(ProgressSink.NONE, afterTheFirst));
+
+        assertEquals(SafePoint.BETWEEN_ATTACHMENT_UPLOADS, stopped.safePoint());
+        assertEquals(1, transport.puts, "the upload that had started finished; the next one never began");
+        assertEquals(2, service.pendingUploadCount(), "the rest stay pending — the half the user has to believe");
+
+        assertEquals(2, service.uploadPending(), "and the next call sends what was left, not everything again");
+        assertEquals(3, transport.puts);
+        assertEquals(0, service.pendingUploadCount());
+    }
+
+    /**
+     * The task is closed on the way out.
+     *
+     * <p>Same reason the {@code finally} was written for the hash-mismatch throw: a progress dialog left open
+     * over an operation that has already stopped is a workbench that looks hung at the moment the user asked it
+     * to stop being busy.
+     */
+    @Test
+    void anAbandonedUploadStillClosesItsProgressTask() {
+        service.attach("/a", "one.txt", bytes("AAA"), "text/plain");
+        service.attach("/a", "two.txt", bytes("BBB"), "text/plain");
+        List<String> calls = new ArrayList<>();
+        ProgressSink recording = new ProgressSink() {
+            @Override public void begin(String task, int total) {
+                calls.add("begin:" + total);
+            }
+
+            @Override public void done() {
+                calls.add("done");
+            }
+        };
+
+        assertThrows(OperationAbandoned.class,
+                () -> service.uploadPending(recording, () -> transport.puts >= 1));
+
+        assertEquals("begin:2", calls.get(0));
+        assertEquals("done", calls.get(calls.size() - 1), "the task was closed even though the upload stopped");
+    }
+
+    @Test
+    void aStopAlreadyAskedForUploadsNothingAtAll() {
+        service.attach("/a", "one.txt", bytes("AAA"), "text/plain");
+
+        assertThrows(OperationAbandoned.class, () -> service.uploadPending(ProgressSink.NONE, () -> true));
+
+        assertEquals(0, transport.puts, "a stop asked for up front does not get one more blob in first");
+        assertEquals(1, service.pendingUploadCount());
     }
 
     @Test

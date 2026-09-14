@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.clientkit.files;
 
+import com.humanfactor.emf.repository.client.progress.Cancellation;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
+import com.humanfactor.emf.repository.client.progress.SafePoint;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -170,7 +172,26 @@ public final class BlobService {
      * why attachments are the first thing wired to the seam and an {@code update} is not.
      */
     public int uploadPending(ProgressSink progress) {
+        return uploadPending(progress, Cancellation.NONE);
+    }
+
+    /**
+     * {@link #uploadPending(ProgressSink)}, stoppable between uploads.
+     *
+     * <h2>Why stopping here is free, and why it throws</h2>
+     * Blobs are content-addressed and the server deduplicates, so an uploaded blob stays uploaded and costs
+     * nothing the second time; a blob not yet uploaded is still referenced by the pending change set, so the
+     * next commit sends it. Nothing is half-done and nothing is undone — which is the test a safe point has to
+     * pass. See {@link SafePoint#BETWEEN_ATTACHMENT_UPLOADS}.
+     *
+     * <p>It stops the <b>whole operation</b>, not just this loop, and that is deliberate. A caller that treated
+     * a short upload as an ordinary return and went on to commit would reference bytes the server does not
+     * have. The hash-match guard below cannot catch that, because the upload it would have checked never ran.
+     * Throwing is what makes the safety claim true past the end of this method.
+     */
+    public int uploadPending(ProgressSink progress, Cancellation stop) {
         ProgressSink sink = ProgressSink.guarded(progress);
+        Cancellation stopSignal = Cancellation.guarded(stop);
         List<String> pending = new ArrayList<>();
         for (String hash : store.referencedHashes()) {
             if (onServer.contains(hash)) {
@@ -189,6 +210,7 @@ public final class BlobService {
         sink.begin("Uploading attachments", pending.size());
         try {
             for (String hash : pending) {
+                stopSignal.stopIfRequested(SafePoint.BETWEEN_ATTACHMENT_UPLOADS);
                 byte[] bytes = cache.get(hash);
                 if (bytes == null) {
                     continue; // evicted between the two passes — it was never ours to upload
