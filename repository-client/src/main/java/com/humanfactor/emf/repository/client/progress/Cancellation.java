@@ -75,6 +75,36 @@ public interface Cancellation {
     }
 
     /**
+     * The working thread's own interrupt flag — a command-line frontend's stop button.
+     *
+     * <p>A headless CLI has no cancel widget, and no portable way to hear <kbd>Ctrl-C</kbd>: signal handling is
+     * not standard API, and a shutdown hook fires when the JVM is already leaving, which is far too late to stop
+     * at a safe point. What a host <em>can</em> do portably is run the command on a thread and interrupt it, so
+     * the interrupt is the press, and this is the binding.
+     *
+     * <p>Read on whichever thread is doing the work, which is the thread the {@link #requested()} contract names
+     * and the one a host would interrupt. It never fires spuriously: an interrupted thread in the middle of a
+     * sync is one a host has asked to stop.
+     *
+     * <p>It does <b>not</b> clear the flag. Whoever set it may have meant more than stopping this one wait —
+     * shutdown, usually — and a source that consumed the interrupt while answering a question about it would
+     * leave the next blocking call unaware that anything had been asked.
+     */
+    static Cancellation onInterrupt() {
+        return new Cancellation() {
+            @Override
+            public boolean requested() {
+                return Thread.currentThread().isInterrupted();
+            }
+
+            @Override
+            public String toString() {
+                return "Cancellation.onInterrupt()";
+            }
+        };
+    }
+
+    /**
      * A source whose own failure cannot stop the work it is watching.
      *
      * <p>Applied where a {@code Cancellation} is <em>accepted</em>, so a producer never has to wrap its own

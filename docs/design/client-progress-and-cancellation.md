@@ -4,9 +4,10 @@
 the display thread through `BackgroundWork`; every retry loop reports each wait before taking it, through
 `SyncWait`; `ProgressSink` is the toolkit-free progress seam, bound in the RCP and produced by blob upload;
 `update` is split into a fetch and an apply, so its round trip leaves the display thread and its apply reports a
-real denominator; `Cancellation` stops an operation at two declared `SafePoint`s and nowhere else · **Not
-built:** `commit`'s denominator — which §2 was wrong about — and the mutating phases of Update and Sync, which §6
-step 1 turns out not to cover; the retry safe point is built but no frontend binds it · **Scope:** the client tier and its three
+real denominator; `Cancellation` stops an operation at two declared `SafePoint`s and nowhere else, bound to the
+progress dialog in the RCP and to the interrupt flag in the CLI's `sync --wait` · **Not built:** `commit`'s
+denominator — which §2 was wrong about — and the mutating phases of Update and Sync, which §6
+step 1 turns out not to cover; the workbench reaches no retry loop, so it offers the attachment safe point only · **Scope:** the client tier and its three
 frontends (Workbench, CLI, browser) · **Depends on:** nothing new on the server — every signal this note wants
 already exists somewhere in the client.
 
@@ -396,9 +397,53 @@ free — the option (1) sentence *elsewhere the control is disabled*, implemente
 
 The retry safe point is **built and not reachable from the workbench**, and that is worth writing down rather
 than leaving to be discovered: no RCP handler calls `push` or `syncWhenFree`, so the workbench never enters a
-retry loop. It is reachable by anything that hands down a `SyncRetry` — the SDK's callers and the CLI — via
-`retry.stoppableBy(...)`, and it is proven end-to-end against a really held lock in
-`StoppingAWaitAbandonsItTest`. A frontend binding it is a separate, small piece of work.
+retry loop. It is reachable by anything that hands down a `SyncRetry` via `retry.stoppableBy(...)`, and it is
+proven end-to-end against a really held lock in `StoppingAWaitAbandonsItTest`. The CLI binds it — §6f.
+
+## 6f. Binding the retry safe point in the CLI, which needed a wait to exist first
+
+The first thing binding it found is that **the CLI had no retry loop either.** `WorkspaceCli.sync` calls
+`sdk.sync`, which refuses the moment another client holds the lock; `syncWhenFree` — the whole reason `SyncRetry`
+was promoted into the SDK — had no frontend at all. A `Cancellation` handed to a path that never waits is a stop
+button wired to nothing, and `SafePointsAreDeclaredTest` would not have caught it, because the safe point *is*
+reached, by `SyncRetry`, from a loop no user enters.
+
+So the binding is `sync <name> <msg> --wait [--deadline <seconds>]`, and it brings both seams with it: each wait
+is announced as it is taken, and the loop consults a stop between attempts. A wait nobody can see and nobody can
+stop is two defects, and they are cheaper to fix together than to discover separately.
+
+**Waiting is a flag rather than the default**, because this CLI's first caller is a script, and for a script
+thirty seconds of silence is worse than a non-zero exit it can retry. `--wait` is for the other caller, the
+person at a terminal.
+
+### What a command line presses
+
+There is no cancel widget and no portable way to hear <kbd>Ctrl-C</kbd>: signal handling is not standard API,
+and a shutdown hook fires when the JVM is already leaving — far too late to stop at a safe point. What a host
+*can* do portably is run the command on a thread and interrupt it. So **the interrupt flag is the press**, bound
+by `Cancellation.onInterrupt()`, and it is the CLI's default rather than `NONE` — a default of `NONE` would ship
+a `--wait` that nothing can stop, which is the same hazard shape as a button that lies.
+
+### And that exposed one route the two checks could not see
+
+An interrupt does not arrive at either check around the sleep. It arrives **inside** the sleep, and
+`Budget.pause` answered it the way it always had: restore the flag, return false — into the `break` that every
+caller answers with `recordRetriesExhausted` and `SyncNotConvergedException`. The misreport §6e was written to
+avoid, reached by the one path that bypassed the safe point.
+
+The fix is one line and is deliberately conditional: after restoring the flag, *ask the stop signal*. With
+`Cancellation.NONE` — every existing caller, including a shutdown interrupting an SDK worker — the behaviour is
+unchanged, byte for byte. Only a caller that has bound a signal gets the abandonment, because only that caller
+has said an interrupt means a user.
+
+> **An interrupt is not a user stop until somebody says it is.** The same flag means *shutting down* to
+> `OutboxPusher` and *stop waiting* to a person at a terminal, and the difference is not in the flag — it is in
+> whether a frontend claimed it. Reading it unconditionally would have been the shorter change and would have
+> made every SDK shutdown report a sync that did not converge.
+
+`WorkspaceCli.execute` also catches `OperationAbandoned` ahead of its catch-all, for the reason `CommitHandler`
+does: the line underneath prints `error: …`, and a stop printed as an error is the misreport arriving at the
+frontend instead of the loop.
 
 ## 7. What this note does not settle
 

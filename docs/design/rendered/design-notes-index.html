@@ -650,7 +650,11 @@
           and it. Cancellation is the asymmetric half: stopping is free at two <strong>declared safe
           points</strong> and offered nowhere else, it throws rather than returning so the whole operation stops,
           and reusing the retry loop&rsquo;s existing early return would have reported a deliberate stop as a
-          sync that did not converge.</p>
+          sync that did not converge. Binding the second safe point in the CLI then found that <strong>no
+          frontend had a retry loop at all</strong> &mdash; a reached safe point inside an unreached loop, which
+          passes every guard here &mdash; so <code>sync --wait</code> exists now, with the interrupt flag as the
+          press, claimed by a frontend rather than read everywhere: the same flag means <em>shutting down</em> to
+          the SDK&rsquo;s own workers.</p>
         </div>
         <div class="note">
           <div class="top"><span class="name"><a href="../client-diagnostics-and-metrics.md">Client diagnostics and metrics</a></span><span class="src">client-diagnostics-and-metrics.md</span></div>

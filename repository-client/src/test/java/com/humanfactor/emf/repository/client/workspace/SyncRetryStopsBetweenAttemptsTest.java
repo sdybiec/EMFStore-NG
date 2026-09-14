@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -121,6 +122,52 @@ class SyncRetryStopsBetweenAttemptsTest {
         budget.attempted();
 
         assertThrows(OperationAbandoned.class, () -> budget.pause(SyncWait.Cause.headMoved("push", "mine")));
+    }
+
+    /**
+     * An interrupt that arrives <em>inside</em> the sleep, with a stop bound, is an abandonment.
+     *
+     * <p>The route the two checks around the sleep cannot see, and the one a command line actually takes: with
+     * no cancel widget the interrupt is the press, and it lands while the thread is blocked in {@code sleep}.
+     * Without this the wait a user stopped returns false, and every caller answers false by breaking out into
+     * {@code recordRetriesExhausted} and {@code SyncNotConvergedException}.
+     */
+    @Test
+    void anInterruptDuringTheSleepIsAStopWhenAStopIsBound() {
+        SyncRetry.Budget budget = quick(delay -> {
+            throw new InterruptedException("woken");
+        }).stoppableBy(Cancellation.onInterrupt()).begin();
+        budget.attempted();
+
+        try {
+            assertThrows(OperationAbandoned.class, () -> budget.pause(SyncWait.Cause.headMoved("push", "mine")));
+            assertTrue(Thread.currentThread().isInterrupted(), "and the flag is still set for whoever else needs it");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    /**
+     * The same interrupt, with no stop bound, is unchanged: a quiet false.
+     *
+     * <p>This is the half that makes the change above safe to make. An interrupt is not always a user stop —
+     * a shutdown interrupting an SDK worker is the other case — so the new behaviour is reached only by a
+     * caller that has bound a signal, and {@code Cancellation.NONE} keeps the contract every existing caller
+     * was written against.
+     */
+    @Test
+    void anInterruptWithNoStopBoundStillReturnsFalse() {
+        SyncRetry.Budget budget = quick(delay -> {
+            throw new InterruptedException("shutdown");
+        }).begin();
+        budget.attempted();
+
+        try {
+            assertFalse(budget.pause(SyncWait.Cause.headMoved("push", "mine")));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test

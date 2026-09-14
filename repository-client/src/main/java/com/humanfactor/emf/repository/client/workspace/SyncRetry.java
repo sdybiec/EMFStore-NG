@@ -259,6 +259,17 @@ public final class SyncRetry {
                 sleeper.sleep(Duration.ofMillis(jittered));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                // Restored first, then the stop signal is asked — because for a frontend with no cancel widget
+                // the interrupt IS the press (Cancellation.onInterrupt), and it arrives here rather than at
+                // either check above: it lands while this thread is inside the sleep. Without this the wait a
+                // user stopped would return false, and every caller answers false by breaking out into
+                // recordRetriesExhausted and SyncNotConvergedException — the misreport SafePoint.
+                // BETWEEN_RETRY_ATTEMPTS exists to avoid, reached by the one route that bypassed it.
+                //
+                // Asked rather than assumed: an interrupt is not always a user stop. With no signal bound
+                // (Cancellation.NONE, the default) this is exactly the old behaviour, so a shutdown that
+                // interrupts an SDK worker still gets its quiet false.
+                stopSignal.stopIfRequested(SafePoint.BETWEEN_RETRY_ATTEMPTS);
                 return false;
             }
             nextBackoffMillis = Math.min(Math.max(1, maxBackoff.toMillis()), nextBackoffMillis * 2);

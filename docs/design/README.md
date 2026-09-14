@@ -682,7 +682,11 @@ same six-point structural contract (identity, type, features, containment, order
   §4's (1)+(2): stopping is free at two **declared safe points** — a closed enum, guarded from both ends by a
   source scan — offered nowhere else, and it *throws*, so abandoning a blob upload cannot be followed by a
   commit referencing bytes the server does not have. Reusing the retry loop's existing early return would have
-  been one line and would have reported a deliberate stop as a sync that did not converge.
+  been one line and would have reported a deliberate stop as a sync that did not converge. Binding the second
+  safe point in the CLI (§6f) found that **no frontend had a retry loop at all** — a reached safe point inside
+  an unreached loop, which passes every guard here — so `sync --wait` exists now, and the interrupt flag is the
+  press, claimed by a frontend rather than read everywhere: the same flag means *shutting down* to the SDK's
+  own workers.
 - **[admin-operator-ui.md](admin-operator-ui.md)** — the operator UI over the admin control surface (see also
   [`../admin-control.md`](../admin-control.md)).
 - **[configuration.md](configuration.md)** — *Configuration.* [The reference](../config-reference.md) lists the

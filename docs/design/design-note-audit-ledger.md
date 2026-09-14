@@ -10395,3 +10395,78 @@ any count taken by reading the XML reports — which is how the numbers in these
 inherited three failures from a class nothing runs. The reactor was green throughout; the *ledger* was the thing
 at risk. Deleted, and worth knowing about: `target/surefire-reports` is append-only across incremental runs, so
 a report is evidence about the run that wrote it and not about the tree.
+
+## 2026-09-14 — Binding the retry safe point in the CLI, which needed a wait to exist first
+
+Asked to bind §6e's second safe point in the CLI. The first thing that found is that **the CLI had no retry
+loop to bind it to.**
+
+`WorkspaceCli.sync` calls `sdk.sync`, which refuses the instant another client holds the lock. `syncWhenFree` —
+the whole reason `SyncRetry` was promoted out of seven hand-rolled loops and into the SDK, with the benchmark
+findings behind it — **had no frontend at all**, in either tier. So the previous entry's "reachable by the SDK
+and the CLI" was true about the API and not about any code a user runs.
+
+> A stop handed to a path that never waits is a button wired to nothing, and the guard built one commit ago
+> would not have caught it: `SafePointsAreDeclaredTest` asks whether each declared safe point is *reached*, and
+> `BETWEEN_RETRY_ATTEMPTS` is — by `SyncRetry`, inside a loop nobody enters. **A reached safe point in an
+> unreached loop passes every check written so far.** That is a third shape for the reachability catalogue, and
+> it is the one this design is most prone to, because the seam and the loop live in different files.
+
+So the binding is `sync <name> <msg> --wait [--deadline <seconds>]`, and it carries both seams at once: the wait
+is announced as it is taken (§6b's listener, also unbound in this tier until now) and the loop consults a stop
+between attempts. Waiting is a flag rather than the default because this CLI's first caller is a script, where
+thirty seconds of silence is worse than a non-zero exit it can retry.
+
+### What a command line presses, and the route that bypassed the safe point
+
+There is no cancel widget and no portable way to hear Ctrl-C — signal handling is not standard API, and a
+shutdown hook fires when the JVM is already leaving. What a host can do portably is interrupt the command's
+thread, so the interrupt flag is the press: `Cancellation.onInterrupt()`, and it is the CLI's default rather
+than `NONE`, because a `--wait` nothing can stop is the hazard this design exists to avoid, shipped as a
+feature.
+
+Binding it immediately exposed a hole in §6e's own work. **An interrupt arrives at neither check around the
+sleep — it arrives inside the sleep**, where `pause` restored the flag and returned false, into the `break` that
+every caller answers with `recordRetriesExhausted` and `SyncNotConvergedException`. Exactly the misreport §6e
+was written to prevent, reached by the one path that went round it.
+
+The fix is one line and deliberately conditional: restore the flag, *then ask the stop signal*. With
+`Cancellation.NONE` the behaviour is unchanged byte for byte, which matters because the same flag means
+something else to the other callers.
+
+> **An interrupt is not a user stop until a frontend says it is.** It means *shutting down* to `OutboxPusher`
+> and *stop waiting* to a person at a terminal, and the difference is not in the flag but in whether anybody
+> claimed it. Reading it unconditionally would have been the shorter change and would have made every SDK
+> shutdown report a sync that did not converge — the same defect as before, in the opposite direction, which is
+> the thing to watch for when a fix has an obvious "just do it everywhere" version.
+
+`WorkspaceCli.execute` also catches `OperationAbandoned` ahead of its catch-all, the third instance of that
+catch-ordering rule after `CommitHandler` and `SyncHandler`. It is now a pattern rather than a precaution, and
+worth naming as one: **a frontend that reports outcomes by exception type has to rank the non-failures first,
+because the catch-all is always wrong about them.**
+
+### One smaller thing the flag broke and the tests caught
+
+A commit message here is *the rest of the line*, so `sync a done --wait` committed with the message
+`done --wait`. Fixed with a flag-aware `rest(line, from, flags…)` that also drops the value after
+`--deadline`. Not interesting in itself; interesting as the reason the test asserts on what reached the
+server's history rather than on what the CLI returned.
+
+### Falsified
+
+Four new rows (290 → 294), all reproducing, plus `stop-not-laundered-into-give-up` replayed again because the
+interrupt fix edits the method it is anchored in.
+
+| Row | Injection | What went red |
+|---|---|---|
+| `cli-wait-actually-waits` | route `--wait` to plain `sdk.sync` | the flag parses and refuses on the first refusal |
+| `cli-announces-the-wait` | drop `reportingWaitsTo` | the CLI waited and said nothing |
+| `cli-stop-is-not-an-error` | remove the `OperationAbandoned` arm | a stop printed as `error: …` |
+| `interrupt-in-the-sleep-is-a-stop` | remove the check in the interrupt catch | no abandonment; the give-up path instead |
+
+Reactor green: 3,573 tests, 0 failures, 57 skipped. Doc guards 127. RCP tier 3/3.
+
+What this run does not cover: the transpiled-engine and browser tiers were not run. Nothing here is inside the
+transpile closure — `client/workspace/` is not copied at all — but the freshness guard scans the whole source
+root on purpose, so those tiers would refuse until a rebuild. That is the documented over-refusal, not a
+regression, and it is written here rather than left as an unexplained gap in the table above.

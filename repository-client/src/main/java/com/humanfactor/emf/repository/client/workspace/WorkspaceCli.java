@@ -15,9 +15,13 @@ import com.humanfactor.emf.repository.client.workspace.directory.SearchQuery;
 import com.humanfactor.emf.repository.client.workspace.directory.SearchResult;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
+import com.humanfactor.emf.repository.client.progress.Cancellation;
+import com.humanfactor.emf.repository.client.progress.OperationAbandoned;
 import com.humanfactor.emf.repository.model.ModelElementId;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Headless, scriptable frontend over the {@link WorkspaceSdk} (spec §12, Tier A). Every mutating
@@ -26,10 +30,45 @@ import java.util.List;
  */
 public final class WorkspaceCli {
 
+    /** The waiting sync's budget when {@code --deadline} is not given. */
+    private static final Duration DEFAULT_WAIT = Duration.ofSeconds(30);
+
     private final WorkspaceSdk sdk;
     private String current; // the active project space for directory/edit commands
 
+    /**
+     * Where a wait is announced while it is happening.
+     *
+     * <p>It cannot be the return value: {@link #execute} returns once, and the waits are the thing that happens
+     * before it returns. Discarding by default rather than printing, because this is a library type that tests
+     * construct and hosts embed — a class that writes to {@code System.out} on its own initiative is one nobody
+     * can put behind a UI. The returned summary still says how long the command waited, so a caller that binds
+     * nothing is told after the fact rather than not at all.
+     */
+    private Consumer<String> out = line -> { };
+
+    /**
+     * The stop, defaulting to the interrupt flag because a command line has no other press.
+     *
+     * <p>Not {@link Cancellation#NONE}: that default would ship a {@code --wait} nothing can stop, which is the
+     * shape of hazard the whole safe-point design is about — a wait with no exit, offered as a feature. An
+     * uninterrupted thread pays one boolean read per pause for this.
+     */
+    private Cancellation stop = Cancellation.onInterrupt();
+
     public WorkspaceCli(WorkspaceSdk sdk) { this.sdk = sdk; }
+
+    /** Announces each wait to {@code sink} as it is taken — see {@link #out}. */
+    public WorkspaceCli reportingTo(Consumer<String> sink) {
+        this.out = sink == null ? line -> { } : sink;
+        return this;
+    }
+
+    /** Replaces the interrupt-backed stop, for a host that has a better one to offer. */
+    public WorkspaceCli stoppableBy(Cancellation cancellation) {
+        this.stop = cancellation == null ? Cancellation.NONE : cancellation;
+        return this;
+    }
 
     public String execute(String line) {
         String[] a = line.trim().split("\\s+");
@@ -51,12 +90,19 @@ public final class WorkspaceCli {
                 case "commit"    -> { CommitResult r = sdk.commit(a[1], rest(line, 2)); yield "commit " + a[1] + ": " + r.status(); }
                 case "update"    -> update(a);
                 case "conflicts" -> conflicts(a[1]);
-                case "sync"      -> { SyncResult r = sdk.sync(a[1], rest(line, 2)); yield "sync " + a[1] + ": " + r.status(); }
+                case "sync"      -> sync(a, line);
                 case "help"     -> help();
                 default         -> "unknown command: " + a[0];
             };
         } catch (DirectoryCollisionException e) {
             return "collision: " + e.getMessage();
+        } catch (OperationAbandoned stopped) {
+            // Ahead of the catch-all, for the reason the safe point exists: the line below would print a stop
+            // the user asked for as "error: …", which is the misreport §4 calls worse than offering no stop.
+            // The message is the safe point's own, so what is still pending is named rather than left to guess.
+            return "stopped: " + stopped.getMessage();
+        } catch (SyncNotConvergedException notConverged) {
+            return "did not converge: " + notConverged.getMessage();
         } catch (RuntimeException e) {
             return "error: " + e.getMessage();
         }
@@ -147,6 +193,49 @@ public final class WorkspaceCli {
         return "update " + a[1] + ": " + r.status();
     }
 
+    /**
+     * {@code sync <name> <msg> [--wait [--deadline <seconds>]]}.
+     *
+     * <h2>Why the waiting form is a flag and not the default</h2>
+     * Without it a sync refuses the moment another client holds the lock, and refusing immediately is the right
+     * answer for the case this CLI exists for — a script, where thirty seconds of silence is worse than a
+     * non-zero exit somebody can retry. {@code --wait} is for the other caller, the person at a terminal, and it
+     * routes through {@link WorkspaceSdk#syncWhenFree} so the waiting policy is the measured one rather than
+     * a loop written here for the third time.
+     *
+     * <h2>What the flag brings with it</h2>
+     * A wait nobody can see and nobody can stop is two defects, so the same call binds both seams: each wait is
+     * announced to {@link #out} before it is taken, and the retry loop consults {@link #stop} between attempts.
+     * The stop is the interrupt flag by default, which is what a host running this command on a thread already
+     * has to hand.
+     */
+    private String sync(String[] a, String line) {
+        String message = rest(line, 2, "--wait", "--deadline");
+        if (!has(a, "--wait")) {
+            SyncResult r = sdk.sync(a[1], message);
+            return "sync " + a[1] + ": " + r.status();
+        }
+        SyncRetry retry = SyncRetry.defaults()
+                .withDeadline(deadline(a))
+                .reportingWaitsTo(wait -> out.accept("sync " + a[1] + ": " + wait.describe()))
+                .stoppableBy(stop);
+        SyncResult r = sdk.syncWhenFree(a[1], message, retry);
+        return "sync " + a[1] + ": " + r.status();
+    }
+
+    /** The {@code --deadline} in seconds, or {@link #DEFAULT_WAIT}. */
+    private static Duration deadline(String[] a) {
+        String seconds = value(a, "--deadline");
+        if (seconds == null) {
+            return DEFAULT_WAIT;
+        }
+        try {
+            return Duration.ofSeconds(Long.parseLong(seconds));
+        } catch (NumberFormatException notANumber) {
+            throw new IllegalArgumentException("--deadline takes a whole number of seconds, not '" + seconds + "'");
+        }
+    }
+
     private String conflicts(String localName) {
         ProjectSpace ps = sdk.use(localName);
         ConflictSurface surface = new ConflictSurface();
@@ -166,7 +255,9 @@ public final class WorkspaceCli {
                 "remote add <id> <host> <port> [repo] [--hessian] | remote list",
                 "share <server> <projectId> <name> | checkout <server> <projectId> <name> | projects | use <name>",
                 "ls [path] | tree [path] | mkdir <path> | newmodel <path> | mv <src> <dest> [--on-conflict X] | rm <path> [-r] | find <q> [--in p] [--kind k]",
-                "commit <name> <msg> | update <name> [--preview] | conflicts <name> | sync <name> <msg>");
+                "commit <name> <msg> | update <name> [--preview] | conflicts <name>",
+                "sync <name> <msg> [--wait [--deadline <seconds>]]  (--wait retries while another client holds "
+                        + "the lock; interrupt to stop waiting — nothing is undone and the next sync carries it)");
     }
 
     // --- helpers ---
@@ -213,5 +304,39 @@ public final class WorkspaceCli {
             sb.append(t[i]);
         }
         return sb.toString();
+    }
+
+    /**
+     * {@link #rest(String, int)} with the named flags — and the value of any that takes one — left out.
+     *
+     * <p>Needed because a commit message here is *the rest of the line*, so the moment a command grew a flag,
+     * {@code sync a done --wait} started committing with the message "done --wait". A flag is recognised by
+     * being in {@code flags}; the token after {@code --deadline}-style flags is dropped with it, which is
+     * decided by whether that token itself starts with {@code --} — the same shape {@link #remote} already uses
+     * for its optional repository argument.
+     */
+    private static String rest(String line, int from, String... flags) {
+        String[] t = line.trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < t.length; i++) {
+            if (isFlag(t[i], flags)) {
+                if (takesAValue(t[i]) && i + 1 < t.length && !t[i + 1].startsWith("--")) {
+                    i++;
+                }
+                continue;
+            }
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(t[i]);
+        }
+        return sb.toString();
+    }
+
+    private static boolean isFlag(String token, String[] flags) {
+        for (String flag : flags) if (token.equals(flag)) return true;
+        return false;
+    }
+
+    private static boolean takesAValue(String flag) {
+        return flag.equals("--deadline");
     }
 }

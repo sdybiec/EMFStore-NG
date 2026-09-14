@@ -74,6 +74,30 @@ class CancellationTest {
         assertFalse(Cancellation.guarded(broken).requested());
     }
 
+    /**
+     * The command line's press: the working thread's own interrupt flag.
+     *
+     * <p>Asserted in both directions on purpose. A source that always answers true would pass a test that only
+     * checks the interrupted case, and would abandon every sync in every CLI that ever ran.
+     */
+    @Test
+    void onInterruptReadsTheWorkingThreadsFlagAndDoesNotConsumeIt() {
+        Cancellation stop = Cancellation.onInterrupt();
+        assertFalse(stop.requested(), "an uninterrupted thread has not asked for anything");
+
+        Thread.currentThread().interrupt();
+        try {
+            assertTrue(stop.requested());
+            assertThrows(OperationAbandoned.class,
+                    () -> stop.stopIfRequested(SafePoint.BETWEEN_RETRY_ATTEMPTS));
+            assertTrue(Thread.currentThread().isInterrupted(),
+                    "asking about the interrupt must not consume it: whoever set it may have meant shutdown, "
+                            + "and the next blocking call has to still hear about it");
+        } finally {
+            Thread.interrupted(); // cleared here so this test cannot leak a stop into the next one
+        }
+    }
+
     @Test
     void guardingIsIdempotentAndCostsNothingForTheNullObject() {
         assertSame(Cancellation.NONE, Cancellation.guarded(null), "a null source is the null object");
