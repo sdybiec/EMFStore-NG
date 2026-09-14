@@ -11787,3 +11787,93 @@ guard goes red naming the file. 306 rows, 62.6 min against the 71-minute ceiling
 That the transpile will succeed. It models one method-level gap and one import-level family; J2CL has other
 reasons to refuse, and the only thing that knows them all is the transpile. The tier remains the authority — this
 just moves the cheapest, most recently paid-for failure into the commit that would cause it.
+
+## 2026-09-14 — Double-delete converges: the verdict was a gap in the rules, and pinning it found two more head-only readers
+
+Asked for option B from the delete-edge-case list: *delete-vs-delete, asserted rather than implied*.
+
+### Most of it was already proven, and the first job was finding the part that was not
+
+The instinct was to write the whole scenario end to end. Reading first showed that would have been a second
+definition of a contract already held in four places: `MergeIntegrityReconciliationTest` (the `Merger` drops a
+local delete the incoming span applied, including one nested in a composite), `CanonizationTest` and
+`PendingDeleteCommitRegressionTest` (a duplicate delete in the pending log is dropped), and
+`merge/double-delete-converges.json` (the same scenario in the Java/JS parity corpus).
+
+What none of them touches is **the detector's own verdict**. `Reservations.Existence` returns `NONE` when both
+sides carry `DELETE`, and `FineGrainedConflictStrategy` never matches a delete against another delete — the
+verdict is the *absence* of a rule. Nothing distinguishes "we decided double-delete converges" from "nobody
+thought about it", which is exactly a rule that a refactor can turn into a different rule by accident.
+`DeleteVsDeleteConvergesTest`'s javadoc points at the four existing proofs rather than repeating them.
+
+### The discriminator is the assertion; `NONE` alone is nearly vacuous
+
+`NONE` is also what two entirely unrelated operations get, so asserting it proves almost nothing. What carries
+the meaning is the trio on the *same element*: delete-vs-delete is `NONE` while delete-vs-edit is `HARD`, and
+deletes of *different* elements are `NONE` for the ordinary reason. That pair says the verdict is a decision
+about the pairing rather than an accident of the element being untouched.
+
+### Pinning it end to end found two more head-only readers
+
+The `modelElementId()`-returns-the-head trap again, in two places the roster three commits ago did not name:
+
+- **`Merger.stripRedundantDeletes`** tested `deletedByIncoming.contains(cd.modelElementId())`, so a local delete
+  was dropped only when its *first* element had already gone. Identical deletes were fine; a **partial overlap**
+  — local deletes the subtree, incoming deletes one member — kept the whole operation, and the re-commit named a
+  child head had already lost. This was found by a failing assertion, not by reading: the first run of the new
+  test was 4 tests, 1 red.
+- **`Canonization.dropRedundantDeletes`** registered the same head id, so a sequence that deleted a subtree and
+  then one of its members kept both deletes. Rather than record this as a suspicion, it became a fifth probe —
+  which went red with `delete of unknown element: child`, the exact refusal that method's own javadoc says
+  strands every other edit in the batch.
+
+Both now narrow **per element**: the operation is rebuilt around the elements still live instead of being kept or
+dropped whole. That is sound for the same reason dropping was — every element removed is one the other side has
+already lost, so deleting it again there is a no-op.
+
+### The roster's stated limitation, paid for in full
+
+`SubtreeOpsThroughEveryReaderTest` says in its own javadoc that "a reader added without being listed is the one
+thing this still cannot catch". That is no longer hypothetical: it shipped with five readers, stayed green
+throughout, and two more head-only consumers were sitting in `repository-core` the whole time. What located them
+was **following one contract end to end**, not enumerating call sites — the search a roster cannot perform on
+itself. They are entries six and seven now, and the javadoc records how they arrived, because the count is
+evidence about how the list grows and not evidence that it is complete.
+
+The two new entries assert on the **merged operations and the canonized sequence themselves**, not on the
+server's refusal. The round trip through `Merger` + `CommitValidator` is `DeleteVsDeleteConvergesTest`'s subject;
+a roster probe restating it would go red and green with it and add nothing — the "duplicate labelled as coverage"
+failure this same file already carries a comment about, from the reservation probe that turned out to re-run its
+neighbour under a second name.
+
+### Falsified — including one injection that did not reproduce the defect
+
+Three rows, all red naming the injected defect:
+
+| row | injection |
+| --- | --- |
+| `merge-strip-narrows-per-element` | `element.id()` → `cd.modelElementId()` in the strip |
+| `canonize-drops-per-element` | the per-element loop → the per-operation `deleted.add(cd.modelElementId())` |
+| `double-delete-is-not-a-conflict` | a delete also "refers to" the ids it deletes, so two deletes grade `HARD` |
+
+The second row is worth the space. The **obvious one-line injection did not work**: writing
+`deleted.add(cd.modelElementId())` *inside* the per-element loop leaves the narrowing in place — the head is
+registered, the child is not added to `stillLive`, the operation is rebuilt without it, and the sequence is still
+correct. It is a different bug that happens to be harmless on this input. The roster went red 1-of-7 instead of
+2-of-7, and taking that at face value would have recorded the Canonization probe as unproven when it is not.
+Reproducing the real defect needed the multi-line form, which registers the head *and* keeps the operation whole.
+A falsification that fails to falsify is not automatically a weak test; here it was a weak injection.
+
+309 rows, 63.2 min against the 71-minute ceiling.
+
+### What this does not say
+
+Nothing about **containment**. Every scenario here is a flat list of ids that a test calls a subtree; neither
+torture generator ever deletes an element that contains another, and core has no containment metadata, so
+"deleting a parent orphans its children" is still unasked — and answering it is a design decision about where
+containment lives, not a test to add. It also says nothing about delete-vs-delete across *different* subtree
+shapes than the two-element one used throughout, and nothing about the reservation engine's own verdict beyond
+the one `detect()` pairing, since `reservationBacked` grades with the fine-grained strategy.
+
+Reactor green, 7-of-7 transpiled-engine tier green against a rebuilt bundle — run this time *before* the push,
+which is the whole point of the entry two above this one.

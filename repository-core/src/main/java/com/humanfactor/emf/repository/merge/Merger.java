@@ -177,8 +177,26 @@ public final class Merger {
      * dropping it from pending keeps workspace == head-after-mergedPending while making the package server-valid.
      */
     private static AbstractOperation stripRedundantDeletes(AbstractOperation op, Set<ModelElementId> deletedByIncoming) {
-        if (op instanceof CreateDeleteOperation cd && cd.isDelete() && deletedByIncoming.contains(cd.modelElementId())) {
-            return null;
+        if (op instanceof CreateDeleteOperation cd && cd.isDelete()) {
+            // Per ELEMENT, not per operation. This tested deletedByIncoming.contains(cd.modelElementId()) — the
+            // head — so a delete was dropped only when its FIRST element had already gone. Two actors deleting
+            // exactly the same thing were fine; one deleting a subtree while the other deleted a member of it was
+            // not: the head survived the test, the whole operation was kept, and the re-commit named a child the
+            // incoming span had already removed. `delete of unknown element: child`, and per Canonization's own
+            // javadoc that refusal strands every other edit in the batch.
+            //
+            // Narrowing is sound for the same reason dropping was: every element removed here is one head has
+            // already lost, so deleting it again is a no-op there. workspace == head-after-mergedPending holds.
+            List<ModelElement> stillPresent = new ArrayList<>();
+            for (ModelElement element : cd.elements()) {
+                if (!deletedByIncoming.contains(element.id())) {
+                    stillPresent.add(element);
+                }
+            }
+            if (stillPresent.isEmpty()) {
+                return null;
+            }
+            return stillPresent.size() == cd.elements().size() ? op : new CreateDeleteOperation(stillPresent, true);
         }
         if (op instanceof CompositeOperation composite) {
             List<AbstractOperation> kept = new ArrayList<>();

@@ -8,11 +8,15 @@ import com.humanfactor.emf.repository.conflict.ConflictResult;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.Severity;
+import com.humanfactor.emf.repository.merge.MergeResult;
+import com.humanfactor.emf.repository.merge.Merger;
+import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.Canonization;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.validation.CommitValidator;
 
@@ -63,6 +67,14 @@ import static org.junit.jupiter.api.Assertions.fail;
  * head-only — so a reader added without being listed is the one thing this still cannot catch, and
  * {@link #theRosterIsNotEmpty()} at least stops the list being silently emptied.
  *
+ * <p>That limitation is not hypothetical: it has already been paid once. The roster shipped with five readers,
+ * and {@code DeleteVsDeleteConvergesTest} — written afterwards to pin an unrelated contract, that two deletes of
+ * the same element converge — found two more, {@code Merger.stripRedundantDeletes} and
+ * {@code Canonization.dropRedundantDeletes}, both head-only. Neither was on this list, so this test was green
+ * throughout. What located them was following one contract end to end rather than enumerating call sites, which
+ * is the search this roster cannot perform on itself. They are entries six and seven now; the count is evidence
+ * about how the list grows, not evidence that it is complete.
+ *
  * <p>{@code involvedFeatures} is in the roster deliberately even though it is already correct: a roster whose
  * every member fails cannot distinguish "all readers are broken" from "the probe harness is broken", and one
  * member known to pass is what separates those.
@@ -90,6 +102,27 @@ class SubtreeOpsThroughEveryReaderTest {
     /** An edit of the NON-head element — the operation every probe below is really about. */
     private static AbstractOperation editTheChild() {
         return new AttributeOperation(CHILD, "name", null, "edited");
+    }
+
+    /** A delete naming ONLY the non-head element — the other side of a partial overlap with the subtree. */
+    private static CreateDeleteOperation deleteTheChild() {
+        return new CreateDeleteOperation(ModelElement.create(CHILD, TYPE), true);
+    }
+
+    /** How many operations in {@code ops} delete {@code id}, counting per element rather than per head. */
+    private static int deletesNaming(List<AbstractOperation> ops, ModelElementId id) {
+        int count = 0;
+        for (AbstractOperation op : ops) {
+            if (op instanceof CreateDeleteOperation cd && cd.isDelete()) {
+                for (ModelElement element : cd.elements()) {
+                    if (element.id().equals(id)) {
+                        count++;
+                        break;
+                    }
+                }
+            }
+        }
+        return count;
     }
 
     private static InMemoryProject seeded() {
@@ -163,6 +196,36 @@ class SubtreeOpsThroughEveryReaderTest {
                 }
             }),
 
+            new Reader("Merger.stripRedundantDeletes — a partly-redundant subtree delete must narrow", () -> {
+                // The two sides overlap only PARTLY: local deletes the whole subtree, incoming deletes the child
+                // alone. Keeping the local operation whole re-deletes `child`, which head has already lost.
+                // Asserted on the merged operations themselves rather than on the server's refusal, so this says
+                // "the reader narrowed per element" and not merely "the round trip survived" — the round trip is
+                // DeleteVsDeleteConvergesTest's subject, and a probe that restates it would go red and green with
+                // it while adding no information.
+                InMemoryProject workspace = seeded();
+                subtreeDelete().apply(workspace);
+                MergeResult merged = new Merger().merge(workspace, List.of(subtreeDelete()),
+                        List.of(deleteTheChild()), new PreferLocalPolicy());
+                int redundant = deletesNaming(merged.mergedPending(), CHILD);
+                if (redundant != 0) {
+                    fail("the merge kept " + redundant + " operation(s) still deleting `child` after the incoming "
+                            + "span deleted it — the strip tested `deletedByIncoming.contains(modelElementId())`, "
+                            + "and that id is `parent`, so the whole subtree operation survived intact");
+                }
+            }),
+
+            new Reader("Canonization.dropRedundantDeletes — a subtree then a member must not delete twice", () -> {
+                List<AbstractOperation> canonized =
+                        Canonization.canonize(List.of(subtreeDelete(), deleteTheChild()));
+                int times = deletesNaming(canonized, CHILD);
+                if (times != 1) {
+                    fail("a canonized sequence deletes `child` " + times + " time(s), not once — the redundant "
+                            + "delete is found by registering `modelElementId()`, so a subtree delete registers "
+                            + "`parent` only and a later delete of the child still looks new");
+                }
+            }),
+
             new Reader("CreateDeleteOperation.involvedFeatures — the control, hardened already", () -> {
                 int touches = subtreeDelete().involvedFeatures().size();
                 if (touches != subtree().size()) {
@@ -194,8 +257,8 @@ class SubtreeOpsThroughEveryReaderTest {
      */
     @Test
     void theRosterIsNotEmpty() {
-        assertTrue(READERS.size() >= 5,
-                "the roster is down to " + READERS.size() + " readers; it was written with 5, and a shorter "
+        assertTrue(READERS.size() >= 7,
+                "the roster is down to " + READERS.size() + " readers; it stands at 7, and a shorter "
                         + "roster passes by checking less rather than by anything being fixed");
         assertTrue(new LinkedHashSet<>(READERS.stream().map(Reader::name).toList()).size() == READERS.size(),
                 "two readers share a name, so one of them is not being reported");

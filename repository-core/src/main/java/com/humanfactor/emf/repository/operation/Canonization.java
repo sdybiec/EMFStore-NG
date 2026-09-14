@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.operation;
 
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 
 import java.util.ArrayList;
@@ -66,12 +67,32 @@ public final class Canonization {
         List<AbstractOperation> out = new ArrayList<>(operations.size());
         for (AbstractOperation op : operations) {
             if (op instanceof CreateDeleteOperation cd) {
+                // Per ELEMENT, not per operation. These tracked cd.modelElementId() — the head — so a sequence
+                // that deleted a subtree and then one of its members kept both: the member's id was never
+                // registered as deleted by the subtree op, so the second delete looked new. The server then
+                // refuses the package with "delete of unknown element", which is the exact refusal this method
+                // exists to prevent and which its javadoc says strands every other edit in the batch.
                 if (cd.isDelete()) {
-                    if (!deleted.add(cd.modelElementId())) {
-                        continue; // already deleted earlier in this sequence — a no-op, drop it
+                    List<ModelElement> stillLive = new ArrayList<>();
+                    for (ModelElement element : cd.elements()) {
+                        if (deleted.add(element.id())) {
+                            stillLive.add(element);
+                        }
+                    }
+                    if (stillLive.isEmpty()) {
+                        continue; // every element already deleted earlier in this sequence — a no-op, drop it
+                    }
+                    if (stillLive.size() != cd.elements().size()) {
+                        // Partly redundant: keep the elements still live. Semantics are preserved because the
+                        // dropped ones were already gone at this point in the sequence, so deleting them here
+                        // was a no-op — which is the axiom CanonizationTest holds this method to.
+                        out.add(new CreateDeleteOperation(stillLive, true));
+                        continue;
                     }
                 } else {
-                    deleted.remove(cd.modelElementId()); // re-created, so a later delete of it is valid again
+                    for (ModelElement element : cd.elements()) {
+                        deleted.remove(element.id()); // re-created, so a later delete of it is valid again
+                    }
                 }
             }
             out.add(op);
