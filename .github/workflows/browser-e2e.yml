@@ -111,13 +111,29 @@ jobs:
           npm --prefix vellum-client-web/e2e ci
           npm --prefix vellum-client-web/e2e exec -- playwright install --with-deps chromium
 
-      # The adapter exercises check for these two trees and exit 2 (a CI failure) if either is absent, so the
-      # install and the check are a pair that has to be kept together — the rcp-resolve defect in this repository's
-      # ledger was exactly this pair drifting apart, with the guard naming five modules and the install step two.
-      - name: '@vellum/svelte + @vellum/vue — install'
+      # The adapter exercises check for these trees and exit 2 (a CI failure) if any is absent, so the install and
+      # the check are a pair that has to be kept together — the rcp-resolve defect in this repository's ledger was
+      # exactly this pair drifting apart, with the guard naming five modules and the install step two.
+      #
+      # AND THEY ARE BUILT, NOT ONLY INSTALLED — which is the same distinction the @vellum/client step above calls
+      # out in its own comment, applied one step too narrowly. `vellum-example-spa` depends on `@vellum/react`
+      # through a `file:` link, so its `npm ci` creates the link and nothing produces the dist/ behind it:
+      #
+      #     [commonjs--resolver] Failed to resolve entry for package "@vellum/react".
+      #     The package may have incorrect main/module/exports specified in its package.json.
+      #
+      # That is not a broken package.json. It is an unbuilt package, and it took down all five SPA tiers below.
+      # `vellum-react-web` was not named here AT ALL, while svelte and vue were installed and left unbuilt — three
+      # adapters, three different states, none of them the one the SPA needs. Invisible on any machine that has
+      # ever run `npm run build` in those directories, which is every developer machine and was never a runner.
+      # `starter-template` builds all three and its `vite build` passes, which is the counter-example that was
+      # already in the tree.
+      - name: '@vellum/react + @vellum/svelte + @vellum/vue — install + build'
         run: |
-          npm --prefix vellum-svelte-web ci
-          npm --prefix vellum-vue-web ci
+          for adapter in vellum-react-web vellum-svelte-web vellum-vue-web; do
+            npm --prefix "$adapter" ci
+            npm --prefix "$adapter" run build
+          done
 
       # Every tier below self-skips with exit code 2 when a prerequisite is missing, which in CI is a FAILURE and
       # deliberately so: everything they need was built above, so a skip means the build did not produce it —

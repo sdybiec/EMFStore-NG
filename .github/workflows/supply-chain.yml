@@ -72,6 +72,26 @@ jobs:
           exit-code: "1"      # FAIL the build — this gates the release
           ignore-unfixed: true
 
+      # --- The image name, lowercased, in ONE place ---
+      # `ghcr.io/${{ github.repository }}` is not a valid image reference for this repository: the owner/name is
+      # `sdybiec/EMFStore-NG` and OCI requires a lowercase repository path, so `docker build -t` refused it with
+      #
+      #     invalid tag "ghcr.io/sdybiec/EMFStore-NG:<sha>": repository name must be lowercase
+      #
+      # That was true on the day the step was written and the step had never once run, so nothing said so. The
+      # comment below is about a gate being removed *so that the image would build on every commit* — it was
+      # removed, and the build still never happened, because the workflow's own branch filter matched no branch
+      # here. Two absences stacked: an ungated step inside a workflow that never fired, containing a tag that
+      # could never have been valid. `ContainerBuildTest` guards this step by asserting its body carries no
+      # `refs/tags/` — the shape, which was right, and not whether it works, which was not.
+      #
+      # Computed once into $IMAGE rather than lowercased at each of the four use sites, because four copies of
+      # the same incantation is four chances for one of them to be missed — which is the shape of the Jetty
+      # version that was stated five times, and of the six release version surfaces that need a script to stay
+      # in step.
+      - name: The image name, lowercased
+        run: echo "IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
       # --- Build the container image on EVERY run ---
       # This step used to be gated on `startsWith(github.ref, 'refs/tags/')`, so it ran only on a release tag.
       # The Dockerfile then went stale through the reactor split and stayed broken: the one step that would
@@ -82,7 +102,7 @@ jobs:
         run: |
           docker build -f deploy/Dockerfile \
             --build-arg SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)" \
-            -t "ghcr.io/${{ github.repository }}:${{ github.sha }}" .
+            -t "$IMAGE:${{ github.sha }}" .
 
       # Smoke-test what was built. An image that builds but cannot start is the next failure mode after one
       # that cannot build — and with no configuration the server comes up as a single in-memory node, so
@@ -90,7 +110,7 @@ jobs:
       - name: Smoke-test image
         run: |
           docker run -d --name vellum-smoke -p 8080:8080 \
-            "ghcr.io/${{ github.repository }}:${{ github.sha }}"
+            "$IMAGE:${{ github.sha }}"
           for _ in $(seq 1 30); do
             if curl -fsS http://localhost:8080/healthz; then
               echo "image answered /healthz"
@@ -111,17 +131,17 @@ jobs:
       - name: Push image
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          docker tag "ghcr.io/${{ github.repository }}:${{ github.sha }}" \
-                     "ghcr.io/${{ github.repository }}:${{ github.ref_name }}"
+          docker tag "$IMAGE:${{ github.sha }}" \
+                     "$IMAGE:${{ github.ref_name }}"
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push "ghcr.io/${{ github.repository }}:${{ github.ref_name }}"
+          docker push "$IMAGE:${{ github.ref_name }}"
 
       - name: Sign image + attach SBOM attestation (keyless)
         if: startsWith(github.ref, 'refs/tags/')
         env:
           COSIGN_EXPERIMENTAL: "1"
         run: |
-          IMG="ghcr.io/${{ github.repository }}:${{ github.ref_name }}"
+          IMG="$IMAGE:${{ github.ref_name }}"
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMG")
           cosign sign --yes "$DIGEST"
           cosign attest --yes --predicate target/bom.json --type cyclonedx "$DIGEST"

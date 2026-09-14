@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKOUT_ROOT, ENGINE_BUNDLE_DIR, FRAMEWORKS, scaffold } from "../src/scaffold.mjs";
@@ -24,6 +24,27 @@ const checks = [];
 function check(name, ok, detail = "") {
   checks.push({ name, ok, detail });
   process.stdout.write(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}\n`);
+}
+
+/** What the build actually left in `dist/engine`, for a failure that would otherwise be a bare `false`. */
+function engineDirListing(app) {
+  const dir = join(app, "dist", "engine");
+  try {
+    const entries = readdirSync(dir);
+    return entries.length ? entries.join(", ") : "(directory exists but is EMPTY)";
+  } catch {
+    return "(no dist/engine directory at all)";
+  }
+}
+
+/**
+ * Vite's own asset lines, so "the bundles are missing" can be told apart from "this check is reading the wrong
+ * stream". `execFileSync` returns stdout only; if a vite version prints its summary to stderr, every bundle
+ * could be on disk and this check would still say no.
+ */
+function distLines(out) {
+  const lines = out.split("\n").filter((l) => l.includes("dist/"));
+  return lines.length ? `\n${lines.join("\n")}` : "(vite printed NO dist/ lines on stdout)";
 }
 
 const bundles = join(CHECKOUT_ROOT, ENGINE_BUNDLE_DIR);
@@ -63,10 +84,24 @@ try {
     const built = run("vite build", ["vite", "build"]);
     // A build that silently omitted the engine would still "succeed" — the plugin logs and serves nothing — so the
     // bundles being in the output is the assertion, not the exit code.
-    check(
-      `${framework}: the build emitted the three engine bundles`,
-      ["bootstrap.bundle.js", "jre.bundle.js", "app.bundle.js"].every((f) => built.includes(`dist/engine/${f}`)),
-    );
+    //
+    // THE DETAIL IS NOT DECORATION. This check reported a bare `false` on a GitHub runner while passing here on
+    // both Node 20 and Node 22, with every prerequisite step green and the bundle directory built — and the log
+    // said only "FAIL", so there was nothing to reason from and no way to tell these apart:
+    //
+    //   - the plugin found no bundles and emitted nothing        → dist/engine is absent or empty
+    //   - the plugin emitted them and vite reported them elsewhere → dist/engine has the files, stdout does not
+    //   - vite changed how it prints assets, or printed to stderr  → no `dist/` lines on stdout at all
+    //
+    // The first is a real defect, the second and third are this check being wrong about its instrument. A
+    // verdict that cannot distinguish "the thing is broken" from "my way of looking at it stopped working" is
+    // the same shape as every other absence in this repository, so the evidence goes next to the verdict.
+    const wanted = ["bootstrap.bundle.js", "jre.bundle.js", "app.bundle.js"];
+    const missing = wanted.filter((f) => !built.includes(`dist/engine/${f}`));
+    check(`${framework}: the build emitted the three engine bundles`, missing.length === 0,
+        missing.length === 0 ? "" : `missing from vite's output: ${missing.join(", ")}`
+            + ` | dist/engine on disk: ${engineDirListing(app)}`
+            + ` | vite's dist/ lines: ${distLines(built)}`);
     run("the starter tests pass", ["vitest", "run"]);
     run("typecheck", spec.typecheck ?? ["tsc", "--noEmit"]);
   }

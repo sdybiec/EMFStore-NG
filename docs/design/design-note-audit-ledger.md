@@ -11439,3 +11439,62 @@ pass for the wrong reason.
 The `windows-build` failure on bed5fd4 was NOT the new `GateWorkflowTriggersTest`. That test passed on Windows
 — 1203 run, 1 failure, and the one failure was this shedder race. The reflex that a new test is the culprit
 when the only diff is a new test was wrong, and checking took one query.
+
+## 2026-09-14 — Three more absences the runners found, and one I could not explain
+
+### The image tag could never have been valid
+
+```
+invalid tag "ghcr.io/sdybiec/EMFStore-NG:<sha>": repository name must be lowercase
+```
+
+`${{ github.repository }}` carries this repository's capitals; OCI does not allow them. True from the day the
+step was written, and unsayable, because the step had never run.
+
+The comment directly above it is about removing a `refs/tags/` gate **so that the image would build on every
+commit** — the Dockerfile had rotted behind that gate. It was removed, and the build still never happened,
+because the workflow's own branch filter matched no branch. Two absences stacked: an ungated step, inside a
+workflow that never fired, carrying a tag that could not be constructed. `ContainerBuildTest` guards that step
+by asserting its body contains no `refs/tags/` — the shape, which was right, and not whether it works.
+
+Lowercased once into `$IMAGE` rather than at each of the four use sites, for the reason the Jetty property and
+the release gate's six surfaces exist.
+
+### `@vellum/react` was never built, and it took down five SPA tiers
+
+```
+[commonjs--resolver] Failed to resolve entry for package "@vellum/react".
+```
+
+Not a broken `package.json` — an **unbuilt package**. `vellum-example-spa` links it with `file:`, so `npm ci`
+makes the link and nothing produces the `dist/` behind it. `browser-e2e` did not name `vellum-react-web` at all,
+and installed svelte and vue without building them: three adapters, three different states, none of them the one
+the SPA needs. The `@vellum/client` step two steps above says in its own comment that it must be *built, not just
+installed* — the distinction was there and applied one step too narrowly.
+
+**Reproduced rather than reasoned about**: moving `vellum-react-web/dist` aside locally produces that error
+byte-for-byte, and restoring it builds `dist/engine/{bootstrap,app,jre}.bundle.js` again. Invisible on any
+machine that has ever run `npm run build` in those directories — every developer machine, and no runner.
+`starter-template` builds all three and its `vite build` passes: the counter-example was already in the tree,
+for the second time today.
+
+### And one that is still open, with the instrument sharpened instead
+
+`starter-template` fails 3 of 12 — `the build emitted the three engine bundles`, for react, svelte and vue —
+and **I cannot explain it**. Every prerequisite step is green on the runner, the bundle directory is built, the
+scaffold's path logic yields an absolute path that exists there, and it passes here on **both Node 20 (what the
+workflow pins) and Node 22 (this container)**, 12/12 each. The Node hypothesis was tested and is dead.
+
+What the log said was `FAIL`, and nothing else. That check compared vite's stdout against three filenames and
+reported a bare boolean, so there is no way to separate:
+
+- the plugin emitted nothing → `dist/engine` absent or empty;
+- the plugin emitted them and vite listed them somewhere else;
+- vite printed no `dist/` lines on stdout at all (it writes to stderr, or changed format).
+
+The first is a defect in the product; the other two are the check being wrong about its own instrument. So the
+evidence now travels with the verdict: the failure prints the missing names, the real `dist/engine` listing, and
+vite's own `dist/` lines. No diagnosis is recorded here because none is earned — the next run is what will say.
+
+A guess written down as a finding is worse than an open question, and two guesses today (a Node-version cause,
+and a new test being blamed for a Windows failure) were both wrong within minutes of being checked.
