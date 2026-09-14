@@ -77,16 +77,24 @@ describe("ci-tiers", () => {
   });
 
   it("derives what a check wants from its own flags, not from a roster", () => {
-    // supply-chain alone holds the full reactor, a Postgres check and a Python self-test. A per-workflow flag
-    // would skip two runnable checks to avoid one that is not -- so the requirement is read off the invocation,
+    // supply-chain alone holds the full reactor, a Postgres check, and Python guards. A per-workflow flag would
+    // skip the runnable ones to avoid the one that is not -- so the requirement is read off the invocation,
     // where -Ppostgres-it already says what it wants.
     const needy = tiers.filter((t) => t.requires !== null);
     expect(needy).toHaveLength(1);
     expect(needy[0]?.args ?? []).toContain("-Ppostgres-it");
     expect(unconditional(tiers)).toHaveLength(tiers.length - 1);
-    // The reactor and the self-test in that same workflow are NOT skipped with it.
-    const supply = tiers.filter((t) => t.workflow === "supply-chain" && t.requires === null);
-    expect(supply).toHaveLength(2);
+
+    // The other checks in that same workflow are NOT skipped with it. Asserted by NAMING them rather than by
+    // counting them: this used to be `toHaveLength(2)`, which failed the moment supply-chain gained a check it
+    // was entirely right to gain. A total is a roster with one number in it, and this file exists to argue
+    // against rosters.
+    const supply = tiers.filter((t) => t.workflow === "supply-chain");
+    expect(supply.filter((t) => t.requires !== null)).toHaveLength(1);
+    const unaffected = supply.filter((t) => t.requires === null).map((t) => t.label);
+    expect(unaffected.some((c) => c.includes("verify"))).toBe(true);
+    expect(unaffected.some((c) => c.includes("replay-falsifications.py"))).toBe(true);
+    expect(unaffected.some((c) => c.includes("release-gate.py"))).toBe(true);
   });
 
   it("carries no requirement for -Ptycho, because running it proved there was none", () => {

@@ -2,7 +2,7 @@
 <feature
       id="com.vellum.sdk.feature"
       label="Vellum SDK"
-      version="0.1.0.qualifier"
+      version="0.1.0"
       provider-name="Human Factor">
 
    <description url="https://example.invalid/vellum">

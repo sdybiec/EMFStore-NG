@@ -10932,3 +10932,67 @@ publishes nothing, and that path exists for exactly this reason.
 
 Reactor green: 3,581 tests, 0 failures, 57 skipped. Doc guards 135. supply-chain 4/4 (1 skipped after probing),
 including both new gate steps.
+
+## 2026-09-14 — 0.1.0, and the two surfaces a version bump reaches that nothing was watching
+
+Bumping `0.1.0-SNAPSHOT` to `0.1.0`. The gate written the same day caught most of it, missed a class, and the
+miss is the interesting part.
+
+### What the gate did not know about, and would have broken
+
+Five scripts and one test hard-code `vellum-engine-mergecore/target/vellum-engine-mergecore-0.1.0-SNAPSHOT/` —
+the directory **Maven names after the version**. The parity harnesses, the freshness guard, the browser e2e
+harness and the starter template's scaffold all point at it.
+
+> A correct version bump, with every *stated* version in perfect agreement, would have broken twenty-two CI
+> checks. The gate compared the numbers people write down and knew nothing about the paths a build derives from
+> them.
+
+A sixth rule now anchors on real artifact ids (`<artifactId>-<version>` in `.mjs`/`.js`/`.ts`/`.java`/`.json`),
+so it matches a path Maven derives and not a version in prose. A seventh covers the target-platform `<artifact>`
+reference in `repository-rcp/pom.xml`, which rule 1 could not see because it is not in a `<parent>` block. Both
+have self-test cases; both detect their injections.
+
+The deriving fix — computing that path from the pom instead of writing it six times — is better and is **not
+done**: it changes four harnesses and a scaffold mid-release, which is not the moment. Recorded as owed.
+
+### `versions:set` rewrote a constant nobody asked it to touch
+
+`versions-maven-plugin:set` silently replaced `project.build.outputTimestamp` — the pinned reproducible-build
+constant, `2026-08-27T00:00:00Z` — with the **wall-clock instant the plugin ran**, `2026-09-14T15:47:24Z`. Two
+guards caught it at once: `ContainerBuildTest` (jar entries no longer matching) and `FalsificationManifestTest`
+(a row anchored on the old line).
+
+It is pinned to a chosen date now, `2026-09-14T00:00:00Z`, which is the bump the parent's comment has always
+asked for on a release — a decision rather than the moment a tool happened to run. The row was re-anchored.
+
+### A third stale-output instance, in the place the default `clean` cannot reach
+
+`vellum-engine-proto/target/` still held a `-0.1.0-SNAPSHOT.jar` after `mvn clean install`, because that module
+is **profile-gated**: the default reactor never visits it, so its `clean` never runs. `ContainerBuildTest`
+failed on a jar carrying the old stamp — correctly; the jar is there and it is wrong.
+
+> Third time today, in a third directory. `browser-src` because a copy step never deleted; `target/classes`
+> because bnd wrote into it; and now a profile-gated module that `clean` does not reach. The general rule has
+> earned being stated: **a directory a build writes is a directory that build must own, and "own" includes
+> emptying.**
+
+Not fixed here — binding `clean` for profile-gated modules into the default lifecycle changes what the ordinary
+build does, which is a decision to raise rather than take during a release.
+
+### A test that pinned a total, and grew wrong when the tree grew right
+
+`ci-tiers.test.ts` asserted `supply-chain` had exactly two unconditional checks. Adding the release gate made it
+four, and the test failed for a change it should have welcomed. It now names the checks it cares about — the
+reactor, the replay self-test, the release gate — instead of counting them. **A total is a roster with one
+number in it**, in the one file whose whole argument is against rosters.
+
+### Verified at 0.1.0
+
+Reactor 3,581 tests, 0 failures, 57 skipped. Doc guards 135. transpiled-engine 7/7, browser-e2e 15/15, web-ci
+19/19, starter-template 1/1, rcp-resolve 3/3 — every tier that consumes a version-bearing path, re-run after the
+rename. `tools/release-gate.py --tag v0.1.0` passes.
+
+**The tag is created and not pushed.** Pushing it triggers `release.yml`, which publishes to GitHub Packages and
+creates a GitHub Release — irreversible, from a workflow that has never executed, on a branch that is not
+merged. Those three facts are for the owner to weigh, not for this session to decide.

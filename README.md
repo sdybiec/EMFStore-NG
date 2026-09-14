@@ -262,7 +262,7 @@ and no `missingManifest="generate"`**:
     <dependency>
       <groupId>com.humanfactor.emf</groupId>
       <artifactId>repository-clientkit-emf</artifactId>
-      <version>0.1.0-SNAPSHOT</version>
+      <version>0.1.0</version>
       <type>jar</type>
     </dependency>
     <!-- …and each other bundle you need, listed by hand: depth="none" resolves nothing transitively -->

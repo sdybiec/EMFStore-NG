@@ -6,7 +6,7 @@
 
   <groupId>com.humanfactor.emf</groupId>
   <artifactId>repository-parent</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <packaging>pom</packaging>
 
   <name>Vellum (reactor parent)</name>
@@ -55,7 +55,7 @@
          that variable, and deploy/Dockerfile used to claim otherwise. Bump this on release, or override per
          build with -Dproject.build.outputTimestamp=[iso-8601|epoch-seconds], which is how the container build
          forwards its SOURCE_DATE_EPOCH build arg. Guarded by ContainerBuildTest. -->
-    <project.build.outputTimestamp>2026-08-27T00:00:00Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-09-14T00:00:00Z</project.build.outputTimestamp>
     <junit.version>5.10.2</junit.version>
     <surefire.version>3.2.5</surefire.version>
     <maven-jar-plugin.version>3.4.1</maven-jar-plugin.version>

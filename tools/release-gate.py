@@ -151,6 +151,39 @@ def disagreements(version):
         if stated != version:
             found.append((f"{target} ({artifact})", stated, version))
 
+    # 5. The target-platform artifact reference in repository-rcp/pom.xml, which is a <version> that rule 1
+    #    cannot see: it sits in target-platform-configuration's <artifact> block, not in a <parent>.
+    for dep in re.finditer(r"<groupId>com\.humanfactor\.emf</groupId>\s*<artifactId>([^<]+)</artifactId>\s*"
+                           r"<version>([^<]+)</version>", read("repository-rcp/pom.xml")):
+        if dep.group(2) != version:
+            found.append((f"repository-rcp/pom.xml ({dep.group(1)})", dep.group(2), version))
+
+    # 6. Version-bearing ARTIFACT PATHS in scripts and tests.
+    #
+    #    The rule this gate did not have when it was written, and the omission was not theoretical: five files
+    #    hard-code `vellum-engine-mergecore/target/vellum-engine-mergecore-0.1.0-SNAPSHOT/`, which is the
+    #    directory Maven names after the version. Bump the version and that directory is called something else —
+    #    so the parity harnesses, the freshness guard, the browser e2e harness and the starter template's
+    #    scaffold all point at a path that no longer exists. Twenty-two CI checks, broken by a correct version
+    #    bump, with every *stated* version in perfect agreement.
+    #
+    #    Anchored on real artifact ids rather than on a bare version pattern, so it matches a path Maven derives
+    #    and not, say, a version in prose or a dependency of something else.
+    artifacts = set()
+    for rel, _ in walk("pom.xml"):
+        stated = re.search(r"</parent>\s*<artifactId>([^<]+)</artifactId>", read(rel), re.S)
+        if stated:
+            artifacts.add(stated.group(1))
+    if artifacts:
+        naming = re.compile(r"(" + "|".join(sorted(map(re.escape, artifacts), key=len, reverse=True))
+                            + r")-(\d+\.\d+\.\d+(?:-SNAPSHOT)?)")
+        for rel, _ in walk(".mjs", ".js", ".ts", ".java", ".json"):
+            if rel.startswith("tools/") or module_of(rel) in FOREIGN_VERSIONS:
+                continue
+            for hit in naming.finditer(read(rel)):
+                if hit.group(2) != version:
+                    found.append((f"{rel} ({hit.group(1)}-…)", hit.group(2), version))
+
     return found
 
 
@@ -206,6 +239,14 @@ def self_test():
          lambda t: t.replace("Bundle-Version: 0.1.0.qualifier", "Bundle-Version: 0.9.9.qualifier")),
         ("a feature version", "repository-rcp/com.vellum.sdk.feature/feature.xml",
          lambda t: t.replace('version="0.1.0.qualifier"', 'version="0.9.9.qualifier"')),
+        ("a version-bearing artifact path", "vellum-engine-mergecore/parity/freshness.mjs",
+         lambda t: t.replace("vellum-engine-mergecore-0.1.0-SNAPSHOT",
+                             "vellum-engine-mergecore-0.9.9-SNAPSHOT")),
+        ("the target-platform artifact reference", "repository-rcp/pom.xml",
+         lambda t: t.replace("<artifactId>com.vellum.workbench.target</artifactId>\n"
+                             "                  <version>0.1.0-SNAPSHOT</version>",
+                             "<artifactId>com.vellum.workbench.target</artifactId>\n"
+                             "                  <version>0.9.9-SNAPSHOT</version>")),
         ("the target platform's coordinates",
          "repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target",
          lambda t: t.replace("<artifactId>repository-clientkit</artifactId>\n\t\t\t\t   "
