@@ -11596,3 +11596,87 @@ believed for it, and nothing here establishes that they would.
 Also unproven: `Push image` and `Sign image + attach SBOM attestation`, still skipped on every branch push by
 their `refs/tags/` condition. They will first run on the next release tag, exactly like `mvn deploy` and
 `gh release create` did — which this morning was a list of two unknowns and is now a list of two different ones.
+
+## 2026-09-14 — Three head-only readers of a subtree delete, found by asking all of them at once
+
+Prompted by an adopter's EMFStore experience — *"deletes were the source of model integrity issues"* — which
+turned out to be right about this codebase too, in a place nothing was looking.
+
+### The hazard
+
+`CreateDeleteOperation` carries a **list** of elements and `apply` adds or removes all of them, but
+
+```java
+public ModelElementId modelElementId() { return elements.get(0).id(); }
+```
+
+answers with the head. That is the correct contract for a method returning one id, and a trap for every caller
+that reads it as *the* element concerned. Someone hit it once already: `involvedFeatures()` carries a comment
+saying the inherited default "would therefore account for a deep delete's first element and silently ignore the
+rest". **That reasoning was applied at one site and carried to none of the others.**
+
+### Reachable, not theoretical
+
+`JsonLdEditor` builds subtree deletes (`collectOwnedSubtree` → `new CreateDeleteOperation(removed, true)`) and
+subtree creates in `embed`; `WireCodec` and `BinaryVersionCodec` both decode element *lists*, so one also
+arrives from any client that sends one. An investigation pass initially concluded that no production code
+constructs the multi-element form — **that was wrong**, and checking it was one grep.
+
+### Four of five readers were head-only
+
+`SubtreeOpsThroughEveryReaderTest` asks every known reader at once and fails naming each that sees only the
+head. First run:
+
+```
+4 of 5 readers of a subtree CreateDeleteOperation see only its head element:
+  CommitValidator — a subtree DELETE must remove every element from `present`
+  CommitValidator — a subtree CREATE must add every element to `present`
+  FineGrainedConflictStrategy — delete-vs-edit on a non-head element
+  ReservationIndex — the candidate pair must survive reservation-backed detect()
+```
+
+| Reader | What it did |
+|---|---|
+| `CommitValidator`, delete | dropped only the head from `present`, so a later operation on a deleted child was **accepted** |
+| `CommitValidator`, create | registered only the head, so editing a freshly created child was **rejected** as use-before-create |
+| `FineGrainedConflictStrategy` | subtree delete vs edit of a child graded **NONE** — the two sides merge into a state where the edit survives and its element does not |
+| `ReservationIndex` | reserved existence for the head, so `detect()` never **nominated** the pair and the grading strategy was never asked |
+
+`involvedFeatures` — the one fixed earlier — passed, and it is in the roster precisely so that a run where
+everything fails can be told apart from a broken harness.
+
+### A roster, because the defect is the closure and not any member of it
+
+Separate tests would each have been right and none would say anything about the sixth consumer added later. The
+roster names its members and fails listing them. What it still cannot catch is a reader that is never added to
+the list; `theRosterIsNotEmpty` only stops the list being silently emptied.
+
+### My own fourth entry was vacuous, and the replay is what said so
+
+It first read `ConflictDetector.reservationBacked(policy).conflicts(delete, edit)` under the name
+*Reservations.Existence*. But `reservationBacked` **grades with `FineGrainedConflictStrategy`** and uses
+reservations only to select candidate pairs inside `detect()`. So that probe re-ran the previous entry under a
+second name — it went red and green with the fine-grained fix and said nothing whatever about reservations.
+
+Nothing in the test revealed this. What revealed it was the falsification row: injecting head-only reservations
+left the test **GREEN**, and a guard that cannot be made to fail by breaking the thing it names is not guarding
+it. Rewritten through `detect()`, the row reproduces — so the reservation fix is load-bearing after all, and for
+a different reason than the one first written down.
+
+**A duplicate probe labelled as coverage is worse than a gap**, because a gap is visible in the roster and a
+duplicate reads as a check. Sixth instrument-not-subject error today.
+
+### Two process notes worth keeping
+
+- The first three rows were written with `install` as `-`, so the injection patched `repository-core` source
+  while the test resolved core from `~/.m2`. All three reported GREEN — *the tool correctly refusing to claim a
+  reproduction it had not seen*, rather than passing quietly. The manifest header documents that column; I did
+  not read it before using it.
+- 305 rows, 62.4 min against the 71-minute ceiling.
+
+### What this does not say
+
+That deletes are now sound. This closed one hazard — the head-only read — across the readers known today.
+Untouched and still open: delete-of-container-vs-edit-of-child is not expressible (the core has no containment
+metadata), delete-vs-delete has no detector-level test, no orphan/reachability oracle exists, and neither
+torture generator ever deletes an element that contains another.

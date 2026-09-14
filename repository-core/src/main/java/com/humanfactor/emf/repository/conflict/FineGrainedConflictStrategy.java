@@ -93,11 +93,17 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
             return maxConflict(c.subOperationsStar(), a, false);
         }
 
-        // Delete vs any op referring to that element → hard (§8.4).
-        if (isDelete(a) && refersTo(b, a.modelElementId())) {
+        // Delete vs any op referring to any element the delete removes → hard (§8.4).
+        //
+        // EVERY element, not modelElementId(). A CreateDeleteOperation carries a list and `apply` removes all of
+        // it; the accessor answers with elements.get(0). Grading against the head alone meant a subtree delete
+        // concurrent with an edit of one of its children graded NONE — the two sides then merge cleanly into a
+        // state where the edit survives and the element it edits does not. Reachable from JsonLdEditor, which
+        // builds subtree deletes from collectOwnedSubtree, and over the wire from any client that sends one.
+        if (isDelete(a) && refersToAny(b, deletedIds(a))) {
             return Severity.HARD;
         }
-        if (isDelete(b) && refersTo(a, b.modelElementId())) {
+        if (isDelete(b) && refersToAny(a, deletedIds(b))) {
             return Severity.HARD;
         }
 
@@ -323,6 +329,21 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
 
     private static boolean isDelete(AbstractOperation op) {
         return op instanceof CreateDeleteOperation cd && cd.isDelete();
+    }
+
+    /** Every id a delete removes — the whole embedded subtree, not just the head {@code modelElementId()}. */
+    private static List<ModelElementId> deletedIds(AbstractOperation op) {
+        return ((CreateDeleteOperation) op).elements().stream().map(ModelElement::id).toList();
+    }
+
+    /** Whether {@code op} touches or names any of {@code ids}. */
+    private static boolean refersToAny(AbstractOperation op, List<ModelElementId> ids) {
+        for (ModelElementId id : ids) {
+            if (refersTo(op, id)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isSingleValued(AbstractOperation op) {

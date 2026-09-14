@@ -80,7 +80,13 @@ final class ReservationContributors {
         return (primitives, sink) -> {
             for (AbstractOperation p : primitives) {
                 if (p instanceof CreateDeleteOperation cd && cd.isDelete()) {
-                    sink.add(new Reservations.Existence(cd.modelElementId(), Reservations.ExistenceRole.DELETE));
+                    // One reservation per element the delete removes, not one for cd.modelElementId(). The
+                    // accessor answers with elements.get(0), so a subtree delete used to reserve existence for
+                    // its head and leave every child unreserved — the same head-only defect the fine-grained
+                    // strategy had, in the other vocabulary, so the two engines agreed by being wrong together.
+                    for (ModelElement removed : cd.elements()) {
+                        sink.add(new Reservations.Existence(removed.id(), Reservations.ExistenceRole.DELETE));
+                    }
                 }
                 for (ModelElementId used : uses(p)) {
                     sink.add(new Reservations.Existence(used, Reservations.ExistenceRole.USE));

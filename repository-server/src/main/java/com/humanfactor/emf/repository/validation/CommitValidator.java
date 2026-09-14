@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.validation;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -60,14 +61,26 @@ public final class CommitValidator {
             }
             count[0]++;
             if (op instanceof CreateDeleteOperation cd) {
-                ModelElementId id = cd.modelElementId();
-                if (cd.isDelete()) {
-                    if (!present.contains(id)) {
-                        throw new ValidationException("delete of unknown element: " + id);
+                // EVERY element, not cd.modelElementId(). That accessor answers with elements.get(0) — the right
+                // contract for a method returning one id, and wrong here, because `apply` adds or removes the
+                // whole list. Reading the head alone made this trust boundary wrong in both directions: a
+                // subtree delete left its children in `present`, so a later operation on one of them was
+                // ACCEPTED after the element was gone; and a subtree create registered only the head, so a
+                // legitimate edit of a freshly created child was REJECTED as use-before-create.
+                //
+                // Not hypothetical: JsonLdEditor builds both shapes from collectOwnedSubtree, and WireCodec and
+                // BinaryVersionCodec both decode element lists, so one also arrives from any client that sends
+                // one. Guarded by SubtreeOpsThroughEveryReaderTest, which found this and three siblings.
+                for (ModelElement element : cd.elements()) {
+                    ModelElementId id = element.id();
+                    if (cd.isDelete()) {
+                        if (!present.contains(id)) {
+                            throw new ValidationException("delete of unknown element: " + id);
+                        }
+                        present.remove(id);
+                    } else {
+                        present.add(id);
                     }
-                    present.remove(id);
-                } else {
-                    present.add(id);
                 }
             } else if (op instanceof FeatureOperation fo) {
                 if (!present.contains(fo.modelElementId())) {
