@@ -22,10 +22,16 @@ import java.util.Set;
  * decides fragmentation over Ecore {@link EReference}s. This adapter closes the gap: it
  * scans the metamodel's <em>containment</em> references, asks the {@link FragmentationPolicy}
  * (the Tessera seam) which of them fragment, and delegates to the core
- * {@link ContainmentFragmentingStrategy} with the resulting feature-name sets — fragmenting
- * feature names split at their targets, the remaining containment names hold a partition
- * together. The versioning engine sees only the SPI it already knows; only this adapter
- * touches EMF metamodel types.
+ * {@link ContainmentFragmentingStrategy} with the fragmenting feature names plus the
+ * containment policy {@link EcoreContainmentPolicy} derives from the same metamodels —
+ * fragmenting names split at their targets, containment holds a partition together. The
+ * versioning engine sees only the SPI it already knows; only this adapter and that policy
+ * touch EMF metamodel types.
+ *
+ * <p>Only the <em>fragmenting</em> half is decided here now. Deriving containment from
+ * {@code EReference.isContainment()} is not specific to partitioning, and keeping it inside this
+ * adapter is what made it unreachable to everything else; it moved to {@link EcoreContainmentPolicy}
+ * unchanged.
  */
 public final class TesseraPartitioningStrategy implements PartitioningStrategy {
 
@@ -39,7 +45,6 @@ public final class TesseraPartitioningStrategy implements PartitioningStrategy {
 
     @Override
     public List<Partition> partition(Project project) {
-        Set<String> containment = new LinkedHashSet<>();
         Set<String> fragmenting = new LinkedHashSet<>();
         for (EPackage metamodel : metamodels) {
             for (EClassifier classifier : metamodel.getEClassifiers()) {
@@ -52,13 +57,13 @@ public final class TesseraPartitioningStrategy implements PartitioningStrategy {
                     }
                     if (policy.isFragmenting(reference)) {
                         fragmenting.add(reference.getName());
-                    } else {
-                        containment.add(reference.getName());
                     }
                 }
             }
         }
-        containment.removeAll(fragmenting); // a name that ever fragments wins
-        return new ContainmentFragmentingStrategy(containment, fragmenting).partition(project);
+        // Containment comes from the shared derivation, and the subtraction that used to happen here ("a name
+        // that ever fragments wins") now happens inside the strategy, where a caller cannot omit it.
+        return new ContainmentFragmentingStrategy(EcoreContainmentPolicy.of(metamodels), fragmenting)
+                .partition(project);
     }
 }

@@ -11877,3 +11877,92 @@ the one `detect()` pairing, since `reservationBacked` grades with the fine-grain
 
 Reactor green, 7-of-7 transpiled-engine tier green against a rebuilt bundle — run this time *before* the push,
 which is the whole point of the entry two above this one.
+
+## 2026-09-15 — Containment had three definitions and no seam; option A gives it one and moves the derivation out
+
+Asked for option A from the containment options: one `ContainmentPolicy` in core, the existing sites consult it,
+the metamodel derives it.
+
+### The premise was wrong in a useful direction
+
+The options were written from "core has no containment metadata". Reading first showed the opposite: containment
+was in the tree **four** times, and the most valuable piece already existed.
+
+| Site | How containment was expressed |
+| --- | --- |
+| `ContainmentFragmentingStrategy` (server) | an injected `Set<String>` of feature names |
+| `TesseraPartitioningStrategy` (emf) | derived from `EReference.isContainment()` — the authoritative answer |
+| `SiblingUniquenessConstraint` (core) | the literal `"container"`, a child→**parent** back-pointer |
+| `JsonLdEditor.collectOwnedSubtree` (clientkit-jsonld) | ownership carried in data, per element |
+
+So A was not "write a derivation" but "stop the derivation being welded to partitioning". It was trapped inside
+the Tessera adapter, where nothing else could reach it — which is precisely why stages B–D had nowhere to get a
+containment policy from. `EcoreContainmentPolicy` is that scan, moved and otherwise unchanged.
+
+### What was deliberately left alone, and why that is not tidiness deferred
+
+**The JSON-LD editor is not convertible.** It records ownership per *element* (a reserved owner id plus the
+feature it was embedded under), so two elements under the same feature name can legitimately differ. No
+declaration keyed on feature names can express that. Folding it in would mean either weakening it to a
+feature-name rule — changing what it collects — or widening the interface until it is a second model. It is the
+open question, stated in the interface's own javadoc rather than papered over.
+
+**`SiblingUniquenessConstraint` runs the other way.** Its `"container"` is child→parent, not parent→child. That
+is a different fact, not a rendering of this one, and `ContainmentPolicy` deliberately has no accessor for it
+because nothing in this change consults one. Inventing `containerReference()` now would be speculative API in a
+repository that punishes it; when a consumer needs it, it arrives named, so the two directions cannot be
+confused at a call site.
+
+### One thing genuinely fixed in passing
+
+The rule *"a name that ever fragments wins"* lived in the Tessera adapter as a `removeAll` before constructing
+the strategy. A metamodel-derived policy makes that overlap universal — only a containment reference may
+fragment at all — so every future caller would have had to remember the same subtraction, and a caller who
+forgot would get a fragment target pulled into its parent's partition and partitions that overlap. The rule now
+lives inside the strategy, where it cannot be omitted. `TesseraMetamodelScanTest`'s existing disjointness
+assertion still holds it to exactly that, which is the useful part: the guarantee did not move, only the place
+that enforces it.
+
+### The guard test I did not write
+
+The house move here would be a source scan: "containment is defined in one place". I tried two rules and both
+died on contact with the tree. `.isContainment()` has **nine legitimate sightings** in `clientkit-emf` — the
+EMF↔Project mapping layer, which asks a different question (how to encode an object) than the engine does (what
+does it own). And the literal `"container"` is declared three times, but as *reserved structure vocabulary*
+(`name`/`container`/`root`, alongside `Folder`/`Model`/`ProjectStructure`), not as this. Either rule would have
+been a check reading a rendering of the fact rather than the fact, and would have gone red on correct code the
+day it shipped. Behavioural probes instead — each consumer is asked whether its notion of containment is the
+policy's — and this paragraph in place of the scan.
+
+### Two findings reported rather than fixed
+
+Both would change what a check asserts, so they are decisions to raise:
+
+1. **The structure vocabulary is triplicated.** `Structure` (client, public constants), `ResourcePerModelMapper`
+   (clientkit-emf, private), and `SiblingUniquenessConstraint` (core, private) each declare `name`/`container`
+   and the three structure type names. Core cannot depend on client, so consolidating means moving the
+   vocabulary *down* into core — a real change with real blast radius, and not what A is.
+2. **`ContainmentFragmentingStrategy` reads `references(feature)` only.** An element can carry an edge as a
+   reference, a keyed map value, or a feature-map entry — which is what `EveryEdgeBearingFeatureIsKnownTest`
+   exists to say, having been written after four "every edge" walkers each missed the same two. Containment held
+   in a map or feature map is invisible to this strategy. That predates the policy and is not changed by it, and
+   the interface's javadoc now says plainly that declaring a policy does not make a walker complete.
+
+### Falsified
+
+| row | injection |
+| --- | --- |
+| `fragmenting-wins-over-containment` | drop the fragmenting test from the traversal guard |
+| `ecore-containment-scan-reads-iscontainment` | scan every reference, not only containment ones |
+| `containment-collapse-is-owning-direction` | collapse duplicate names last-wins instead of owning-wins |
+
+312 rows, 63.9 min against the 71-minute ceiling. Reactor green; transpiled-engine tier 7/7 against a rebuilt
+bundle, since `repository-core` gained a class.
+
+### What this does not say
+
+Nothing about behaviour. No delete cascades, no containment invariants, no new conflict class — `defaults()`
+declares nothing and every existing caller gets exactly what it got before. A is the seam and the derivation
+being reachable; B (the invariants as `IntegrityConstraint`s) is the first stage that changes what the system
+can detect, and it is also the first that needs the torture generators to build containment at all, which they
+still never do.

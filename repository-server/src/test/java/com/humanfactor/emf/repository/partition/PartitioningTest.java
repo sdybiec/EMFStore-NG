@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.partition;
 
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
@@ -42,7 +43,7 @@ class PartitioningTest {
     @Test
     void fragmentingFeatureSplitsAtChapters() {
         ContainmentFragmentingStrategy strategy = new ContainmentFragmentingStrategy(
-                Set.of("sections"), Set.of("chapters"));
+                ContainmentPolicy.of(Set.of("sections")), Set.of("chapters"));
         List<Partition> parts = strategy.partition(library());
 
         // three partitions: {book}, {ch1, sec}, {ch2}
@@ -53,6 +54,39 @@ class PartitioningTest {
         assertEquals(Set.of(book), bookPart.members());
         assertEquals(Set.of(ch1, sec), ch1Part.members());
         assertEquals(Set.of(ch2), ch2Part.members());
+    }
+
+    /**
+     * A name that is both containment and fragmenting is traversed as fragmenting. A metamodel-derived policy
+     * always produces that overlap — only a containment reference may fragment at all — so the rule has to hold
+     * in the strategy rather than in whatever the caller remembered to subtract first. Traversing it as
+     * containment would pull each fragment target into its parent's partition as well, and the partitions would
+     * no longer be disjoint.
+     */
+    @Test
+    void afeatureThatIsBothContainmentAndFragmentingSplits() {
+        ContainmentFragmentingStrategy strategy = new ContainmentFragmentingStrategy(
+                ContainmentPolicy.of(Set.of("sections", "chapters")), Set.of("chapters"));
+        List<Partition> parts = strategy.partition(library());
+
+        String why = "a fragmenting name was traversed as containment, so its target is in its parent's "
+                + "partition as well and the partitions overlap";
+        assertEquals(3, parts.size(), why);
+        assertEquals(Set.of(book), find(parts, book).members(), why);
+        assertEquals(Set.of(ch1, sec), find(parts, ch1).members(), why);
+        assertEquals(Set.of(ch2), find(parts, ch2).members(), why);
+    }
+
+    /** The neutral policy declares nothing, so nothing is owned and every element is its own root. */
+    @Test
+    void theDefaultPolicyLeavesTheProjectFlat() {
+        List<Partition> parts =
+                new ContainmentFragmentingStrategy(ContainmentPolicy.defaults(), Set.of()).partition(library());
+
+        assertEquals(4, parts.size());
+        for (Partition partition : parts) {
+            assertEquals(1, partition.members().size(), "expected a singleton partition at " + partition.root());
+        }
     }
 
     private Partition find(List<Partition> parts, ModelElementId root) {
