@@ -139,6 +139,46 @@ public final class RubricEditor {
         editor.addReference(nodeId, feature, targetId); // delegate dedups a duplicate (normalize)
     }
 
+    /**
+     * Moves a node into {@code newOwnerId}'s {@code newPredicate}, rejecting a destination the schema does not allow.
+     *
+     * <h2>The guard the neutral editor structurally cannot make</h2>
+     * {@link JsonLdEditor#move} is metamodel-agnostic: it moves a reference edge and rewrites the ownership
+     * back-pointer to match, and it has no way to ask whether the destination feature <em>owns</em> what it points
+     * at. A generic JSON-LD document carries no schema, which is exactly why Rubric records ownership per element in
+     * the first place.
+     *
+     * <p>So moving a node into a plain <b>cross-reference</b> is well-formed to the neutral editor and wrong: the
+     * node would come out claiming {@code @vellum:owner} through a feature that does not own it, and every reader of
+     * that claim — the delete cascade, {@code RubricContainmentPolicy}, the containment invariants — would take a
+     * cross-link for a container. This facade has the rubric and can say so before the edit rather than after.
+     *
+     * <p>The other three guards are the ones the neighbouring methods apply, aimed at the destination: a
+     * {@code readOnly} destination feature is not editable through this seam; the moved node must be a kind of the
+     * destination's declared type; and the destination must have room under its {@code upper} bound. The
+     * <em>source</em> feature's lower bound is not checked, which is the same follow-on this class already records
+     * for removal — moving the last chapter out of a book that requires one is not refused here.
+     */
+    public void move(String nodeId, String newOwnerId, String newPredicate) {
+        referenceFeature(newOwnerId, newPredicate).ifPresent(r -> {
+            rejectIfReadOnly(newOwnerId, r.name(), r.readOnly());
+            if (!r.containment()) {
+                throw reject("not-containment", newOwnerId, r.name(),
+                        "feature '" + r.name() + "' is a cross-reference, so it cannot own '" + nodeId + "'; a move "
+                                + "rewrites the node's recorded owner, and a node owned through a non-containment "
+                                + "feature would be read as contained by everything that points at it");
+            }
+            checkReferenceTarget(newOwnerId, r, nodeId); // the moved node is the target of the destination feature
+            ModelElement owner = editor.node(newOwnerId);
+            ModelElement moved = editor.node(nodeId);
+            List<ModelElementId> current = owner == null ? List.of() : owner.references(newPredicate);
+            if (moved == null || !current.contains(moved.id())) { // already there is a no-op, not an add
+                rejectIfOverUpper(newOwnerId, newPredicate, current.size(), r.upper());
+            }
+        });
+        editor.move(nodeId, newOwnerId, newPredicate);
+    }
+
     // ---- guards ----------------------------------------------------------------------------------------------------
 
     /**

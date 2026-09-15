@@ -13215,3 +13215,72 @@ the ceiling and added none" is the outcome that flag was for.
 - **Nothing in the browser tiers drives the new verb.** It is exercised by unit tests in `vellum-client-web`, not by
   browser-storage or multi-process, so it is not part of any tier's convergence claim.
 - **The `11 of 12` fraction is unchanged.** No torture generator emits a reparent, and this commit adds none.
+
+## 2026-09-15 — The guarded move, and a defect the schema found by rejecting my own fixture
+
+`RubricEditor.move` guards a move against the rubric before anything is applied — the last of the four recording
+surfaces to get one.
+
+### The guard only this layer can make
+
+`JsonLdEditor.move` is metamodel-agnostic. It moves a reference edge and rewrites the `@vellum:owner` back-pointer
+to match, and it has no way to ask whether the destination feature **owns** what it points at, because a generic
+JSON-LD document carries no schema — which is the reason Rubric records ownership per element in the first place.
+
+So moving a node into a plain **cross-reference** is well formed to the neutral editor and wrong. The node comes
+out claiming ownership through a feature that does not own it, and the delete cascade, `RubricContainmentPolicy`
+and the containment invariants then read a cross-link as a container. `not-containment` is the new rejection code;
+the other three guards are the ones the neighbouring methods already apply, aimed at the destination (read-only,
+target type, upper bound).
+
+The source feature's **lower** bound is still unchecked — moving the last chapter out of a book that requires one
+is not refused. That is the same follow-on this class already records for removal, and it is now recorded for
+moves too rather than left to be discovered.
+
+### The fixture was wrong, and being wrong was the useful part
+
+The first run failed three ways with `its owner holds it in the feature map 'books'`, which read like a hole in the
+move verb shipped an hour earlier. It was not. **A Rubric `ref` with no `bounds` is single-valued**, so the lift
+had clamped my two-book shelf to one and the failure was about my schema. Adding `"bounds": [0, -1]` turned all
+seven green, and the fixture now carries a note so the next reader does not spend the same twenty minutes.
+
+### But the clamp leaves a lying back-pointer, and nothing reports it
+
+Probed, because the first explanation was wrong and the second deserved evidence. Lifting two children into a
+single-valued containment feature:
+
+```
+s1.books        = [b1]          <- the second was clamped away
+b2 present      = true          <- but the element is still in the project
+b2 owner        = s1            <- claiming an owner that does not hold it
+single-container= []            <- clean
+referential     = []            <- clean
+```
+
+So ingest of a document that overruns a bound silently produces an **orphan whose back-pointer lies**, and every
+invariant reports health. It is the exact condition the JSON-LD move work was built to prevent, reached from
+ingest instead of from an edit — and `toModel` would drop `b2` on the way out, so a round trip loses data quietly.
+
+**This is raised, not fixed.** Clamping at ingest is deliberate ("bulk external data is repaired rather than
+refused"), and there are at least three defensible repairs — don't stamp the back-pointer, don't create the
+element, or report a violation so the clamp is not silent. Which one is right is a decision about what ingest
+means, not a mechanical fix, and this repository's rule is to raise those first.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `rubric-move-requires-containment` | the containment check always passes | red, the cross-reference move succeeds |
+
+337 rows, **69.0 minutes against the 71-minute ceiling**. The previous entry said the next row had to clearly buy
+a silent-failure guard, so: losing this check produces a node owned through a non-owning feature, and the probe
+above is the evidence that **no constraint reports that state** — the same silence, by the same mechanism. It also
+sits on the seam a Rubric UI would edit through. Two rows of headroom remain; the next one should expect to
+displace something.
+
+### What this does not say
+
+- **The cycle and mixed-predicate refusals are not re-implemented here.** They live in `JsonLdEditor` and the
+  guarded seam must not swallow them, which is asserted rather than assumed.
+- **An undeclared destination passes through unguarded**, the same lenient posture the lift and the validator take.
+- **Nothing calls `RubricEditor.move` in production**, as nothing calls `JsonLdEditor.move`. Both are kit surfaces.
