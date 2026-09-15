@@ -11966,3 +11966,83 @@ declares nothing and every existing caller gets exactly what it got before. A is
 being reachable; B (the invariants as `IntegrityConstraint`s) is the first stage that changes what the system
 can detect, and it is also the first that needs the torture generators to build containment at all, which they
 still never do.
+
+## 2026-09-15 — Containment invariants, and two things I had asserted in the options list that were wrong
+
+Option B: the containment invariants as `IntegrityConstraint`s. Two shipped — `single-container` and
+`containment-acyclic` — both parameterized by the `ContainmentPolicy` from A, both inert under `defaults()`.
+
+### Why these are state checks and not strategy rules
+
+Both violations are produced by merges in which **no operation is wrong and no operation pair is wrong**. Two
+actors each move one element to a new parent: legal apart, two containers together. Two actors each reparent one
+element: legal apart, a cycle together. Grading an operation pair is structurally unable to see either. That is
+the same argument `KeyedUniquenessConstraint` already makes for the duplicate arriving across separate commits,
+and following that precedent settled the design questions — a constraint in core taking a policy at
+construction, exercised through `SoftConflictService`, not wired into `ConflictSurface`'s no-arg default.
+
+### Two claims from the options list, corrected
+
+**"Acyclicity and reachability are the same check."** They are not. Acyclic implies reachable-from-a-root, by
+finiteness: walk backwards along incoming edges, no element can repeat without a cycle, so the walk halts at an
+element with no container. The converse fails — root `R` contains `A`, `A` contains `B`, `B` contains `A` leaves
+everything reachable from `R` and still cyclic, because the loop is *hung off* the root rather than isolated by
+it. So acyclicity is strictly stronger, reachability is implied, and a separate reachability constraint would
+report a subset under a second name. `aCycleHungOffARootIsStillACycle` is that fixture, and it exists because I
+nearly shipped the wrong justification.
+
+**"This is where the orphan oracle comes from."** It is not, and B does not deliver one. Deleting a parent and
+leaving its children produces children with no incoming containment edge — which makes them **roots**, and a
+root is legal. No invariant over a *single* state can tell "never contained" from "contained until a moment
+ago". Catching it needs either a child-to-parent back-pointer in the data, in which case the stale pointer is a
+dangling reference and `ReferentialIntegrityConstraint` already reports it, or a comparison of two states, which
+`IntegrityConstraint.check` is not given. A metamodel forbidding a type from being a root would make it a state
+question again — but that is a fact about *types*, and `ContainmentPolicy` carries facts about *features*.
+`anElementLeftBehindByADeletedParentIsNotAViolation` pins the limit so it is a recorded decision rather than
+something a later reader assumes is covered.
+
+### The walk is shared because the mistake is shared
+
+`ContainmentEdges` reads all four edge-bearing structures — reference, feature-map entry, map value, map
+**key**. All four are reachable: `EmfMaps` already tests `isContainment()` on both the value and the key
+reference of a map feature. This is the finding I raised at the end of A and then had to not repeat: the
+partition strategy reads `references()` only, and `ReferentialIntegrityConstraint` carries the measurement that
+three of its four paths once dangled silently. Writing the walk once and consuming it is the only version of
+this that does not decay, and `aSecondContainerIsCountedThroughEveryEdgeKind` is the roster that holds it.
+
+### A guard caught my own file
+
+`SourceIsTextTest` failed the reactor on a **raw NUL byte** I wrote into `ContainmentAcyclicConstraint` — the
+cycle-dedup key separator, which I meant as the escape and wrote as the character. That is precisely the trap
+`SiblingUniquenessConstraint` carries a comment about, and the file would have been binary to grep and skipped
+silently by every text tool. Worth recording as a data point about the guard rather than about me: it fired on
+new code, in the reactor, for the stated reason, the first time the file existed.
+
+### Falsified
+
+| row | injection |
+| --- | --- |
+| `containment-walk-reads-every-edge-kind` | make the feature-map path invisible to the walk |
+| `single-container-counts-occurrences` | dedupe containers by parent, so one parent listing a child twice counts once |
+| `containment-cycle-is-detected` | confuse the DFS colours — test `DONE` where `ON_PATH` is meant |
+
+315 rows, 64.5 min against the 71-minute ceiling.
+
+**One claim is deliberately not falsified.** The acyclicity-vs-reachability distinction is carried by the
+fixture and the proof above, not by an injection, because there is no reachability implementation in the tree to
+break. An injection would have to first write the wrong algorithm, which makes the row a test of the injection
+rather than of the guard.
+
+### What this does not say
+
+That anything runs them. Nothing installs these constraints, for the same reason `KeyedUniquenessConstraint` is
+absent from `ConflictSurface`'s default checker: the policy has to come from somewhere, and under `defaults()`
+both are inert — so wiring them into the no-arg path would add a control that is reached and checks nothing,
+which is the section 2.3 shape from this repository's own readiness audit. The test says the constraints work
+when a caller installs them, over a state reached by real commits through a real `VersioningEngine`. It does not
+say a deployment installs them.
+
+It also says nothing about the torture harness. I wrote in the options list that B "feeds the torture harness's
+existing oracle for free"; it does not. The generators build reference topologies and never declare a
+containment feature, so both constraints are inert there. Making them non-vacuous in the soak needs
+containment-generating scenarios, which is its own piece of work and the honest prerequisite for C.
