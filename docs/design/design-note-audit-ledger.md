@@ -12522,3 +12522,82 @@ map, the workflow comments and both `MINIMUM` floors move with the numbers.
   harness would fail on a known defect rather than find a new one.
 - **The browser tiers proper are untouched.** `run-browser-storage.mjs` and `run-multi-process.mjs` have their own
   generators and neither builds containment, so nothing in a real browser process has cascaded anything.
+
+## 2026-09-15 — A Rubric delete takes what a feature map contains, and the two reasons it did not
+
+Asking how the containment work surfaces in Rubric turned up a defect rather than a gap. `JsonLdEditor.remove`
+already cascaded — it predates `ApiChangeRecorder.delete` — but it cascaded through **one** of the structures that
+can hold an owned child, and Rubric's grammar deliberately uses a second.
+
+### The shape
+
+Rubric puts containment in feature maps for mixed content: `{"bold": {"ref": "Bold", "containment": true}}`. A
+paragraph holding a bold run stores the run as its own element, referenced from a `FeatureMapEntry`. Deleting the
+paragraph left the run in the project, owned by nothing.
+
+**Nothing reported it, and nothing could have.** An element with no container is a *root*, and a root is legal —
+the limit `ContainmentAcyclicConstraint` already records, arrived at here from the other direction. The symmetric
+case was louder and equally broken: deleting the *child* left the owner's entry pointing at a removed element, which
+`ReferentialIntegrityConstraint` does catch, and which no test had ever reached.
+
+### Two independent causes, either sufficient
+
+1. **The walk.** `collectOwnedSubtree` read `allReferences()` and nothing else.
+2. **The lift.** `RubricProjectLift.graft` builds a contained child by mapping it as its own little document and
+   grafting the result in, so the child arrived carrying that sub-document's back-pointer —
+   `owner = @vellum:document-root`, `ownerFeature = @vellum:contains` — naming a synthetic root that is not in the
+   project at all.
+
+Fixing only the walk would have found the child and then refused to claim it, since ownership is checked against
+those attributes. Fixing only the back-pointer would have left the walk blind to feature maps. That is why the test
+asserts the ownership attributes directly as well as the outcome: two causes with one symptom will otherwise be
+fixed once and declared done.
+
+### A second defect in the same method, found on the way
+
+`graft` returned the child's JSON `@id` while the mapping stores a blank `_:b0` **skolemized** to a different id. So
+a feature-map child written as a blank node produced a dangling entry on the way *in*, before any edit. One cause
+with the first: the id the caller reassembled was not the id the mapping used. The fix reads the grafted element
+back out of the sub-document (`JsonLdModelMapping.soleRootOf`) instead of rebuilding its id, which settles both.
+
+### What was deliberately not done
+
+**Keyed maps are not walked.** They are the third structure a `ModelElement` can hold an id in, and a Rubric feature
+is an `attr`, a `ref` or a `featureMap` — there is no map-valued feature in the grammar, and the neutral JSON-LD
+mapping never writes one either. A branch for them could not run. Adding it would be a fourth reader of an edge kind
+nothing here creates, which is the shape this codebase has twice found decaying unnoticed; the comment says where it
+goes when Rubric grows one.
+
+**Ownership stays data.** Nothing here derives a `ContainmentPolicy` from a Rubric document. `ContainmentPolicy` is
+a feature-NAME predicate and JSON-LD records ownership per element, which its own javadoc already says cannot be
+folded together. That question is untouched and still open.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `rubric-featuremap-child-records-its-owner` | drop the `recordOwnership` call | red, 4 of 5 tests |
+| `delete-walks-feature-map-containment` | iterate an empty map instead of `allFeatureMaps()` | red, naming the surviving child |
+
+Two more were verified by hand and **not** added as rows, on the manifest's own criterion — a row earns its seconds
+when the failure would be SILENT. Returning the JSON `@id` from `graft`, and dropping the feature-map branch of the
+detach, both fail loudly through `ReferentialIntegrityConstraint` (`dangling feature-map entry: p1.content -> b1`),
+so they are already caught by something that shouts. The two rows taken are the two whose failure is an orphan
+nothing reports.
+
+One injection was also **rejected for being red for the wrong reason**: narrowing `graft` to return
+`ModelElementId.fromString(id)` threw a NullPointerException inside the new `recordOwnership` call before any
+assertion ran. Re-aimed at the `return` alone, it fails on the dangling-entry assertion as intended. A red run is
+not a falsification unless it is red for the stated reason.
+
+325 rows. Reactor green, 1230 tests. The transpiled bundle is untouched — `repository-clientkit-jsonld` is outside
+the transpile closure, so no rebuild was needed and none was done.
+
+### What this does not say
+
+That Rubric now has containment support in the sense the Java side does. It has a delete that no longer strands what
+it owns. The two containment invariants are still wired into **no** production path — for Rubric or for Ecore; the
+only production `IntegrityChecker` is `ConflictSurface`'s, carrying sibling-uniqueness and referential-integrity.
+`RubricEditor` still exposes no delete of its own, so a deletion goes through the unguarded `editor()` escape hatch
+and gets no schema checks (`required`/lower-bound on removal remains the follow-on its javadoc already names). And
+the browser client still has no delete verb at all, so none of this reaches the Rubric SPA.

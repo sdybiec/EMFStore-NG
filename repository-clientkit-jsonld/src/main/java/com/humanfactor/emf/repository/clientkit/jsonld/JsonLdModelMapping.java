@@ -340,6 +340,38 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
         return SHAPE_PREFIX + predicate;
     }
 
+    /**
+     * The id of the sole top-level node of a project {@link #toProject} produced from a single-root document.
+     *
+     * <p>Exists so a caller that maps one node as its own little document can find what it just mapped without
+     * reconstructing the stored id from the JSON {@code @id}. Those two differ: a blank {@code _:x} is skolemized
+     * on the way in, so a caller that reassembled the id itself would name an element the project does not contain.
+     * The root feature this reads is the mapping's own, and stays its own.
+     */
+    public static ModelElementId soleRootOf(Project subDocument) {
+        List<ModelElementId> roots = subDocument.element(DOCUMENT_ROOT).references(CONTAINS);
+        if (roots.size() != 1) {
+            throw new IllegalArgumentException("expected a single-root document, found " + roots.size() + " roots");
+        }
+        return roots.get(0);
+    }
+
+    /**
+     * Records that {@code owner} contains {@code child} via {@code feature} — the back-pointer this mapping keeps
+     * ownership in.
+     *
+     * <p>Public, and only because containment here is <b>data rather than schema</b>. A caller that grafts an
+     * element into a project it did not itself map has to say who owns it, or the element is unreachable from its
+     * owner and survives that owner's deletion as an orphan — which no invariant reports, since an element with no
+     * container is a legal root. {@code RubricProjectLift} is that caller: a feature-map child is lifted as its own
+     * document and arrives owned by that document's root. Exposed as a named operation rather than by widening the
+     * two attribute keys, so the reason travels with the call.
+     */
+    public static void recordOwnership(ModelElement child, ModelElementId owner, String feature) {
+        child.setAttribute(RK_OWNER, owner.value());
+        child.setAttribute(RK_OWNER_FEATURE, feature);
+    }
+
     /** True when {@code parent} is the recorded owner of {@code childId} via {@code predicate} (so it embedded it). */
     private static boolean ownsChild(Project project, ModelElementId parent, String predicate, ModelElementId childId) {
         ModelElement child = project.element(childId);

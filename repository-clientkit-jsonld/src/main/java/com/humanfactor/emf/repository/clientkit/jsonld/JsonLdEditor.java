@@ -2,12 +2,14 @@ package com.humanfactor.emf.repository.clientkit.jsonld;
 
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
@@ -522,7 +524,15 @@ public final class JsonLdEditor {
                 + "N".repeat(element.references(predicate).size());
     }
 
-    /** Removes {@code id} from its recorded owner's containment list, recording the detach. */
+    /**
+     * Removes {@code id} from whatever its recorded owner holds it in, recording the detach.
+     *
+     * <p>The owner holds it in one of two structures, and which one is not knowable from the back-pointer — it
+     * names a feature, not a kind. So both are tried: the reference list first, then the feature map. Leaving the
+     * feature-map case out is not a missing tidy-up but a dangling edge: the entry goes on naming an element that
+     * the caller is about to remove, and {@code ReferentialIntegrityConstraint} reports it as
+     * {@code dangling feature-map entry}.
+     */
     private void detachFromOwner(ModelElementId id, ModelElement element) {
         if (!(element.getAttribute(JsonLdModelMapping.RK_OWNER) instanceof String ownerValue)
                 || !(element.getAttribute(JsonLdModelMapping.RK_OWNER_FEATURE) instanceof String ownerFeature)) {
@@ -537,10 +547,45 @@ public final class JsonLdEditor {
         if (index >= 0) {
             ref.remove(index);
             recorded.add(new MultiReferenceOperation(owner.id(), ownerFeature, false, index, List.of(id)));
+            return;
+        }
+        detachFeatureMapEntry(owner, ownerFeature, id);
+    }
+
+    /**
+     * Removes the feature-map entry on {@code owner} that holds {@code id}, recording the reversible remove.
+     *
+     * <p>Highest index first, and only because a {@code FeatureMapOperation} names the index it removed at:
+     * clearing a lower one first shifts every entry after it, so the indices recorded in the later operations would
+     * describe positions that no longer hold what they say. The same ordering rule the delete scrubs elsewhere use.
+     */
+    private void detachFeatureMapEntry(ModelElement owner, String feature, ModelElementId id) {
+        List<FeatureMapEntry> entries = owner.featureMap(feature);
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            FeatureMapEntry entry = entries.get(i);
+            if (entry.isReference() && entry.value().reference().equals(id)) {
+                entries.remove(i);
+                recorded.add(new FeatureMapOperation(owner.id(), feature, false, i, entry));
+            }
         }
     }
 
-    /** Depth-first over the containment subtree {@code id} owns (via {@code RK_OWNER}/{@code RK_OWNER_FEATURE}). */
+    /**
+     * Depth-first over the containment subtree {@code id} owns (via {@code RK_OWNER}/{@code RK_OWNER_FEATURE}).
+     *
+     * <p>Both structures that can hold an owned child are walked: a plain reference predicate, and a <b>feature-map
+     * entry</b>. This read references alone, which was wrong for as long as Rubric has had feature maps — its
+     * grammar puts containment in them deliberately, for mixed content
+     * ({@code {"bold": {"ref": "Bold", "containment": true}}}), so deleting a paragraph left its bold runs in the
+     * project owned by nothing. Nothing reported it: an element with no container is a <em>root</em>, and a root is
+     * legal, so the orphans violated no invariant.
+     *
+     * <p>Keyed maps are the third structure a {@code ModelElement} can hold an id in, and they are deliberately
+     * <b>not</b> walked. A Rubric feature is an {@code attr}, a {@code ref} or a {@code featureMap} — there is no
+     * map-valued feature in the grammar — and the neutral JSON-LD mapping never writes one either, so a branch for
+     * them could not run. Adding it would be a fourth reader of an edge kind nothing here creates, which is the
+     * shape this codebase has twice found decaying unnoticed. When Rubric grows a map feature, this is where it goes.
+     */
     private void collectOwnedSubtree(ModelElementId id, List<ModelElement> out) {
         ModelElement element = project.element(id);
         if (element == null) {
@@ -552,14 +597,31 @@ public final class JsonLdEditor {
                 continue;
             }
             for (ModelElementId childId : reference.getValue()) {
-                ModelElement child = project.element(childId);
-                if (child != null
-                        && id.value().equals(child.getAttribute(JsonLdModelMapping.RK_OWNER))
-                        && reference.getKey().equals(child.getAttribute(JsonLdModelMapping.RK_OWNER_FEATURE))) {
+                if (ownsChild(id, reference.getKey(), childId)) {
                     collectOwnedSubtree(childId, out); // an embedded (owned) child is part of the subtree
                 }
             }
         }
+        for (Map.Entry<String, List<FeatureMapEntry>> feature : element.allFeatureMaps().entrySet()) {
+            if (JsonLdModelMapping.isReservedFeature(feature.getKey())) {
+                continue;
+            }
+            for (FeatureMapEntry entry : feature.getValue()) {
+                // A datatype entry holds no edge; a CROSS-reference entry holds one this element does not own, and
+                // the ownership test is what tells the two reference cases apart.
+                if (entry.isReference() && ownsChild(id, feature.getKey(), entry.value().reference())) {
+                    collectOwnedSubtree(entry.value().reference(), out);
+                }
+            }
+        }
+    }
+
+    /** True when {@code childId} records {@code owner} as its container via {@code feature}. */
+    private boolean ownsChild(ModelElementId owner, String feature, ModelElementId childId) {
+        ModelElement child = project.element(childId);
+        return child != null
+                && owner.value().equals(child.getAttribute(JsonLdModelMapping.RK_OWNER))
+                && feature.equals(child.getAttribute(JsonLdModelMapping.RK_OWNER_FEATURE));
     }
 
     private ModelElement require(String nodeId) {

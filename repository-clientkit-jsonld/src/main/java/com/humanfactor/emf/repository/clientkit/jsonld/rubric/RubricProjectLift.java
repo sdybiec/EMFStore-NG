@@ -121,31 +121,33 @@ public final class RubricProjectLift {
         for (Object item : asList(value)) {
             Map<String, Object> single = asObject(item); // each array element is a one-key { "<member>": <value> } object
             for (Map.Entry<String, Object> cell : single.entrySet()) {
-                entries.add(entry(map, cell.getKey(), cell.getValue()));
+                entries.add(entry(owner, map, cell.getKey(), cell.getValue()));
             }
         }
     }
 
     /** One entry: a datatype value for an {@code attr} member, else a reference (containment children are grafted in). */
-    private FeatureMapEntry entry(FeatureMap map, String member, Object value) {
+    private FeatureMapEntry entry(ModelElement owner, FeatureMap map, String member, Object value) {
         Member declared = map.members().get(member);
         if (declared instanceof Member.Attr) {
             return FeatureMapEntry.datatype(member, value);
         }
         if (declared instanceof Member.Ref ref) {
             return ref.containment()
-                    ? FeatureMapEntry.ref(member, graft(asObject(value), ref.type()))
+                    ? FeatureMapEntry.ref(member, graft(asObject(value), ref.type(), owner, map.name()))
                     : FeatureMapEntry.ref(member, ModelElementId.fromString(refId(value)));
         }
         if (declared instanceof Member.Wildcard) {
-            return FeatureMapEntry.ref(member, graft(asObject(value), null)); // open content carries its own type
+            // Open content carries its own type — and is containment, so it is owned by this map exactly as a
+            // declared containment member is. Getting that wrong strands a wildcard child on the owner's delete.
+            return FeatureMapEntry.ref(member, graft(asObject(value), null, owner, map.name()));
         }
         // undeclared member: infer by value shape, like the value-inspection fallback elsewhere.
         if (isRef(value)) {
             return FeatureMapEntry.ref(member, ModelElementId.fromString(refId(value)));
         }
         if (value instanceof Map<?, ?>) {
-            return FeatureMapEntry.ref(member, graft(asObject(value), null));
+            return FeatureMapEntry.ref(member, graft(asObject(value), null, owner, map.name()));
         }
         return FeatureMapEntry.datatype(member, value);
     }
@@ -154,8 +156,21 @@ public final class RubricProjectLift {
      * Lifts a contained feature-map child through the same pipeline and grafts its elements into the project, returning
      * the child's id. The child is typed from {@code expectedType} when it carries none, and given a minted {@code @id}
      * when it supplies none, so the grafted element and the referencing entry agree on identity.
+     *
+     * <h2>Why the ownership back-pointer is rewritten afterwards</h2>
+     * The child is lifted as its own little document, so {@link JsonLdModelMapping#toProject} gives it that
+     * document's root as its owner — {@code @vellum:owner = @vellum:document-root},
+     * {@code @vellum:ownerFeature = @vellum:contains}. That root is then dropped on the way in, leaving the child
+     * pointing at an element the project does not contain, under a feature that is not the one holding it.
+     *
+     * <p>Ownership in this mapping is <b>data, not schema</b> — it is how {@code JsonLdEditor} knows what a delete
+     * takes with it — so a wrong back-pointer is not cosmetic: the child was unreachable from its real owner and
+     * survived that owner's deletion as an orphan, which no invariant reports because an uncontained element is a
+     * legal root. Only the subtree's own root is re-pointed; its descendants were lifted relative to it and are
+     * already correct.
      */
-    private ModelElementId graft(Map<String, Object> child, String expectedType) {
+    private ModelElementId graft(Map<String, Object> child, String expectedType,
+                                 ModelElement owner, String ownerFeature) {
         Map<String, Object> seeded = new LinkedHashMap<>(child);
         String id = string(seeded.get("@id"));
         if (id == null) {
@@ -173,8 +188,14 @@ public final class RubricProjectLift {
                 project.addElement(sub.element(elementId)); // graft the child subtree, skipping the synthetic root
             }
         }
+        // The subtree's root, taken from the sub-document rather than from `id`. The two differ for a blank-node
+        // `@id`: the mapping skolemizes `_:x` to a different STORED id, so returning `id` would hand the entry a
+        // reference to an element the project does not contain. Reading it back from the sub-document is both the
+        // id the entry must carry and the element whose ownership has to be rewritten, so it is read once here.
+        ModelElementId graftedId = JsonLdModelMapping.soleRootOf(sub);
+        JsonLdModelMapping.recordOwnership(project.element(graftedId), owner.id(), ownerFeature);
         overlay(seeded, expectedType); // the child's own feature maps, now that its element is in the project
-        return ModelElementId.fromString(id);
+        return graftedId;
     }
 
     // --- helpers -------------------------------------------------------------------------------------------------
