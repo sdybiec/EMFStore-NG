@@ -4,7 +4,7 @@ import { OperationAbandonedError } from "../src/progress/safe-points.js";
 import { MemoryBlobCache } from "../src/files/blob-cache.js";
 import type { BlobTransport } from "../src/files/blob-transport.js";
 import { transportBlobs } from "../src/files/blob-transport.js";
-import { attachmentsIn, referencedHashes, FILE_TYPE, BLOB_HASH, SIZE } from "../src/files/file-nodes.js";
+import { attachmentsIn, moveFileOps, referencedHashes, FILE_TYPE, BLOB_HASH, SIZE } from "../src/files/file-nodes.js";
 import { hex, isBlobHash, sha256Hex } from "../src/files/hash.js";
 import { VellumTransport } from "../src/transport.js";
 import { loopback } from "../src/runtime/protocol.js";
@@ -423,6 +423,69 @@ describe("AttachmentService", () => {
     const files = new AttachmentService(await openWorkspace(), new FakeBlobs(), { cache: new MemoryBlobCache() });
     await files.attach(null, "a", bytes("12345"));
     expect(await files.cacheBytes()).toBe(5);
+  });
+});
+
+describe("moving a file between folders", () => {
+  /**
+   * The one containment model here that never needed a `reparent` operation, and why.
+   *
+   * EMF and Rubric store the containment edge on the *parent*, as a list of children. A move therefore writes two
+   * different owner elements, the pairwise detector has no shared key, and two authors moving one node produce
+   * operations that look unrelated — which is the whole reason `ReparentOperation` exists. `container` stores the
+   * edge on the *child*, pointing up, so a move is one write to one feature of one element and two of them pair on
+   * the rule the detector has always had.
+   *
+   * Asserted rather than assumed, because "it already works" is a claim, and the Java side proves the merge half
+   * of it in `ConcurrentDirectoryMovesAreGradedTest`.
+   */
+  it("is one operation, on the file rather than on either folder", async () => {
+    const blobs = new FakeBlobs();
+    const files = new AttachmentService(await openWorkspace(), blobs, { cache: new MemoryBlobCache() });
+    const attached = await files.attach("folder-a", "notes.txt", bytes("hello"), "text/plain");
+
+    const ops = moveFileOps(attached, "folder-b") as Record<string, unknown>[];
+
+    expect(ops).toHaveLength(1);
+    const [op] = ops;
+    expect(op).toBeDefined();
+    expect(op?.op).toBe("singleRef");
+    expect(op?.element).toBe(attached.id); // the file, not either folder — this is what makes two pairable
+    expect(op?.feature).toBe("container");
+    expect(op?.oldValue).toBe("folder-a"); // faithful, so the reverse restores the folder it actually left
+    expect(op?.newValue).toBe("folder-b");
+  });
+
+  it("moves the reference and leaves the bytes exactly where they were", async () => {
+    const blobs = new FakeBlobs();
+    const files = new AttachmentService(await openWorkspace(), blobs, { cache: new MemoryBlobCache() });
+    const attached = await files.attach("folder-a", "notes.txt", bytes("hello"), "text/plain");
+
+    const moved = await files.move(attached, "folder-b");
+
+    expect(moved.folderId).toBe("folder-b");
+    expect(moved.blobHash).toBe(attached.blobHash); // content addressing: where a file sits and what it holds are unrelated
+    expect(await files.list("folder-b")).toHaveLength(1);
+    expect(await files.list("folder-a")).toHaveLength(0);
+    expect(new TextDecoder().decode(await files.open(moved))).toBe("hello");
+  });
+
+  it("moves a file to the root with null", async () => {
+    const files = new AttachmentService(await openWorkspace(), new FakeBlobs(), { cache: new MemoryBlobCache() });
+    const attached = await files.attach("folder-a", "notes.txt", bytes("hello"), "text/plain");
+
+    const moved = await files.move(attached, null);
+
+    expect(moved.folderId).toBe(null);
+    expect((await files.byId(attached.id))?.folderId).toBe(null);
+  });
+
+  it("records nothing when the file is already there", async () => {
+    const files = new AttachmentService(await openWorkspace(), new FakeBlobs(), { cache: new MemoryBlobCache() });
+    const attached = await files.attach("folder-a", "notes.txt", bytes("hello"), "text/plain");
+
+    expect(moveFileOps(attached, "folder-a")).toHaveLength(0);
+    expect(await files.move(attached, "folder-a")).toEqual(attached);
   });
 });
 

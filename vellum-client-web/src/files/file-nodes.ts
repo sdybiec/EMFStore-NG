@@ -174,6 +174,36 @@ export function replaceFileOps(current: Attachment, newHash: string, newSize: nu
 }
 
 /**
+ * The operation that moves a `File` node into another folder — **one** operation, on the file itself.
+ *
+ * `DirectoryFacade.doMove` records exactly this on the desktop, and the shape is worth a note because it is the
+ * one containment model in this codebase that never needed a `reparent` operation. EMF and Rubric both store the
+ * containment edge on the *parent*, as a list of children, so a move writes two different owner elements and the
+ * pairwise conflict detector has no shared key to pair on — two authors moving one node produce operations that
+ * look unrelated, and the child ends up in both parents. `container` stores the edge the other way round, on the
+ * child, pointing up. So two authors moving one file write the same element and the same feature, the detector
+ * pairs them on the rule it has always had, and a single-valued reference makes two containers unrepresentable
+ * rather than merely invalid.
+ *
+ * `null` moves the file to the root. The `oldValue` is faithful because the server validates a change package
+ * against the state it applies to, and because a reverse that restored the wrong folder is a broken undo.
+ */
+export function moveFileOps(current: Attachment, newFolderId: string | null): unknown[] {
+  if (current.folderId === newFolderId) return [];
+  return [
+    {
+      op: "singleRef",
+      element: current.id,
+      feature: CONTAINER,
+      bidirectional: false,
+      opposite: null,
+      oldValue: current.folderId,
+      newValue: newFolderId,
+    },
+  ];
+}
+
+/**
  * The operation that removes a `File` node. The **content is not deleted** — it lingers in the blob store until the
  * server's GC finds it unreferenced by every retained version, because an older version may still point at it.
  */

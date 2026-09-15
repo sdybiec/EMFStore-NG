@@ -63,6 +63,7 @@ export {
   referencedHashes,
   createFileOps,
   replaceFileOps,
+  moveFileOps,
   removeFileOps,
 } from "./files/file-nodes.js";
 export type { Attachment } from "./files/file-nodes.js";

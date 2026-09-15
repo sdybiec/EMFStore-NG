@@ -13154,3 +13154,64 @@ retirement rather than added, and the ceiling entry that licensed 71 asked for e
 - **`RubricEditor` still has no move**, and no delete either — the schema-aware wrapper is a separate surface.
 - **The browser client still records remove-plus-add**, and neither torture harness generates reparents. The
   `11 of 12` fraction engine-soak prints is unchanged.
+
+## 2026-09-15 — The browser client gets a file move, and the reparent it did not need
+
+`moveFileOps` / `AttachmentService.move` move a `File` node between folders. The browser had `attach`, `replace`
+and `remove`, and no way to move a file at all.
+
+### The answer to "now do the browser client" was not a reparent, and that is the finding
+
+The obvious reading of the task was: find where the browser records a containment move and make it emit a
+`ReparentOperation`, as the EMF translator and the JSON-LD editor now do. That would have been wrong.
+
+**The move-vs-move defect was never about moving. It is about the direction the containment edge is stored in.**
+
+- EMF and Rubric store it on the **parent**, as a list of children. A move therefore writes two different owner
+  elements, `FineGrainedConflictStrategy` has no shared key to pair on, and two authors moving one node produce
+  operations that look unrelated. That is the entire reason `ReparentOperation` exists.
+- The reserved directory structure stores it on the **child**: `container` is a single-valued reference pointing
+  up. A move is one write, to one feature, of one element. Two of them pair on the rule the detector has always
+  had. The child is the shared key *by construction*.
+
+So the browser needed the verb it was missing, recorded in the shape `DirectoryFacade.doMove` already used —
+and no new operation kind, no detector change, nothing in core.
+
+### Verified rather than asserted
+
+"It already works" is a claim, and an unverified claim is how a gap survives an audit that went looking for it.
+`ConcurrentDirectoryMovesAreGradedTest` drives two `DirectoryFacade` actors moving one file to two folders from a
+shared base: **one decision**, the policy's side kept, the file in exactly one folder. Plus the agreeing case,
+which is zero decisions. It asserts the property rather than the implementation, so re-modelling `container` as a
+list on the folder turns it red and says why.
+
+### The invariant does not apply either, and that was measured by getting it wrong
+
+The first draft asserted `SingleContainerConstraint` reports nothing on the merged state. It reported the
+structure root "contained 2 times" — by its two folders.
+
+That is not a defect in the constraint and was not a flaky assertion: the constraint counts how many elements
+point **at** a given one through a containment feature, so it reads parent&rarr;child. Pointed at a child&rarr;parent
+feature it reads every folder as a container of the root.
+
+The correction is the interesting part. **A child&rarr;parent edge in a single-valued reference makes double
+containment unrepresentable**, so there is nothing for a state invariant to catch. The invariant exists for the
+other direction, where two parents can each list the same child and the model cannot say that is wrong. One
+direction needs a runtime check and a new operation kind; the other needs neither. Both facts are now written where
+someone will hit them.
+
+### No falsification rows, deliberately
+
+336 rows, 68.8 minutes against the 71-minute ceiling — unchanged by this entry. `moveFileOps` is a leaf function
+whose test names its defect directly and which nothing else reaches, which the manifest header calls out as the
+case where a row mostly buys reassurance; and the Java grading test asserts a property of code that did not change,
+so there is no wire to cut. Said explicitly because the previous entry flagged the budget, and "we were close to
+the ceiling and added none" is the outcome that flag was for.
+
+### What this does not say
+
+- **The browser directory navigator is still read-only**, by design and by its own docstring — it walks the
+  reference graph and never mutates. The file move is the whole of the browser's containment-move surface.
+- **Nothing in the browser tiers drives the new verb.** It is exercised by unit tests in `vellum-client-web`, not by
+  browser-storage or multi-process, so it is not part of any tier's convergence claim.
+- **The `11 of 12` fraction is unchanged.** No torture generator emits a reparent, and this commit adds none.

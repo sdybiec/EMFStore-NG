@@ -9,6 +9,7 @@ import {
   attachmentsIn,
   createFileOps,
   referencedHashes,
+  moveFileOps,
   removeFileOps,
   replaceFileOps,
   type Attachment,
@@ -102,6 +103,20 @@ export class AttachmentService {
     await this.cache.put(blobHash, bytes);
     await this.workspace.edit(replaceFileOps(attachment, blobHash, bytes.byteLength));
     return { ...attachment, blobHash, size: bytes.byteLength };
+  }
+
+  /**
+   * Moves an attachment into another folder, or to the root with `null`. A no-op when it is already there, so a
+   * redundant move does not enter a history as a disagreement two authors can be asked about.
+   *
+   * <p>The bytes do not move: `blobHash` is untouched, and content addressing means a file's location in the
+   * folder tree and its content have never been related.
+   */
+  async move(attachment: Attachment, newFolderId: string | null): Promise<Attachment> {
+    const ops = moveFileOps(attachment, newFolderId);
+    if (ops.length === 0) return attachment;
+    await this.workspace.edit(ops);
+    return { ...attachment, folderId: newFolderId };
   }
 
   /** Removes the `File` node. The **content lingers** until the server's GC finds it unreferenced by every version. */
