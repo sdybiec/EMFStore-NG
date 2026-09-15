@@ -12186,3 +12186,89 @@ check it. Stated as an open question rather than an assumed equivalence.
 **`JsonLdEditor` still has its own closure**, data-driven per element, for the reason recorded under stage A:
 no feature-name policy can express per-element ownership. There are now two cascades in the tree that agree in
 spirit and are computed differently, which is a known cost, not an oversight.
+
+## 2026-09-15 — Containment in the torture generator found two defects, and one of them is a decision, not a fix
+
+Asked to add the containment scenarios to the torture generators — the piece named twice as the prerequisite
+for C. The scenarios were built, they work, and they found two defects within a few seeds. Neither fix is in
+the tree, and the reason differs for each.
+
+### What was built and what it proved
+
+`EditGenerator` gained two op kinds — `CONTAINED_CREATE` (a create parented into an existing element, recorded
+as one composite) and `SUBTREE_DELETE` — plus one `ContainmentPolicy` constant that both the actors'
+`ApiChangeRecorder`s and `ConvergenceOracle` read, so the workload and the check cannot disagree about what
+containment is. The oracle gained `single-container` and `containment-acyclic` on every converged head.
+
+With a Phase-2b fix in `Merger` (below), that workload passes **52/52 with `-Dvellum.torture=true`** — every
+heavy soak, not only the fast tier. The work is real and verified. It is not in the tree because of the
+decision in the next section.
+
+### Defect 1 — an edit of a deleted element is unsayable, and is kept anyway
+
+A policy that keeps a local edit of an element the incoming span deleted leaves that operation in the merged
+package. `CommitValidator` then refuses the **whole batch** with `operation on unknown element (use before
+create)`, so every unrelated edit committed alongside it is lost too.
+
+`DeleteMergeHarvestTest` — harvested from EMFStore's `DeleteMergeTest` — documents the merge half as
+deliberate: *"the policy decides only whether the local edit is kept as pending (and it is inert once the
+element is gone)."* That is true of **applying** the operation and false of **committing** it. Two halves of
+the system disagree, and each looks right in isolation.
+
+The fix is a sibling of the Phase-2b rules already there (the dangling-reference scrub, the redundant-delete
+drop): drop a kept local operation whose owner the merge deleted, keeping any create in the same composite so
+a create-into-a-deleted-parent survives as a root. It was written, falsified, and it is what makes the 52/52
+above true. **It also makes the harvested test fail**, because that test asserts the edit is kept — and
+changing what an existing check asserts is a decision to raise rather than a fix to apply. So the fix is out
+and `EditOfADeletedOwnerIsUnsayableTest` is in, asserting today's behaviour *and* the server's refusal in one
+place so the contradiction is visible rather than split across two files that each read correctly.
+
+### Defect 2 — a cascade delete embeds state whose own operation the merge dropped
+
+With defect 1 fixed and shared elements used as containment parents, the heavy soaks fail differently:
+reversing the accepted history no longer restores the base. The signature, from the history itself:
+`Composite[Create(gen-c3-0)]` appears with **no matching add**, while a later `Delete(victim-0 +1 contained)`
+embeds `victim-0` with `parts=[gen-c3-0]`. The dropped operation and the embedded state disagree, so the
+delete's reverse re-creates an edge nothing removes.
+
+Not fixed, and not narrowed to a minimal reproduction. What is recorded is the exact signature and the way to
+reach it: allow shared `victim-*` elements as containment parents in `EditGenerator.containmentParent` and run
+`TierATortureTest#adversarialSoak` with `-Dvellum.torture=true`.
+
+### A wrong turn worth keeping: a fix that could not be justified
+
+The first attempt at defect 2 was `MergeRerecord.wellFormedDelete` — re-capturing a delete's embedded elements
+from the rebased state, on the reasoning that a delete's elements are its *old value* and the rebase is exactly
+when an old value goes stale. That reasoning still looks right, and the change moved the JDBC and Hessian tiers
+from red to green.
+
+It was **reverted anyway**, for two results that arrived together: its falsification row came back GREEN (the
+reverse of the compensating incoming operation masks the staleness in any two-party merge I could construct),
+and disabling it left all 52 tiers green once the workload was narrowed. A production change that cannot be
+falsified and is not needed by anything that ships should not ship, however good the argument for it. The
+argument is recorded here instead, for whoever takes defect 2.
+
+### Two rows that came back GREEN, and what each one taught
+
+- `rebased-delete-recaptures-its-elements` — above. The test could not distinguish the fix from its absence.
+- `torture-head-satisfies-containment-invariants` — injecting a one-level cascade did **not** fail the
+  adversarial tier. That is not a weak injection; it is a structural limit worth stating: **the torture oracle
+  cannot detect an incomplete cascade**, because the descendants left behind become roots, and a root is legal.
+  The cascade's depth is covered by `DeleteCascadesThroughContainmentTest` and cannot be covered by convergence.
+
+### What is in the tree
+
+Two executable records of defects, both green, both written so that fixing the defect makes them fail:
+`EditOfADeletedOwnerIsUnsayableTest` and `ConcurrentReparentIsNotGradedTest` (two actors reparenting one
+element merge with **zero decisions** and land it in two containers — the move-vs-move class, also unfixed).
+No production behaviour changed; 319 rows, unchanged.
+
+The generator and oracle work is **not** in the tree, because it depends on defect 1's fix. It is recoverable
+from this entry: two op kinds, one shared policy constant, two constraints on the converged head, and
+containment parents restricted to an actor's own creations.
+
+### What this does not say
+
+Nothing about the JS side. `engine-soak.mjs` is a separate harness with its own generator, untouched, so the
+browser engine's cascade — which it gets for free from the transpiled `ApiChangeRecorder` — is still exercised
+by nothing under concurrency.
