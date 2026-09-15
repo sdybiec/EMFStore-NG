@@ -12272,3 +12272,61 @@ containment parents restricted to an actor's own creations.
 Nothing about the JS side. `engine-soak.mjs` is a separate harness with its own generator, untouched, so the
 browser engine's cascade — which it gets for free from the transpiled `ApiChangeRecorder` — is still exercised
 by nothing under concurrency.
+
+## 2026-09-15 — The Windows flake was half a seam, and the first fix for it flaked too
+
+`SyncRetryTest.theDefaultBudgetIsSpentInTimeRatherThanAttempts` failed `windows-build` on a commit that changed
+no client code at all. It spent a real 60 ms in 1 ms sleeps and asserted that more than three attempts fitted.
+On Windows a 1 ms sleep costs a ~15.6 ms timer tick, so the window admitted **one** attempt and the gate went
+red for a reason unrelated to the property being tested.
+
+### The file already said what the fix was
+
+The class javadoc: *"Every test here substitutes the sleeper, so the schedule is asserted rather than endured — a
+test that really waits half a second per attempt teaches its author to shorten the delays under test until they
+no longer resemble the ones that ship."* This was the **only** test in the file not doing that, and it was the
+one that flaked.
+
+### Why it was the only one: the seam was half a seam
+
+`Sleeper` was injectable; the clock was not — `Budget` read `System.nanoTime()` directly. A substituted sleeper
+returns at once while the real clock keeps running, so the two disagree and nothing deadline-bounded can be
+asserted through the existing seam. The test had to keep the real sleeper to keep them consistent, and
+inherited the host's timer granularity as a result. Adding a `Ticker` beside `Sleeper` is what makes the
+existing seam usable for the thing it was closest to being useful for; a fake that implements both advances the
+clock by exactly what the sleeper was asked to wait.
+
+### The second test flaked too, and that is the part worth recording
+
+The first pass asserted proportionality by **attempt count** — doubling the window should roughly double the
+attempts. It failed 1 in 5 locally, and the reason is structural rather than fixable by widening a bound: the
+backoff is jittered by a full doubling, so a 1 ms backoff sleeps 1–2 ms and a window of `W` admits anywhere from
+`W/2` to `W` attempts. Those bands **touch for any two windows**, so no strict inequality between counts holds
+on every run. A ratio assertion there is a coin toss — the same failure mode being removed, relocated one test
+to the left.
+
+Where the budget *stops* has no such spread: it is the first pause that crosses the deadline, so elapsed lands
+in `[W, W+2)` whatever the jitter did. `aLongerDeadlineRunsProportionallyLonger` asserts that for two windows,
+which carries the same claim — the deadline, not a count, is what ends it — and is decidable on every host.
+
+Twelve consecutive local runs green after the change, against 1-in-5 red before it.
+
+### Falsified
+
+| row | injection |
+| --- | --- |
+| `sync-budget-is-bounded-by-time` | bound `mayAttempt` by a fixed attempt count instead of the clock |
+| `sync-budget-honours-its-configured-deadline` | measure against the default deadline, ignoring the configured one |
+
+And one row **moved with the code**: `wait-reporter-survives-policy-copies` anchors the `withBackoff` copy
+constructor, which gained the ticker argument. `FalsificationManifestTest` failed the reactor on the stale
+anchor before the row was updated — the guard doing exactly its job on a change that had nothing to do with
+reporters. 321 rows.
+
+### What this does not say
+
+That `windows-build` has no other timing-sensitive tests. This closes one, found because it failed; nothing here
+surveyed the rest. The two remaining wall-clock assertions in this file (`theWaitIsJitteredRatherThanFixed`,
+`theDelayGrowsFromTheFloorAndStopsAtTheCeiling`) already substitute the sleeper and assert on recorded delays
+rather than elapsed time, so neither can flake this way — but that is an observation about two files, not a
+survey of the suite.

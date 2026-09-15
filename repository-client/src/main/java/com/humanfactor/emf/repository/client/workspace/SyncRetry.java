@@ -48,6 +48,21 @@ public final class SyncRetry {
         void sleep(Duration delay) throws InterruptedException;
     }
 
+    /**
+     * Reads elapsed time. Injectable for the same reason {@link Sleeper} is, and necessarily <em>together</em>
+     * with it: a substituted sleeper returns at once while the real clock keeps running, so the two disagree and
+     * a deadline-bounded budget cannot be asserted at all. A test that substitutes only the sleeper has to fall
+     * back on the real one to keep them consistent, and is then at the mercy of the host's timer granularity —
+     * which is how {@code theDefaultBudgetIsSpentInTimeRatherThanAttempts} came to fail on Windows, where a 1 ms
+     * sleep costs a ~15.6 ms tick and a 60 ms window admitted one attempt instead of dozens.
+     */
+    @FunctionalInterface
+    public interface Ticker {
+        long nanoTime();
+    }
+
+    private static final Ticker SYSTEM_TICKER = System::nanoTime;
+
     private static final Duration DEFAULT_DEADLINE = Duration.ofSeconds(30);
     private static final Duration DEFAULT_MIN_BACKOFF = Duration.ofMillis(5);
     private static final Duration DEFAULT_MAX_BACKOFF = Duration.ofMillis(500);
@@ -57,6 +72,7 @@ public final class SyncRetry {
     private final Duration maxBackoff;
     private final int maxAttempts;      // 0 = bounded only by the deadline
     private final Sleeper sleeper;
+    private final Ticker ticker;
 
     /**
      * Told about each wait before it is taken. {@link #SILENT} until a caller asks, because a client nobody is
@@ -74,12 +90,13 @@ public final class SyncRetry {
     private Cancellation stopSignal = Cancellation.NONE;
 
     private SyncRetry(Duration deadline, Duration minBackoff, Duration maxBackoff, int maxAttempts,
-                      Sleeper sleeper) {
+                      Sleeper sleeper, Ticker ticker) {
         this.deadline = deadline;
         this.minBackoff = minBackoff;
         this.maxBackoff = maxBackoff;
         this.maxAttempts = maxAttempts;
         this.sleeper = sleeper;
+        this.ticker = ticker;
     }
 
     /**
@@ -91,7 +108,8 @@ public final class SyncRetry {
      * which has waited its turn does not then sit idle while the project is free.
      */
     public static SyncRetry defaults() {
-        return new SyncRetry(DEFAULT_DEADLINE, DEFAULT_MIN_BACKOFF, DEFAULT_MAX_BACKOFF, 0, SyncRetry::sleepMillis);
+        return new SyncRetry(DEFAULT_DEADLINE, DEFAULT_MIN_BACKOFF, DEFAULT_MAX_BACKOFF, 0,
+                SyncRetry::sleepMillis, SYSTEM_TICKER);
     }
 
     /**
@@ -102,22 +120,34 @@ public final class SyncRetry {
      * contention; prefer {@link #defaults()} unless you know your project has one writer.
      */
     public static SyncRetry immediateAttempts(int attempts) {
-        return new SyncRetry(Duration.ofDays(1), Duration.ZERO, Duration.ZERO, attempts, SyncRetry::sleepMillis);
+        return new SyncRetry(Duration.ofDays(1), Duration.ZERO, Duration.ZERO, attempts,
+                SyncRetry::sleepMillis, SYSTEM_TICKER);
     }
 
     /** How long to keep retrying before giving up. */
     public SyncRetry withDeadline(Duration newDeadline) {
-        return carrying(new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper));
+        return carrying(new SyncRetry(newDeadline, minBackoff, maxBackoff, maxAttempts, sleeper, ticker));
     }
 
     /** The backoff bounds; the delay doubles from {@code min}, capped at {@code max}, jittered on each wait. */
     public SyncRetry withBackoff(Duration min, Duration max) {
-        return carrying(new SyncRetry(deadline, min, max, maxAttempts, sleeper));
+        return carrying(new SyncRetry(deadline, min, max, maxAttempts, sleeper, ticker));
+    }
+
+    /**
+     * Substitutes the clock, so a test can assert a <em>deadline</em> rather than endure it.
+     *
+     * <p>Pair it with {@link #withSleeper}: a fake sleeper that advances this ticker by the delay it was asked
+     * to wait keeps the two consistent, which is what makes a time-bounded budget assertable without the test
+     * depending on the host's timer granularity.
+     */
+    public SyncRetry withTicker(Ticker newTicker) {
+        return carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper, newTicker));
     }
 
     /** Substitutes the wait, so a test can assert the schedule rather than endure it. */
     public SyncRetry withSleeper(Sleeper newSleeper) {
-        return carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper));
+        return carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, newSleeper, ticker));
     }
 
     /**
@@ -133,7 +163,7 @@ public final class SyncRetry {
      * listener in this client follows, for the reason a diagnostic that destroys its subject is worse than none.
      */
     public SyncRetry reportingWaitsTo(Consumer<SyncWait> listener) {
-        SyncRetry copy = carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper));
+        SyncRetry copy = carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper, ticker));
         copy.reporter = listener == null ? SILENT : listener;
         return copy;
     }
@@ -149,7 +179,7 @@ public final class SyncRetry {
      * loop retrying rather than abandoning work nobody asked to abandon.
      */
     public SyncRetry stoppableBy(Cancellation stop) {
-        SyncRetry copy = carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper));
+        SyncRetry copy = carrying(new SyncRetry(deadline, minBackoff, maxBackoff, maxAttempts, sleeper, ticker));
         copy.stopSignal = stop == null ? Cancellation.NONE : Cancellation.guarded(stop);
         return copy;
     }
@@ -185,7 +215,7 @@ public final class SyncRetry {
      */
     public final class Budget {
 
-        private final long startedAt = System.nanoTime();
+        private final long startedAt = ticker.nanoTime();
         private long nextBackoffMillis = Math.max(0, minBackoff.toMillis());
         private int attempts;
 
@@ -296,7 +326,7 @@ public final class SyncRetry {
 
         /** Wall-clock time this operation has been trying for. */
         public Duration elapsed() {
-            return Duration.ofNanos(System.nanoTime() - startedAt);
+            return Duration.ofNanos(ticker.nanoTime() - startedAt);
         }
     }
 }

@@ -78,16 +78,47 @@ class SyncRetryTest {
     }
 
     /**
+     * A clock that only moves when the sleeper sleeps, so a deadline is asserted rather than endured.
+     *
+     * <p>The sleeper and the ticker have to be substituted <em>together</em>. A fake sleeper alone returns at
+     * once while the real clock keeps running, so the two disagree and nothing time-bounded can be asserted —
+     * which is why this one test used to run against the real clock, and why it was the only test in this file
+     * doing so.
+     */
+    private static final class FakeClock implements SyncRetry.Sleeper, SyncRetry.Ticker {
+        private long nanos;
+
+        @Override public void sleep(Duration delay) {
+            nanos += Math.max(0, delay.toNanos());
+        }
+
+        @Override public long nanoTime() {
+            return nanos;
+        }
+    }
+
+    /**
      * The budget is a duration, not an attempt count.
      *
      * <p>The distinction that cost the benchmark suite a silent ten-commit loss: an attempt cap is calibrated
      * against how long an attempt takes, which is a property of the datastore rather than of the client.
+     *
+     * <p><b>Why this is driven by a fake clock.</b> It used to spend a real 60&nbsp;ms in 1&nbsp;ms sleeps and
+     * assert that more than three attempts fitted. That holds on a host whose sleeps cost about what they ask
+     * for, and fails on one whose timer granularity is coarser than the whole window: on Windows a 1&nbsp;ms
+     * sleep costs a ~15.6&nbsp;ms tick, so the loop managed a single attempt and the gate went red for a reason
+     * that had nothing to do with the property being tested. The property — <em>time bounds this, not a
+     * count</em> — does not need real time to be true, and asserting it against a clock that advances exactly as
+     * far as the sleeper was asked to wait makes it decidable on every host.
      */
     @Test
     void theDefaultBudgetIsSpentInTimeRatherThanAttempts() {
+        FakeClock clock = new FakeClock();
         SyncRetry retry = SyncRetry.defaults()
                 .withDeadline(Duration.ofMillis(60))
-                .withBackoff(Duration.ofMillis(1), Duration.ofMillis(1));
+                .withBackoff(Duration.ofMillis(1), Duration.ofMillis(1))
+                .withSleeper(clock)
+                .withTicker(clock);
         SyncRetry.Budget budget = retry.begin();
 
         int attempts = 0;
@@ -101,6 +132,50 @@ class SyncRetryTest {
                         + attempts);
         assertTrue(budget.elapsed().toMillis() >= 60,
                 "the budget ended before its deadline, so something other than the clock stopped it");
+    }
+
+    /**
+     * And it is the <em>deadline</em> that ends it — the other half of "a duration, not a count".
+     *
+     * <p>The assertion above cannot see this alone: "more than three attempts" is also true of a budget capped
+     * at four. What distinguishes them is that a longer deadline runs longer, so each window is spent up to its
+     * own edge and no further.
+     *
+     * <p><b>Asserted on elapsed time rather than on attempt counts, deliberately.</b> The backoff is jittered by
+     * a full doubling, so a 1&nbsp;ms backoff sleeps 1–2&nbsp;ms and a window admits anywhere from {@code W/2} to
+     * {@code W} attempts. Those bands touch for any two windows, so no strict inequality between counts holds on
+     * every run — a ratio assertion would be a coin toss, which is the failure mode this whole change is
+     * removing rather than relocating. Where the budget <em>stops</em> has no such spread: it is the first pause
+     * that crosses the deadline, so elapsed lands in {@code [W, W + 2)} whatever the jitter did.
+     */
+    @Test
+    void aLongerDeadlineRunsProportionallyLonger() {
+        assertStopsAtItsDeadline(Duration.ofMillis(60));
+        assertStopsAtItsDeadline(Duration.ofMillis(120));
+    }
+
+    /** Runs a budget to exhaustion on a driven clock and asserts the deadline is what stopped it. */
+    private static void assertStopsAtItsDeadline(Duration window) {
+        FakeClock clock = new FakeClock();
+        SyncRetry.Budget budget = SyncRetry.defaults()
+                .withDeadline(window)
+                .withBackoff(Duration.ofMillis(1), Duration.ofMillis(1))
+                .withSleeper(clock)
+                .withTicker(clock)
+                .begin();
+        while (budget.mayAttempt()) {
+            budget.attempted();
+            budget.pause();
+        }
+
+        long elapsed = budget.elapsed().toMillis();
+        long deadline = window.toMillis();
+        assertTrue(elapsed >= deadline,
+                "the budget stopped before its deadline, so something other than the clock ended it: "
+                        + elapsed + " ms of a " + deadline + " ms window");
+        assertTrue(elapsed < deadline + 2,
+                "the budget overran its deadline by more than one jittered 1 ms pause, so it is not the clock "
+                        + "that ends it: " + elapsed + " ms of a " + deadline + " ms window");
     }
 
     /** The old shape stays reachable, and is bounded by attempts with no waiting, exactly as before. */
