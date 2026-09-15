@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindingProvider;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindings;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 
@@ -13,6 +14,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -124,6 +126,35 @@ public abstract class MetamodelBindingContract<M> {
         assertNotNull(binding().conflictPolicy(model()), "conflictPolicy returns an Optional, never null");
         assertNotNull(binding().metamodelArtifact(), "metamodelArtifact returns an Optional, never null");
         assertNotNull(binding().validator(), "validator returns an Optional, never null");
+        assertNotNull(binding().containmentPolicy(model()), "containmentPolicy returns an Optional, never null");
+    }
+
+    /**
+     * A contributed containment policy answers for any feature name without throwing, including names its
+     * metamodel never declared.
+     *
+     * <p>Deliberately weak, and the reason is that {@link ContainmentPolicy} is a <em>predicate</em>: it can be
+     * asked about a name but not enumerated, so this contract cannot check that a family derived the right set —
+     * only that what it derived is usable. Which names each metamodel declares is that family's own business and
+     * is asserted in its own tests ({@code EcoreContainmentPolicyTest}, {@code RubricContainmentPolicyTest}).
+     *
+     * <p>What it does catch is the shape that would otherwise reach a caller: a policy that throws on an unknown
+     * feature. Every consumer asks about names it found in the <em>data</em> — a delete walks whatever edges an
+     * element holds — so a policy that only tolerates declared names would fail on the first element carrying an
+     * undeclared feature, which is a case the neutral engine explicitly allows.
+     */
+    @Test
+    void aContributedContainmentPolicyAnswersForAnyFeatureName() {
+        Optional<ContainmentPolicy> policy = binding().containmentPolicy(model());
+        if (policy.isEmpty()) {
+            return; // a family that cannot answer by feature name — see MetamodelBinding#containmentPolicy
+        }
+        ContainmentPolicy containment = policy.orElseThrow();
+        assertDoesNotThrow(() -> containment.isContainment("a-feature-this-metamodel-never-declared"),
+                framework() + "'s containment policy must answer for a name it has not seen: a consumer asks "
+                        + "about the features the DATA holds, not the ones the schema declared");
+        assertFalse(containment.isContainment("a-feature-this-metamodel-never-declared"),
+                "and an undeclared feature is not containment");
     }
 
     /**

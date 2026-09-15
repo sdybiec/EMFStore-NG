@@ -12671,3 +12671,73 @@ covers, so this is the over-refusal CLAUDE.md describes, paid at its stated pric
   narrowed to say exactly that rather than the blanket "nothing installs them", which stopped being true today.
 - **Nothing here detects an orphan.** These two catch a child with two containers and a cycle. A child with none is
   a root, and a root is legal — the limit that has now been hit from three directions in this branch.
+
+## 2026-09-15 — `MetamodelBinding.containmentPolicy`, and the module the Ecore scan was in the wrong side of
+
+The binding seam now carries containment beside the conflict policy it already carried. EMF answers from
+`EReference.isContainment()`, Rubric from its own `"containment": true` declarations, and generic JSON-LD answers
+**empty** — which is a statement, not a gap.
+
+### The EMF half could not be written where the class was
+
+`EcoreContainmentPolicy` lived in `repository-emf`, whose javadoc said it was lifted out of
+`TesseraPartitioningStrategy` so it could be "a value the whole JVM side can share". That was true of the intent
+and false of the address: **`repository-emf` depends on `repository-clientkit-emf`**, so the consumer that most
+needed it — `EmfMetamodelBinding` — was on the wrong side of a Maven cycle and could not import it.
+
+The alternative was deriving containment a second time inside the binding, ten lines that would have had to stay
+in step with a rule whose whole subtlety is the owning-direction collapse. That is the duplication this branch has
+already paid for twice. So the class moved to `repository-clientkit-emf`, where both the binding and the
+partitioning adapter reach it (the adapter is downstream, so its import is legal). The test moved with it, and two
+manifest rows were re-addressed — `FalsificationManifestTest` failed the reactor on both counts, module *and* file
+path, which is the guard doing exactly its job on a change that had nothing to do with falsification.
+
+### Three families, three answers, and the middle one is the interesting one
+
+- **EMF** — always present. An Ecore metamodel always has an answer, even when it declares no containment; that is
+  a policy saying "nothing is contained", which is not the same statement as `empty()`.
+- **Rubric** — present, from `RubricContainmentPolicy`, new. It reads **both** structures the grammar puts
+  ownership in: a `ref` with `containment`, and a `featureMap` whose members include a containment `ref` or a
+  **wildcard** (open content is containment). The feature-map branch is not an extra: the map feature's *name* is
+  what a delete cascade keys on, and omitting it is precisely the defect fixed in `JsonLdEditor.remove` two
+  entries above, which would have been reintroduced one layer up.
+- **JSON-LD** — empty, overridden explicitly rather than inherited, with the reason in the method. Ownership is
+  recorded per element, so no name-keyed declaration can express it; a guess would make a delete take elements it
+  does not own, and `JsonLdEditor` already reads the back-pointers directly and needs no policy.
+
+### The contract cannot check the thing most worth checking, so the families do
+
+The TCK clause asserts a contributed policy answers for a name its metamodel never declared — consumers ask about
+the features the *data* holds, not the ones the schema declared, and a policy that only tolerated declared names
+would throw on the first undeclared feature the engine legitimately allows.
+
+What it cannot assert is that a binding contributes a policy **at all**: `ContainmentPolicy` is a predicate, not an
+enumerable set, and the clause returns early on `empty`. So **deleting either override would leave the whole TCK
+green.** That is why `EmfMetamodelBindingTest` and `RubricMetamodelBindingTest` each assert presence and one true
+feature name — the coverage the shared contract structurally cannot give, placed where it can be given.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `rubric-containment-reads-feature-maps` | iterate an empty member list | red, naming the unowned mixed content |
+
+Re-aimed once. The first form replaced `if (feature instanceof FeatureMap map)` with `if (false)`, which unbinds
+the pattern variable and **does not compile** — the replay reported `NO-RUN`, not a falsification. A row that
+cannot build proves nothing, and `NO-RUN` is the tool saying so rather than a red it could be mistaken for.
+
+Two more injections were run by hand and not taken as rows: dropping the wildcard clause (red on its own
+assertion), and the two re-addressed Ecore rows, which were replayed rather than added. 328 rows.
+
+### What this does not say
+
+- **Still nothing installs a policy automatically.** The seam is now complete end to end — a binding answers,
+  `ConflictSurface.withContainment` and `ControllerSyncGateway.withContainment` accept — and no `src/main` joins
+  the two. The join is one line at a call site that holds both a binding and a gateway, and there is no such call
+  site yet; `WorkspaceActions.bindingFor` is the obvious place to put one.
+- **`conflictPolicy` is in exactly the same position**, and has been since it was added: no production caller
+  reads it either, only the TCK and the bindings themselves. So this is parity with its sibling rather than a new
+  kind of debt — worth stating because "the binding contributes it" reads like "the system uses it" and does not
+  mean that for either method.
+- **The move is a source move, not a behaviour change.** `TesseraPartitioningStrategy` derives the same policy
+  from the same scan; only the import changed.

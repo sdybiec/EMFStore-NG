@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.ModelMapper;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import java.util.Optional;
 
@@ -30,6 +31,7 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
     private final JsonLdModelMapping mapper;
     private final FeatureConflictPolicy conflictPolicy;
     private final RubricValidator validator;
+    private final ContainmentPolicy containmentPolicy;
 
     /** Builds a binding over {@code rubric}; {@code source} is the {@code rubric-json} bytes it was parsed from, redistributed as-is. */
     public RubricMetamodelBinding(Rubric rubric, byte[] source) {
@@ -38,6 +40,7 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
         this.mapper = new JsonLdModelMapping(rubric.id());
         this.conflictPolicy = RubricConflictPolicy.of(rubric);
         this.validator = RubricValidator.of(rubric); // lenient, self-contained; imports resolve to none here (ADR 0013)
+        this.containmentPolicy = RubricContainmentPolicy.of(rubric);
     }
 
     /** The Rubric this binding materializes. */
@@ -78,5 +81,18 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
     @Override
     public Optional<ModelValidator> validator() {
         return Optional.of(validator); // instance-conformance against the Rubric (ADR 0013, step 1)
+    }
+
+    /**
+     * Derived from the Rubric's own {@code "containment": true} declarations, on references and on feature-map
+     * members alike — see {@link RubricContainmentPolicy}.
+     *
+     * <p>This is the answer the plain JSON-LD binding cannot give. Both produce the same neutral projection; only
+     * this one has a schema naming which features own what they point at, which is the whole difference a Rubric
+     * makes. Always present, and schema-derived, so the model argument is unused.
+     */
+    @Override
+    public Optional<ContainmentPolicy> containmentPolicy(JsonLdDocument model) {
+        return Optional.of(containmentPolicy);
     }
 }

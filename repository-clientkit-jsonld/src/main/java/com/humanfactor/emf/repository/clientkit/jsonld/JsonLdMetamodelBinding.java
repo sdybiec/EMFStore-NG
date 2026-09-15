@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.ModelMapper;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import java.util.Optional;
 
@@ -55,5 +56,24 @@ public final class JsonLdMetamodelBinding implements MetamodelBinding<JsonLdDocu
     @Override
     public Optional<MetamodelArtifact> metamodelArtifact() {
         return Optional.empty(); // the @context is an opaque id carried on the project, not a distributed blob
+    }
+
+    /**
+     * Empty, and this is a statement rather than an omission.
+     *
+     * <p>A {@link ContainmentPolicy} keys on a feature <b>name</b>. Generic JSON-LD records ownership <b>per
+     * element</b> — the mapper writes {@code @vellum:owner}/{@code @vellum:ownerFeature} onto each embedded node —
+     * so two elements under the same predicate can legitimately differ about whether their parent owns them. No
+     * name-keyed declaration can express that, and the honest answers are empty or a guess.
+     *
+     * <p>Guessing would be the worse one in a specific way: the policy's consumers are a delete cascade and the
+     * containment invariants, and a predicate wrongly called containment makes a delete take elements it does not
+     * own. {@code JsonLdEditor} already reads the per-element back-pointers directly and needs no policy to do it,
+     * so nothing is lost here that the family did not already have. A document that wants a name-keyed answer has
+     * one: describe it with a Rubric, whose binding returns a real policy.
+     */
+    @Override
+    public Optional<ContainmentPolicy> containmentPolicy(JsonLdDocument model) {
+        return Optional.empty();
     }
 }

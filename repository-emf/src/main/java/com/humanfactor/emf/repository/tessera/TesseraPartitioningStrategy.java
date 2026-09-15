@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.tessera;
 
+import com.humanfactor.emf.repository.clientkit.emf.EcoreContainmentPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.partition.ContainmentFragmentingStrategy;
 import com.humanfactor.emf.repository.partition.Partition;

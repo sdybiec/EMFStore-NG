@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.tessera;
+package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
@@ -15,10 +15,18 @@ import java.util.Set;
  * Derives a {@link ContainmentPolicy} from Ecore metamodels — {@code EReference.isContainment()}, which is the
  * authoritative answer to the question the policy asks.
  *
- * <p>This scan already existed, inside {@link TesseraPartitioningStrategy}, where it was welded to the
+ * <p>This scan already existed, inside {@code TesseraPartitioningStrategy}, where it was welded to the
  * fragmenting decision and could not be reached by anything else. Nothing about deriving containment from a
- * metamodel is specific to partitioning, so it lives here as a value the whole JVM side can share; the adapter
- * now asks for it like any other caller.
+ * metamodel is specific to partitioning, so it was lifted out as a value the whole JVM side can share; the
+ * adapter now asks for it like any other caller.
+ *
+ * <p><b>It then moved a second time, and the reason is worth keeping.</b> It was lifted into
+ * {@code repository-emf}, which is the server-side EMF facade — and {@code repository-emf} <em>depends on</em>
+ * {@code repository-clientkit-emf}, so the one consumer that most needed it, {@link EmfMetamodelBinding}, was on
+ * the wrong side of a Maven cycle and could not import it. "A value the whole JVM side can share" was true of the
+ * intent and false of the address. Deriving it a second time inside the binding was the alternative, and a second
+ * implementation of a rule this delicate — see the collapse note below — is exactly what lifting it was for.
+ * Here, both the binding and the partitioning adapter reach it.
  *
  * <p><b>Per name, not per reference — and that is lossy.</b> The engine is metamodel-agnostic and keys on
  * feature <i>names</i>, while Ecore declares containment per {@link EReference} on a particular

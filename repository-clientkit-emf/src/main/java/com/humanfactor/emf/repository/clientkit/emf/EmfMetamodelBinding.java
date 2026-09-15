@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelArtifact;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.ModelMapper;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import java.util.Optional;
 import org.eclipse.emf.ecore.EPackage;
@@ -58,6 +59,19 @@ public final class EmfMetamodelBinding implements MetamodelBinding<XMIResource> 
     @Override
     public Optional<FeatureConflictPolicy> conflictPolicy(XMIResource model) {
         return Optional.of(engine.conflictPolicy(metamodel)); // schema-derived; the model argument is not needed for EMF
+    }
+
+    /**
+     * {@code EReference.isContainment()} across the metamodel, which is the authoritative answer to the question
+     * the policy asks. Schema-derived, so the model argument is not needed here either.
+     *
+     * <p>Always present: an Ecore metamodel always has an answer, even when it happens to declare no containment
+     * at all. That is a policy saying "nothing is contained", which is a different statement from {@code empty()} —
+     * see {@link MetamodelBinding#containmentPolicy} on why the distinction matters to a caller.
+     */
+    @Override
+    public Optional<ContainmentPolicy> containmentPolicy(XMIResource model) {
+        return Optional.of(EcoreContainmentPolicy.of(metamodel));
     }
 
     @Override

@@ -3,13 +3,14 @@ package com.humanfactor.emf.repository.clientkit.mapping;
 import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import java.util.Optional;
 
 /**
  * A metamodel's opt-in "fast path" over the neutral core (ADR 0008/0011) — the bundle a per-metamodel binding
  * packages so a consumer can drive the full share/checkout/edit/merge flow without hand-wiring the pieces. It gathers
- * the four collaborators a framework contributes for one metamodel:
+ * the collaborators a framework contributes for one metamodel:
  *
  * <ol>
  *   <li><b>structural projection</b> — the {@link ModelMapper} that projects the framework model to and from a neutral
@@ -20,7 +21,9 @@ import java.util.Optional;
  *   <li><b>metamodel-derived conflict policy</b> — the {@link FeatureConflictPolicy} the merge path threads through the
  *       {@code SynchronizationController} so ordering/keying follow the schema ({@link #conflictPolicy});</li>
  *   <li><b>metamodel distribution</b> — the serialized metamodel definition to publish/fetch, when the framework has
- *       one ({@link #metamodelArtifact()}).</li>
+ *       one ({@link #metamodelArtifact()});</li>
+ *   <li><b>metamodel-derived containment</b> — which feature names hold children, for the consumers that must know
+ *       what an edge <em>owns</em> ({@link #containmentPolicy}).</li>
  * </ol>
  *
  * <p>EMF ({@code repository-clientkit-emf}) and JSON-LD ({@code repository-clientkit-jsonld}) are the two reference
@@ -68,6 +71,30 @@ public interface MetamodelBinding<M> {
      * from the result. Empty by default so existing bindings need no change.
      */
     default Optional<ModelValidator> validator() {
+        return Optional.empty();
+    }
+
+    /**
+     * The metamodel-derived {@link ContainmentPolicy} for {@code model} — which feature <b>names</b> hold children
+     * — or empty when the framework cannot answer by feature name. Empty by default so existing bindings need no
+     * change, exactly as {@link #validator()} is.
+     *
+     * <p>It is a sibling of {@link #conflictPolicy}: both are facts the schema knows and the neutral engine does
+     * not, and both are read from the metamodel rather than from the instance (EMF ignores the {@code model}
+     * argument entirely). The consumers are the ones that must decide what an edge <em>owns</em>: a delete cascade
+     * ({@code ApiChangeRecorder}), the containment invariants on a conflict surface
+     * ({@code ConflictSurface.withContainment}), and server-side partitioning.
+     *
+     * <p><b>Why a framework may have to answer empty.</b> The policy keys on a feature name, and not every family
+     * records ownership that way. Generic JSON-LD records it <em>per element</em> — two elements under the same
+     * predicate can differ about who owns them — so no name-keyed declaration can express it, and that binding
+     * returns empty rather than an approximation. A Rubric-described document is the opposite case: its grammar
+     * declares {@code "containment": true} on a named feature, so the name is exactly the right key.
+     *
+     * <p>Empty means "no opinion", not "nothing is contained": a caller receiving empty leaves containment
+     * unchecked rather than asserting the model is flat.
+     */
+    default Optional<ContainmentPolicy> containmentPolicy(M model) {
         return Optional.empty();
     }
 }

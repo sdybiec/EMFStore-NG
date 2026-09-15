@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,6 +52,25 @@ class RubricMetamodelBindingTest {
         assertEquals(MetamodelArtifact.RUBRIC_JSON, out.format());
         assertEquals(MM_ID, out.metamodelId());
         assertArrayEquals(RUBRIC, out.bytes());
+    }
+
+    /**
+     * The binding CONTRIBUTES a containment policy, which the shared contract cannot check: it returns early when
+     * a binding answers empty, so deleting the override would leave the TCK green. This is what notices — and it
+     * is the one answer a Rubric gives that the plain JSON-LD binding cannot.
+     */
+    @Test
+    void contributesAContainmentPolicyDerivedFromTheRubric() {
+        @SuppressWarnings("unchecked")
+        MetamodelBinding<JsonLdDocument> binding =
+                (MetamodelBinding<JsonLdDocument>) new RubricMetamodelBindingProvider().bind(artifact()).orElseThrow();
+
+        assertTrue(binding.containmentPolicy(null).isPresent(),
+                "a Rubric names its containment features, so the binding can answer");
+        assertTrue(binding.containmentPolicy(null).orElseThrow().isContainment("books"),
+                "`Library.books` is declared containment: true above");
+        assertFalse(binding.containmentPolicy(null).orElseThrow().isContainment("isbn"),
+                "an attribute holds a datatype, not children");
     }
 
     @Test

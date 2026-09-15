@@ -1,4 +1,4 @@
-package com.humanfactor.emf.repository.tessera;
+package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
