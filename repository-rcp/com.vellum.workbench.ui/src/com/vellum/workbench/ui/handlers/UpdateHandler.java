@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.actions.OpenedProject;
 import com.vellum.workbench.ui.dialogs.MergeWizard;
 import com.vellum.workbench.ui.dialogs.UpdateDialog;
 import com.vellum.workbench.ui.services.SyncEngineService;
@@ -65,8 +66,9 @@ public final class UpdateHandler extends AbstractHandler {
             // Off the display thread: open() materializes the model snapshot and preview() is a server round trip.
             // Both are reads — the preview exists precisely so that nothing is touched — so neither is bound by the
             // single-writer contract, and together they are the part of an Update whose cost the user notices.
-            space = BackgroundWork.run(shell, "Opening " + project.projectId() + "…", project::open);
-            sync = new ControllerSyncGateway(session.client(), space);
+            OpenedProject opened = OpenedProject.open(shell, session, project);
+            space = opened.space();
+            sync = opened.sync();
             updates = new UpdateViewModel(sync);
             UpdateViewModel checking = updates;
             preview = BackgroundWork.run(shell, "Checking " + project.projectId() + " for incoming changes…",

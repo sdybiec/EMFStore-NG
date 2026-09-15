@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.actions.OpenedProject;
 import com.vellum.workbench.ui.dialogs.CommitDialog;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
@@ -63,8 +64,9 @@ public final class CommitHandler extends AbstractHandler {
         try {
             // Off the display thread: opening a project space materializes its whole model snapshot, which is the
             // costly step AutoUpdateManager also keeps off the writer loop (ProjectSpaceView.open is synchronized).
-            ProjectSpace space = BackgroundWork.run(shell, "Opening " + projectId + "…", project::open);
-            SyncGateway sync = new ControllerSyncGateway(session.client(), space);
+            OpenedProject opened = OpenedProject.open(shell, session, project);
+            ProjectSpace space = opened.space();
+            SyncGateway sync = opened.sync();
             CommitViewModel commit = new CommitViewModel(projectId, sync);
             if (!commit.canCommit()) {
                 MessageDialog.openInformation(shell, "Commit", "Nothing to commit on " + projectId + ".");

@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;
+import com.vellum.workbench.ui.actions.OpenedProject;
 import com.vellum.workbench.ui.dialogs.CommitDialog;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -58,8 +59,9 @@ public final class SyncHandler extends AbstractHandler {
 
         try {
             // Off the display thread: opening materializes the model snapshot, and it is a read.
-            ProjectSpace space = BackgroundWork.run(shell, "Opening " + project.projectId() + "…", project::open);
-            SyncGateway gateway = new ControllerSyncGateway(session.client(), space);
+            OpenedProject opened = OpenedProject.open(shell, session, project);
+            ProjectSpace space = opened.space();
+            SyncGateway gateway = opened.sync();
             CommitViewModel commit = new CommitViewModel(project.projectId(), gateway);
             if (!commit.canCommit()) {
                 MessageDialog.openInformation(shell, "Sync", "Nothing to commit on " + project.projectId()

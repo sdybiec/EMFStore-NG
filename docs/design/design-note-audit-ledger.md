@@ -12815,3 +12815,75 @@ Reactor green. No bundle rebuild: nothing under `repository-core` or `repository
   `src/main` builds one for it. This join is client-side only.
 - **`conflictPolicy` still has no consumer at all** — not even a join like this one. It is now the odd one out
   rather than the precedent, which is a better state for it to be in but is not a fix.
+
+## 2026-09-15 — The workbench calls the join, and the trap that made it a shared opener
+
+Commit, Sync and Update now take their gateway from `OpenedProject.open`, which opens the space and installs the
+project metamodel's containment policy in one background step. The containment chain has a production caller.
+
+### The third line had a trap in it
+
+All three handlers had the same two lines — open the space off the display thread, then build a gateway on it — so
+the join looked like the same third line three times. It is not, because **`installContainment` goes to the
+server**: it reads the recorded metamodel id and fetches the definition, two or three round trips.
+
+Every one of those handlers already carries a comment about keeping exactly that off the display thread —
+*"opening a project space materializes its whole model snapshot"*, *"preview() is a server round trip"* — and every
+one of them built its gateway **on** the display thread, because building a gateway used to be free. Adding the
+join where the gateway was built would have put a network fetch behind a frozen UI, in the one file that already
+explains why not to. So the open and the resolve happen together inside the progress step the handler was already
+showing: same single "Opening …" dialog, now covering the whole preparation rather than half of it.
+
+### The wiring is a source assertion, and that is stated rather than hidden
+
+The RCP bundle builds only under the `tycho` profile and its tests drive a real workbench under `xvfb-run`, so the
+reactor cannot execute a handler. The SWTBot tier can — `ServerCommitScenarioTest` drives Commit end to end — but
+it asserts that the commit **succeeds**, not what its gateway was configured with. Measured, not assumed:
+**deleting the join from `OpenedProject` leaves all 93 of those tests green.**
+
+So `WorkbenchGatewaysCarryTheMetamodelsContainmentTest` holds it by reading the sources, in the reactor, three
+ways: the opener calls `installContainment`, each of the three handlers goes through the opener, and **no** file
+under `handlers/` constructs a `ControllerSyncGateway` directly. The third is the one that catches a *new* action
+rather than a changed one — a fourth sync handler written tomorrow, the old way, gets a gateway that silently
+checks nothing. That is invisible in every other way, because a soft warning that is never emitted looks exactly
+like a model with nothing wrong.
+
+This is the same posture PROD-06's drain-wiring link is recorded under — *"held by a source assertion because no
+effect test can reach it"* — and it is a weaker claim than an effect test, written as one. That the path *works* is
+`RubricContainmentReachesTheInboxOverHttpTest`'s job, over HTTP, in a module that can run it.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `workbench-gateways-carry-containment` | the opener installs nothing | red, naming the missing call |
+
+A second injection — putting `new ControllerSyncGateway(...)` back in `CommitHandler` — fails two of the three
+clauses and was verified by hand rather than taken as a row: it is the same defect through a second door, and one
+row per defect is the budget rule. 330 rows.
+
+### Fixed in passing: the verification map's RCP counts
+
+The map published **76 tests / 39 classes** for this tier. It runs **93 tests / 48 classes** — 6 + 84 + 3 across
+`samples.extlibrary.tests`, `workbench.tests` and `minimal.tests`. I added no RCP tests, so the drift predates this
+change; the row was simply never updated as the tier grew. Corrected in both places it appears, with the SWTBot
+subset (84) named where the prose says "SWTBot tests", since that is a different set from the tier total.
+
+**The timing was deliberately left alone.** My run measured 2 m 20 s, the row says 2 m 49 s "from clean", and mine
+was warm — the target platform was already installed. Replacing one with the other would assert a speed-up across
+two different measurements on a machine that is not a controlled variable, which is the rule this repository keeps
+for exactly this reason. The counts are facts about the tier; the timing is a fact about a run.
+
+### What this does not say
+
+- **The RCP tier is not one of the six gates.** `rcp-resolve` runs on pull requests and manual dispatch, not on
+  push, which the map already records as the one remaining trigger gap. So this wiring is verified locally and by
+  the reactor's source scan, and will not be re-verified on every push the way the rest of this branch is.
+- **Nothing asserts the warning reaches a user.** The handlers build a gateway that checks containment; whether the
+  Merge Wizard or the Update dialog *shows* a soft warning, and how, is untouched here. `UpdateHandler` passes the
+  inbox to `MergeDescriptions.forInbox`, so the string goes somewhere — that it is legible to a person is not a
+  claim this makes.
+- **The other gateway builders are untouched.** `AutoUpdateManager` and `VellumCli` construct their own; the CLI
+  only checks projects out, and `AutoUpdateManager` hands its gateway to `AutoUpdater` and never calls
+  `conflicts()` — so neither has an inbox for a policy to affect. Neither was given the call, and neither is
+  covered by the scan, which is scoped to `handlers/`.
