@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import com.humanfactor.emf.repository.client.workspace.ConflictInbox;
 import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.InteractiveMergePolicy;
@@ -48,6 +49,7 @@ public final class ControllerSyncGateway implements SyncGateway {
     private final ProjectSpace projectSpace;
     private final SynchronizationController controller;
     private final String projectId;
+    private ConflictSurface surface = new ConflictSurface();
 
     /** Over the JSON client, whose {@code history} supplies the topology. */
     public ControllerSyncGateway(RepositoryHttpClient client, ProjectSpace projectSpace) {
@@ -133,11 +135,31 @@ public final class ControllerSyncGateway implements SyncGateway {
         return controller.sync(log, policy);
     }
 
+    /**
+     * Installs the containment invariants on this gateway's conflict surface, so {@link #conflicts()} also reports
+     * {@code single-container} and {@code containment-acyclic} over the merged state. Returns {@code this} for
+     * chaining; passing {@code null} leaves them off, which is the default.
+     *
+     * <p>Here for the same reason {@link #withPreCommitValidator} is: the gateway builds its own
+     * {@link ConflictSurface} and never exposed it, so {@code ConflictSurface.withContainment} would have been a
+     * seam with both ends and no middle — reachable from the SDK and not from the kit. The policy to pass is the
+     * metamodel's, the same way the validator above is the binding's: for EMF,
+     * {@code EcoreContainmentPolicy.of(ePackages)}.
+     *
+     * <p>Off by default because a {@link ContainmentPolicy} has to come from a metamodel, and under
+     * {@code defaults()} both constraints walk no edges — see {@code ConflictSurface} for why that is a split
+     * rather than a flag.
+     */
+    public ControllerSyncGateway withContainment(ContainmentPolicy containment) {
+        surface = containment == null ? new ConflictSurface() : surface.withContainment(containment);
+        return this;
+    }
+
     @Override
     public ConflictInbox conflicts() {
         // (current project, local pending, incoming span) → the unified inbox — same inputs the SDK uses.
         List<AbstractOperation> incoming = controller.previewUpdate().incoming();
-        return new ConflictSurface().inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming);
+        return surface.inbox(projectSpace.project(), projectSpace.pendingOperations(), incoming);
     }
 
     @Override

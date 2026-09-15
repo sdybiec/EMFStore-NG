@@ -252,12 +252,21 @@ class ContainmentInvariantsTest {
      * The constraints in the venue that runs them: the server's soft-conflict path, over a state reached by
      * real commits through a real {@code VersioningEngine} rather than a hand-built project.
      *
-     * <p><b>What this does not show.</b> The checker is constructed here, so this says the constraints work when
-     * a caller installs them — not that any deployment does. Nothing installs them yet, for the same reason
-     * {@code KeyedUniquenessConstraint} is absent from {@code ConflictSurface}'s default checker: the policy has
-     * to come from somewhere, and under {@code defaults()} both are inert, so wiring them into the no-arg path
-     * would add a control that is reached and checks nothing. That is the §2.3 shape from this repository's own
-     * readiness audit, and naming it here is the alternative to quietly reproducing it.
+     * <p><b>What this does not show.</b> The checker is constructed here, so this says the constraints work when a
+     * caller installs them — not that any deployment does.
+     *
+     * <p>There is now a supported way to install them on the client side: {@code ConflictSurface.withContainment}
+     * puts both on the soft-warning path, and {@code ControllerSyncGateway.withContainment} is the kit's route to
+     * it. What has <em>not</em> changed is the reason they are opt-in there, and it is the same reason
+     * {@code KeyedUniquenessConstraint} is absent from {@code ConflictSurface}'s default checker: the policy has to
+     * come from a metamodel, and under {@code defaults()} both are inert, so putting them on the no-arg path would
+     * add a control that is reached on every inbox and checks nothing. That is the §2.3 shape from this
+     * repository's own readiness audit, and the seam takes a policy rather than a flag so that a caller without a
+     * metamodel gets no theatre.
+     *
+     * <p>The <b>server</b> side below is still constructed per call: nothing assembles a {@link SoftConflictService}
+     * with these constraints in production, because nothing assembles one at all — no {@code src/main} builds an
+     * {@link IntegrityChecker} for it.
      */
     @Test
     void theServerSurfacesThemOverACommittedHead() {

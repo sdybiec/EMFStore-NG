@@ -12601,3 +12601,73 @@ only production `IntegrityChecker` is `ConflictSurface`'s, carrying sibling-uniq
 `RubricEditor` still exposes no delete of its own, so a deletion goes through the unguarded `editor()` escape hatch
 and gets no schema checks (`required`/lower-bound on removal remains the follow-on its javadoc already names). And
 the browser client still has no delete verb at all, so none of this reaches the Rubric SPA.
+
+## 2026-09-15 — The containment invariants reach a soft-warning path, and the reason they were not there survives
+
+`ConflictSurface.withContainment` installs `single-container` and `containment-acyclic` on the inbox, and
+`ControllerSyncGateway.withContainment` is the kit's route to it. The wiring is **opt-in**, and that half is not a
+compromise — it is the recorded objection, kept.
+
+### What was already written down, and why it still holds
+
+`ContainmentInvariantsTest` carried the reason nothing installed these:
+
+> *the policy has to come from somewhere, and under `defaults()` both are inert, so wiring them into the no-arg path
+> would add a control that is reached and checks nothing. That is the §2.3 shape from this repository's own
+> readiness audit.*
+
+That is an argument against the **no-arg path**, not against wiring. A `ContainmentPolicy` says which feature
+**names** hold containment; with `defaults()` no feature does, so both constraints walk no edges and can report
+nothing. Putting them on the default surface would add two controls reached on every inbox that check nothing —
+the shape this repository has a whole catalogue about.
+
+So the seam takes a **policy rather than a flag**: `new ConflictSurface()` is byte-for-byte what it was, and a
+caller that has a metamodel gets live constraints. `theNoArgSurfaceDoesNotCheckContainment` is the assertion that
+keeps it that way, and it is falsifiable — making the no-arg constructor pass `defaults()` turns it red.
+
+### Why the gateway needed a method too
+
+`ControllerSyncGateway.conflicts()` built `new ConflictSurface()` inline, so a consumer holding a `SyncGateway`
+could not reach the new seam at all. That is word for word the situation `withPreCommitValidator` was added for —
+its javadoc says *"the seam had both ends and no middle"* — and stopping at `ConflictSurface` would have rebuilt
+the same gap one layer up. Both methods now take what a metamodel contributes: that one a `ModelValidator`, this
+one a `ContainmentPolicy`.
+
+### The shape under test is the one that cannot be graded
+
+Move-vs-move. Two actors reparent one child into two different parents; the adds land on **different owner
+elements**, so the pairwise detector never pairs them and the merge returns **zero decisions**. The inbox has no
+hard Decision to show and the merged state has a child with two containers. That is the case for the soft path
+rather than the blocking one, and it is the same finding `ConcurrentReparentIsNotGradedTest` records as a defect —
+the defect is still there, and now something says so out loud when a caller asks for it.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `conflict-surface-installs-containment` | `withContainment` installs nothing | red on both positive cases |
+| `sync-gateway-reaches-the-containment-seam` | `conflicts()` builds its own surface again | red, naming the surviving double container |
+
+Two more were run by hand and not taken as rows. Making the no-arg path install `defaults()` turns
+`theNoArgSurfaceDoesNotCheckContainment` and `withContainmentDoesNotMutateTheSurfaceItCopies` red — worth verifying
+and not worth ~25 s of every replay forever, because the failure it guards against is inert controls rather than a
+missing check, and it fails loudly the moment anyone looks. The two rows taken are the two whose failure is
+**silent**: a soft warning that stops being emitted is a warning nobody notices the absence of.
+
+327 rows. Reactor green, and the transpiled-engine tier 7/7 against a **rebuilt** bundle — `ConflictSurface` lives
+under `repository-client/.../client/workspace/`, which the transpile closure excludes but the freshness guard
+covers, so this is the over-refusal CLAUDE.md describes, paid at its stated price of one rebuild.
+
+### What this does not say
+
+- **No deployment installs a policy yet.** The seam exists at both layers and nothing in `src/main` calls it with a
+  real metamodel. The natural next hop is `MetamodelBinding`, which already contributes a
+  `conflictPolicy(model)` — a `containmentPolicy()` beside it would let EMF answer with
+  `EcoreContainmentPolicy` and Rubric with its own `containment: true` declarations, and would make the wiring
+  automatic rather than available. That widens a contract every binding implements, so it is raised here rather
+  than taken.
+- **The server side is untouched.** `SoftConflictService` takes an `IntegrityChecker` and nothing in `src/main`
+  builds one for it — not with these constraints, not with any. The note in `ContainmentInvariantsTest` has been
+  narrowed to say exactly that rather than the blanket "nothing installs them", which stopped being true today.
+- **Nothing here detects an orphan.** These two catch a child with two containers and a cycle. A child with none is
+  a root, and a root is legal — the limit that has now been hit from three directions in this branch.

@@ -3,15 +3,18 @@ package com.humanfactor.emf.repository.client.workspace;
 import com.humanfactor.emf.repository.conflict.Conflict;
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
+import com.humanfactor.emf.repository.integrity.ContainmentAcyclicConstraint;
 import com.humanfactor.emf.repository.integrity.IntegrityChecker;
 import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 import com.humanfactor.emf.repository.integrity.ReferentialIntegrityConstraint;
 import com.humanfactor.emf.repository.integrity.SiblingUniquenessConstraint;
+import com.humanfactor.emf.repository.integrity.SingleContainerConstraint;
 import com.humanfactor.emf.repository.merge.Decision;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
 import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.merge.Merger;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -22,6 +25,8 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -30,12 +35,62 @@ import java.util.stream.Collectors;
  * {@code (current, local, incoming)}: it builds the unified inbox, renders a Decision semantically,
  * discloses the requires-cascade blast radius, and previews a merge on a copy — never mutating the
  * caller's project.
+ *
+ * <h2>The containment invariants, and why they are opt-in rather than default</h2>
+ * {@code single-container} and {@code containment-acyclic} are exactly the soft-warning shape this class exists
+ * for: two actors reparenting one element into two parents each record a well-formed operation on a
+ * <em>different</em> owner, so the pairwise detector never pairs them and the merge grades zero decisions. Nothing
+ * in the hard-conflict path can see it; a check over the merged state can. They are installed by
+ * {@link #withContainment(ContainmentPolicy)} and are absent from the no-arg surface.
+ *
+ * <p>That split is deliberate and predates this method. A {@link ContainmentPolicy} says which feature <b>names</b>
+ * hold containment, and it has to come from the metamodel — under {@link ContainmentPolicy#defaults()} no feature
+ * is containment, so both constraints walk no edges and can report nothing. Adding them to the no-arg checker
+ * would put two controls on the default path that are reached on every inbox and check nothing, which is the
+ * §2.3 shape from this repository's own readiness audit and the reason {@code KeyedUniquenessConstraint} is
+ * likewise absent here. So the seam takes a policy rather than a flag: a caller that has a metamodel installs
+ * live constraints, and a caller that does not gets no theatre.
  */
 public final class ConflictSurface {
 
     private final ConflictDetector detector = new ConflictDetector(new FineGrainedConflictStrategy());
-    private final IntegrityChecker integrity =
-            new IntegrityChecker(new SiblingUniquenessConstraint(), new ReferentialIntegrityConstraint());
+    private final ContainmentPolicy containment;
+    private final IntegrityChecker integrity;
+
+    public ConflictSurface() {
+        this(null);
+    }
+
+    private ConflictSurface(ContainmentPolicy containment) {
+        this.containment = containment;
+        this.integrity = new IntegrityChecker(new SiblingUniquenessConstraint(), new ReferentialIntegrityConstraint());
+        if (containment != null) {
+            // Built here rather than by mutating a shared checker: IntegrityChecker.add mutates in place, so a
+            // `with`-copy that reused one would retrofit the containment constraints onto the surface it copied.
+            integrity.add(new SingleContainerConstraint(containment))
+                    .add(new ContainmentAcyclicConstraint(containment));
+        }
+    }
+
+    /**
+     * A copy of this surface whose inbox also reports {@code single-container} and {@code containment-acyclic}
+     * over the merged state, against {@code containment}.
+     *
+     * <p>Copying rather than mutating, so a surface handed to one caller cannot acquire constraints from another.
+     * Passing {@link ContainmentPolicy#defaults()} is legal and inert — the constraints are installed and walk no
+     * edges — which is a caller's explicit choice rather than a default nobody asked for.
+     *
+     * @param containment which feature names hold containment; from the metamodel, e.g.
+     *                    {@code EcoreContainmentPolicy.of(ePackages)}
+     */
+    public ConflictSurface withContainment(ContainmentPolicy containment) {
+        return new ConflictSurface(Objects.requireNonNull(containment, "containment"));
+    }
+
+    /** The containment policy installed on this surface, or empty when the invariants are not being checked. */
+    public Optional<ContainmentPolicy> containment() {
+        return Optional.ofNullable(containment);
+    }
 
     /** The unified inbox (§8.2): blocking hard Decisions + non-blocking soft warnings (op + integrity). */
     public ConflictInbox inbox(Project current, List<AbstractOperation> local, List<AbstractOperation> incoming) {
