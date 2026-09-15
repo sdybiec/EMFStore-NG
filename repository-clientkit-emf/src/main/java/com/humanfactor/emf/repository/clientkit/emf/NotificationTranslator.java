@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import org.eclipse.emf.common.notify.Notification;
@@ -23,7 +24,9 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.FeatureMap;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -42,11 +45,41 @@ final class NotificationTranslator {
 
     private final EmfElementIds ids;
 
+    /**
+     * Children a containment REMOVE has just recorded as a {@link ReparentOperation}, keyed by id, each mapped to
+     * the destination that operation names. The matching ADD is swallowed rather than recorded a second time.
+     *
+     * <h2>Why any state at all, when the REMOVE knows everything</h2>
+     * It does, and that is measured: at the moment a containment REMOVE is <em>delivered</em>, EMF has already
+     * re-parented the object, so {@code eContainer()} and {@code eContainmentFeature()} name the destination and
+     * {@code eContainer()} is {@code null} for a plain removal. So the reparent is emitted from the REMOVE with no
+     * look-ahead, and it is correct whether or not the ADD ever arrives — it was read off the model's real state,
+     * not inferred from a notification that had not happened yet.
+     *
+     * <p>What needs remembering is only the other half: an ADD is <b>indistinguishable</b> from a genuine create
+     * — {@code eContainer()} is the new owner either way — so without this, the reparent would be followed by an
+     * add of the child it already moved.
+     *
+     * <p>Entries live for exactly one notification: {@link #translate} clears them unless the notification is a
+     * containment ADD, which is the only thing that can match. Measured adjacency is what licenses that — a
+     * cross-parent move fires REMOVE then ADD back to back, and a two-element move fires REMOVE_MANY then
+     * ADD_MANY — and a marker that outlived its notification could swallow a later, genuine re-add of the same
+     * child into the same feature.
+     */
+    private final Map<ModelElementId, Destination> justReparented = new HashMap<>();
+
+    /** Where a reparent put a child: the owner and the containment feature on it. */
+    private record Destination(ModelElementId parent, String feature) {
+    }
+
     NotificationTranslator(EmfElementIds ids) {
         this.ids = ids;
     }
 
     void translate(Notification n, Consumer<AbstractOperation> sink) {
+        if (!justReparented.isEmpty() && !isContainmentAdd(n)) {
+            justReparented.clear();
+        }
         Object notifier = n.getNotifier();
         if (notifier instanceof Resource) {
             translateResource(n, sink);
@@ -290,25 +323,93 @@ final class NotificationTranslator {
         }
     }
 
-    /** A containment add both creates the element and links it; a cross-ref add only links. */
+    /** Whether {@code n} is an add on a containment reference — the only shape a reparent marker can match. */
+    private static boolean isContainmentAdd(Notification n) {
+        return (n.getEventType() == Notification.ADD || n.getEventType() == Notification.ADD_MANY)
+                && n.getFeature() instanceof EReference r && r.isContainment();
+    }
+
+    /**
+     * A containment add both creates the element and links it; a cross-ref add only links.
+     *
+     * <p>Unless the preceding REMOVE already recorded this exact move as a {@link ReparentOperation}, in which
+     * case the add is the second half of one operation and is dropped.
+     */
     private void add(EObject owner, EReference reference, String feature, EObject added, int index,
                      Consumer<AbstractOperation> sink) {
+        ModelElementId addedId = ids.of(added);
+        if (reference.isContainment()
+                && new Destination(ids.of(owner), feature).equals(justReparented.remove(addedId))) {
+            return; // already recorded, as one operation, by the remove that started the move
+        }
         if (reference.isContainment()) {
             sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(added, ids::of), false));
         }
         String opposite = EmfModelMapper.oppositeFeatureName(reference);
         sink.accept(new MultiReferenceOperation(
-                ids.of(owner), feature, opposite != null, opposite, true, index, List.of(ids.of(added))));
+                ids.of(owner), feature, opposite != null, opposite, true, index, List.of(addedId)));
     }
 
+    /**
+     * A containment remove both unlinks the element and deletes it; a cross-ref remove only unlinks.
+     *
+     * <p><b>Unless the element has landed in another container</b>, which makes this half of a reparent rather
+     * than a delete — see {@link #reparentOf}.
+     */
     private void remove(EObject owner, EReference reference, String feature, EObject removed, int index,
                         Consumer<AbstractOperation> sink) {
+        if (reference.isContainment()) {
+            ReparentOperation move = reparentOf(owner, reference, feature, removed, index);
+            if (move != null) {
+                justReparented.put(move.child(), new Destination(move.newParent(), move.newFeature()));
+                sink.accept(move);
+                return;
+            }
+        }
         String opposite = EmfModelMapper.oppositeFeatureName(reference);
         sink.accept(new MultiReferenceOperation(
                 ids.of(owner), feature, opposite != null, opposite, false, index, List.of(ids.of(removed))));
         if (reference.isContainment()) {
             sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(removed, ids::of), true));
         }
+    }
+
+    /**
+     * The move this containment remove is really half of, or {@code null} when it is a genuine removal.
+     *
+     * <h2>The state is EMF's, not ours</h2>
+     * By the time a containment REMOVE is delivered, EMF has already attached the object to its new parent. So
+     * {@code eContainer()} answers the question directly: non-null means the object went somewhere, null means it
+     * left the tree. Measured, not assumed, and measured across the shapes that matter — a cross-parent move, a
+     * move to a different containment feature on the <em>same</em> parent, a two-element {@code addAll}, and a
+     * plain {@code EcoreUtil.remove}.
+     *
+     * <h2>What it used to record instead</h2>
+     * Four operations: unlink from the old parent, <b>delete</b> the child, <b>re-create</b> it, link to the new
+     * parent. That replays to the right state — but the delete/create pair means a move was indistinguishable
+     * from destroying an element and making a new one with the same id, and the two multi-reference ops sat on
+     * two different owners, which is precisely the shape {@link ReparentOperation} exists because the conflict
+     * detector cannot pair. An EMF user dragging a node between parents now produces an operation two actors can
+     * be asked about.
+     *
+     * <p>Returns {@code null} when the destination is the feature this remove is on — nothing moved, and EMF
+     * reports a genuine reorder as MOVE rather than as a remove/add pair — and when the new containment feature
+     * is somehow absent.
+     */
+    private ReparentOperation reparentOf(EObject owner, EReference reference, String feature, EObject removed,
+                                         int oldIndex) {
+        EObject newParent = removed.eContainer();
+        EReference newReference = removed.eContainmentFeature();
+        if (newParent == null || newReference == null) {
+            return null; // left the tree: a real delete
+        }
+        if (newParent == owner && newReference == reference) {
+            return null; // still here, by this feature — not a move this operation can describe
+        }
+        Object destination = newParent.eGet(newReference);
+        int newIndex = destination instanceof List<?> many ? many.indexOf(removed) : 0;
+        return new ReparentOperation(ids.of(removed), ids.of(owner), feature, oldIndex,
+                ids.of(newParent), newReference.getName(), Math.max(newIndex, 0));
     }
 
     private ModelElementId refId(Object value) {

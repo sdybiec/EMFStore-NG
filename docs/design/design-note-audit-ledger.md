@@ -12990,3 +12990,90 @@ merge that went fine.
 - **Reparent is not in `OpKind`**, so `HessianTortureTest`'s every-kind-crosses-the-wire case does not cover it.
   Its wire round trip is covered by `WireCodecTest`, `RepositoryHttpTransportTest` and `ReparentOperationTest`
   instead — three codecs, no torture.
+
+## 2026-09-15 — An EMF drag becomes a reparent, and EMF already knew the answer
+
+`NotificationTranslator` records a containment move as one `ReparentOperation`. The operation added earlier today
+has its first production emitter, so the graded move-vs-move path is now reachable by a user dragging a node
+rather than only by an API call.
+
+### What it recorded before, which nothing was failing on
+
+Four operations — and the middle two are the story:
+
+```
+MultiRef(old.parts, remove [child] @1)
+Delete(child)
+Create(child)
+MultiRef(new.parts, add [child] @0)
+```
+
+It replays to the right state. But a move was indistinguishable in the history from **destroying an element and
+making a new one with the same id**, and the two multi-reference ops sat on two different owners — the exact shape
+the detector cannot pair. A two-element `addAll` cost eight operations. Measured, not recalled: this is the probe
+output, not a reconstruction.
+
+### The discriminator is EMF's own state, and that was measured before it was designed
+
+The design question was how a translator that sees one notification at a time can know that a REMOVE is half of a
+move. The answer needed no look-ahead at all: **by the time a containment REMOVE is delivered, EMF has already
+attached the object to its new parent.** So `eContainer()` names the destination, and is `null` for a genuine
+removal.
+
+Probed across four shapes before a line was written, because a wrong guess here is a wrong history:
+
+| shape | at REMOVE time, `child.eContainer()` |
+| --- | --- |
+| cross-parent move | the new parent, via the new feature |
+| move to another containment feature on the *same* parent | the same parent, via the *other* feature |
+| two-element `addAll` | REMOVE_MANY then ADD_MANY; both values already re-parented |
+| `EcoreUtil.remove` | `null` |
+
+The reparent is therefore emitted from the REMOVE, and is correct **whether or not the ADD ever arrives** — it was
+read off the model's real state rather than inferred from a notification that had not happened yet.
+
+### The one piece of state, and why it is one notification deep
+
+An ADD is indistinguishable from a genuine create: `eContainer()` is the new owner either way. So the ADD that
+follows has to be swallowed, and that needs a marker. It lives for exactly one notification — cleared unless the
+next notification is a containment ADD — which the measured adjacency licenses. A marker that outlived its
+notification could swallow a later, genuine re-add of the same child into the same feature.
+
+### Falsified, and what the second injection revealed
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `emf-move-is-recorded-as-a-reparent` | `eContainer()` forced to null | red, four operations again |
+| `emf-reparent-swallows-its-paired-add` | the marker never matches | red, **the child listed twice in the new parent** |
+
+The second is why it got a row rather than a hand-check. Losing the swallow does not merely add a stray operation:
+it replays to a **duplicate containment listing** — the corruption `SingleContainerConstraint` exists to report.
+Two rows on one seam is more than the budget rule usually allows, and the argument for it is that the two halves
+have different failure modes and the seam is reached by three recorders (`NotificationChangeRecorder`,
+`CommandStackChangeRecorder`, `TransactionalChangeRecorder`) by different routes. 334 rows, 68.4 minutes against
+the 71-minute ceiling.
+
+### Nothing else in the suite had ever moved an EMF element between parents
+
+The full reactor went green without one existing test being touched, which is a suspicious result rather than a
+reassuring one. Measured: reverting the discriminator to the old behaviour fails **only the three new tests, out
+of 243** in `repository-clientkit-emf` and `repository-integration-tests`.
+
+So the old four-operation shape was never asserted anywhere — it was what the code happened to do, not what any
+test said it should do. **A behaviour with no test is free to change and free to regress, and both look the same
+from the outside.** That is now closed in one direction: eight tests, including the negative controls that carry
+the weight.
+
+### What this does not say
+
+- **The negative controls are the claim.** A plain removal still deletes, a plain create still creates, a
+  cross-reference move is still two link edits, and a reorder within one feature is still `MReferenceMoveOperation`
+  — EMF reports it as MOVE, so it never reaches this path at all. Without these, "records a reparent" would be
+  satisfied by a translator that called everything a reparent.
+- **Moves to and from a resource root are untouched.** The probe showed `resource.getContents().add(child)` fires
+  an ADD on the Resource with no REMOVE on the old container, and `eContainer()` still naming the old parent at
+  that moment. `ReparentOperation` cannot describe a resource as a container, so that path keeps the create/delete
+  shape it had. Recorded because it is a real hole, not because it was considered and dismissed.
+- **The JSON-LD editor and the browser client still record remove-plus-add.** This closes the EMF door only.
+- **Nothing generates reparents in either torture harness**, so the widened emitter does not widen the soak. The
+  `11 of 12` fraction engine-soak prints is unchanged by this commit.
