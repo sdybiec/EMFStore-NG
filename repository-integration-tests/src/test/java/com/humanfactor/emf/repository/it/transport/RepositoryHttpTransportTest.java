@@ -34,6 +34,7 @@ import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
@@ -167,6 +168,7 @@ class RepositoryHttpTransportTest {
                 new SingleReferenceOperation(book, "editor", null, author),
                 new MultiReferenceOperation(book, "authors", true, 0, List.of(author)),
                 new MReferenceMoveOperation(book, "authors", author, 0, 0),
+                new ReparentOperation(author, book, "authors", 0, book, "editors", 0),
                 new CompositeOperation(List.of(
                         new AttributeOperation(book, "subtitle", null, "v1"),
                         new AttributeOperation(book, "subtitle", "v1", "v2"))));

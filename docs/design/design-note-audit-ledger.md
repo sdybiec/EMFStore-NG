@@ -12887,3 +12887,106 @@ for exactly this reason. The counts are facts about the tier; the timing is a fa
   only checks projects out, and `AutoUpdateManager` hands its gateway to `AutoUpdater` and never calls
   `conflicts()` — so neither has an inbox for a policy to affect. Neither was given the call, and neither is
   covered by the scan, which is scoped to `handlers/`.
+
+## 2026-09-15 — The move is one operation, and the decision it buys had to be made to stick
+
+`ReparentOperation` names a move between containers as a single operation. `ConcurrentReparentIsNotGradedTest` —
+written to fail when this landed, and carrying the instruction to replace the record with the guarantee — is now
+`ConcurrentReparentIsGradedTest`.
+
+### The defect was never in the detector's rule
+
+A reparent used to be two operations: remove the child from the old parent's list, add it to the new parent's.
+`FineGrainedConflictStrategy` pairs two feature operations when they name the same element **and** the same
+feature, and the two adds name two different owners. So two actors moving one child to two different parents
+produced four operations with **no element both sides edit**. Set-union applied each add to its own owner and the
+child ended up in both parents; `SingleContainerConstraint` could see the resulting state, and nothing could see
+the conflict.
+
+The temptation is to widen the detector. The fix is to give the move a key: `modelElementId()` answers with the
+**child**, not with either parent, and two reparents of one child then pair on the rule that already existed. No
+new pairing axis, no second index, no change to `ConflictDetector`.
+
+That narrowing is a lie to exactly one reader and the truth to every other, so `involvedModelElements()` and
+`involvedFeatures()` are both overridden to name all three elements and both written features. A blast radius or a
+rejection closure that saw only the child would reason about a move as though one element were involved.
+
+### The part that did not work the first time
+
+With the detector branch in, the merge graded **one** decision and `PreferLocalPolicy` accepted the local side —
+and the merged state had the child in the container the **rejected** side chose. Worse than the gap it replaced: a
+human was asked, and their answer was dropped.
+
+Every other kept operation overwrites the incoming side where they contend. A single-reference set writes its
+target whatever the incoming set wrote; a multi-valued add adds. A reparent cannot, because *it names the container
+it is leaving*. After the incoming span moved the child to a third parent, the kept local reparent still said "take
+it out of `old`", the child was not there, and `apply` did nothing — which is the right tolerance for an operation
+replayed against a state that moved on, and the wrong outcome for an accepted decision.
+
+So `Merger` rebases a kept reparent onto where the incoming span actually left the child, and the rewritten
+operation (`theirs → mine` rather than `old → mine`) is what the merged package records.
+
+**The alternative was to scan the workspace for the child, and it would have been wrong.** A plain, non-containment
+reference to the child is indistinguishable from the list that holds it, and `Merger` has no `ContainmentPolicy` to
+tell them apart — the same four-edge-kinds trap this branch has now hit three times, arriving by a fourth door. The
+incoming span is *exact*: an incoming `ReparentOperation` says precisely where it put the child, by construction.
+This is the same shape as `deletedByIncoming`, which is already computed from what the incoming span did rather
+than from what the state looks like afterwards.
+
+Index correctness stayed in `MergeRerecord`, where the other index corrections live: the Merger supplies the fact
+about the incoming span, `MergeRerecord` makes the recorded indices equal what the workspace holds so the package
+is cleanly invertible.
+
+### The legacy form still behaves the old way, and the test says so
+
+The fix is in the operation, not in the merge, so a history already recorded as remove-plus-add is unchanged —
+`theTwoOperationFormIsStillUngraded` keeps the old record's assertions verbatim, including `contained 2 times`. It
+is there so the guarantee above is not read as a claim about commits already in a repository. Migrating those is a
+separate question, and this does not answer it.
+
+### The fourth instance of the word "all"
+
+`ReparentOperation` is the twelfth family `WireCodec` encodes, and **no tier generates one**. Every sentence saying
+*all eleven operation families the engine encodes* silently became a breadth claim over 11 of 12, in the same shape
+as the word *six* the browser-tiers note already records twice.
+
+Nothing went red, and nothing could have: a coverage assertion compares a run against a declared list, and both
+numbers were still eleven. The rename to `GENERATED_FAMILIES` / `DRIVEN_FAMILIES` did work as designed — neither
+*constant* became a lie, only the prose around them, which is the cheap half. So engine-soak's denominator is no
+longer written down: `ENCODED_FAMILIES` is read off `WireCodec.decodeOp`'s switch, the closed set of tags the
+engine can decode, and the summary line now prints `11 of 12` — a fraction the codec controls, which turns into
+`11 of 13` on the next run with nobody having to remember.
+
+> A coverage list can only tell you the workload narrowed. Whether the *engine* widened underneath it is a
+> different question, and it needs a number from somewhere the workload does not control.
+
+The scan throws rather than guesses, and cross-checks that every family the generator emits is one the codec
+decodes — a scan that silently found nothing would report `0` and make the fraction meaningless the same quiet way.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `two-reparents-of-one-child-are-graded` | the detector's reparent branch deleted | red, the merge grades nothing |
+| `an-accepted-reparent-survives-the-incoming-move` | the Merger's rebase made unconditional | red, the accepted side loses |
+
+Two rows and not five. 332 rows, 68 minutes against the 71-minute ceiling. The recorder verb, the operation's
+apply/reverse and the wire round-trip are all held by tests whose assertions name the defect directly over a
+subject nothing is moving, which is the case the manifest header says a row mostly buys reassurance for. The two
+above are both seams: one is the pairing rule several operation kinds reach, the other is a rebase whose failure is
+**silent** — a graded decision whose resolution quietly does not happen looks, from the outside, exactly like a
+merge that went fine.
+
+### What this does not say
+
+- **No recorder in production emits one.** `ApiChangeRecorder.reparent` exists and is tested; the EMF
+  `NotificationTranslator`, the JSON-LD editor and the browser client all still record a move as remove-plus-add.
+  Until one of them changes, the graded path is reachable by API and by nothing a user does.
+- **The torture generators do not emit reparents**, in Java or in JS. Widening them means teaching a generator to
+  pick a second container and hold the containment forest's invariants across the move — a workload change, not a
+  list entry. Named in the tiers note as owed rather than done.
+- **Nothing migrates existing two-operation histories**, and the merge cannot: the shape has no shared key, so no
+  detector work can give it one.
+- **Reparent is not in `OpKind`**, so `HessianTortureTest`'s every-kind-crosses-the-wire case does not cover it.
+  Its wire round trip is covered by `WireCodecTest`, `RepositoryHttpTransportTest` and `ReparentOperationTest`
+  instead — three codecs, no torture.

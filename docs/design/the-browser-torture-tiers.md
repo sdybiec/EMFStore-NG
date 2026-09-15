@@ -185,7 +185,7 @@ The two tiers were fixed differently, on purpose:
 - **engine-soak was renamed first**, to `GENERATED_FAMILIES`, and widened afterwards. Doing it in that order is the point:
   a rename makes the missing half visible while it is still missing, where a widening under the old name would
   have gone from one true-sounding claim straight to another with nothing in between to say which you were
-  reading. The generator now emits all eleven too — **19/19 base, 59/59 soak.**
+  reading. The generator now emits eleven of them too — **19/19 base, 59/59 soak.**
 
 > **A constant called `ALL_` is a completeness claim, and it should be one or be called something else.** Renaming
 > is the cheap half and it is not the fix; it is what keeps the missing half visible while the fix is owed.
@@ -201,13 +201,34 @@ the soak was not, and `40/40 ✓` is what a half-widened tier looks like from th
 > The assertion did its job perfectly: it was written to notice exactly this, and it noticed. **A check can be
 > correct, red, and invisible at the same time** — the gap was in what was executed, not in what was asserted.
 
-The soak workload now carries all eleven, and the two families that add nothing needed oracles of their own:
+The soak workload now carries those eleven, and the two families that add nothing needed oracles of their own:
 `map` is additive with a fresh key per round, so it takes the same exactly-R form as the lists; the three move
 families each reorder their own per-round seeded pair, so the oracle is that all R reorderings survived. The
 floor moved with the suite — 34→40→42 and 43→52→55 — and the stale value is worth noting for how it failed: it still
 caught the case it was written for (a `--soak` that does not take effect lands on 40, under the old 43), but its
 margin had become slack worth 9 clauses. *A floor is a claim about the size of the suite, so it goes stale
 exactly when the suite grows.*
+
+#### And a fourth instance, which the rename was built to make cheap
+
+The engine gained a twelfth family. `ReparentOperation` names a move between containers as one operation, so two
+actors moving one child can be paired by the conflict detector — and none of the tiers above generate one. Every
+sentence that said *all eleven* became a breadth claim over 11 of 12, in the same shape as the word *six*, and
+nothing went red: a coverage assertion compares a run against a declared list, and both numbers were still 11.
+
+This is what the rename was for, and it worked as intended. `GENERATED_FAMILIES` and `DRIVEN_FAMILIES` are named
+for the workload, so neither constant became a lie — only the surrounding prose, which is the cheap half to fix.
+The costly half is that **no check noticed**, because a list compared against itself cannot. So engine-soak's
+denominator is no longer written down: it is read off `WireCodec.decodeOp`'s switch, which is the closed set of
+tags the engine can decode. The summary line now prints a fraction the codec controls, and the next family the
+engine gains turns `11 of 12` into `11 of 13` on the next run, with no edit and nobody having to remember.
+
+> A coverage list can only tell you the workload narrowed. Whether the *engine* widened underneath it is a
+> different question, and it needs a number from somewhere the workload does not control.
+
+The browser tiers' own claims were corrected to name what they do not drive, and were not widened: driving a
+reparent means teaching a scenario to move an element between containers while keeping the containment forest's
+invariants across the move. That is a workload change, not a list entry, and it is owed rather than done.
 
 #### Widening engine-soak needed a change to the model, not to the probabilities
 

@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
@@ -116,6 +117,16 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         }
 
         // Same element + feature.
+        //
+        // A reparent pairs here because its element is the CHILD rather than either parent — which is the whole
+        // reason the operation exists. Two sides diverging from one base agree about where the child was, so the
+        // (child, old feature) key is shared, and what they can disagree about is where it is going. Same
+        // destination is the two of them doing the same thing; different destinations is the move-vs-move class,
+        // and it is HARD because no merge can honour both: a child has one container, so keeping both adds is the
+        // corruption SingleContainerConstraint used to report after the fact.
+        if (a instanceof ReparentOperation ra && b instanceof ReparentOperation rb) {
+            return ra.agreesWith(rb) ? Severity.NONE : Severity.HARD;
+        }
         if (isSingleValued(a) && isSingleValued(b)) {
             if (a.getClass() != b.getClass()) {
                 return Severity.NONE; // incompatible ops on one feature — should not occur

@@ -15,7 +15,7 @@
  * is uniquely placed to test — each peer is a different account holding its own WebSocket in its own OS process, so
  * a peer leaving can be staged as a real process death rather than a polite close.
  *
- * <p>Each user's divergence spans **all ELEVEN operation families** the engine encodes — attribute,
+ * <p>Each user's divergence spans **eleven of the engine's twelve operation families** (all but `reparent`, which these scenarios do not drive) — attribute,
  * singleRef, multiRef, multiAttr, featureMap, createDelete, map, the three move families, and composite — not
  * just an attribute. The narrower version of this scenario passed for months while
  * exercising one family in six through the browser stack: cross-process convergence was proven for scalar attribute

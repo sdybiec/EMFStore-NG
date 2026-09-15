@@ -102,8 +102,8 @@ export const divergences = (a, b) => {
 export const familiesIn = (ops) => [...new Set((ops ?? []).map((o) => o?.op))].sort();
 
 /**
- * The operation families **the browser tiers drive**, in the order `familiesIn` returns them — now all eleven
- * that `WireCodec` encodes.
+ * The operation families **the browser tiers drive**, in the order `familiesIn` returns them — eleven of the
+ * twelve `WireCodec` encodes.
  *
  * <p>This was called `ALL_FAMILIES` and held six, documented as "the six operation families the engine defines".
  * That was false in the way worth recording: `WireCodec` encodes eleven, so a browser-storage assertion reading *"the parked
@@ -116,7 +116,9 @@ export const familiesIn = (ops) => [...new Set((ops ?? []).map((o) => o?.op))].s
  *
  * <p><b>A constant called <code>ALL_</code> is a completeness claim, and it should be one or be called something
  * else.</b> This one is now named for what it is either way, so a family the engine gains and the tiers do not
- * drive cannot hide behind the name again.
+ * drive cannot hide behind the name again — and that is no longer hypothetical. The engine gained `reparent`, the
+ * browser tiers do not drive it, and the name absorbed that without a word changing. Driving one would mean
+ * teaching these scenarios to move an element between containers, a workload change rather than a list entry.
  */
 export const DRIVEN_FAMILIES = [
   "attribute", "composite", "createDelete", "featureMap", "map",

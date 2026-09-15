@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +34,7 @@ class WireCodecTest {
 
     private final ModelElementId book = ModelElementId.fromString("book");
     private final ModelElementId author = ModelElementId.fromString("author");
+    private final ModelElementId shelf = ModelElementId.fromString("shelf");
     private final LogMessage log = new LogMessage("scott", Instant.EPOCH, "edit");
 
     private AbstractOperation roundTrip(AbstractOperation op) {
@@ -278,6 +280,7 @@ class WireCodecTest {
                 new SingleReferenceOperation(book, "editor", true, "edits", author, null),
                 new MultiReferenceOperation(book, "authors", true, 2, List.of(author)),
                 new MReferenceMoveOperation(book, "authors", author, 3, 1),
+                new ReparentOperation(book, author, "wrote", 0, shelf, "holds", 2),
                 new CreateDeleteOperation(e, false),
                 new CompositeOperation(List.of(
                         new AttributeOperation(book, "title", null, "X"),

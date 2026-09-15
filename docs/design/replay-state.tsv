@@ -16,6 +16,7 @@
 # id	commit	row-fingerprint
 already-exists-has-its-own-type	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	c694c8c42aeb0c3d
 already-exists-is-a-conflict-not-a-fault	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	92e083390d270892
+an-accepted-reparent-survives-the-incoming-move	abf91b1fe53fa3f6c28447dd19f995168d1dd402	10589dc5bb1d491d
 archive-is-not-a-shred-bypass	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	24ce797934a53da9
 attribution-feature-grained	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	4aebbd722e47063b
 attribution-opposite-end-named	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	735ae7f3b8784603
@@ -319,6 +320,7 @@ tunable-drain-timeout	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	891f2b73e35cf9c0
 tunable-max-streams	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	09f776a139c58f44
 tunable-reauth-interval	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	54bc23723f5128e8
 tunable-reencode-on-read	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	6582b0078d95fe2a
+two-reparents-of-one-child-are-graded	abf91b1fe53fa3f6c28447dd19f995168d1dd402	6798cc951857d033
 undo-kept-entry-not-popped	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	9fa29936d480ede3
 update-single-call-controller	850b5897c9490585fa7fac720557f3e5698404dd	455d1336bb0323cd
 update-single-call-wire	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	070a4ccc2d0ccb6f

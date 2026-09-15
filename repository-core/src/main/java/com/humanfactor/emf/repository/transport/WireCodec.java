@@ -19,6 +19,7 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.api.LockToken;
 
@@ -471,6 +472,14 @@ public final class WireCodec {
                     "element", a.modelElementId().value(), "feature", a.featureName(),
                     "oldValue", encodeValue(a.oldValue()), "newValue", encodeValue(a.newValue()));
         }
+        if (op instanceof ReparentOperation rp) {
+            return Json.obj("op", "reparent",
+                    "child", rp.child().value(),
+                    "oldParent", rp.oldParent().value(), "oldFeature", rp.oldFeature(),
+                    "oldIndex", (long) rp.oldIndex(),
+                    "newParent", rp.newParent().value(), "newFeature", rp.newFeature(),
+                    "newIndex", (long) rp.newIndex());
+        }
         if (op instanceof MReferenceMoveOperation mv) {
             return Json.obj("op", "moveRef",
                     "element", mv.modelElementId().value(), "feature", mv.featureName(),
@@ -549,6 +558,9 @@ public final class WireCodec {
         return switch (op) {
             case "attribute" -> new AttributeOperation(
                     id(m, "element"), str(m, "feature"), decodeValue(m.get("oldValue")), decodeValue(m.get("newValue")));
+            case "reparent" -> new ReparentOperation(
+                    id(m, "child"), id(m, "oldParent"), str(m, "oldFeature"), intt(m, "oldIndex"),
+                    id(m, "newParent"), str(m, "newFeature"), intt(m, "newIndex"));
             case "moveRef" -> new MReferenceMoveOperation(
                     id(m, "element"), str(m, "feature"), id(m, "value"), intt(m, "oldIndex"), intt(m, "newIndex"));
             case "multiRef" -> new MultiReferenceOperation(

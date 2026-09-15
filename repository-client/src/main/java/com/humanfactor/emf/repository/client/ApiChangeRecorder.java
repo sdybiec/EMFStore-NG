@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayDeque;
@@ -396,6 +397,44 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         int i = Math.min(Math.max(newIndex, 0), ref.size());
         ref.add(i, value);
         record(new MReferenceMoveOperation(id, feature, value, oldIndex, i));
+    }
+
+    /**
+     * Moves {@code child} out of {@code oldParent.oldFeature} and into {@code newParent.newFeature}, recorded as
+     * <b>one</b> {@link ReparentOperation} rather than a remove plus an add.
+     *
+     * <p>The shape is the point. Written as two operations the move has no shared key — the remove names one owner,
+     * the add names another — so two actors moving one child to two different parents produce four operations the
+     * conflict detector cannot pair, and set-union leaves the child in both parents. One operation keyed on the
+     * child pairs on the rule the detector already has. {@link ReparentOperation} carries the reasoning.
+     *
+     * <p>A no-op, recorded as nothing, when the child is not in the old feature — the same tolerance
+     * {@link #removeFromReference} and {@link #moveReference} have for being told about a value that is not there.
+     *
+     * <p>The recorded {@code newIndex} is the <b>clamped</b> one, taken after the detach, so replaying the
+     * operation reproduces this mutation exactly rather than approximately; {@link ReparentOperation#apply} clamps
+     * the same way. Within a single feature the two ends coincide and the effect is a move — legal, and the index
+     * arithmetic is the one {@link #moveReference} already does — but prefer {@code moveReference} there, since a
+     * reorder is not a containment change and does not need the pairing key this operation buys.
+     *
+     * <p>This does not check that either feature <em>is</em> containment: this recorder is metamodel-agnostic and
+     * {@link #containment} answers by feature name only for the delete cascade. A caller that reparents across a
+     * non-containment feature gets a well-formed operation describing exactly what it asked for.
+     */
+    public void reparent(ModelElementId child, ModelElementId oldParent, String oldFeature,
+                         ModelElementId newParent, String newFeature, int newIndex) {
+        ModelElement from = require(oldParent);
+        ModelElement to = require(newParent);
+        List<ModelElementId> source = from.references(oldFeature);
+        int oldIndex = source.indexOf(child);
+        if (oldIndex < 0) {
+            return; // not where the caller says it is — move nothing, record nothing
+        }
+        source.remove(oldIndex);
+        List<ModelElementId> target = to.references(newFeature);
+        int i = Math.min(Math.max(newIndex, 0), target.size());
+        target.add(i, child);
+        record(new ReparentOperation(child, oldParent, oldFeature, oldIndex, newParent, newFeature, i));
     }
 
     // ---- internals -------------------------------------------------------------

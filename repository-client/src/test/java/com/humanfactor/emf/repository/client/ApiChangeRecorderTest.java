@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -134,6 +135,52 @@ class ApiChangeRecorderTest {
     }
 
     @Test
+    void reparentIsOneOperation() {
+        project.addElement(ModelElement.create(book, "Book"));
+        project.addElement(ModelElement.create(author, "Author"));
+        project.addElement(ModelElement.create(a, "Chapter"));
+        project.element(book).references("parts").addAll(List.of(b, a));
+
+        rec.reparent(a, book, "parts", author, "drafts", 0);
+
+        List<AbstractOperation> ops = ps.pendingOperations();
+        assertEquals(1, ops.size(),
+                "one operation, not a remove plus an add — the two-operation form has no element both sides edit, "
+                        + "so two actors moving one child cannot be paired by the conflict detector");
+        ReparentOperation op = assertInstanceOf(ReparentOperation.class, ops.get(0));
+        assertEquals(a, op.child());
+        assertEquals(1, op.oldIndex(), "the index it actually left from, so the reverse puts it back there");
+        assertEquals(List.of(b), project.element(book).references("parts"));
+        assertEquals(List.of(a), project.element(author).references("drafts"));
+    }
+
+    @Test
+    void reparentRecordsTheClampedIndexItActuallyUsed() {
+        project.addElement(ModelElement.create(book, "Book"));
+        project.addElement(ModelElement.create(author, "Author"));
+        project.element(book).references("parts").add(a);
+
+        rec.reparent(a, book, "parts", author, "drafts", 99);
+
+        ReparentOperation op = assertInstanceOf(ReparentOperation.class, ps.pendingOperations().get(0));
+        assertEquals(0, op.newIndex(),
+                "the recorded index is the one the insert used, so replaying reproduces this state exactly rather "
+                        + "than approximately");
+    }
+
+    @Test
+    void reparentOfAChildThatIsNotThereRecordsNothing() {
+        project.addElement(ModelElement.create(book, "Book"));
+        project.addElement(ModelElement.create(author, "Author"));
+
+        rec.reparent(a, book, "parts", author, "drafts", 0);
+
+        assertEquals(List.of(), ps.pendingOperations(),
+                "the same tolerance removeFromReference and moveReference have for a value that is not there");
+        assertEquals(List.of(), project.element(author).references("drafts"));
+    }
+
+    @Test
     void recordedPendingReplaysToCurrentState() {
         // Perform a mixed sequence of edits from an empty base...
         rec.create(ModelElement.create(book, "Book"));
@@ -143,6 +190,7 @@ class ApiChangeRecorderTest {
         rec.setSingleReference(book, "writtenBy", author);
         rec.addToReference(book, "contributors", 0, List.of(a, b));
         rec.moveReference(book, "contributors", a, 1);
+        rec.reparent(b, book, "contributors", author, "mentions", 0);
 
         // ...then replaying the recorded operations onto a fresh empty base must
         // reproduce the current local state exactly.

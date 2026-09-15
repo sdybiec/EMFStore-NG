@@ -91,7 +91,7 @@ const compositeOp = (label, subOperations, representative = "book") =>
   ({ op: "composite", representative, label, subOperations });
 
 /**
- * One edit touching all eleven operation families, tagged so two scenarios can use it without colliding. The
+ * One edit touching eleven of the engine's twelve operation families (all but `reparent`), tagged so two scenarios can use it without colliding. The
  * `cross-tab` and `branch-isolation` checks use this for the same reason `convergence` does: the browser substrate — the OPFS pending log, the IndexedDB
  * snapshot slot, the worker boundary — is the part these tiers exist to exercise, and it had only ever carried
  * `attribute` ops. Anything family-sensitive in serialising, parking or recovering a change package was invisible.
@@ -574,7 +574,7 @@ const checks = [
   // equal. This is that anti-vacuity floor, and it is the specific claim the browser tiers could not make before —
   // an UNCOMMITTED change package of every family, serialised into OPFS, surviving another workspace's entire
   // lifecycle beside it, and read back unchanged.
-  ["branch-isolation: the parked log spans ALL ELEVEN operation families the engine encodes, so its survival means something",
+  ["branch-isolation: the parked log spans eleven of the engine's twelve operation families, so its survival means something",
     JSON.stringify(familiesIn(branchIsolation.dTrunkPendingBefore)) === JSON.stringify(DRIVEN_FAMILIES)],
   ["branch-isolation: the feature branch adopted none of trunk's parked families, not just none of its title",
     refOf(branchIsolation.dFeatureProject, "writtenBy").length === 0

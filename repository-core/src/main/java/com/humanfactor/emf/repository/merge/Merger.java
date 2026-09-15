@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -136,9 +138,10 @@ public final class Merger {
         // Re-record the kept local ops well-formed against the rebased state (spec §9.3): the same forward effect,
         // but with old values / indices corrected to what the workspace now holds, so the committed merge package is
         // cleanly invertible (design note finding #3). Uncontended ops rebuild to themselves.
+        Map<ModelElementId, ReparentOperation> movedByIncoming = reparentsByChild(incomingApply);
         List<AbstractOperation> rerecorded = new ArrayList<>(kept.size());
         for (AbstractOperation op : kept) {
-            rerecorded.add(MergeRerecord.normalizeAndApply(op, workspace));
+            rerecorded.add(MergeRerecord.normalizeAndApply(rebaseOntoIncomingReparent(op, movedByIncoming), workspace));
         }
         for (AbstractOperation op : synthesized) {
             op.apply(workspace);
@@ -166,6 +169,80 @@ public final class Merger {
         mergedPending.addAll(synthesized);
         mergedPending.addAll(reconciliation);
         return MergeResult.merged(decisions, mergedPending);
+    }
+
+    /**
+     * Rebases a kept local {@link ReparentOperation} onto the container the <b>incoming</b> span left its child in,
+     * descending into composites.
+     *
+     * <h2>Why this is needed, and why nothing else needed it</h2>
+     * Every other kept operation overwrites the incoming side where they contend: a single-reference set writes its
+     * target whatever the incoming set wrote, a multi-valued add adds. A reparent cannot, because <em>it names the
+     * container it is leaving</em>. After the incoming span moved the child to a third parent, a kept local reparent
+     * still says "take it out of {@code old}" — and the child is no longer there. Applying it is a no-op, so the
+     * accepted local side silently loses and the child stays where the rejected side put it. That is a graded
+     * decision whose resolution does not happen: strictly worse than the ungraded gap it replaced, because a human
+     * was asked and their answer was dropped.
+     *
+     * <h2>Why the incoming span, and not a scan of the workspace</h2>
+     * "Where is the child now" is answerable by scanning every reference list for it, and that answer would be
+     * wrong: a plain, non-containment reference to the child is indistinguishable from the list that holds it, and
+     * this class has no {@code ContainmentPolicy} to tell them apart. The incoming span is <b>exact</b> — an
+     * incoming {@link ReparentOperation} says precisely where it put the child, by construction. When the incoming
+     * span contains no reparent of this child, nothing is rewritten and the operation keeps the tolerance every
+     * other operation has for landing on a state that moved on.
+     *
+     * <p>The rewritten operation is the merged package's record of the move, so the committed version reads
+     * {@code theirs → mine} rather than {@code old → mine}: well formed against head, and cleanly invertible, which
+     * is the same property {@link MergeRerecord} exists to keep. Only the old end is rewritten; where the local
+     * side wanted the child to go is the decision, and is never touched.
+     *
+     * <p>An incoming reparent that {@link ReparentOperation#agreesWith agrees} with the local one is left alone: the
+     * two sides chose the same destination, the detector graded no conflict, and rebasing would rewrite a
+     * rerecord-to-no-op into an operation that moves the child out of the place both sides just agreed on.
+     */
+    private static AbstractOperation rebaseOntoIncomingReparent(AbstractOperation op,
+                                                                Map<ModelElementId, ReparentOperation> moved) {
+        if (moved.isEmpty()) {
+            return op;
+        }
+        if (op instanceof CompositeOperation composite) {
+            List<AbstractOperation> subs = new ArrayList<>(composite.subOperations().size());
+            for (AbstractOperation sub : composite.subOperations()) {
+                subs.add(rebaseOntoIncomingReparent(sub, moved));
+            }
+            return new CompositeOperation(subs);
+        }
+        if (!(op instanceof ReparentOperation local)) {
+            return op;
+        }
+        ReparentOperation incoming = moved.get(local.child());
+        if (incoming == null || incoming.agreesWith(local)) {
+            return op;
+        }
+        return new ReparentOperation(local.child(), incoming.newParent(), incoming.newFeature(), incoming.newIndex(),
+                local.newParent(), local.newFeature(), local.newIndex());
+    }
+
+    /**
+     * Every child an incoming {@link ReparentOperation} moved, mapped to the last operation that moved it —
+     * "last" because a span may move one child more than once and only the final destination is where it ended up.
+     */
+    private static Map<ModelElementId, ReparentOperation> reparentsByChild(List<AbstractOperation> span) {
+        Map<ModelElementId, ReparentOperation> moved = new LinkedHashMap<>();
+        collectReparents(span, moved);
+        return moved;
+    }
+
+    /** In document order, so a child moved twice maps to the second move rather than whichever nesting won. */
+    private static void collectReparents(List<AbstractOperation> span, Map<ModelElementId, ReparentOperation> into) {
+        for (AbstractOperation op : span) {
+            if (op instanceof CompositeOperation composite) {
+                collectReparents(composite.subOperations(), into);
+            } else if (op instanceof ReparentOperation r) {
+                into.put(r.child(), r);
+            }
+        }
     }
 
     /**

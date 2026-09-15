@@ -17,6 +17,7 @@ import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.io.IOException;
@@ -52,6 +53,7 @@ class ACreateConflictsWithNothingTest {
 
     private final ModelElementId x = ModelElementId.fromString("x");
     private final ModelElementId other = ModelElementId.fromString("other");
+    private final ModelElementId third = ModelElementId.fromString("third");
 
     private CreateDeleteOperation create() {
         return new CreateDeleteOperation(ModelElement.create(x, "Book"), false);
@@ -71,6 +73,9 @@ class ACreateConflictsWithNothingTest {
         ops.put("FeatureMapMoveOperation",
                 new FeatureMapMoveOperation(x, "mixed", new FeatureMapEntry("f", MapValue.datatype("v")), 0, 1));
         ops.put("MapOperation", new MapOperation(x, "byKey", "k", null, MapValue.ref(other)));
+        // x is the CHILD here, not a parent: a reparent's modelElementId is the element being moved, so "of the
+        // same element" means the create makes the thing this move relocates.
+        ops.put("ReparentOperation", new ReparentOperation(x, other, "parts", 0, third, "parts", 0));
         ops.put("CompositeOperation", new CompositeOperation(List.of(new AttributeOperation(x, "title", "a", "b"))));
         // Both directions of the create/delete operation, against a create of the same element.
         ops.put("CreateDeleteOperation", new CreateDeleteOperation(ModelElement.create(x, "Book"), true));

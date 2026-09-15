@@ -20,6 +20,9 @@
  *   node vellum-client-web/torture/engine-soak.mjs            # default seeds + specs
  *   node vellum-client-web/torture/engine-soak.mjs --soak     # gated larger soak
  */
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadMergeCoreBundle } from "../../vellum-engine-mergecore/parity/load-bundle.mjs";
 import { assertDeclaredCount } from "../declared-count.mjs";
 
@@ -1061,7 +1064,7 @@ function inv1(history) {
 }
 
 /**
- * The operation families **this harness's generator emits** — now all eleven `WireCodec` encodes. Every oracle here
+ * The operation families **this harness's generator emits** — eleven of the twelve `WireCodec` encodes. Every oracle here
  * is a statement about the ops a run actually produced, so each is exactly as broad as the generator feeding it,
  * and a generator that never emits a family makes all of them narrower without making any of them fail.
  *
@@ -1090,11 +1093,55 @@ function inv1(history) {
  * fitting the workload to the seed list rather than verifying anything. The suite-wide union is deterministic given
  * fixed seeds, so this is a real assertion and not a softened one — and the per-scenario counts printed beside it
  * keep a future narrowing visible instead of silent.
+ *
+ * <p><b>The twelfth is `reparent`, and this generator does not emit it.</b> `ReparentOperation` names a move
+ * between containers as one operation so two actors moving one child can be paired by the conflict detector; the
+ * engine encodes it, and nothing here produces one. The name of this constant is doing its job — it says
+ * *generated*, not *encoded* — but the summary line below says what it spans and what it does not, because the
+ * two mistakes this docstring is a monument to were both the word *all* applied to a subset. Emitting reparents
+ * would need this generator to pick a second container and keep the containment forest's invariants across the
+ * move, which is a workload change, not a count change, and is not what adding the operation did.
  */
 const GENERATED_FAMILIES = [
   "attribute", "composite", "createDelete", "featureMap", "map",
   "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
 ];
+
+/**
+ * How many families `WireCodec` encodes — the denominator the summary line reports against, **derived from the
+ * codec's own source** rather than written down here.
+ *
+ * <p>Written down, this number is wrong the moment an operation is added, and wrong in the direction that reads
+ * as good news: a generator covering 11 of 13 still prints a reassuring fraction. That is the same failure as the
+ * two the `GENERATED_FAMILIES` docstring records, one level further out again — the hand-maintained count. So it
+ * is read off `decodeOp`'s switch, which is the closed set of tags the engine can decode and therefore exactly
+ * what "the families the engine encodes" means.
+ *
+ * <p>Throws rather than guesses. A scan that silently found nothing would report `0` and make the fraction
+ * meaningless in the same quiet way; a scan that found a plausible-but-wrong region would be worse. The floor is
+ * a sanity bound on the parse, not a claim about the engine.
+ */
+function encodedFamilies() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const src = readFileSync(
+    resolve(root, "repository-core/src/main/java/com/humanfactor/emf/repository/transport/WireCodec.java"), "utf8");
+  const at = src.indexOf("public static AbstractOperation decodeOp(");
+  if (at < 0) throw new Error("engine-soak: cannot find WireCodec.decodeOp — the family denominator is underived");
+  const body = src.slice(at, src.indexOf("\n    }", at));
+  const tags = new Set([...body.matchAll(/case "([A-Za-z]+)" ->/g)].map((m) => m[1]));
+  if (tags.size < 10) {
+    throw new Error(`engine-soak: only ${tags.size} op tags found in WireCodec.decodeOp — the scan is broken, `
+      + "not the engine");
+  }
+  for (const family of GENERATED_FAMILIES) {
+    if (!tags.has(family)) {
+      throw new Error(`engine-soak: this harness generates "${family}", which WireCodec.decodeOp does not decode`);
+    }
+  }
+  return tags.size;
+}
+
+const ENCODED_FAMILIES = encodedFamilies();
 
 /**
  * Distinctions the **family** list cannot express, because they live inside one family.
@@ -1783,8 +1830,9 @@ if (failures === 0) {
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
       "singly-contained and containment-acyclic,\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
-      `over a committed workload spanning all ${GENERATED_FAMILIES.length} operation families the engine encodes\n` +
-      "(asserted, not assumed — and the constant is named for the generator, not for the engine) ✓",
+      `over a committed workload spanning ${GENERATED_FAMILIES.length} of the ${ENCODED_FAMILIES} operation families the\n` +
+      "engine encodes (asserted, not assumed — the missing one is `reparent`, which this generator does not\n" +
+      "produce; the constant is named for the generator, not for the engine) ✓",
   );
 } else {
   console.error(`\nengine-soak harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);

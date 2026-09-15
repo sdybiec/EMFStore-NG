@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
@@ -91,6 +92,31 @@ final class MergeRerecord {
             return op; // targets a missing element — a no-op on this state; leave as recorded
         }
         String f = feature.featureName();
+        if (op instanceof ReparentOperation r) {
+            // Both ends are on OTHER elements than modelElementId() (which is the child — the pairing key), so this
+            // branch reads the parents directly rather than `element`. The old end has already been rebased onto the
+            // incoming span by the Merger, which knows where an incoming reparent put the child; what is left for
+            // here is the same index correction every other multi-valued op gets.
+            ModelElement from = ws.element(r.oldParent());
+            ModelElement to = ws.element(r.newParent());
+            if (from == null || to == null) {
+                return op; // an end is missing — a no-op on this state; leave it as recorded
+            }
+            int oldIndex = from.references(r.oldFeature()).indexOf(r.child());
+            if (oldIndex < 0) {
+                return op; // the child is not where this op says it was — also a no-op; apply() agrees
+            }
+            // Mirror apply()'s arithmetic exactly: the detach happens first, so when both ends are the same list the
+            // insertion point is clamped against a list one shorter.
+            boolean sameList = r.oldParent().equals(r.newParent()) && r.oldFeature().equals(r.newFeature());
+            int room = to.references(r.newFeature()).size() - (sameList ? 1 : 0);
+            int newIndex = Math.min(Math.max(r.newIndex(), 0), room);
+            if (oldIndex == r.oldIndex() && newIndex == r.newIndex()) {
+                return op;
+            }
+            return new ReparentOperation(r.child(), r.oldParent(), r.oldFeature(), oldIndex,
+                    r.newParent(), r.newFeature(), newIndex);
+        }
         if (op instanceof AttributeOperation a) {
             Object currentOld = element.getAttribute(f);
             if (Objects.equals(currentOld, a.newValue())) {
