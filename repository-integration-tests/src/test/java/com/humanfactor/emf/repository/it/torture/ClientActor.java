@@ -145,7 +145,9 @@ final class ClientActor {
         // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
         // the conservative torture choice. A later ScenarioSpec knob can swap in FineGrainedConflictDetection.
         SynchronizationController controller = new SynchronizationController(backend.endpoint(), space);
-        ApiChangeRecorder recorder = new ApiChangeRecorder();
+        // The same containment declaration the generator edits under, so a delete cascades exactly as far as
+        // the model says it owns. EditGenerator.CONTAINMENT is the single definition both sides read.
+        ApiChangeRecorder recorder = new ApiChangeRecorder(EditGenerator.CONTAINMENT);
         recorder.install(space);
         EditGenerator generator = new EditGenerator(space, recorder, name, index, count, adversarial);
         return new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
@@ -301,7 +303,7 @@ final class ClientActor {
         VersionId base = freshLog.readHeader().baseVersion();
         Project baseState = backend.checkoutVersion(projectId, base).project();
         ProjectSpace recovered = ProjectSpace.recover(freshLog, baseState);
-        ApiChangeRecorder newRecorder = new ApiChangeRecorder();
+        ApiChangeRecorder newRecorder = new ApiChangeRecorder(EditGenerator.CONTAINMENT);
         newRecorder.install(recovered);
         SynchronizationController newController = new SynchronizationController(backend.endpoint(), recovered);
         EditGenerator newGenerator = new EditGenerator(recovered, newRecorder, name, index, count, adversarial);

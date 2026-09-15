@@ -12330,3 +12330,70 @@ surveyed the rest. The two remaining wall-clock assertions in this file (`theWai
 `theDelayGrowsFromTheFloorAndStopsAtTheCeiling`) already substitute the sleeper and assert on recorded delays
 rather than elapsed time, so neither can flake this way — but that is an observation about two files, not a
 survey of the suite.
+
+## 2026-09-15 — The decision was taken: a delete is authoritative over edits to the element, and the containment workload lands
+
+The raised decision was settled in favour of the fix. `DeleteMergeHarvestTest` now asserts the opposite of what
+it did, `Merger` drops a kept local edit of an element the merge deleted, and the containment torture scenarios
+are in the tree.
+
+### What the harvested test kept and what it gave up
+
+The upstream `attVsDel` property splits in two, and only one half was load-bearing:
+
+- **Kept, unchanged:** a remote delete wins the element's existence under either policy. Accept-local does not
+  resurrect a remotely-deleted element. That is the harvest's actual finding and it still holds.
+- **Given up:** that the local edit is "kept as pending (and it is inert once the element is gone)". Inert when
+  *applied*, fatal when *committed* — `CommitValidator` refuses the package with `operation on unknown element`,
+  and every unrelated edit in it is lost. That half was a description of an implementation detail, written
+  before anything exercised the commit that follows.
+
+Both halves are now stated in the harvested test's own javadoc, so the next reader sees which part of the
+upstream behaviour Vellum reproduces and which part it deliberately does not.
+
+### Two files, one contract, and the reason both exist
+
+`DeleteMergeHarvestTest` asserts the merge's output; `EditOfADeletedOwnerIsDroppedTest` asserts the
+consequence — the package is accepted by the real `CommitValidator` and the **bystander edit survives**. That
+collateral is what made the defect worse than a dropped edit, and it exists only in the join. Before the fix
+each file read as correct on its own: the merge's "it is inert" and the validator's refusal were both locally
+defensible, and between them the system lost a whole commit. That is the same shape as the delete-vs-delete work
+earlier in this branch, and it is why the consequence gets its own test rather than a sentence.
+
+### The record became the guarantee, on purpose
+
+`EditOfADeletedOwnerIsUnsayableTest` was written to fail the day the decision was taken — "That is its job" — and
+it did, with both of its own obsolescence messages. It is now
+`EditOfADeletedOwnerIsDroppedTest`, asserting the guarantee. `ConcurrentReparentIsNotGradedTest` stays a record:
+move-vs-move is still ungraded, which is still why the generator emits no concurrent reparents.
+
+### The containment workload
+
+`EditGenerator` gained `CONTAINED_CREATE` and `SUBTREE_DELETE`, and one `ContainmentPolicy` constant that both
+the actors' recorders and `ConvergenceOracle` read, so the workload and the check cannot disagree about what
+containment is. The oracle gained `single-container` and `containment-acyclic` on every converged head.
+**52/52 with `-Dvellum.torture=true`** — every heavy soak, not only the fast tier.
+
+Containment parents are restricted to an actor's **own creations**. Shared `victim-*` parents are excluded, and
+the reason is the unresolved second defect recorded two entries above: a cascade delete can embed an owner's
+state containing an edge whose own operation the merge dropped, so reversing the accepted history stops
+restoring the base. That is still open, still signature-only, and widening the generator is the first thing to
+try once it is closed.
+
+### Falsified
+
+| row | injection |
+| --- | --- |
+| `merge-drops-edits-of-deleted-owners` | keep the edit of the deleted owner; the re-commit is refused |
+| `torture-builds-real-containment-subtrees` | never parent a create, so `CONTAINED_CREATE` is never emitted |
+
+323 rows, 66.1 min against the 71-minute ceiling. Reactor green; transpiled-engine tier 7/7 against a rebuilt
+bundle.
+
+### What this still does not say
+
+The **JS soak is untouched**. `engine-soak.mjs` is a separate harness with its own generator, so the browser
+engine's cascade — which it inherits for free from the transpiled `ApiChangeRecorder` — is still exercised by
+nothing under concurrency. And the second defect above remains open, which bounds what the Java soak covers:
+every containment subtree in it is built and destroyed by one actor, so cross-actor cascade collisions are not
+yet in the workload.

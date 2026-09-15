@@ -27,9 +27,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p><b>Property surfaced by the harvest.</b> Vellum's Merger always applies the incoming operations and only
  * chooses whether to <em>re-apply</em> the local ones. So a remote delete wins the element's existence under
- * either policy; the policy decides only whether the local edit is <em>kept as pending</em> (and it is inert
- * once the element is gone). This is a deliberate simplification — accept-local does not resurrect a
- * remotely-deleted element — worth stating explicitly against the upstream {@code attVsDel} case.
+ * either policy — accept-local does not resurrect a remotely-deleted element. That much is a deliberate
+ * simplification and is unchanged, and it is worth stating explicitly against the upstream {@code attVsDel} case.
+ *
+ * <h2>What this test used to assert, and why it no longer does</h2>
+ * It asserted that under accept-local the edit was <b>kept as pending</b>, on the stated grounds that it is
+ * "inert once the element is gone". That is true of <em>applying</em> the operation — there is nothing left to
+ * apply it to — and false of <em>committing</em> it: {@code CommitValidator} walks the package and refuses an
+ * operation naming an element it does not know, so the client's next commit is rejected with
+ * {@code operation on unknown element (use before create)} and <b>every unrelated edit in the same package is
+ * lost with it</b>. An inert operation and a poison pill are not the same thing, and the difference is the whole
+ * commit.
+ *
+ * <p>The torture harness is what settled it. Containment gave a <em>deletable</em> element mutable state for the
+ * first time — the generator had only ever edited stable seed elements, which are never deleted — and the shape
+ * appeared within a few seeds, on the first tier that ran. The merge now drops such an operation in Phase 2b,
+ * beside the dangling-reference scrub and the redundant-delete drop it belongs with, so the assertion below is
+ * the opposite of what it once was.
+ *
+ * <p>The upstream simplification therefore survives in the half that was load-bearing (a delete is authoritative
+ * over existence) and not in the half that was a description of an implementation detail (what remains pending
+ * afterwards).
  */
 class DeleteMergeHarvestTest {
 
@@ -58,9 +76,12 @@ class DeleteMergeHarvestTest {
         MergeResult r = merger.merge(ws, local, incoming, new PreferLocalPolicy());
 
         assertTrue(r.isMerged());
-        assertEquals(1, r.decisions().size());
+        assertEquals(1, r.decisions().size());        // it is still one hard decision, which is the harvest's point
         assertFalse(ws.contains(id("x")));            // the remote delete applied; x is gone
-        assertEquals(local, r.mergedPending());       // the local edit is kept as pending (now inert)
+        assertTrue(r.mergedPending().isEmpty(),
+                "an edit of an element the merge deleted must not survive into the package: it applies to "
+                        + "nothing, and committing it is refused as use-before-create, which strands every "
+                        + "unrelated edit alongside it. Was " + r.mergedPending());
     }
 
     @Test

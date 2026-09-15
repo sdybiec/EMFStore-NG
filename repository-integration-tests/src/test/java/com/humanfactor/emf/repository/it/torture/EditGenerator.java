@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.it.torture;
 
 import com.humanfactor.emf.repository.client.ApiChangeRecorder;
 import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -61,8 +62,24 @@ final class EditGenerator {
     enum OpKind {
         ATTRIBUTE, SINGLE_REF, MULTI_REF_ADD, MULTI_REF_REMOVE, MULTI_REF_MOVE,
         MULTI_ATTR_ADD, MULTI_ATTR_REMOVE, MULTI_ATTR_MOVE, MAP,
-        FEATUREMAP_ADD, FEATUREMAP_REMOVE, FEATUREMAP_MOVE, CREATE, DELETE, COMPOSITE
+        FEATUREMAP_ADD, FEATUREMAP_REMOVE, FEATUREMAP_MOVE, CREATE, DELETE, COMPOSITE,
+        /** A create parented into an existing element, so the model grows a real containment subtree. */
+        CONTAINED_CREATE,
+        /** A delete of an element that owns children, so the recorder's cascade has something to cascade. */
+        SUBTREE_DELETE
     }
+
+    /**
+     * The one feature the generator treats as containment, and the policy every actor's recorder is built with.
+     *
+     * <p>Kept here rather than in the harness because the generator is what gives the feature meaning: nothing
+     * else writes {@code parts}, so a containment edge exists only where this class put one. {@link
+     * ConvergenceOracle} reads the same constant, so the invariants are checked against the same declaration the
+     * edits were made under — two definitions of "what is containment" is precisely the drift this repository
+     * spends its guards on.
+     */
+    static final String CONTAINMENT_FEATURE = "parts";
+    static final ContainmentPolicy CONTAINMENT = ContainmentPolicy.of(java.util.Set.of(CONTAINMENT_FEATURE));
 
     private static final String[] ATTRS = {"title", "category", "pages", "note"};
     private static final String[] SINGLE_REFS = {"author", "editor"};
@@ -225,11 +242,11 @@ final class EditGenerator {
         if (adversarial && rnd.nextBoolean()) {
             // Delete a shared victim: this is what collides across actors — two actors deleting the same element
             // (double-delete) and a delete stranding another actor's reference (delete-vs-reference). The recorder
-            // scrubs this actor's own inbound refs; the merge reconciles the concurrent ones.
+            // scrubs this actor's own inbound refs; the merge reconciles the concurrent ones. A victim that has
+            // been given children is a shared SUBTREE delete, so two actors cascade overlapping subtrees.
             List<ModelElementId> present = presentVictims();
             if (!present.isEmpty()) {
-                recorder.delete(present.get(rnd.nextInt(present.size())));
-                tick(OpKind.DELETE);
+                deleteAndTick(present.get(rnd.nextInt(present.size())));
                 return;
             }
         }
@@ -238,13 +255,74 @@ final class EditGenerator {
             ModelElementId id = ModelElementId.fromString(GEN_PREFIX + tag + "-" + createdCounter++);
             ModelElement element = ModelElement.create(id, "Gen");
             element.setAttribute("title", "created-" + tag);
-            recorder.create(element);
+            ModelElementId parent = containmentParent(rnd);
+            if (parent == null) {
+                recorder.create(element);
+                tick(OpKind.CREATE);
+            } else {
+                // Create INTO a parent, as one composite: the element exists and is owned in the same breath, so
+                // a later delete of the parent has a subtree to take with it. Recorded as one operation because
+                // that is what a client doing `new Chapter()` inside a book actually produces.
+                space.beginComposite();
+                recorder.create(element);
+                recorder.addToReference(parent, CONTAINMENT_FEATURE,
+                        space.project().element(parent).references(CONTAINMENT_FEATURE).size(), List.of(id));
+                space.endComposite();
+                tick(OpKind.CONTAINED_CREATE);
+            }
             ownCreated.add(id);
-            tick(OpKind.CREATE);
         } else {
-            recorder.delete(ownCreated.remove(rnd.nextInt(ownCreated.size()))); // only ever delete our own creations
-            tick(OpKind.DELETE);
+            deleteAndTick(ownCreated.remove(rnd.nextInt(ownCreated.size()))); // only ever our own creations
+            pruneOwnCreated(); // a cascade may have taken descendants we still had listed
         }
+    }
+
+    /**
+     * Where a newly created element is parented, or {@code null} for a top-level create.
+     *
+     * <p>Always under <b>this actor's own</b> creations, never under a shared {@code victim-*}. That is a
+     * deliberate limit, not a default: parenting under a shared delete target makes a deletable element the
+     * <em>owner</em> of a feature operation, and two unrelated engine defects live in that shape. The first —
+     * a kept local edit of an element the incoming span deleted, which the server then refuses — is fixed
+     * (see {@code Merger.dropEditsOfAbsentOwners}). The second is not: a cascade delete can embed an owner's
+     * state that includes an edge whose own operation the merge dropped, and reversing the accepted history then
+     * fails to restore the base. Both are recorded in the design ledger with reproductions.
+     *
+     * <p>So what this generates is a real containment forest built and torn down under concurrency — creates into
+     * parents, cascade deletes of subtrees, and every other actor editing around them — without the one shape
+     * whose failure would be a known defect rather than a new finding. Widening it is the natural first move once
+     * that second defect is closed.
+     */
+    private ModelElementId containmentParent(Random rnd) {
+        List<ModelElementId> ours = presentOwnCreated();
+        if (ours.isEmpty() || rnd.nextBoolean()) {
+            return null; // a root create, so the forest has more than one tree
+        }
+        return ours.get(rnd.nextInt(ours.size()));
+    }
+
+    /** Deletes {@code id}, recording it as a subtree delete when the element owns anything. */
+    private void deleteAndTick(ModelElementId id) {
+        ModelElement element = space.project().element(id);
+        boolean ownsChildren = element != null && !element.references(CONTAINMENT_FEATURE).isEmpty();
+        recorder.delete(id);
+        tick(ownsChildren ? OpKind.SUBTREE_DELETE : OpKind.DELETE);
+    }
+
+    /** Own creations still present locally — a cascade or a merged remote delete may have removed some. */
+    private List<ModelElementId> presentOwnCreated() {
+        List<ModelElementId> present = new ArrayList<>();
+        for (ModelElementId id : ownCreated) {
+            if (space.project().contains(id)) {
+                present.add(id);
+            }
+        }
+        return present;
+    }
+
+    /** Drops ids a cascade removed, so the created list keeps describing elements that exist. */
+    private void pruneOwnCreated() {
+        ownCreated.removeIf(id -> !space.project().contains(id));
     }
 
     private void composite(Random rnd) {

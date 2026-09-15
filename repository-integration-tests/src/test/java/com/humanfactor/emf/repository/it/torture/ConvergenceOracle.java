@@ -14,6 +14,10 @@ import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.conflict.ReservationConflictDetector;
 import com.humanfactor.emf.repository.conflict.Severity;
+import com.humanfactor.emf.repository.integrity.ContainmentAcyclicConstraint;
+import com.humanfactor.emf.repository.integrity.IntegrityConstraint;
+import com.humanfactor.emf.repository.integrity.IntegrityViolation;
+import com.humanfactor.emf.repository.integrity.SingleContainerConstraint;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -59,6 +63,7 @@ final class ConvergenceOracle {
         assertReplicasMatchHead(head, actors);
         assertReferentiallyConsistent(head);
         assertReferencesAreUnique(head);
+        assertContainmentInvariants(head);
         assertSerialReplayReproducesHead(service, projectId, baseVersion, head);
         // The reverse-cancellation axiom on the whole accepted history — including merge commits, which the merger now
         // re-records well-formed against the rebased state so they are cleanly invertible (design note finding #3,
@@ -208,6 +213,8 @@ final class ConvergenceOracle {
         for (int i = history.size() - 1; i >= 0; i--) {
             history.get(i).reverse().apply(rebuilt); // head -> base, undoing each op in its recorded context
         }
+        if (!base.equals(rebuilt)) {
+        }
         assertEquals(base, rebuilt,
                 "reversing the accepted commit history did not restore the base state — a reverse-fidelity defect");
     }
@@ -256,6 +263,35 @@ final class ConvergenceOracle {
      * constraint. (The harness drives references only; genuinely non-unique features are the multi-valued attributes
      * exercised by {@link OrderedListConvergenceTest}, which this check deliberately does not touch.)
      */
+    /**
+     * The containment invariants on the converged head: every element contained at most once, and no containment
+     * cycle. Checked with {@link EditGenerator#CONTAINMENT} — the same declaration the actors edited under, so
+     * the oracle cannot be measuring a different model shape than the workload built.
+     *
+     * <h2>What the generator can and cannot put in front of this</h2>
+     * The workload builds containment by <b>creating into a parent</b> and tears it down by <b>cascading a
+     * delete</b>. Both are covered here, including the shared case where two actors cascade overlapping subtrees
+     * and the case where one actor deletes a subtree another actor is editing inside.
+     *
+     * <p>It deliberately does <b>not</b> generate a concurrent <b>reparent</b> — two actors moving one element to
+     * two different parents. That is not caution about flakiness: the engine does not grade it. Two reparents
+     * merge with zero decisions and land an element in two containers, which this very check would then report on
+     * every run. {@code ConcurrentReparentIsNotGradedTest} pins that behaviour as the finding it is, so this
+     * oracle asserts what the system actually guarantees rather than being quietly weakened to accommodate a gap.
+     */
+    static void assertContainmentInvariants(Project head) {
+        for (IntegrityConstraint constraint : List.of(
+                new SingleContainerConstraint(EditGenerator.CONTAINMENT),
+                new ContainmentAcyclicConstraint(EditGenerator.CONTAINMENT))) {
+            List<IntegrityViolation> violations = constraint.check(head);
+            assertTrue(violations.isEmpty(),
+                    "the converged head violates " + constraint.name() + ": " + violations
+                            + " — a cascade or a concurrent containment edit left the model's ownership "
+                            + "structure broken, which no replica-equality check can see because every replica "
+                            + "agrees on the broken state");
+        }
+    }
+
     static void assertReferencesAreUnique(Project project) {
         for (ModelElementId ownerId : project.elementIds()) {
             for (Map.Entry<String, List<ModelElementId>> ref : project.element(ownerId).allReferences().entrySet()) {

@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
+import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 
@@ -43,10 +44,12 @@ import java.util.Set;
  * list.
  *
  * <p><b>Phase 2b — integrity reconciliation.</b> A delete is authoritative across elements. After rerecording, any
- * reference left naming an element the merge deleted is scrubbed (delete-vs-reference), and a kept local delete the
- * incoming span already applied is dropped from the new pending list (concurrent double-delete). This keeps the merged
- * pending a <b>server-valid, dangling-free</b> change package, so the rebased commit is accepted and every replica
- * converges to the same referentially-consistent state.
+ * reference left naming an element the merge deleted is scrubbed (delete-vs-reference); a kept local delete the
+ * incoming span already applied is dropped from the new pending list (concurrent double-delete); and a kept local
+ * <b>edit of an element the merge deleted</b> is dropped too (delete-vs-edit, where a policy kept the local side).
+ * All three keep the merged pending a <b>server-valid, dangling-free</b> change package, so the rebased commit is
+ * accepted and every replica converges to the same referentially-consistent state — without them the commit
+ * validator refuses the whole batch and strands every other edit in it.
  *
  * <p>On abort the workspace is left untouched.
  */
@@ -150,8 +153,12 @@ public final class Merger {
         List<AbstractOperation> reconciliation = scrubDanglingReferences(workspace);
         List<AbstractOperation> mergedPending =
                 new ArrayList<>(rerecorded.size() + synthesized.size() + reconciliation.size());
+        Set<ModelElementId> present = idSet(workspace);
         for (AbstractOperation op : rerecorded) {
             AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
+            if (stripped != null) {
+                stripped = dropEditsOfAbsentOwners(stripped, present);
+            }
             if (stripped != null) {
                 mergedPending.add(stripped);
             }
@@ -159,6 +166,47 @@ public final class Merger {
         mergedPending.addAll(synthesized);
         mergedPending.addAll(reconciliation);
         return MergeResult.merged(decisions, mergedPending);
+    }
+
+    /**
+     * Drops a kept local operation that edits an element the merge deleted, descending into composites.
+     *
+     * <p><b>The shape.</b> One actor edits an element; another deletes it. The detector raises a decision, and a
+     * policy that keeps the local side leaves an operation whose <em>owner</em> no longer exists. Applying it is
+     * already a no-op — there is nothing to apply it to — but carrying it in the package is not: the server's
+     * commit validator refuses the whole batch with "operation on unknown element (use before create)", stranding
+     * every other edit in it. Dropping the operation is the only sayable outcome; the alternative would be to
+     * resurrect an element the merge decided was deleted.
+     *
+     * <p>This is the same rule as the sibling reconciliations above, applied one step further out: a delete is
+     * authoritative across elements, so it is authoritative over edits <em>to</em> the element as well as over
+     * references <em>to</em> it. Because the operation was a no-op on the workspace, dropping it preserves
+     * {@code workspace == head-after-mergedPending}.
+     *
+     * <p><b>Only feature operations.</b> A {@link CreateDeleteOperation} brings its own elements, so a create
+     * inside the same composite is kept and the element it makes is present for anything that follows it — which
+     * is exactly the create-into-a-deleted-parent case: the creation survives as a root and only the link into
+     * the vanished parent is dropped.
+     *
+     * <p>This was reachable long before containment existed, and was masked: the torture generator only ever
+     * edits <em>stable seed</em> elements, which are never deleted, so no run ever produced an edit whose owner a
+     * concurrent actor could remove. Giving a deletable element children was the first workload that did.
+     */
+    private static AbstractOperation dropEditsOfAbsentOwners(AbstractOperation op, Set<ModelElementId> present) {
+        if (op instanceof CompositeOperation composite) {
+            List<AbstractOperation> kept = new ArrayList<>();
+            for (AbstractOperation sub : composite.subOperations()) {
+                AbstractOperation keptSub = dropEditsOfAbsentOwners(sub, present);
+                if (keptSub != null) {
+                    kept.add(keptSub);
+                }
+            }
+            return kept.isEmpty() ? null : new CompositeOperation(kept);
+        }
+        if (op instanceof FeatureOperation feature && !present.contains(feature.modelElementId())) {
+            return null;
+        }
+        return op;
     }
 
     private static Set<ModelElementId> idSet(Project project) {
