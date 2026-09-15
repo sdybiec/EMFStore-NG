@@ -75,13 +75,19 @@ public interface MetamodelBinding<M> {
     }
 
     /**
-     * The metamodel-derived {@link ContainmentPolicy} for {@code model} — which feature <b>names</b> hold children
-     * — or empty when the framework cannot answer by feature name. Empty by default so existing bindings need no
-     * change, exactly as {@link #validator()} is.
+     * The metamodel-derived {@link ContainmentPolicy} — which feature <b>names</b> hold children — or empty when
+     * the framework cannot answer by feature name. Empty by default so existing bindings need no change, exactly
+     * as {@link #validator()} is.
      *
-     * <p>It is a sibling of {@link #conflictPolicy}: both are facts the schema knows and the neutral engine does
-     * not, and both are read from the metamodel rather than from the instance (EMF ignores the {@code model}
-     * argument entirely). The consumers are the ones that must decide what an edge <em>owns</em>: a delete cascade
+     * <p>It is a sibling of {@link #conflictPolicy} and takes <b>no model</b>, which is the one place the two
+     * differ and is deliberate. Ordering is not always in the schema — the JSON-LD binding reads it from the
+     * document's own {@code @list} usage — so that one needs an instance. Containment always is: EMF reads
+     * {@code EReference.isContainment()}, Rubric reads its {@code "containment": true} declarations, and a family
+     * with no schema to read answers empty rather than inferring from data. Threading a model through would have
+     * meant a caller holding a {@code MetamodelBinding<?>} passing {@code null} down a path no implementation uses
+     * and no test covered.
+     *
+     * <p>The consumers are the ones that must decide what an edge <em>owns</em>: a delete cascade
      * ({@code ApiChangeRecorder}), the containment invariants on a conflict surface
      * ({@code ConflictSurface.withContainment}), and server-side partitioning.
      *
@@ -94,7 +100,7 @@ public interface MetamodelBinding<M> {
      * <p>Empty means "no opinion", not "nothing is contained": a caller receiving empty leaves containment
      * unchecked rather than asserting the model is flat.
      */
-    default Optional<ContainmentPolicy> containmentPolicy(M model) {
+    default Optional<ContainmentPolicy> containmentPolicy() {
         return Optional.empty();
     }
 }

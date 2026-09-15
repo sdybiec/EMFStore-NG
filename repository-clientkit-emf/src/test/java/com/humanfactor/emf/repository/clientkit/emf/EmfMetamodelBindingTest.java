@@ -77,10 +77,10 @@ class EmfMetamodelBindingTest {
 
         // The containment policy is CONTRIBUTED, not merely non-null: the shared contract returns early when a
         // binding answers empty, so deleting this override would leave the TCK green. This is what notices.
-        assertTrue(binding.containmentPolicy(resource).isPresent(), "EMF derives containment from the schema");
-        assertTrue(binding.containmentPolicy(resource).orElseThrow().isContainment("authors"),
+        assertTrue(binding.containmentPolicy().isPresent(), "EMF derives containment from the schema");
+        assertTrue(binding.containmentPolicy().orElseThrow().isContainment("authors"),
                 "`Book.authors` is the metamodel's one containment reference");
-        assertFalse(binding.containmentPolicy(resource).orElseThrow().isContainment("title"),
+        assertFalse(binding.containmentPolicy().orElseThrow().isContainment("title"),
                 "an attribute holds a datatype, not children");
 
         MetamodelArtifact artifact = binding.metamodelArtifact().orElseThrow();

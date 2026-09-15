@@ -12741,3 +12741,77 @@ assertion), and the two re-addressed Ecore rows, which were replayed rather than
   mean that for either method.
 - **The move is a source move, not a behaviour change.** `TesseraPartitioningStrategy` derives the same policy
   from the same scan; only the import changed.
+
+## 2026-09-15 — The containment join, and the signature the join corrected
+
+`WorkspaceActions.installContainment(client, projectId, gateway)` resolves the project's binding, takes its
+containment policy, and installs it on the gateway's conflict surface. The capability stops being available and
+starts being reachable.
+
+### The seam had both ends and no middle, for the third time
+
+`MetamodelBinding.containmentPolicy()` knew which features own their children. `ControllerSyncGateway.withContainment`
+knew what to do with a policy. Nothing connected them. That is word for word the situation `withPreCommitValidator`
+was written for, and the remedy is its sibling — both now take what a metamodel contributes, one a `ModelValidator`
+and one a `ContainmentPolicy`, and both are reached through `WorkspaceActions`.
+
+Best-effort at every step, like the rest of that class: no recorded metamodel id, no definition on the server, no
+binding family on the classpath, or a family that cannot answer by feature name, and the gateway is returned
+unchanged. An un-installed policy means containment goes **unchecked**, never asserted flat.
+
+### Writing the join corrected the signature it was written against
+
+`containmentPolicy` took an `M model` yesterday, for parity with `conflictPolicy(M)`. The join is the first caller
+holding a `MetamodelBinding<?>` rather than a typed one, and it would have had to pass `null` — down a path **no
+implementation uses and no test covered**: both conformance tests supply a real model, so `containmentPolicy(null)`
+was untested everywhere.
+
+The parity was wrong on inspection. Ordering is not always in the schema — the JSON-LD binding reads it from the
+document's own `@list` usage — so `conflictPolicy` genuinely needs an instance. Containment always is: EMF reads
+`isContainment()`, Rubric reads its declarations, and a family with no schema answers empty rather than inferring
+from data. So the method is now **no-arg**, which removes the null entirely rather than documenting it. A signature
+is easier to change the day after than the year after, and the caller that would have suffered it is the one that
+found it.
+
+### The shape the end-to-end test drives
+
+Move-vs-move over a real HTTP server: publish a `rubric-json` metamodel declaring `chapters` as containment, share,
+check out, reparent one chapter into book A locally while another commit puts it into book B. The adds land on
+**different owner elements**, so the pairwise detector never pairs them and the merge grades **zero** decisions —
+and the inbox reports `element ch1 is contained 2 times`.
+
+The first cut of that test got `3`, not 2, and the reason is worth keeping: it checked out *head* after the other
+commit had landed, so the workspace already held that add and the merge applied it a second time. The test was
+measuring its own setup. Checking out before the incoming commit is what makes local and incoming actually
+disjoint — a mistake that would have been invisible if the assertion had been "contains a warning" rather than a
+count.
+
+The negative control is the same project and the same conflict through a gateway nobody installed a policy on, and
+it must report nothing. Without it an inbox that warned indiscriminately would satisfy the positive assertion on
+its own.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `containment-join-reaches-the-inbox` | the join resolves nothing | red, warnings empty |
+
+329 rows. The row earns its seconds on the manifest's own criterion twice over: the failure is **silent** — a soft
+warning that stops being emitted is one nobody notices the absence of — and it spans four layers a refactor could
+cut anywhere, client → binding → gateway → surface, which is the "seam several callers reach by different routes"
+the header says buys the most.
+
+Reactor green. No bundle rebuild: nothing under `repository-core` or `repository-client/src` changed.
+
+### What this does not say
+
+- **Nothing in this tree calls `installContainment` in production.** The kit ships no consumer that builds a
+  gateway and wants containment reporting; the workbench handlers build gateways and have not been given the call.
+  That is the same status `shareLocal`'s binding overload documents for itself — a seam for a consumer outside
+  this tree, kept honest by an end-to-end test that drives it exactly as such a consumer would. Said plainly
+  because a method with no production caller is usually a wire someone forgot, and the only way to tell the two
+  apart is whether anyone wrote down which it is.
+- **The server side is still untouched.** `SoftConflictService` takes an `IntegrityChecker` and nothing in
+  `src/main` builds one for it. This join is client-side only.
+- **`conflictPolicy` still has no consumer at all** — not even a join like this one. It is now the odd one out
+  rather than the precedent, which is a better state for it to be in but is not a fix.

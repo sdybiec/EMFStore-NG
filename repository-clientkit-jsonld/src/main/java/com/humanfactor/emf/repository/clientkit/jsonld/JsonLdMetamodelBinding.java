@@ -73,7 +73,7 @@ public final class JsonLdMetamodelBinding implements MetamodelBinding<JsonLdDocu
      * one: describe it with a Rubric, whose binding returns a real policy.
      */
     @Override
-    public Optional<ContainmentPolicy> containmentPolicy(JsonLdDocument model) {
+    public Optional<ContainmentPolicy> containmentPolicy() {
         return Optional.empty();
     }
 }

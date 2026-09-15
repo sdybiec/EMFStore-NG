@@ -126,7 +126,7 @@ public abstract class MetamodelBindingContract<M> {
         assertNotNull(binding().conflictPolicy(model()), "conflictPolicy returns an Optional, never null");
         assertNotNull(binding().metamodelArtifact(), "metamodelArtifact returns an Optional, never null");
         assertNotNull(binding().validator(), "validator returns an Optional, never null");
-        assertNotNull(binding().containmentPolicy(model()), "containmentPolicy returns an Optional, never null");
+        assertNotNull(binding().containmentPolicy(), "containmentPolicy returns an Optional, never null");
     }
 
     /**
@@ -145,7 +145,7 @@ public abstract class MetamodelBindingContract<M> {
      */
     @Test
     void aContributedContainmentPolicyAnswersForAnyFeatureName() {
-        Optional<ContainmentPolicy> policy = binding().containmentPolicy(model());
+        Optional<ContainmentPolicy> policy = binding().containmentPolicy();
         if (policy.isEmpty()) {
             return; // a family that cannot answer by feature name — see MetamodelBinding#containmentPolicy
         }

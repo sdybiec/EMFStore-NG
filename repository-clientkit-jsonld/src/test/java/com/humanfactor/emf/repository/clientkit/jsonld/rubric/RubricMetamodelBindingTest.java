@@ -65,11 +65,11 @@ class RubricMetamodelBindingTest {
         MetamodelBinding<JsonLdDocument> binding =
                 (MetamodelBinding<JsonLdDocument>) new RubricMetamodelBindingProvider().bind(artifact()).orElseThrow();
 
-        assertTrue(binding.containmentPolicy(null).isPresent(),
+        assertTrue(binding.containmentPolicy().isPresent(),
                 "a Rubric names its containment features, so the binding can answer");
-        assertTrue(binding.containmentPolicy(null).orElseThrow().isContainment("books"),
+        assertTrue(binding.containmentPolicy().orElseThrow().isContainment("books"),
                 "`Library.books` is declared containment: true above");
-        assertFalse(binding.containmentPolicy(null).orElseThrow().isContainment("isbn"),
+        assertFalse(binding.containmentPolicy().orElseThrow().isContainment("isbn"),
                 "an attribute holds a datatype, not children");
     }
 

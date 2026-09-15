@@ -89,10 +89,10 @@ public final class RubricMetamodelBinding implements MetamodelBinding<JsonLdDocu
      *
      * <p>This is the answer the plain JSON-LD binding cannot give. Both produce the same neutral projection; only
      * this one has a schema naming which features own what they point at, which is the whole difference a Rubric
-     * makes. Always present, and schema-derived, so the model argument is unused.
+     * makes. Always present.
      */
     @Override
-    public Optional<ContainmentPolicy> containmentPolicy(JsonLdDocument model) {
+    public Optional<ContainmentPolicy> containmentPolicy() {
         return Optional.of(containmentPolicy);
     }
 }

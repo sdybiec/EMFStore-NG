@@ -12,6 +12,7 @@ import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelBindings;
 import com.humanfactor.emf.repository.clientkit.mapping.MetamodelDistribution;
 import com.humanfactor.emf.repository.clientkit.mapping.ProjectMetamodel;
+import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -185,6 +186,36 @@ public final class WorkspaceActions {
             return java.util.Optional.empty(); // an older server, or nothing published — the neutral path still works
         }
         return MetamodelBindings.serviceLoaded().forDefinition(metamodelId, definition);
+    }
+
+    /**
+     * Installs the project metamodel's containment policy on {@code gateway}, so its conflict inbox also reports
+     * {@code single-container} and {@code containment-acyclic} over the merged state. Returns {@code gateway} for
+     * chaining, changed or not.
+     *
+     * <p>This is the <b>join</b> the two halves were waiting for. {@link MetamodelBinding#containmentPolicy()}
+     * knows which features own their children; {@code ControllerSyncGateway.withContainment} knows what to do with
+     * that. Nothing connected them, so the capability existed twice and was reachable nowhere — the same shape as
+     * the pre-commit gate before {@code withPreCommitValidator}, and this is the sibling move for containment.
+     *
+     * <p><b>Best-effort, like everything else here.</b> Empty at every step is ordinary and leaves the gateway
+     * exactly as it was: a project that records no metamodel id, a server holding no definition, no binding family
+     * on the classpath that reads it, or a family that cannot answer by feature name (generic JSON-LD). A caller
+     * treats containment reporting as an enhancement, never a requirement — the neutral substrate is still the
+     * universal fallback, and an un-installed policy means containment goes unchecked rather than asserted flat.
+     *
+     * <p>The resolution costs a metamodel fetch, so a caller that already holds a binding should call
+     * {@link ControllerSyncGateway#withContainment} directly rather than paying for {@link #bindingFor} twice.
+     */
+    public static ControllerSyncGateway installContainment(RepositoryHttpClient client, String projectId,
+                                                           ControllerSyncGateway gateway) {
+        if (client == null || projectId == null || gateway == null) {
+            return gateway;
+        }
+        bindingFor(client, projectId)
+                .flatMap(MetamodelBinding::containmentPolicy)
+                .ifPresent(gateway::withContainment);
+        return gateway;
     }
 
     /**
