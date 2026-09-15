@@ -190,6 +190,8 @@ interrupt-in-the-sleep-is-a-stop	149cbbac9b0c433a4c4984098cadfe7b078ea0ef	61cab3
 json-body-ceiling	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	6b325490b6b2bded
 json-body-ceiling-wired	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	3a88995512f2299e
 json-limit-key-shared	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	fac6f16f16c9cead
+jsonld-move-is-graded-once	274e5a2ef0e559666f9a93aa7c51f7da7e536c93	950af1e630fa2139
+jsonld-move-rewrites-the-back-pointer	274e5a2ef0e559666f9a93aa7c51f7da7e536c93	6583f5c2173401f3
 keyring-refusal-is-not-a-failure	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	1b280b8eab1c3af4
 lease-expiry-does-not-rename-other-refusals	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	2afa64029a168f2d
 lease-heartbeat-holds-the-project	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	3b61969755d04de6

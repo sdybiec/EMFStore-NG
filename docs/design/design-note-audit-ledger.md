@@ -13077,3 +13077,80 @@ the weight.
 - **The JSON-LD editor and the browser client still record remove-plus-add.** This closes the EMF door only.
 - **Nothing generates reparents in either torture harness**, so the widened emitter does not widen the soak. The
   `11 of 12` fraction engine-soak prints is unchanged by this commit.
+
+## 2026-09-15 — The JSON-LD editor learns to move a node, which it could not do at all
+
+`JsonLdEditor.move(nodeId, newOwnerId, newPredicate)` records a containment move as one `CompositeOperation`
+holding a `ReparentOperation` and the two halves of Rubric's ownership back-pointer.
+
+### This was not a worse recording — there was no verb
+
+The EMF side had a move recorded badly (four operations, delete-and-recreate). This side had no way to move a
+node between containers **at all**. `addChild` creates, `remove` deletes, and the nearest an author could get was
+delete-then-recreate under the new owner: a new id, a lost subtree, and a history saying the node was destroyed.
+Two authors doing that concurrently end up with two different ids for what the author thinks is one chapter.
+
+The irony is in the class's own javadoc, which has always claimed the API recorder's advantage is that *"a move is
+recorded as a move because the method that made it knew it was a move"*. True of `moveLiteral`, and unavailable
+for the move that matters.
+
+### The back-pointer is half of what the move IS
+
+Rubric records containment on the **child** — `@vellum:owner` and `@vellum:ownerFeature` — because generic JSON-LD
+has no schema to answer *"is this predicate containment?"* by name. `ReparentOperation` moves the edge and knows
+nothing about that; it is metamodel-agnostic core and must stay so.
+
+So moving the edge alone leaves the child claiming an owner that no longer holds it, and **every reader of that
+claim believes the stale one**: `collectOwnedSubtree`, the delete cascade, `RubricContainmentPolicy`. Nothing
+reports it — the edge is right, the element exists, and only a claim nobody validates is wrong. That is the
+quietest failure shape on this branch, and it is why the rewrite is recorded as part of the move rather than after
+it.
+
+### One composite, and the injection showed why more sharply than the design did
+
+Recording the three operations loose was the obvious alternative, and measured it is clearly wrong: two authors
+moving one chapter to two different books are then asked **three times** — once about the edge, once about
+`@vellum:owner`, once about `@vellum:ownerFeature`. Worse than the noise: the three are separate decisions, so a
+policy resolving them differently keeps the edge from one side and the back-pointer from the other, which is the
+corruption above arrived at by a route the merge thinks it handled correctly.
+
+The composite makes it one question, because `FineGrainedConflictStrategy` grades a composite by flattening it and
+taking the worst sub-conflict — so the reparent pair and the attribute pair are two edges between the same two
+top-level operations, one connected component, one decision. The end-to-end case asserts exactly that: one
+decision, the chapter in one book, and the back-pointer agreeing with the edge that won.
+
+### The refusals are the design, not missing features
+
+Three shapes are refused rather than half-done, each with the message naming the alternative:
+
+- a child held in the owner's **feature map** rather than a reference list — `ReparentOperation` moves a
+  reference edge, and a feature-map entry carries a position among interleaved content that it cannot describe;
+- either end being a **mixed predicate**, whose interleaving lives in a `@vellum:shape:` string a reparent does
+  not update (use `appendMixedReference` / `removeMixedAt`);
+- a destination **inside the node's own subtree**, refused up front rather than reported afterwards by
+  `ContainmentAcyclicConstraint`.
+
+Each is tested, and each leaves the project untouched — asserted through `unrecordedChanges()`, so a refusal that
+had already half-applied would fail rather than look like a clean rejection.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `jsonld-move-rewrites-the-back-pointer` | the two rewrites dropped | red, the chapter still claims book A |
+| `jsonld-move-is-graded-once` | the three operations recorded loose | red, **three** decisions for one move |
+
+### The budget is close, and that is said here rather than discovered later
+
+336 rows, **68.8 minutes against the 71-minute ceiling** — ten rows of headroom. Six rows were added today across
+the reparent work. The next row that is not clearly buying a silent-failure guard should be argued against
+retirement rather than added, and the ceiling entry that licensed 71 asked for exactly that.
+
+### What this does not say
+
+- **Nothing calls `move` in production.** It is an editor verb, reachable by a consumer of the kit; no Rubric UI in
+  this tree drives it. Said plainly because a method with no production caller is usually a wire someone forgot,
+  and the only way to tell the two apart is to write down which it is.
+- **`RubricEditor` still has no move**, and no delete either — the schema-aware wrapper is a separate surface.
+- **The browser client still records remove-plus-add**, and neither torture harness generates reparents. The
+  `11 of 12` fraction engine-soak prints is unchanged.

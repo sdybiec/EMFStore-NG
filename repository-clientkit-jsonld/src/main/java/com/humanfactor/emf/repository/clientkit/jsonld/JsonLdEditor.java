@@ -8,11 +8,13 @@ import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureMapOperation;
 import com.humanfactor.emf.repository.operation.MAttributeMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.ArrayList;
@@ -415,6 +417,116 @@ public final class JsonLdEditor {
             throw new IllegalStateException("not a JSON-LD-mapped project: missing document root");
         }
         return embed(root, JsonLdModelMapping.CONTAINS, node);
+    }
+
+    /**
+     * Moves a node — with everything it owns — out of its current container and into {@code newOwnerId}'s
+     * {@code newPredicate}, appended at the end.
+     *
+     * <h2>Why this is one composite and not three edits</h2>
+     * The move itself is a {@link ReparentOperation}, so two authors moving one node to two different owners pair
+     * on the child and get <b>one graded decision</b> instead of two adds on two different owners that the detector
+     * cannot see are about the same thing.
+     *
+     * <p>But Rubric records containment as a <b>back-pointer on the child</b> — {@code @vellum:owner} and
+     * {@code @vellum:ownerFeature} — because a generic JSON-LD document has no schema to answer "is this feature
+     * containment?" by name. So moving the edge without rewriting the back-pointer leaves the child claiming an
+     * owner that no longer holds it, and every reader of that claim — {@link #collectOwnedSubtree}, the delete
+     * cascade, {@code RubricContainmentPolicy} — goes on believing the old parent. The rewrite is therefore not
+     * bookkeeping that follows the move; it is <em>half of what the move is</em>, and the two halves are recorded
+     * as one {@link CompositeOperation} so a merge can never keep one without the other.
+     *
+     * <p>That also keeps it to one decision. {@code FineGrainedConflictStrategy} grades a composite by flattening
+     * it and taking the worst sub-conflict, so the reparent pair and the {@code @vellum:owner} pair are two edges
+     * between the same two top-level operations — one connected component, one question for the author. Recording
+     * three loose operations would have asked twice about a single disagreement.
+     *
+     * <p>A no-op when the node is already there. Nothing else about it moves: an author dragging a section keeps
+     * its cross-references, its id, and its whole owned subtree, which follows because containment is a property
+     * of the edge and the edge is what moves.
+     *
+     * @throws IllegalArgumentException when either node is absent or reserved, or when {@code newOwnerId} is the
+     *                                  node itself or sits inside the subtree it owns — a move that would make a
+     *                                  containment cycle, which is refused here rather than reported afterwards
+     * @throws IllegalStateException    when the node has no recorded owner, or when either end is a shape this
+     *                                  operation cannot describe: see the two guards in {@link #movableOwner}
+     */
+    public void move(String nodeId, String newOwnerId, String newPredicate) {
+        requireDataPredicate(newPredicate);
+        ModelElement child = require(nodeId);
+        ModelElement newOwner = require(newOwnerId);
+        Owner owner = movableOwner(child, nodeId);
+
+        if (owner.id().equals(newOwner.id()) && owner.feature().equals(newPredicate)) {
+            return; // already there
+        }
+        if (hasLiterals(newOwner, newPredicate)) {
+            throw new IllegalStateException("cannot move into the mixed predicate '" + newPredicate + "' on "
+                    + newOwnerId + ": its interleaving is carried by a @vellum:shape: string that a reparent does "
+                    + "not update — use appendMixedReference");
+        }
+        List<ModelElement> subtree = new ArrayList<>();
+        collectOwnedSubtree(child.id(), subtree);
+        for (ModelElement owned : subtree) {
+            if (owned.id().equals(newOwner.id())) {
+                throw new IllegalArgumentException("cannot move " + nodeId + " into " + newOwnerId
+                        + ": that would put the node inside its own containment subtree");
+            }
+        }
+
+        ModelElement oldOwner = project.element(owner.id());
+        List<ModelElementId> from = oldOwner.references(owner.feature());
+        int oldIndex = from.indexOf(child.id());
+        from.remove(oldIndex);
+        List<ModelElementId> to = newOwner.references(newPredicate);
+        int newIndex = to.size();
+        to.add(child.id());
+
+        List<AbstractOperation> move = new ArrayList<>(3);
+        move.add(new ReparentOperation(child.id(), owner.id(), owner.feature(), oldIndex,
+                newOwner.id(), newPredicate, newIndex));
+        move.add(rewrite(child, JsonLdModelMapping.RK_OWNER, newOwner.id().value()));
+        move.add(rewrite(child, JsonLdModelMapping.RK_OWNER_FEATURE, newPredicate));
+        recorded.add(new CompositeOperation(move));
+    }
+
+    /** The owner a node records, refusing the shapes {@link ReparentOperation} cannot describe. */
+    private Owner movableOwner(ModelElement child, String nodeId) {
+        if (!(child.getAttribute(JsonLdModelMapping.RK_OWNER) instanceof String ownerValue)
+                || !(child.getAttribute(JsonLdModelMapping.RK_OWNER_FEATURE) instanceof String ownerFeature)) {
+            throw new IllegalStateException("cannot move " + nodeId + ": it records no owner, so there is no "
+                    + "container to move it out of. A node with no owner is a root, and roots are legal");
+        }
+        ModelElement owner = project.element(ModelElementId.fromString(ownerValue));
+        if (owner == null) {
+            throw new IllegalStateException("cannot move " + nodeId + ": its recorded owner " + ownerValue
+                    + " is not in the project");
+        }
+        if (!owner.references(ownerFeature).contains(child.id())) {
+            // The other structure an owner can hold a child in. A ReparentOperation moves a reference-list edge,
+            // so a feature-map entry — which carries its own position among interleaved content — is out of its
+            // reach. Refused rather than half-done: detaching the entry and adding a plain reference would lose
+            // the interleaving and report success.
+            throw new IllegalStateException("cannot move " + nodeId + ": its owner holds it in the feature map '"
+                    + ownerFeature + "' rather than in a reference list, and a reparent moves a reference edge");
+        }
+        if (hasLiterals(owner, ownerFeature)) {
+            throw new IllegalStateException("cannot move " + nodeId + " out of the mixed predicate '" + ownerFeature
+                    + "': its interleaving is carried by a @vellum:shape: string that a reparent does not update "
+                    + "— use removeMixedAt");
+        }
+        return new Owner(owner.id(), ownerFeature);
+    }
+
+    /** Sets a reserved ownership attribute on {@code element} and returns the operation that records it. */
+    private static AttributeOperation rewrite(ModelElement element, String feature, String value) {
+        Object old = element.getAttribute(feature);
+        element.setAttribute(feature, value);
+        return new AttributeOperation(element.id(), feature, old, value);
+    }
+
+    /** A node's recorded container: which element owns it, and through which feature. */
+    private record Owner(ModelElementId id, String feature) {
     }
 
     /** Deletes a node and its owned containment subtree, detaching it from its owner. A no-op if the node is absent. */
