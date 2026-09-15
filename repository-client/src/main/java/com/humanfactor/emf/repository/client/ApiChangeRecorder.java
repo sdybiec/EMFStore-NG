@@ -1,6 +1,8 @@
 package com.humanfactor.emf.repository.client;
 
 import com.humanfactor.emf.repository.editsession.SessionEditor;
+import com.humanfactor.emf.repository.model.ContainmentEdges;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -15,9 +17,13 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -41,6 +47,22 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     private java.util.function.Consumer<AbstractOperation> droppedSink;
 
     private Supplier<ProjectSpace> projectSpace;
+
+    /** Which features own their targets, so a delete knows what it takes with it. */
+    private final ContainmentPolicy containment;
+
+    /**
+     * A recorder whose model has no declared containment: a delete removes exactly the element named, which is
+     * what every caller got before {@link #ApiChangeRecorder(ContainmentPolicy)} existed.
+     */
+    public ApiChangeRecorder() {
+        this(ContainmentPolicy.defaults());
+    }
+
+    /** A recorder that cascades a delete down {@code containment} — see {@link #delete}. */
+    public ApiChangeRecorder(ContainmentPolicy containment) {
+        this.containment = containment;
+    }
 
     @Override
     public void install(Supplier<ProjectSpace> projectSpace) {
@@ -72,11 +94,26 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
     }
 
     /**
-     * Deletes an element and records the delete (embedding the removed state). Following EMF's
-     * {@code EcoreUtil.delete} contract, every reference elsewhere in the model that names the deleted element is
-     * scrubbed first, so the delete never strands a dangling reference — the same operation sequence the EMF
-     * {@code NotificationChangeRecorder} produces for a delete. When inbound edges exist the whole thing is one
-     * reversible {@link CompositeOperation} (scrubs, then the delete); with none, it stays a single delete op.
+     * Deletes an element <b>and everything it contains</b>, recording the delete (embedding the removed state).
+     * Following EMF's {@code EcoreUtil.delete} contract, every reference elsewhere in the model that names any
+     * deleted element is scrubbed first, so the delete never strands a dangling reference — the same operation
+     * sequence the EMF {@code NotificationChangeRecorder} produces for a delete. When inbound edges exist the
+     * whole thing is one reversible {@link CompositeOperation} (scrubs, then the delete); with none, it stays a
+     * single delete op.
+     *
+     * <p><b>The cascade.</b> Which features own their targets comes from the {@link ContainmentPolicy} this
+     * recorder was built with. Under {@link ContainmentPolicy#defaults()} nothing is containment, the closure is
+     * the named element alone, and this behaves exactly as it did before cascading existed — so a caller that
+     * never supplied a policy sees no change at all.
+     *
+     * <p>Without the cascade, deleting a parent left its children in the project with nothing containing them.
+     * That state is not a violation any single-state invariant can report: an element with no container is a
+     * <em>root</em>, and roots are legal (see {@code ContainmentAcyclicConstraint}). So the orphan was
+     * indistinguishable from a legitimate top-level element, and nothing downstream could tell that a subtree had
+     * been beheaded. Cascading at the point of deletion is what prevents it, rather than detecting it later.
+     *
+     * <p>The whole closure travels in <b>one</b> {@link CreateDeleteOperation}, which is what keeps it
+     * reversible and is why the closure is computed on the client rather than expanded by the server.
      *
      * <p><b>"Every reference" means all three kinds this model has.</b> This scrub previously walked
      * {@code allReferences()} only, so deleting an element held by a feature map or a keyed map recorded a bare
@@ -87,21 +124,27 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
      */
     public void delete(ModelElementId id) {
         Project p = project();
-        ModelElement element = p.element(id);
-        if (element == null) {
+        if (p.element(id) == null) {
             return;
         }
-        List<InboundReference> inbound = inboundReferences(p, id);
-        List<InboundFeatureMap> inboundMapEntries = inboundFeatureMaps(p, id);
-        List<InboundMapEntry> inboundKeyed = inboundMapEntries(p, id);
+        List<ModelElementId> closure = containmentClosure(p, id);
+        Set<ModelElementId> doomed = new LinkedHashSet<>(closure);
+
+        List<InboundReference> inbound = inboundReferences(p, doomed);
+        List<InboundFeatureMap> inboundMapEntries = inboundFeatureMaps(p, doomed);
+        List<InboundMapEntry> inboundKeyed = inboundMapEntries(p, doomed);
         if (inbound.isEmpty() && inboundMapEntries.isEmpty() && inboundKeyed.isEmpty()) {
-            removeAndRecordDelete(p, element, id);
+            removeAndRecordDelete(p, closure);
             return;
         }
         beginComposite();
         for (InboundReference ref : inbound) {
-            while (project().element(ref.owner()).references(ref.feature()).contains(id)) {
-                removeFromReference(ref.owner(), ref.feature(), id); // one occurrence per call; loop clears duplicates
+            // One edge can name several members of the closure — a list holding both a parent and its child —
+            // so every doomed id is cleared from it, not just the one that put the edge on the list.
+            for (ModelElementId target : closure) {
+                while (project().element(ref.owner()).references(ref.feature()).contains(target)) {
+                    removeFromReference(ref.owner(), ref.feature(), target); // loop clears duplicates
+                }
             }
         }
         // Highest index first: removing at an index shifts everything after it, so descending order keeps the
@@ -112,8 +155,44 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         for (InboundMapEntry me : inboundKeyed) {
             removeFromMap(me.owner(), me.feature(), me.key(), me.oldValue());
         }
-        removeAndRecordDelete(p, element, id);
+        removeAndRecordDelete(p, closure);
         endComposite();
+    }
+
+    /**
+     * The element and everything it owns, breadth-first, the requested element first.
+     *
+     * <p>Head-first is not cosmetic: {@code CreateDeleteOperation.modelElementId()} answers with
+     * {@code elements.get(0)}, so the head is what every reader that asks for "the" element of this operation
+     * sees, and it should be the subtree root the caller named rather than an arbitrary descendant.
+     *
+     * <p>The walk is cycle-safe by its visited set. A containment cycle is a violation — it is what
+     * {@code ContainmentAcyclicConstraint} reports — but a delete that hangs on invalid state is a worse failure
+     * than one that deletes the reachable set and lets the constraint say so.
+     *
+     * <p>Under {@link ContainmentPolicy#defaults()} nothing is containment, so this is always
+     * {@code [id]} and the delete is exactly the single-element delete it was before.
+     */
+    private List<ModelElementId> containmentClosure(Project p, ModelElementId root) {
+        List<ModelElementId> ordered = new ArrayList<>();
+        Set<ModelElementId> seen = new LinkedHashSet<>();
+        Deque<ModelElementId> queue = new ArrayDeque<>();
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            ModelElementId id = queue.poll();
+            if (!seen.add(id)) {
+                continue;
+            }
+            ModelElement element = p.element(id);
+            if (element == null) {
+                continue; // a containment edge to an element that is not here: nothing of ours to delete
+            }
+            ordered.add(id);
+            for (ContainmentEdges.Edge edge : ContainmentEdges.outgoing(element, containment)) {
+                queue.add(edge.child());
+            }
+        }
+        return ordered;
     }
 
     /** Removes one feature-map entry at a known index and records the reversible remove. */
@@ -136,10 +215,34 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         record(new MapOperation(owner, feature, key, oldValue, null));
     }
 
-    private void removeAndRecordDelete(Project p, ModelElement element, ModelElementId id) {
-        ModelElement embedded = element.deepCopy();
-        p.removeElement(id);
+    /**
+     * Removes the whole closure and records it as <b>one</b> delete carrying every element's state, so the
+     * operation stays reversible: {@code reverse()} re-creates the subtree, which it can only do if the subtree
+     * travelled inside the operation. That is also why the closure is computed here and not on the server — a
+     * server-side expansion would produce an operation that cannot rebuild what it removed.
+     */
+    private void removeAndRecordDelete(Project p, List<ModelElementId> closure) {
+        List<ModelElement> embedded = new ArrayList<>();
+        for (ModelElementId id : closure) {
+            ModelElement element = p.element(id);
+            if (element != null) {
+                embedded.add(element.deepCopy()); // every copy taken before any removal
+            }
+        }
+        for (ModelElementId id : closure) {
+            p.removeElement(id);
+        }
         record(new CreateDeleteOperation(embedded, true));
+    }
+
+    /** Whether {@code values} names any doomed element — the closure form of a plain {@code contains}. */
+    private static boolean namesAny(List<ModelElementId> values, Set<ModelElementId> targets) {
+        for (ModelElementId value : values) {
+            if (targets.contains(value)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** An (owner, feature) pair whose reference list names some target — a single inbound edge to scrub. */
@@ -157,15 +260,15 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
      * <p>This used to be the whole scrub, under a comment claiming it found "every reference edge in the model".
      * It found one of the three kinds this model has. See {@link #inboundFeatureMaps} and {@link #inboundMapEntries}.
      */
-    private List<InboundReference> inboundReferences(Project p, ModelElementId target) {
+    private List<InboundReference> inboundReferences(Project p, Set<ModelElementId> targets) {
         List<InboundReference> edges = new ArrayList<>();
         for (ModelElementId ownerId : p.elementIds()) {
-            if (ownerId.equals(target)) {
-                continue; // the deleted element's outgoing references go away with it
+            if (targets.contains(ownerId)) {
+                continue; // an owner inside the closure goes away with it, edges and all
             }
             ModelElement owner = p.element(ownerId);
             for (var entry : owner.allReferences().entrySet()) {
-                if (entry.getValue().contains(target)) {
+                if (namesAny(entry.getValue(), targets)) {
                     edges.add(new InboundReference(ownerId, entry.getKey()));
                 }
             }
@@ -178,10 +281,10 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
      * every recorded index valid: a `FeatureMapOperation` names the index it removed at, and removing a lower index
      * first would shift the ones after it.
      */
-    private List<InboundFeatureMap> inboundFeatureMaps(Project p, ModelElementId target) {
+    private List<InboundFeatureMap> inboundFeatureMaps(Project p, Set<ModelElementId> targets) {
         List<InboundFeatureMap> edges = new ArrayList<>();
         for (ModelElementId ownerId : p.elementIds()) {
-            if (ownerId.equals(target)) {
+            if (targets.contains(ownerId)) {
                 continue;
             }
             ModelElement owner = p.element(ownerId);
@@ -189,7 +292,7 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
                 List<FeatureMapEntry> entries = feature.getValue();
                 for (int i = entries.size() - 1; i >= 0; i--) {
                     FeatureMapEntry entry = entries.get(i);
-                    if (entry.isReference() && target.equals(entry.value().reference())) {
+                    if (entry.isReference() && targets.contains(entry.value().reference())) {
                         edges.add(new InboundFeatureMap(ownerId, feature.getKey(), i, entry));
                     }
                 }
@@ -203,18 +306,18 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
      * model permits {@code ModelElementId} keys (EMF {@code EObject} keys). The key case is the one that does not
      * look like a reference at a glance, and it dangles exactly as readily as the others.
      */
-    private List<InboundMapEntry> inboundMapEntries(Project p, ModelElementId target) {
+    private List<InboundMapEntry> inboundMapEntries(Project p, Set<ModelElementId> targets) {
         List<InboundMapEntry> edges = new ArrayList<>();
         for (ModelElementId ownerId : p.elementIds()) {
-            if (ownerId.equals(target)) {
+            if (targets.contains(ownerId)) {
                 continue;
             }
             ModelElement owner = p.element(ownerId);
             for (var feature : owner.allMaps().entrySet()) {
                 for (var entry : feature.getValue().entrySet()) {
-                    boolean viaKey = target.equals(entry.getKey());
+                    boolean viaKey = targets.contains(entry.getKey());
                     boolean viaValue = entry.getValue() != null && entry.getValue().isReference()
-                            && target.equals(entry.getValue().reference());
+                            && targets.contains(entry.getValue().reference());
                     if (viaKey || viaValue) {
                         edges.add(new InboundMapEntry(ownerId, feature.getKey(), entry.getKey(), entry.getValue()));
                     }

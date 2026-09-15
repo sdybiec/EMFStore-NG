@@ -12118,3 +12118,71 @@ needed hundreds of CI runs to show once — the deterministic test is the eviden
 `RealtimeSynchronizer` itself was read and is sound: `close()` shuts the scheduler down and awaits termination,
 so it does drain the in-flight poll and establish the happens-before edge its javadoc claims. The sibling
 `RealtimeSyncOverJettyTest` captures its latch in a local and never had the defect.
+
+## 2026-09-15 — Delete cascades down containment, computed on the client because the operation has to carry what it removed
+
+Option C. `ApiChangeRecorder.delete` now removes the element **and everything it contains**, taking the closure
+from the `ContainmentPolicy` of stage A. Inert under `defaults()`, so the roughly twenty existing call sites and
+every test built on them see no change at all.
+
+### The state this prevents is the one nothing could report
+
+Deleting a parent used to remove exactly that element and leave its children in the project contained by
+nothing. Stage B established why no invariant catches that: an element with no container **is a root**, and
+roots are legal. A beheaded subtree and a legitimate top-level element are the same state. The difference exists
+only at the moment of deletion, which is why this is a cascade in the recorder and not a constraint at the
+server — and it is the concrete answer to the orphan question that opened this whole thread.
+
+### Who computes the closure was the load-bearing decision
+
+The client. `CreateDeleteOperation` carries its elements precisely so `reverse()` can re-create them, so the
+whole closure travels in **one** operation. A server that expanded a single-element delete into a subtree would
+produce an operation that cannot rebuild what it removed — the delete would stop being reversible, and undo is
+not a special protocol here, it is just the inverse operation. That argument was made when the options were
+written and it survived contact with the code.
+
+### The scrub had to widen with the closure, and that is where the new hazard was
+
+The inbound-edge scrub looked for edges naming *the* deleted element. With a cascade, an edge from outside can
+name a **grandchild** — invisible to a scan keyed on the root, and now stranded, because the cascade removes
+that grandchild. So all three inbound scans take the closure rather than one id, and one inbound list can name
+several doomed members at once (a list holding both a parent and its child), which the scrub clears
+individually. `anEdgeNamingSeveralDoomedElementsIsClearedEntirely` keeps a survivor in the same list so the
+clearing is targeted rather than a truncation.
+
+### Parity came free, and the reason is worth recording
+
+`ApiChangeRecorder` is inside the browser transpile closure — the pom includes
+`com/humanfactor/emf/repository/client/*.java`. So the JS engine gets the identical cascade from the identical
+source, and the Java/JS parity corpus holds by construction rather than by a second implementation being kept in
+step. The constraint that comes with it: this code must be J2CL-safe, which is why the closure walk is a plain
+`ArrayDeque` loop and not a stream.
+
+### Falsified
+
+| row | injection |
+| --- | --- |
+| `delete-cascade-is-transitive` | enqueue children of the root only, so the walk stops one level down |
+| `delete-carries-the-whole-subtree` | embed only the head element in the recorded operation |
+| `delete-scrubs-edges-into-deep-members` | scan inbound edges for the root id instead of the closure |
+
+319 rows, 65.3 min against the 71-minute ceiling. Reactor green; transpiled-engine tier 7/7 against a rebuilt
+bundle, which this change required rather than merely allowed.
+
+### What this does not say
+
+**The soak does not exercise it.** I wrote when closing B that containment-generating torture scenarios were the
+honest prerequisite for C, and they are still absent: neither generator declares a containment feature, so the
+cascade never fires there and 59/59 converging says nothing about it. The direct tests prove the cascade's
+shape; they do not prove convergence when two actors cascade overlapping subtrees concurrently, which is exactly
+the class of question the soak exists for and the one EMFStore users hit. That is the next piece, and it is a
+real one — the Java `EditGenerator` and the JS `engine-soak.mjs` are separate harnesses and both would need it.
+
+**The EMF path is untouched.** `NotificationChangeRecorder` derives operations from EMF notifications, and EMF
+already cascades containment itself, so an `EcoreUtil.delete` produces the removals as notifications. Whether
+that path yields the same single multi-element operation this one does is not asserted anywhere, and I did not
+check it. Stated as an open question rather than an assumed equivalence.
+
+**`JsonLdEditor` still has its own closure**, data-driven per element, for the reason recorded under stage A:
+no feature-name policy can express per-element ownership. There are now two cascades in the tree that agree in
+spirit and are computed differently, which is a known cost, not an oversight.
