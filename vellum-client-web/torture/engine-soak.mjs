@@ -7,6 +7,11 @@
  * with real optimistic-commit / version semantics. A seeded logical scheduler diverges the actors then contends their
  * commits; a drain loop reconciles everyone to one head; the oracle asserts convergence.
  *
+ * <p>The workload layers are cumulative rather than alternative — each adds to the one before, so the interesting
+ * question is always what a family collides WITH: ordinary edits across all eleven operation families, then a
+ * shared victim pool (delete-vs-reference, double-delete), then mid-edit crashes, then containment — actors
+ * building and cascade-deleting containment forests while everything else goes on around them.
+ *
  * It is fully deterministic (a seeded PRNG; no `Math.random` / `Date`; fixed element ids; the transpiled engine keeps
  * the Java `LinkedHashMap` iteration order), so a failure reproduces from its seed. This is the shrinkable correctness
  * tier the design note recommends building first — it tortures the *browser host loop and the transpiled engine* over
@@ -89,6 +94,92 @@ function genesis(spec) {
 }
 const elementIds = (spec) => Array.from({ length: spec.elements }, (_, i) => `e${i}`);
 const victimIds = (spec) => Array.from({ length: spec.victims ?? 0 }, (_, i) => `victim-${i}`);
+
+// ---- containment: the one feature this harness treats as ownership, and the walk every consumer of it shares ---------
+/**
+ * The containment feature, written once.
+ *
+ * <p>The Java side reaches this through a `ContainmentPolicy` that the generator, the actors' recorders and the
+ * oracle all read from one constant, so the workload and the check cannot disagree about what containment *is*.
+ * Here the policy is a single feature name and the same rule applies for the same reason: `containmentEdgesOf`
+ * below is the only reader, and the workload, the cascade and both invariants all go through it.
+ *
+ * <p>It is inert everywhere else. No non-containment scenario writes `parts`, so the edge walk finds nothing, the
+ * invariants have nothing to check and the delete closure is always `[id]` — which is exactly the
+ * `ContainmentPolicy.defaults()` behaviour on the Java side, reached by the same means rather than by a flag.
+ */
+const CONTAINMENT_FEATURE = "parts";
+const isContainmentFeature = (feature) => feature === CONTAINMENT_FEATURE;
+
+/**
+ * Every containment edge out of one element, across **all four** structures that can hold one — mirroring
+ * `ContainmentEdges.outgoing`.
+ *
+ * <p>Four, not one, and the count is the whole point of writing this once. An element can hold an id as a plain
+ * reference, as a feature-map entry value, as a keyed-map value, or as a keyed-map **key**. That list is the same
+ * one {@link referentialIntegrity} above carries a long comment about, having spent its whole life reading three
+ * of the four — and the map-key case is the one it could not see, because a key is a tagged value
+ * (`{k:"ref", v:"<id>"}`) where a value is a `MapValue` (`{ref:"<id>"}`). A containment walk has exactly the same
+ * four paths and exactly the same way to get it wrong, so the shapes are read here in one place.
+ *
+ * <p>Duplicates are preserved. A child listed twice under one containment feature is two edges, and a consumer
+ * counting containers has to see both — that state cannot arise in EMF (adding a contained object again *moves*
+ * it) and arrives only from a merge, which is precisely the case this harness produces.
+ */
+function containmentEdgesOf(el) {
+  const edges = [];
+  const add = (feature, child, via) => {
+    if (child !== undefined && child !== null) edges.push({ parent: el.id, feature, child, via });
+  };
+  for (const [feature, targets] of Object.entries(el.references ?? {})) {
+    if (!isContainmentFeature(feature)) continue;
+    for (const child of targets ?? []) add(feature, child, "reference");
+  }
+  for (const [feature, entries] of Object.entries(el.featureMaps ?? {})) {
+    if (!isContainmentFeature(feature)) continue;
+    for (const entry of entries ?? []) add(feature, entry?.value?.ref, "feature-map entry");
+  }
+  for (const [feature, entries] of Object.entries(el.maps ?? {})) {
+    if (!isContainmentFeature(feature)) continue;
+    for (const entry of entries ?? []) {
+      if (entry?.key?.k === "ref") add(feature, entry.key.v, "map key");
+      add(feature, entry?.value?.ref, "map value");
+    }
+  }
+  return edges;
+}
+
+const describeEdge = (e) => `${e.parent}.${e.feature} -> ${e.child} (${e.via})`;
+
+/**
+ * The element and everything it owns, breadth-first, **the requested element first** — mirroring
+ * `ApiChangeRecorder.containmentClosure`.
+ *
+ * <p>Head-first is not cosmetic on either side: `CreateDeleteOperation.modelElementId()` answers with
+ * `elements.get(0)`, so the head is what every reader that asks for "the" element of a multi-element delete sees,
+ * and it must be the subtree root the caller named rather than an arbitrary descendant. The JSON op this harness
+ * emits carries the same list in the same order, so the same readers see the same head.
+ *
+ * <p>Cycle-safe by its visited set. A containment cycle is a violation — {@link containmentAcyclic} reports it —
+ * but a delete that hangs on invalid state is a worse failure than one that removes the reachable set and lets the
+ * invariant say so.
+ */
+function containmentClosure(project, rootId) {
+  const byId = new Map(project.elements.map((e) => [e.id, e]));
+  const ordered = [];
+  const seen = new Set();
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const el = byId.get(id);
+    if (!el) continue; // a containment edge to an element that is not here: nothing of ours to delete
+    ordered.push(id);
+    for (const edge of containmentEdgesOf(el)) queue.push(edge.child);
+  }
+  return ordered;
+}
 
 // ---- the shared in-memory server: a linear version chain, optimistic commit, on-demand head materialization ---------
 function makeServer(bundle, genesisProject) {
@@ -319,9 +410,54 @@ function moveWithin(length, intent) {
   return { oldIndex, newIndex };
 }
 
-function genIntent(rng, spec, counters) {
+/**
+ * A containment intent, or `null` to fall through to the ordinary families.
+ *
+ * <p>Layered **over** the existing generator rather than replacing a branch of it, so a containment scenario is
+ * every other family plus containment rather than a different workload. That is what makes the two interesting
+ * together: the point is not that a subtree can be built and torn down, it is that one actor is cascading a delete
+ * while three others are editing, moving, mapping and deleting victims around it.
+ *
+ * <p>Like `moveIntent`, the choices that depend on live state are carried as **fractions** rather than indices.
+ * An index generated here would be generated against the spec, and by the time the intent is realized each actor
+ * holds a different set of its own creations — so a fixed index would either fall off the end (realizing as a
+ * no-op, the silent narrowing this file exists to avoid) or pin every create to one parent. The id is generated
+ * here, because it must be stable across a replay and unique across actors, which a fraction cannot give.
+ *
+ * <p>Parents are always this actor's **own** creations, never a shared `victim-*`, and that is a deliberate limit
+ * rather than a default. Parenting under a shared delete target makes a deletable element the *owner* of a feature
+ * operation, and the second containment defect recorded in the design ledger lives in exactly that shape: a
+ * cascade delete can embed an owner's state carrying an edge whose own operation the merge dropped, so reversing
+ * the accepted history stops restoring genesis — which is check (5) here, so this harness would fail on a known
+ * defect rather than find a new one. The Java generator draws the same line for the same reason. Widening it is
+ * the first move once that defect is closed.
+ */
+function containmentIntent(rng, spec, actor, counters) {
+  if (!spec.containment) return null;
+  const roll = rng();
+  if (roll < 0.30) {
+    return { kind: "containedCreate", actor, id: `gen-${actor}-${counters.created++}`,
+             rootRoll: rng(), pickParent: rng() };
+  }
+  if (roll < 0.38) return { kind: "subtreeDelete", actor, pickVictim: rng(), preferParent: rng() };
+  // An edge from OUTSIDE the forest, pointing at something INSIDE it — and preferring a non-root, so it names a
+  // child or a grandchild rather than the subtree head.
+  //
+  // This exists because the workload without it left the cascade's scrub unfalsifiable, which was measured rather
+  // than suspected: narrowing the three inbound scans from the whole closure back to `new Set([rootId])` — undoing
+  // the exact widening the containment cascade was written for — left all 29 scenarios GREEN. The reason is that
+  // every other intent targets a stable `e*` or a shared `victim-*`, so the ONLY edge any created element ever had
+  // was the `parts` edge from its own parent, which lives inside the closure and is skipped by design. Nothing
+  // pointed into a subtree from outside, so a scrub that handles exactly that case could not be wrong.
+  if (roll < 0.46) return { kind: "refContained", element: pick(rng, elementIds(spec)), actor, pickTarget: rng() };
+  return null;
+}
+
+function genIntent(rng, spec, actor, counters) {
   const ids = elementIds(spec);
   const element = pick(rng, ids);
+  const contained = containmentIntent(rng, spec, actor, counters);
+  if (contained) return contained;
   if (spec.victims) {
     // Adversarial: reference and delete a shared pool of victims, so concurrent runs collide on delete-vs-reference
     // and double-delete on every sync. The victim-referencing families are `content` (a feature-map entry) and
@@ -403,13 +539,16 @@ function realize(host, intent, faultMode) {
     return [{ op: "multiAttr", element: el.id, feature: "tags", isAdd: true, index: tags.length, values: [{ k: "s", v: intent.value }], unique: true }];
   }
   if (intent.kind === "content") {
-    // Feature-map add, appended at the end, holding a **datatype** entry rather than a reference.
+    // Feature-map add, appended at the end — a **datatype** entry outside the adversarial branch, a
+    // **reference** entry pointing at a victim inside it.
     //
-    // The reference-valued variant is deliberately not generated here. `deleteVictim` below scrubs inbound edges by
-    // walking `references` only, so a feature-map entry pointing at a victim would outlive it and trip the
-    // referential-integrity oracle -- which would be a finding about the delete scrub, not about feature-map
-    // convergence, and mixing the two would make whichever failed impossible to attribute. Datatype entries keep
-    // this widening about the family; the ref-valued interaction is a separate question, recorded in the ledger.
+    // This comment used to say the opposite of the code, in both halves, and it is worth naming rather than
+    // silently rewriting. It read: "The reference-valued variant is deliberately not generated here. `deleteVictim`
+    // below scrubs inbound edges by walking `references` only, so a feature-map entry pointing at a victim would
+    // outlive it" — which was true when it was written and stopped being true when the scrub learned feature maps
+    // and the adversarial generator started emitting `{ kind: "content", target: <victim> }`. Both changes were
+    // deliberate; neither came back to the comment that justified the old shape, so the file carried a written
+    // reason for a restriction it no longer had, naming a function that no longer exists.
     const content = el.featureMaps?.content ?? [];
     if (intent.target) {
       if (!project.elements.some((e) => e.id === intent.target)) return []; // don't reference an absent target
@@ -485,90 +624,213 @@ function realize(host, intent, faultMode) {
         ];
     return [{ op: "composite", representative: el.id, label: intent.shape, subOperations }];
   }
-  if (intent.kind === "deleteVictim") {
-    const victim = project.elements.find((e) => e.id === intent.target);
-    if (!victim) return []; // already gone locally
-    // A well-behaved delete (EcoreUtil.delete / ApiChangeRecorder.delete): scrub every inbound edge the actor can
-    // see, then remove the element — so the committed change package is dangling-free. The concurrent cases
-    // (delete-vs-reference where another actor added the edge, and double-delete) are the Merger's job.
-    //
-    // "Every inbound edge" includes feature-map entries, which the Java scrub omitted until it was fixed, and
-    // KEYED MAP entries, which this scrub omitted until the generator learned to create them. The old comment
-    // said keyed maps went unscrubbed only because nothing produced one, that a scrub for an edge kind nothing
-    // creates would be unfalsifiable code, and that a future generator producing them would "fail loudly rather
-    // than pass silently". The generator now produces them — adversarial `mapPut` writes a victim-valued entry,
-    // keyed on the victim so a later put cannot quietly replace it — so the promise stopped being a promise.
-    //
-    // IT WAS NEARLY THROWN AWAY ON A MEASUREMENT, AND THAT IS THE PART WORTH KEEPING. The scrub was written, and
-    // then the 19 base scenarios were run with it and without it:
-    //
-    //   ref-valued map entries in committed packages          14
-    //   deletes committed against a head already holding one   9
-    //   committed states that dangled through a map            0   (with the scrub AND without it)
-    //
-    // Zero either way reads as unfalsifiable code, so it was removed — and the removal held for exactly as long
-    // as it took to run `--soak`, where three of the forty extra scenarios died on
-    // `server rejected an invalid change package (e0.index map value references absent victim-0)`. The scrub is
-    // load-bearing; the base workload simply never reaches the interleaving that needs it, because what clears
-    // the edge in the easy cases is the MERGE path (a rebased package carries the `map … newValue: null` the
-    // merger re-recorded) and the soak's longer divergences produce deletes that never take that path.
-    //
-    // A MEASUREMENT OVER A WORKLOAD IS A CLAIM ABOUT THAT WORKLOAD. "Removing it changed no outcome" was true of
-    // the 19 base scenarios and false of the suite, and the two are indistinguishable from inside the smaller
-    // run. The wider workload is what tells them apart, which is the whole reason `--soak` exists.
-    //
-    // One thing the base run did establish, and it is independent of the above: raw `applyOps` of a bare
-    // `createDelete` does NOT remove an inbound keyed-map edge — measured directly against the bundle — so the
-    // client is genuinely responsible for this scrub, and the server-side referential-integrity check (which
-    // covers map values and map keys) is what catches a client that shirks it. That check is what turned this
-    // from a silent corruption into three named failures.
-    const ops = [];
-    for (const src of project.elements) {
-      if (src.id === victim.id) continue;
-      for (const [feature, targets] of Object.entries(src.references ?? {})) {
-        if (feature === "link") {
-          if (targets[0] === victim.id) ops.push({ op: "singleRef", element: src.id, feature, bidirectional: false, opposite: null, oldValue: victim.id, newValue: null });
-        } else {
-          let idx;
-          while ((idx = (src.references[feature] ?? targets).indexOf(victim.id)) >= 0 && !ops.some((o) => o.element === src.id && o.feature === feature && o.index === idx)) {
-            ops.push({ op: "multiRef", element: src.id, feature, bidirectional: false, opposite: null, isAdd: false, index: idx, values: [victim.id], unique: true });
-            break; // one occurrence (references are unique)
-          }
-        }
-      }
+  if (intent.kind === "deleteVictim") return cascadeDeleteOps(project, intent.target);
+  if (intent.kind === "subtreeDelete") {
+    // Delete one of THIS actor's own creations, chosen against live state (a cascade or a merged remote delete may
+    // have taken some since the intent was planned). Same code path as a victim delete — the closure is what makes
+    // it a subtree delete, not a different operation.
+    const ours = ownCreated(project, intent.actor);
+    if (!ours.length) return [];
+    // Prefer an element that actually OWNS something, half the time. Same correction `genesis` makes for the move
+    // families, for the same reason: a uniform pick over an actor's creations lands on a leaf most of the time,
+    // and deleting a leaf is a perfectly good delete that is not a *subtree* delete — it encodes as a
+    // single-element `createDelete`, counts as the `createDelete` family, and proves nothing about a cascade.
+    // Measured: a uniform pick reached a multi-element delete in 3 of 29 scenarios, this bias in 6.
+    const byId = new Map(project.elements.map((e) => [e.id, e]));
+    const parents = ours.filter((id) => containmentEdgesOf(byId.get(id)).length > 0);
+    const from = parents.length && intent.preferParent < 0.5 ? parents : ours;
+    return cascadeDeleteOps(project, from[Math.min(from.length - 1, Math.floor(intent.pickVictim * from.length))]);
+  }
+  if (intent.kind === "refContained") {
+    // A plain `refs` edge from a stable seed element into the actor's forest. Deliberately NOT a containment
+    // feature: this is a cross-reference, the kind a delete has to scrub rather than follow, and making it
+    // containment would put the seed element in the subtree instead of pointing at it.
+    if (!el) return [];
+    const byId = new Map(project.elements.map((e) => [e.id, e]));
+    const contained = new Set(project.elements.flatMap(containmentEdgesOf).map((e) => e.child));
+    const ours = ownCreated(project, intent.actor);
+    // Prefer a NON-ROOT: an edge to the subtree head is cleared by a scan keyed on the root alone, so it says
+    // nothing about the closure. An edge to a child or a grandchild is the case the widened scrub exists for.
+    const deep = ours.filter((id) => contained.has(id));
+    const from = deep.length ? deep : ours;
+    if (!from.length) return [];
+    const target = from[Math.min(from.length - 1, Math.floor(intent.pickTarget * from.length))];
+    const refs = el.references.refs ?? [];
+    if (refs.includes(target) || !byId.has(target)) return [];
+    return [{ op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true,
+              index: refs.length, values: [target], unique: true }];
+  }
+  if (intent.kind === "containedCreate") {
+    if (project.elements.some((e) => e.id === intent.id)) return []; // already created (a replayed step)
+    const created = newElement(intent.id);
+    created.attributes.title = { k: "s", v: `created-${intent.actor}` };
+    const ours = ownCreated(project, intent.actor);
+    // A root create when the actor owns nothing yet, and otherwise a coin-flip, so the forest has more than one
+    // tree rather than one ever-deepening chain.
+    if (!ours.length || intent.rootRoll < 0.5) {
+      return [{ op: "createDelete", isDelete: false, elements: [created] }];
     }
-    for (const src of project.elements) {
-      if (src.id === victim.id) continue;
-      for (const [feature, entries] of Object.entries(src.featureMaps ?? {})) {
-        // Descending: a featureMap remove records its index, and removing a lower one first shifts the rest.
-        for (let i = (entries ?? []).length - 1; i >= 0; i--) {
-          const entry = entries[i];
-          if (entry?.value?.ref === victim.id) {
-            ops.push({ op: "featureMap", element: src.id, feature, isAdd: false, index: i, entryFeature: entry.feature, entryValue: entry.value });
-          }
-        }
-      }
-    }
-    for (const src of project.elements) {
-      if (src.id === victim.id) continue;
-      for (const [feature, entries] of Object.entries(src.maps ?? {})) {
-        for (const entry of entries ?? []) {
-          // A keyed map holds an edge in its VALUE and can hold one in its KEY, and BOTH are scrubbed here. The
-          // key case was added when the generator learned to produce element-valued keys; removing an entry by
-          // key is the same operation either way — put `null` at that key — so the two branches differ only in
-          // what they match on.
-          const valueEdge = entry?.value?.ref === victim.id;
-          const keyEdge = entry?.key?.k === "ref" && entry.key.v === victim.id;
-          if (valueEdge || keyEdge) {
-            ops.push({ op: "map", element: src.id, feature, key: entry.key, oldValue: entry.value, newValue: null });
-          }
-        }
-      }
-    }
-    ops.push({ op: "createDelete", isDelete: true, elements: [victim] });
-    return ops;
+    const parent = project.elements.find(
+      (e) => e.id === ours[Math.min(ours.length - 1, Math.floor(intent.pickParent * ours.length))]);
+    const parts = parent.references?.[CONTAINMENT_FEATURE] ?? [];
+    // Create INTO a parent as ONE composite: the element exists and is owned in the same breath, so a later delete
+    // of the parent has a subtree to take with it. One operation because that is what a client doing `new Chapter()`
+    // inside a book actually produces — and because a create and its containment edge arriving as two independently
+    // rebasable operations is a different (and easier) test than the one this is for.
+    return [{
+      op: "composite",
+      representative: parent.id,
+      label: "contained-create",
+      subOperations: [
+        { op: "createDelete", isDelete: false, elements: [created] },
+        { op: "multiRef", element: parent.id, feature: CONTAINMENT_FEATURE, bidirectional: false, opposite: null,
+          isAdd: true, index: parts.length, values: [created.id], unique: true },
+      ],
+    }];
   }
   return [];
+}
+
+/** The elements an actor created and still holds, in project order — derived from live state, never tracked. */
+function ownCreated(project, actor) {
+  return project.elements.filter((e) => e.id.startsWith(`gen-${actor}-`)).map((e) => e.id);
+}
+
+/**
+ * A well-behaved delete of `rootId` **and everything it contains** — the JS counterpart of
+ * `ApiChangeRecorder.delete`: take the containment closure, scrub every inbound edge the actor can see into any
+ * member of it, then remove the whole closure as ONE `createDelete`.
+ *
+ * <h2>"Counterpart", not "the same code", and the difference is load-bearing</h2>
+ * The commit that added the cascade to `ApiChangeRecorder` claimed parity came free — that the recorder is inside
+ * the browser transpile closure, so "the JS engine gets the identical cascade from the identical source rather
+ * than from a second implementation kept in step". That is **not true of anything a browser runs**, and writing
+ * this function is what established it. `ApiChangeRecorder` is compiled into the bundle, but the bundle's exported
+ * `@JsType` surface is `MergeCoreBundle` + `WorkspaceSession`, neither of which mentions it; the browser client's
+ * own editing API is `facade.edit(ops)`, which takes **wire operations the application already built**, and its
+ * one delete helper (`removeFileOps` in `src/files/file-nodes.ts`) emits a bare single-element `createDelete`
+ * with no closure and no inbound scrub at all.
+ *
+ * <p>So this really is a second implementation, and it is one deliberately: the alternative is to leave the
+ * browser's cascade untested because the code that would provide it is unreachable. What it tests is the
+ * **merge engine** against containment-shaped concurrent workloads — which is where both Java containment defects
+ * actually lived — and not the transpiled recorder, which no browser calls. Whether the browser should have a
+ * cascading delete at all is a product decision, recorded in the design ledger rather than settled here.
+ *
+ * <h2>Why one operation and not one per element</h2>
+ * `CreateDeleteOperation` carries its elements precisely so `reverse()` can re-create them, so the whole closure
+ * has to travel inside a single operation or the delete stops being invertible — and reverse-cancellation, which
+ * this harness asserts on every run, is what would notice. It is also why the closure is computed on the client:
+ * a server that expanded a single-element delete into a subtree would produce an operation that cannot rebuild
+ * what it removed.
+ *
+ * <h2>The hazard the closure introduces, and the exact line that handles it</h2>
+ * Widening the delete widens the scrub, and an edge from outside can name a **grandchild** — invisible to a scan
+ * keyed on the root and stranded once the cascade removes it. So every scan below matches against the whole
+ * `doomed` set, and one inbound list can name several doomed members at once, which is why the reference scrub
+ * filters the list rather than removing a single index.
+ *
+ * <p>A source that is **itself inside the closure is skipped**, edges and all: it is going away, so there is
+ * nothing to repair, and the parent's own `parts` list travels inside the embedded copy — which is what lets
+ * `reverse()` put the subtree back together rather than restoring a heap of unrelated roots. That is mirrored from
+ * `ApiChangeRecorder.inboundReferences`, and it is not an optimization: scrubbing an internal edge would make the
+ * delete's inverse rebuild a flat set of elements with the tree structure erased.
+ *
+ * <p>The elements embedded are read from live state before any of these ops apply, and that is correct for the
+ * same reason: the scrub never touches a closure member, so live state and post-scrub state agree on exactly the
+ * elements being embedded.
+ *
+ * <h2>The inbound scans, and why there are three of them</h2>
+ * "Every inbound edge" includes feature-map entries, which the Java scrub omitted until it was fixed, and KEYED
+ * MAP entries — through the value **and** through the key — which this harness's scrub omitted until its
+ * generator learned to create them. The old comment said keyed maps went unscrubbed only because nothing produced
+ * one, that a scrub for an edge kind nothing creates would be unfalsifiable code, and that a future generator
+ * producing them would "fail loudly rather than pass silently". The generator now produces them — adversarial
+ * `mapPut` writes a victim-valued entry, keyed on the victim so a later put cannot quietly replace it — so the
+ * promise stopped being a promise.
+ *
+ * <p>IT WAS NEARLY THROWN AWAY ON A MEASUREMENT, AND THAT IS THE PART WORTH KEEPING. The scrub was written, and
+ * then the 19 base scenarios were run with it and without it:
+ *
+ * <pre>
+ *   ref-valued map entries in committed packages          14
+ *   deletes committed against a head already holding one   9
+ *   committed states that dangled through a map            0   (with the scrub AND without it)
+ * </pre>
+ *
+ * <p>Zero either way reads as unfalsifiable code, so it was removed — and the removal held for exactly as long as
+ * it took to run `--soak`, where three of the forty extra scenarios died on
+ * `server rejected an invalid change package (e0.index map value references absent victim-0)`. The scrub is
+ * load-bearing; the base workload simply never reaches the interleaving that needs it, because what clears the
+ * edge in the easy cases is the MERGE path (a rebased package carries the `map … newValue: null` the merger
+ * re-recorded) and the soak's longer divergences produce deletes that never take that path.
+ *
+ * <p>A MEASUREMENT OVER A WORKLOAD IS A CLAIM ABOUT THAT WORKLOAD. "Removing it changed no outcome" was true of
+ * the 19 base scenarios and false of the suite, and the two are indistinguishable from inside the smaller run. The
+ * wider workload is what tells them apart, which is the whole reason `--soak` exists.
+ *
+ * <p>One thing the base run did establish, and it is independent of the above: raw `applyOps` of a bare
+ * `createDelete` does NOT remove an inbound keyed-map edge — measured directly against the bundle — so the client
+ * is genuinely responsible for this scrub, and the server-side referential-integrity check (which covers map
+ * values and map keys) is what catches a client that shirks it. That check is what turned this from a silent
+ * corruption into three named failures.
+ */
+function cascadeDeleteOps(project, rootId) {
+  if (!project.elements.some((e) => e.id === rootId)) return []; // already gone locally
+  const closure = containmentClosure(project, rootId);
+  const doomed = new Set(closure);
+  const ops = [];
+  for (const src of project.elements) {
+    if (doomed.has(src.id)) continue; // a source inside the closure goes away with it, edges and all
+    for (const [feature, targets] of Object.entries(src.references ?? {})) {
+      if (feature === "link") {
+        if (doomed.has(targets[0])) {
+          ops.push({ op: "singleRef", element: src.id, feature, bidirectional: false, opposite: null, oldValue: targets[0], newValue: null });
+        }
+      } else {
+        // One inbound list can name SEVERAL doomed members at once — a list holding both a parent and its child —
+        // so every doomed target is cleared from it, not just the one that put the edge on the list. Descending,
+        // because a multiRef remove records the index it removed at and clearing a lower one first shifts the rest.
+        for (let i = (targets ?? []).length - 1; i >= 0; i--) {
+          if (doomed.has(targets[i])) {
+            ops.push({ op: "multiRef", element: src.id, feature, bidirectional: false, opposite: null, isAdd: false, index: i, values: [targets[i]], unique: true });
+          }
+        }
+      }
+    }
+  }
+  for (const src of project.elements) {
+    if (doomed.has(src.id)) continue;
+    for (const [feature, entries] of Object.entries(src.featureMaps ?? {})) {
+      // Descending: a featureMap remove records its index, and removing a lower one first shifts the rest.
+      for (let i = (entries ?? []).length - 1; i >= 0; i--) {
+        const entry = entries[i];
+        if (doomed.has(entry?.value?.ref)) {
+          ops.push({ op: "featureMap", element: src.id, feature, isAdd: false, index: i, entryFeature: entry.feature, entryValue: entry.value });
+        }
+      }
+    }
+  }
+  for (const src of project.elements) {
+    if (doomed.has(src.id)) continue;
+    for (const [feature, entries] of Object.entries(src.maps ?? {})) {
+      for (const entry of entries ?? []) {
+        // A keyed map holds an edge in its VALUE and can hold one in its KEY, and BOTH are scrubbed here. The
+        // key case was added when the generator learned to produce element-valued keys; removing an entry by
+        // key is the same operation either way — put `null` at that key — so the two branches differ only in
+        // what they match on.
+        const valueEdge = doomed.has(entry?.value?.ref);
+        const keyEdge = entry?.key?.k === "ref" && doomed.has(entry.key.v);
+        if (valueEdge || keyEdge) {
+          ops.push({ op: "map", element: src.id, feature, key: entry.key, oldValue: entry.value, newValue: null });
+        }
+      }
+    }
+  }
+  // One delete carrying every element's state, head first, so `reverse()` re-creates the whole subtree.
+  const byId = new Map(project.elements.map((e) => [e.id, e]));
+  ops.push({ op: "createDelete", isDelete: true, elements: closure.map((id) => byId.get(id)) });
+  return ops;
 }
 
 // ---- the logical scheduler: a seeded plan of actor steps (diverge, then contend) -----------------------------------
@@ -579,7 +841,7 @@ function plan(spec, rng, counters) {
     for (const a of order) {
       const n = 1 + Math.floor(rng() * spec.editsMax);
       for (let k = 0; k < n; k++) {
-        steps.push({ actor: a, kind: "edit", intent: genIntent(rng, spec, counters) });
+        steps.push({ actor: a, kind: "edit", intent: genIntent(rng, spec, a, counters) });
         // Crash mid-edit (before committing) so the durable pending log must be replayed on reopen.
         if (spec.crashProbability && rng() < spec.crashProbability) steps.push({ actor: a, kind: "crash" });
       }
@@ -668,6 +930,97 @@ function referenceUniqueness(project) {
   for (const el of project.elements) {
     for (const [feature, targets] of Object.entries(el.references ?? {})) {
       if (new Set(targets).size !== targets.length) return `${el.id}.${feature} names a target twice`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Containment invariant (spec §8.5), mirroring `SingleContainerConstraint`: an element is contained **at most
+ * once**. Two parents cannot both own it, and one parent cannot list it twice.
+ *
+ * <p>Counted per **edge occurrence**, not per distinct parent, so a child listed twice under one feature is a
+ * violation as surely as one owned by two parents.
+ *
+ * <p>This is a check over materialized state rather than a rule over an operation pair, and that is the only place
+ * it can live. Two actors moving one element into two different parents each record a well-formed operation on a
+ * *different* owner, so the pairwise detector never pairs them and the merge grades zero decisions — which is what
+ * `ConcurrentReparentIsNotGradedTest` records on the Java side. The state is what tells you, so the state is what
+ * is asked.
+ */
+function singleContainer(project) {
+  const containersOf = new Map();
+  for (const edge of project.elements.flatMap(containmentEdgesOf)) {
+    if (!containersOf.has(edge.child)) containersOf.set(edge.child, []);
+    containersOf.get(edge.child).push(edge);
+  }
+  for (const [child, edges] of containersOf) {
+    if (edges.length > 1) {
+      return `element ${child} is contained ${edges.length} times: ${edges.map(describeEdge).join(", ")}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Containment invariant (spec §8.5), mirroring `ContainmentAcyclicConstraint`: containment has no cycles.
+ *
+ * <p>The shape that produces one is a merge, not an operation: one actor moves `X` under `Y` while another moves
+ * `Y` under `X`. Each side alone is acyclic, no operation in the package is wrong and no *pair* of operations is
+ * wrong either, so grading pairs cannot catch it.
+ *
+ * <p>**There is no separate reachability check, and not because they are the same claim.** "Every element is
+ * reachable from a root" is *implied* by acyclicity — walk backwards along incoming containment edges; no element
+ * can repeat without a cycle and the project is finite, so the walk halts at an element with no container, which
+ * is a root. It does not imply it back: root `R` contains `A`, `A` contains `B`, `B` contains `A` leaves
+ * everything reachable and still cyclic. So acyclicity already covers reachability and a second check would report
+ * a subset of these under another name.
+ *
+ * <p>**What neither invariant catches: an element orphaned by a delete.** A child left behind by a delete has no
+ * incoming containment edge, which makes it a *root*, and a root is legal — a beheaded subtree and a legitimate
+ * top-level element are the same state. That is a structural limit rather than a gap to close here, and it is the
+ * measured reason the equivalent Java falsification row was withdrawn: injecting a one-level-only cascade did not
+ * fail the adversarial tier, because the descendants it stranded were legal. What catches an incomplete cascade in
+ * this harness is reverse-cancellation, not these.
+ *
+ * <p>The walk is **iterative**. A containment chain can be as deep as the model, and a recursive walk would trade
+ * a reported cycle for a stack overflow on exactly the pathological input this looks for.
+ */
+function containmentAcyclic(project) {
+  const children = new Map();
+  for (const el of project.elements) children.set(el.id, containmentEdgesOf(el).map((e) => e.child));
+
+  const UNVISITED = 0;
+  const ON_PATH = 1;
+  const DONE = 2;
+  const state = new Map();
+  for (const start of children.keys()) {
+    if ((state.get(start) ?? UNVISITED) !== UNVISITED) continue;
+    const path = [start];
+    const cursors = [0];
+    state.set(start, ON_PATH);
+    while (path.length) {
+      const current = path[path.length - 1];
+      const kids = children.get(current) ?? [];
+      const cursor = cursors.pop();
+      if (cursor < kids.length) {
+        cursors.push(cursor + 1);
+        const child = kids[cursor];
+        if (!children.has(child)) continue; // dangling target — referentialIntegrity's concern, not ours
+        const childState = state.get(child) ?? UNVISITED;
+        if (childState === ON_PATH) {
+          const cycle = path.slice(path.indexOf(child));
+          return `containment cycle: ${[...cycle, cycle[0]].join(" -> ")}`;
+        }
+        if (childState === UNVISITED) {
+          state.set(child, ON_PATH);
+          path.push(child);
+          cursors.push(0);
+        }
+      } else {
+        state.set(current, DONE);
+        path.pop();
+      }
     }
   }
   return null;
@@ -770,6 +1123,16 @@ const SHAPE_PROBES = [
   // that: swapping `{ref: victim}` for a datatype left 19/19 and 59/59 green with the scrub reduced to code that
   // cannot be wrong because it can no longer run.
   { name: "map-value-is-reference", matches: (o) => o?.op === "map" && o?.newValue?.ref !== undefined },
+  // Containment, and the same argument a third time. A `createDelete` is a `createDelete` whether it carries one
+  // element or a subtree, and a `composite` is a `composite` whether or not it parents what it created — so the
+  // family list would report both as covered on a run that had quietly stopped building trees. These two are what
+  // make the containment invariants and the widened cascade load-bearing rather than code that cannot be wrong
+  // because it can no longer run, which is precisely the state the two probes above were added to end.
+  { name: "containment-subtree-delete",
+    matches: (o) => o?.op === "createDelete" && o?.isDelete === true && (o?.elements?.length ?? 0) > 1 },
+  { name: "contained-create",
+    matches: (o) => o?.op === "composite"
+      && (o?.subOperations ?? []).some((s) => s?.op === "multiRef" && s?.feature === CONTAINMENT_FEATURE && s?.isAdd) },
 ];
 
 /** (7) Algebra axiom `(o⁻¹)⁻¹ = o` per committed operation — the involution the merger's rerecord phase relies on. */
@@ -805,7 +1168,7 @@ function detectorSelfAgreement(bundle, allOps) {
  */
 async function runScenario(bundle, spec, stepsOverride) {
   const rng = rngFor(spec.seed);
-  const counters = { title: 0, tag: 0, content: 0, mapKey: 0, mapValue: 0, composite: 0 };
+  const counters = { title: 0, tag: 0, content: 0, mapKey: 0, mapValue: 0, composite: 0, created: 0 };
   const seedModel = genesis(spec);
   const server = makeServer(bundle, seedModel);
   const endpoint = {
@@ -876,6 +1239,14 @@ async function runScenario(bundle, spec, stepsOverride) {
     if (ri) problems.push(`referential integrity: ${ri}`);
     const ru = referenceUniqueness(head);
     if (ru) problems.push(`reference uniqueness: ${ru}`);
+    // The containment invariants, on every head — not only on containment scenarios. Nothing else writes `parts`,
+    // so they are inert elsewhere for the same structural reason `ContainmentPolicy.defaults()` makes the Java
+    // constraints inert, and running them unconditionally means a workload that starts producing containment
+    // somewhere unexpected is checked rather than exempted.
+    const sc = singleContainer(head);
+    if (sc) problems.push(`single-container: ${sc}`);
+    const ca = containmentAcyclic(head);
+    if (ca) problems.push(`containment-acyclic: ${ca}`);
 
     // The extra oracle layers, on the real ops the run produced (driving the transpiled engine's algebra + detector).
     const genesisJson = JSON.stringify(seedModel);
@@ -1052,6 +1423,101 @@ async function commitCrashTokenScenario(bundle) {
   return { problems };
 }
 
+// ---- the containment invariants, proven against states this workload cannot reach ---------------------------------
+/**
+ * The two containment invariants are **inert on the torture workload**, and this scenario is what stops that from
+ * making them decoration.
+ *
+ * <h2>Why they never fire above</h2>
+ * A double container needs two actors to reparent one element into two parents; a cycle needs them to reparent
+ * each into the other. The generator emits **no concurrent reparent at all**, and deliberately: move-vs-move is
+ * ungraded — the two adds land on *different* owner elements, so the pairwise detector never pairs them and the
+ * merge reports zero decisions — which is what `ConcurrentReparentIsNotGradedTest` records on the Java side. Put a
+ * reparent in this generator and the soak goes red on a known, recorded defect instead of finding a new one.
+ *
+ * <p>So the invariants run on every head and correctly report nothing, every time. By this file's own standard
+ * that is the unfalsifiable-code condition — `singleContainer` could `return null` unconditionally and 79 of 79
+ * would stay green, exactly as the blind map-key clause in {@link referentialIntegrity} survived for its whole
+ * life. The difference between a guard and a decoration is whether anything can tell them apart.
+ *
+ * <h2>What this asserts instead</h2>
+ * Hand-built states, no engine and no actors: a clean tree is accepted, a child in two parents is reported, a
+ * child listed twice by ONE parent is reported (occurrences, not distinct parents), a two-element cycle is
+ * reported, and a self-containment is reported. Five states the torture workload cannot produce and the
+ * invariants must decide correctly — which is what makes breaking either function observable.
+ */
+function containmentInvariantScenario() {
+  const problems = [];
+  const node = (id, parts) => {
+    const el = newElement(id);
+    if (parts) el.references[CONTAINMENT_FEATURE] = parts;
+    return el;
+  };
+  const check = (name, project, invariant, shouldReport) => {
+    const got = invariant(project);
+    if (shouldReport && !got) problems.push(`${name}: the invariant reported nothing`);
+    if (!shouldReport && got) problems.push(`${name}: the invariant reported "${got}" on a legal state`);
+  };
+
+  // A legal forest: two roots, a chain of depth three under one of them. Neither invariant may object.
+  const clean = { elements: [node("r0", ["a"]), node("a", ["b"]), node("b"), node("r1")] };
+  check("clean forest / single-container", clean, singleContainer, false);
+  check("clean forest / acyclic", clean, containmentAcyclic, false);
+
+  // Two parents owning one child — the merge-produced state no operation pair is wrong in.
+  check("two parents", { elements: [node("p0", ["c"]), node("p1", ["c"]), node("c")] }, singleContainer, true);
+
+  // ONE parent listing the child twice. Counted per edge occurrence, so this is a violation too — the point
+  // `SingleContainerConstraint` makes against `KeyedUniquenessConstraint`, which counts distinct elements instead.
+  check("one parent twice", { elements: [node("p", ["c", "c"]), node("c")] }, singleContainer, true);
+
+  // A cycle, and a self-cycle. Both reachable only from a merge; both must be named rather than hung on.
+  check("two-element cycle", { elements: [node("x", ["y"]), node("y", ["x"])] }, containmentAcyclic, true);
+  check("self-containment", { elements: [node("s", ["s"])] }, containmentAcyclic, true);
+
+  // A containment edge to an element that is not here is referentialIntegrity's business, not the cycle walk's —
+  // and it must not throw or loop on the way past.
+  check("dangling containment edge", { elements: [node("d", ["gone"])] }, containmentAcyclic, false);
+
+  // ---- all four edge-bearing structures, because the workload only ever writes one of them ----
+  //
+  // The generator builds containment with `references.parts` and nothing else, so three of the four branches in
+  // `containmentEdgesOf` are unreachable from the torture scenarios — measured: deleting the feature-map branch
+  // outright left 29 of 29 green. That is the same blind spot `referentialIntegrity` carried for its whole life,
+  // in a walk written specifically to avoid repeating it, and a comment promising the other three kinds are
+  // handled is worth exactly what the last such promise was.
+  //
+  // Each state below hides the SECOND container in a different structure, so a walk that reads references alone
+  // calls every one of them clean.
+  const fmChild = (id, child) => {
+    const el = newElement(id);
+    el.featureMaps[CONTAINMENT_FEATURE] = [{ feature: "held", value: { ref: child } }];
+    return el;
+  };
+  const mapValueChild = (id, child) => {
+    const el = newElement(id);
+    el.maps[CONTAINMENT_FEATURE] = [{ key: { k: "s", v: "slot" }, value: { ref: child } }];
+    return el;
+  };
+  const mapKeyChild = (id, child) => {
+    // The key, not the value — a tagged VALUE (`{k:"ref"}`), shaped differently from a MapValue (`{ref}`), which
+    // is the precise confusion that left the dangling-key clause in `referentialIntegrity` unable to ever fire.
+    const el = newElement(id);
+    el.maps[CONTAINMENT_FEATURE] = [{ key: { k: "ref", v: child }, value: { dat: { k: "s", v: "x" } } }];
+    return el;
+  };
+  check("second container via feature-map entry",
+    { elements: [node("p", ["c"]), fmChild("q", "c"), node("c")] }, singleContainer, true);
+  check("second container via map value",
+    { elements: [node("p", ["c"]), mapValueChild("q", "c"), node("c")] }, singleContainer, true);
+  check("second container via map key",
+    { elements: [node("p", ["c"]), mapKeyChild("q", "c"), node("c")] }, singleContainer, true);
+  // And a cycle that closes through a non-reference structure, so the acyclic walk needs the same four branches.
+  check("cycle closing through a feature-map entry",
+    { elements: [node("x", ["y"]), fmChild("y", "x")] }, containmentAcyclic, true);
+  return { problems };
+}
+
 // ---- replay + shrink (design note step 5: keep shrinking in engine-soak) ----------------------------------------------------
 // A captured failing plan (its `spec` + `steps`) is deterministically replayable, so a failure can be *minimized*: a
 // classic delta-debugger (ddmin) removes steps while the run still fails, converging on a minimal reproducer. Because
@@ -1147,9 +1613,50 @@ const crashy = { ...base, actors: 4, rounds: 5, editsMax: 4, elements: 5, crashP
 for (let seed = 1; seed <= 4; seed++) specs.push({ ...crashy, seed, name: `crash seed=${seed}` });
 // Combined: adversarial + crash.
 for (let seed = 1; seed <= 3; seed++) specs.push({ ...adv, crashProbability: 0.3, seed, name: `adversarial+crash seed=${seed}` });
+// Containment: actors build and tear down real containment forests while everything above goes on around them.
+// Three layers, because the interesting part is what containment collides WITH rather than containment alone —
+// a subtree delete next to another actor's victim delete is a different interleaving from one next to an attribute
+// edit, and a crash mid-cascade is a third. Every layer carries the full ordinary workload underneath it.
+// A containment FOREST has to accumulate before it can be torn down: depth three needs one actor to create a root,
+// create under it, then create under *that*, and an actor holding two creations cannot express the third. The
+// other layers edit a seed model that is already the size it will ever be, so they need no run-up; this one does.
+//
+// THE FIRST VERSION OF THIS WORKLOAD BUILT NOTHING DEEPER THAN A PAIR, and it passed. Creates at 18% of intents
+// against deletes at 10% left each actor holding about two elements, and every committed cascade was a parent and
+// a single child — 8 of them, none larger. That is the shape in which the widened scrub CANNOT be wrong: matching
+// against the whole `doomed` set, and clearing several targets from one inbound list, are both reachable only when
+// a cascade has a GRANDCHILD. The code the containment closure was added for was running as nothing, under a
+// green suite and a satisfied shape probe, which is this file's recurring failure and not a new one.
+//
+// What fixed it was the create:delete RATE, not this scale — measured by separating them:
+//
+//   creates 18% / deletes 10%, rounds 5   cascades: 8x2                 <- no grandchild at any scale
+//   creates 30% / deletes  8%, rounds 5   cascades: 6x2, 2x3
+//   creates 30% / deletes  8%, rounds 6   cascades: 9x2, 3x3, 1x4
+//   creates 30% / deletes  8%, rounds 7   cascades: 8x2, 6x3, 1x5       <- 29 s base tier, vs 23 s at rounds 6
+//
+// So the rates are what put the grandchild path on the workload and the rounds only deepen what is already there.
+// Rounds 6 is where that stops being worth its runtime: it reaches depth 4, and this is a gate step whose budget
+// is the whole workflow's. The `containment-subtree-delete` probe holds the floor at "some multi-element delete
+// was committed" — the DEPTH is not separately asserted, so a future narrowing back to pairs would pass it. Said
+// plainly because the run above is exactly that narrowing, caught by a measurement rather than by a check.
+const contained = { ...base, actors: 4, rounds: 6, editsMax: 4, elements: 4, containment: true };
+for (let seed = 1; seed <= 4; seed++) specs.push({ ...contained, seed, name: `containment seed=${seed}` });
+for (let seed = 1; seed <= 3; seed++) specs.push({ ...contained, victims: 3, seed, name: `containment+adversarial seed=${seed}` });
+for (let seed = 1; seed <= 3; seed++) {
+  specs.push({ ...contained, victims: 3, crashProbability: 0.3, seed, name: `containment+adversarial+crash seed=${seed}` });
+}
 if (soak) {
   for (let seed = 1000; seed < 1020; seed++) specs.push({ ...base, actors: 5, rounds: 8, editsMax: 5, elements: 6, seed, name: `soak seed=${seed}` });
   for (let seed = 2000; seed < 2020; seed++) specs.push({ ...adv, crashProbability: 0.3, actors: 5, rounds: 8, editsMax: 5, seed, name: `soak-adversarial+crash seed=${seed}` });
+  // Ten, where the other two soak layers get twenty, and the asymmetry is the cost of what these scenarios are.
+  // Every other layer edits a fixed seed model, so its cost per scenario is flat; a containment scenario CREATES,
+  // so it ends three to four times larger and every per-op oracle above pays for it. Ten of them at this scale
+  // buy the interleavings twenty would and cost half as much, and the tier is a gate step whose budget is the
+  // whole workflow's.
+  for (let seed = 3000; seed < 3010; seed++) {
+    specs.push({ ...contained, victims: 3, crashProbability: 0.3, actors: 5, rounds: 8, editsMax: 5, seed, name: `soak-containment seed=${seed}` });
+  }
 }
 
 let failures = 0;
@@ -1171,7 +1678,8 @@ for (const spec of specs) {
   for (const sh of result.shapes ?? []) shapeScenarios.set(sh, (shapeScenarios.get(sh) ?? 0) + 1);
   // A scenario that missed a family is not a failure — see GENERATED_FAMILIES — but it is named, so a workload quietly
   // narrowing to a subset cannot pass as a full-coverage run.
-  const missed = GENERATED_FAMILIES.filter((f) => !(result.families ?? []).includes(f) && !(f === "createDelete" && !spec.victims));
+  const missed = GENERATED_FAMILIES.filter(
+    (f) => !(result.families ?? []).includes(f) && !(f === "createDelete" && !spec.victims && !spec.containment));
   const detail = ok
     ? `${result.versions} versions, ${result.elements} elements converged${missed.length ? `; no ${missed.join("/")}` : ""}`
     : result.problems.join("; ");
@@ -1224,6 +1732,20 @@ for (const spec of specs) {
   console.log(`${ok ? "PASS" : "FAIL"}  mid-commit crash (bag add) → exactly-once via idempotency token  (${ok ? "no double-apply; converged" : result.problems.join("; ")})`);
 }
 
+// The containment invariants against hand-built states, because the torture workload cannot reach a violation of
+// either — see containmentInvariantScenario for why that is deliberate rather than a gap in the generator.
+{
+  let result;
+  try {
+    result = containmentInvariantScenario();
+  } catch (e) {
+    result = { problems: [`threw: ${e.message || e}`] };
+  }
+  const ok = result.problems.length === 0;
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}  containment invariants decide the states the workload cannot reach  (${ok ? "clean forest accepted; two parents, a doubled listing, a cycle and a self-cycle all reported" : result.problems.join("; ")})`);
+}
+
 /**
  * Anti-vacuity floor on the scenario count.
  *
@@ -1238,7 +1760,7 @@ for (const spec of specs) {
  * falsification. Compare what was asked for against what was built.
  */
 {
-  const minimum = process.argv.includes("--soak") ? 59 : 19;
+  const minimum = process.argv.includes("--soak") ? 79 : 29;
   if (specs.length < minimum) {
     console.log(`FAIL  only ${specs.length} scenarios were built, expected at least ${minimum}`
       + (process.argv.includes("--soak") ? " for a --soak run (the 40 soak specs may not have been added)" : ""));
@@ -1256,9 +1778,10 @@ if (failures === 0) {
     `\nengine-soak harness: ${specs.length}/${specs.length} scenarios converged — ${specs.length} seeded runs of ` +
       "N WorkspaceHost actors over in-memory stores + the real transpiled engine, diverged then contended against one\n" +
       "shared in-memory server that validates every change package server-side (finding #1) — incl. adversarial\n" +
-      "delete-vs-reference / double-delete, mid-edit crash + durable recovery, and mid-commit (ack-lost) idempotent\n" +
-      "recovery — drained to a single head, every\n" +
+      "delete-vs-reference / double-delete, mid-edit crash + durable recovery, mid-commit (ack-lost) idempotent\n" +
+      "recovery, and containment forests built and cascade-deleted under concurrency — drained to a single head, every\n" +
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
+      "singly-contained and containment-acyclic,\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
       `over a committed workload spanning all ${GENERATED_FAMILIES.length} operation families the engine encodes\n` +
       "(asserted, not assumed — and the constant is named for the generator, not for the engine) ✓",

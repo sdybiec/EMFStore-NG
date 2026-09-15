@@ -12397,3 +12397,128 @@ engine's cascade — which it inherits for free from the transpiled `ApiChangeRe
 nothing under concurrency. And the second defect above remains open, which bounds what the Java soak covers:
 every containment subtree in it is built and destroyed by one actor, so cross-actor cascade collisions are not
 yet in the workload.
+
+## 2026-09-15 — Containment reaches the JS soak, and the parity claim that sent it there was wrong
+
+The entry above closed by saying the JS soak was untouched and that the browser engine's cascade was "inherited
+for free from the transpiled `ApiChangeRecorder`". Writing the JS workload established that the second half of that
+sentence is false, so it is corrected first.
+
+### The correction: no browser calls `ApiChangeRecorder`, and none ever has
+
+`ec8a58b` recorded, as a benefit of putting the cascade in the recorder: *"Parity came free: `ApiChangeRecorder` is
+inside the browser transpile closure, so the JS engine gets the identical cascade from the identical source rather
+than from a second implementation kept in step."* The premise is true and the conclusion does not follow.
+
+- The class **is** transpiled — `repository-client/client/*.java` is a pom include.
+- The bundle's exported surface is `@JsType` on `MergeCoreBundle` and `WorkspaceSession`. Neither mentions
+  `ApiChangeRecorder`, and `vellum-engine-mergecore/src` contains **zero** references to it.
+- The browser client's editing API is `facade.edit(ops)` — it takes **wire operations the application already
+  built**. There is no `delete(id)` on it.
+- Its one delete helper, `removeFileOps` in `src/files/file-nodes.ts`, emits a bare single-element `createDelete`:
+  no containment closure, and no inbound scrub either.
+
+So the cascade is compiled into the bundle and unreachable from it. "In the closure" was read as "on the path", and
+those are different claims — the same shape as the `SyncRetry` seam two entries up, where a substitutable `Sleeper`
+was read as a substitutable clock. **Whether the browser should have a cascading delete at all is a product
+decision and is not taken here**; what is taken here is that the sentence in `ec8a58b` overstated, and that the JS
+harness is therefore a second implementation on purpose rather than by oversight.
+
+### What landed
+
+`engine-soak.mjs` gained a containment layer: `CONTAINMENT_FEATURE = "parts"`, a `containmentEdgesOf` walk over all
+four edge-bearing structures, a `containmentClosure`, and `cascadeDeleteOps` — the existing victim-delete scrub
+generalized from one victim to a whole `doomed` set, which both delete kinds now share. The generator gained
+`containedCreate` (create and parent in one composite), `subtreeDelete`, and `refContained`. The oracle gained
+`single-container` and `containment-acyclic` on every converged head. Ten new seeded scenarios in the base tier,
+ten in `--soak`: **29/29 and 79/79**, and the whole `transpiled-engine` workflow 7/7.
+
+### Three measurements, each of which changed the work
+
+**1. The first workload built nothing deeper than a pair — and passed.** Creates at 18% of intents against deletes
+at 10% left each actor holding about two elements. Every committed cascade was a parent and one child, eight of
+them, none larger. That is the shape in which the widened scrub *cannot* be wrong: matching the whole `doomed` set,
+and clearing several targets from one inbound list, are reachable only when a cascade has a **grandchild**. Green
+suite, satisfied shape probe, and the code the closure was written for running as nothing. Separating the two
+candidate causes showed the rates were load-bearing and the scale was not:
+
+| rates | rounds | committed cascades |
+| --- | --- | --- |
+| 18% / 10% | 5 | 8×2 |
+| 30% / 8% | 5 | 6×2, 2×3 |
+| 30% / 8% | 6 | 9×2, 3×3, 1×4 |
+| 30% / 8% | 7 | 8×2, 6×3, 1×5 |
+
+Rounds 6 is where the depth stops being worth its runtime. Recorded because the instinct was to reach for the
+scale, and the scale was the part that did not matter.
+
+**2. Even with grandchildren, the closure scrub was still unfalsifiable.** Narrowing the three inbound scans back to
+`new Set([rootId])` — undoing the exact widening — left **29/29 green**. The reason is that every other intent
+targets a stable `e*` or a shared `victim-*`, so the only edge a created element ever had was the `parts` edge from
+its own parent, which is inside the closure and skipped by design. **Nothing pointed into a subtree from outside.**
+That is what `refContained` is for: an edge from a seed element into the forest, preferring a non-root so it names
+a child or a grandchild.
+
+**3. With `refContained`, the base tier was still green and `--soak` was not.**
+
+```
+FAIL soak-containment seed=3008
+  (threw: server rejected an invalid change package (e0 references absent gen-1-8))
+```
+
+The same pattern the keyed-map scrub left in this file's comments — base green, soak red — and for the same reason:
+the base workload reaches the interleaving twice and something else covers it both times. `--soak` is the gate step,
+so the guard is live in CI. A measurement over a workload is a claim about that workload, twice over now.
+
+### Falsified, and where the record has to live
+
+| guard | injection | result |
+| --- | --- | --- |
+| cascade scrubs the whole closure | scrub only `rootId` | red under `--soak`, `e0 references absent gen-1-8` |
+| the generator builds subtrees | never parent a create | red, `contained-create` and `containment-subtree-delete` both 0 |
+| the cascade takes descendants | one-level closure | red, `containment-subtree-delete` 0 |
+| `single-container` reports | `return null` | red, two parents and a doubled listing both unreported |
+| `containment-acyclic` reports | `return null` | red, cycle and self-cycle both unreported |
+| the walk reads feature-map entries | delete that branch | red |
+| the walk reads map values | delete that branch | red |
+| the walk reads map keys | delete that branch | red |
+| occurrences, not distinct parents | count distinct parents | red, "one parent twice" unreported |
+
+**None of these are manifest rows, and that is a pre-existing gap rather than a new one.** The replay engine runs
+Maven subjects — `mvn(args)` — so a behavioural claim about a Node tier cannot be a row. The one row that does
+inject into a `.mjs` (`browser-count-checked-at-runtime`) has a Java *structural* test as its subject, which can
+assert that a runner calls something and not what the runner computes. So the whole `vellum-client-web` Node tier's
+behaviour sits outside the manifest: the shape probes, the family assertion and the anti-vacuity floor were already
+there. Teaching the replay engine a non-Maven subject is the fix and it is its own piece of work with its own
+`--self-test` surface; doing it inside a workload change would bury it. Recorded rather than quietly skipped.
+
+The last two rows in that table are the ones worth keeping. The four-structure walk was written specifically to
+avoid the blind spot `referentialIntegrity` carried for its whole life, and three of its four branches were
+unreachable from the torture workload — deleting the feature-map branch outright left 29/29 green. A walk that
+promises four kinds, in a file whose longest comment is about a walk that promised four kinds and read three, was
+one measurement away from repeating it. `containmentInvariantScenario` closes that with hand-built states the
+torture workload cannot reach, which is also the only way the two invariants are falsifiable at all: the generator
+emits **no concurrent reparent**, deliberately, for the reason `ConcurrentReparentIsNotGradedTest` records.
+
+### Cost
+
+36 s → 101 s for `--soak`, 6 s → 23 s for the base tier; the `transpiled-engine` job goes from about a minute to
+about two and a half. The cost is what the scenarios are: every other layer edits a seed model that is already its
+final size, while a containment scenario **creates**, so it ends three to four times larger and every per-op oracle
+pays for it. The soak layer is ten scenarios where the others get twenty, for the same reason. The verification
+map, the workflow comments and both `MINIMUM` floors move with the numbers.
+
+### What this still does not say
+
+- **Nothing here is about the browser's own delete**, because there is no such thing to be about — see the
+  correction above. This exercises the merge engine against containment-shaped concurrent workloads, which is
+  where both Java containment defects actually lived, and not the transpiled recorder, which no browser calls.
+- **Cascade depth is not asserted.** `containment-subtree-delete` holds the floor at "some multi-element delete was
+  committed", so a future narrowing back to parent-and-one-child would pass it — which is precisely the narrowing
+  measurement (1) caught, and it was caught by hand.
+- **Cross-actor cascade collisions are still absent**, here as in the Java soak. Containment parents are one
+  actor's own creations, because the second containment defect — a cascade embedding an owner's state carrying an
+  edge whose own operation the merge dropped — is still open, and reverse-cancellation is check (5) here. This
+  harness would fail on a known defect rather than find a new one.
+- **The browser tiers proper are untouched.** `run-browser-storage.mjs` and `run-multi-process.mjs` have their own
+  generators and neither builds containment, so nothing in a real browser process has cascaded anything.
