@@ -42,7 +42,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
@@ -84,9 +83,15 @@ class EditingDomainSyncOverJettyTest {
     private JettyHessianServer server;
     private RealtimeSynchronizer synchronizer;
 
-    // The tracking client's convergence signal, evaluated on the poller thread (which owns B's model).
-    private volatile CountDownLatch converged;
-    private volatile Predicate<XMIResource> expectation;
+    /**
+     * The tracking client's convergence signal, evaluated on the poller thread (which owns B's model).
+     *
+     * <p>This was a pair of volatile fields — a latch and a predicate — and they raced: a poll that had read
+     * the previous predicate could count down the <em>next</em> latch, so the next wait returned without B
+     * having converged and every assertion after it read a state the test had already moved past. The latch and
+     * the condition are one published value now; see {@link ConvergenceSignal}.
+     */
+    private final ConvergenceSignal signal = new ConvergenceSignal();
 
     @AfterEach
     void tearDown() {
@@ -206,9 +211,10 @@ class EditingDomainSyncOverJettyTest {
     }
 
     private void awaitConvergence(Tracker b, Predicate<XMIResource> condition) throws InterruptedException {
-        converged = new CountDownLatch(1);
-        expectation = condition;
-        assertTrue(converged.await(10, TimeUnit.SECONDS), "client B did not converge to A's edit in time");
+        // Declared before the wait and bound to its own latch, so a poll still finishing against the previous
+        // condition cannot release this one.
+        ConvergenceSignal.Waiter waiter = signal.expect(condition);
+        assertTrue(waiter.await(10, TimeUnit.SECONDS), "client B did not converge to A's edit in time");
     }
 
     /** Shares the Gutenberg library on Jetty, builds an editing client A and a tracking client B, and
@@ -227,12 +233,7 @@ class EditingDomainSyncOverJettyTest {
         Tracker b = tracker(mapper, rpc);
         synchronizer = new RealtimeSynchronizer(b.controller, Duration.ofMillis(25),
                 update -> { b.recorder.suspend(); try { update.run(); } finally { b.recorder.resume(); } },
-                result -> {
-                    Predicate<XMIResource> want = expectation;
-                    if (want != null && want.test(b.resource)) {
-                        converged.countDown();
-                    }
-                }).start();
+                result -> signal.offer(b.resource)).start();
         return new Fixture(a, b);
     }
 

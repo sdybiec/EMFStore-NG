@@ -12046,3 +12046,75 @@ It also says nothing about the torture harness. I wrote in the options list that
 existing oracle for free"; it does not. The generators build reference topologies and never declare a
 containment feature, so both constraints are inert there. Making them non-vacuous in the soak needs
 containment-generating scenarios, which is its own piece of work and the honest prerequisite for C.
+
+## 2026-09-15 — The flaky Jetty test was a pairing bug, and widening the window did not find it
+
+`EditingDomainSyncOverJettyTest.clientAAddsANewPatronViaCommandWithUndoRedo_andBTracksOverJetty:201` failed one
+supply-chain run and passed everywhere else, including the same commit's other five gates and the local reactor.
+
+### The defect
+
+The test waited on **two volatile fields** — a latch and a predicate — published as separate writes, while the
+poller thread read them as separate reads:
+
+```
+poller   want = expectation        // reads the OLD condition
+poller   want.test(b.resource)     // still true: the previous step's state
+test     converged = newLatch      // publishes the NEXT latch
+poller   converged.countDown()     // reads the FIELD -> counts down the NEXT latch
+```
+
+A poll that had read the previous predicate could release the *next* waiter. The next `awaitConvergence` then
+returned **immediately, with client B still showing the previous step**, and every assertion after it read a
+state the test had already moved past. In the failing run that surfaced three steps later: the final
+`assertNotNull` saw no `p-new`, because B was still at the undo state that the redo wait had been credited for.
+
+The sibling test in the same class survives the same bug because its predicates never flip back: this one
+alternates present → absent → present, so a stale predicate is *true* at exactly the wrong moment.
+
+### Widening the window did not reproduce it, and that was the useful result
+
+The first move was to insert a 40 ms sleep between the predicate test and the countdown and run the test. It
+**passed**. That is not evidence the diagnosis was wrong — it is evidence the race needs *two* independent
+timings to align: the driving thread must still be slow to publish (so the poller reads the old predicate at
+all), and the poller must be between its test and its countdown when the publish lands. Widening one window
+without the other changes nothing. Had the sleep been taken as a failed reproduction, the next step would have
+been a second hypothesis about a defect that was already correctly identified.
+
+### So it was made decidable instead of reproducible
+
+The bug is not about timing. It is about **which latch a callback may release**, which is a state-machine
+question answerable in one thread. `ConvergenceSignal` makes the latch and the condition one published value;
+a callback captures the pair in a single read, so it can only ever release the latch that was published with
+the condition it evaluated. Two volatile fields cannot express that in any order — the pairing has to be the
+unit that is published.
+
+The lever for testing it without threads: **a condition is arbitrary code**. Letting the first condition publish
+the *second* expectation while it is being evaluated puts the driving thread's write exactly where the race put
+it, on every run, deterministically. `ConvergenceSignalTest` does that in five assertions and no concurrency.
+
+### The manifest guard caught the first version of the row
+
+The injection (re-read the field at countdown time) came back **WRONG-REASON**, not red. Releasing the wrong
+latch also leaves the right one pending, so the general assertion — "its own waiter was released" — failed
+first, and the run named a symptom instead of the defect. Reordering so the specific claim is asserted first
+fixed it. Worth recording: the output check earned its keep on a row written by someone who knew what the
+defect was, which is exactly the case where an exit-code-only check would have passed.
+
+### Falsified
+
+`convergence-signal-pairs-latch-and-condition` — count down `awaiting.latch()` instead of the captured
+expectation's, and the deterministic test goes red naming the released waiter. 316 rows, 64.6 min against the
+71-minute ceiling.
+
+### What this does not say
+
+That the test cannot flake for another reason. This closes one mechanism, the one the evidence pointed at, and
+the deterministic test pins it. The 10-second convergence timeout and the Jetty fixture remain timing-dependent;
+a failure with the message "client B did not converge to A's edit in time" would be a different finding and is
+still possible on a loaded runner. Eight local runs of the pair passed, which says nothing about a race that
+needed hundreds of CI runs to show once — the deterministic test is the evidence here, not the repetitions.
+
+`RealtimeSynchronizer` itself was read and is sound: `close()` shuts the scheduler down and awaits termination,
+so it does drain the in-flight poll and establish the happens-before edge its javadoc claims. The sibling
+`RealtimeSyncOverJettyTest` captures its latch in a local and never had the defect.
