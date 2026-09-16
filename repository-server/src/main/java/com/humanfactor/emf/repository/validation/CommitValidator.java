@@ -24,8 +24,14 @@ import java.util.Set;
  *   <li><b>Bounded</b> — primitive-operation count within the configured maximum (§14.7).</li>
  *   <li><b>Referential / create-before-use</b> — every operated element exists in the base
  *       state or is created by an earlier operation in the package; a delete targets an
- *       existing element.</li>
+ *       existing element; a create targets an element that does <em>not</em> yet exist.</li>
  * </ul>
+ *
+ * <p>The three existence rules are one rule stated three times, and the create half was missing until
+ * 2026-09-16 — the branch was an unconditional registration, so a create of an element already in the base
+ * state passed. What that admitted is a package the server cannot represent: two creates for one id, each
+ * carrying its own containment, both surviving into the accepted history. It is the kind of gap a reader
+ * skips over because the neighbouring rule reads as complete.</p>
  * (Metamodel-type validity is checked by the EMF-bound validator in production.)
  */
 public final class CommitValidator {
@@ -78,8 +84,21 @@ public final class CommitValidator {
                             throw new ValidationException("delete of unknown element: " + id);
                         }
                         present.remove(id);
-                    } else {
-                        present.add(id);
+                    } else if (!present.add(id)) {
+                        // The mirror of the rule above, and it was missing: this branch was an unconditional
+                        // add, so a create naming an element the base state already holds was ACCEPTED. The
+                        // asymmetry is easy to miss precisely because the delete side reads as thorough.
+                        //
+                        // What it costs is not an error the client sees; it is a second element that is
+                        // supposed to be one. The accepted history then contains two creates for one id, and
+                        // whatever containment each carried both survive — a power-cut soak reached exactly
+                        // this and the head came out holding one element in two containers, which reads as a
+                        // merge defect and is not one. Rejecting here turns an unrepresentable state into a
+                        // refused commit, which is what a trust boundary is for.
+                        //
+                        // Set.add answers the question and performs the registration in one step, so the
+                        // check cannot drift out of step with what it guards.
+                        throw new ValidationException("create of existing element: " + id);
                     }
                 }
             } else if (op instanceof FeatureOperation fo) {
