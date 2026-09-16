@@ -93,10 +93,28 @@ function genesis(spec) {
     }
   }
   for (let i = 0; i < (spec.victims ?? 0); i++) elements.push(newElement(`victim-${i}`));
+  if (spec.containment) {
+    // The shared movable forest, mirroring the Java harness's groves and sprigs. Every sprig starts in `grove-0`
+    // so every actor's checkout agrees on where it lives: two actors moving one sprig then record the SAME
+    // `oldParent` and differ only in the destination, which is the move-vs-move pair. Neither groves nor sprigs
+    // are ever deleted or edited as owners — a shared element that is also a delete target is the shape with a
+    // known open defect (see `containmentIntent`), and reaching it here would replace a new finding with an old.
+    for (let g = 0; g < GROVE_COUNT; g++) elements.push(newElement(`grove-${g}`));
+    const firstGrove = elements[elements.length - GROVE_COUNT];
+    firstGrove.references[CONTAINMENT_FEATURE] = [];
+    for (let s = 0; s < SPRIG_COUNT; s++) {
+      elements.push(newElement(`sprig-${s}`));
+      firstGrove.references[CONTAINMENT_FEATURE].push(`sprig-${s}`);
+    }
+  }
   return { elements };
 }
 const elementIds = (spec) => Array.from({ length: spec.elements }, (_, i) => `e${i}`);
 const victimIds = (spec) => Array.from({ length: spec.victims ?? 0 }, (_, i) => `victim-${i}`);
+const GROVE_COUNT = 3;
+const SPRIG_COUNT = 3;
+const groveIds = () => Array.from({ length: GROVE_COUNT }, (_, i) => `grove-${i}`);
+const sprigIds = () => Array.from({ length: SPRIG_COUNT }, (_, i) => `sprig-${i}`);
 
 // ---- containment: the one feature this harness treats as ownership, and the walk every consumer of it shares ---------
 /**
@@ -453,6 +471,10 @@ function containmentIntent(rng, spec, actor, counters) {
   // was the `parts` edge from its own parent, which lives inside the closure and is skipped by design. Nothing
   // pointed into a subtree from outside, so a scrub that handles exactly that case could not be wrong.
   if (roll < 0.46) return { kind: "refContained", element: pick(rng, elementIds(spec)), actor, pickTarget: rng() };
+  // Move a SHARED sprig between shared groves — the move-vs-move producer, and the one intent here whose ends are
+  // not this actor's own creations. That is safe for the reason the note above gives: groves and sprigs are never
+  // deleted, so this reaches the colliding-move shape without reaching the deletable-owner shape beside it.
+  if (roll < 0.54) return { kind: "sharedReparent", actor, pickChild: rng(), pickGrove: rng() };
   return null;
 }
 
@@ -662,6 +684,26 @@ function realize(host, intent, faultMode) {
     if (refs.includes(target) || !byId.has(target)) return [];
     return [{ op: "multiRef", element: el.id, feature: "refs", bidirectional: false, opposite: null, isAdd: true,
               index: refs.length, values: [target], unique: true }];
+  }
+  if (intent.kind === "sharedReparent") {
+    // The source is read from LIVE state, never assumed: this actor may have moved the sprig already, and a
+    // merged remote move may have relocated it. Recording a stale `oldParent` would describe a move that never
+    // happened — a generator defect that would surface as an engine convergence failure.
+    const sprigs = sprigIds().filter((id) => project.elements.some((e) => e.id === id));
+    if (!sprigs.length) return [];
+    const child = sprigs[Math.min(sprigs.length - 1, Math.floor(intent.pickChild * sprigs.length))];
+    const oldParent = project.elements.find(
+      (e) => (e.references?.[CONTAINMENT_FEATURE] ?? []).includes(child));
+    if (!oldParent) return [];
+    const destinations = groveIds().filter(
+      (id) => id !== oldParent.id && project.elements.some((e) => e.id === id));
+    if (!destinations.length) return [];
+    const newParent = project.elements.find((e) => e.id
+      === destinations[Math.min(destinations.length - 1, Math.floor(intent.pickGrove * destinations.length))]);
+    const oldIndex = (oldParent.references[CONTAINMENT_FEATURE] ?? []).indexOf(child);
+    const newIndex = (newParent.references?.[CONTAINMENT_FEATURE] ?? []).length;
+    return [{ op: "reparent", child, oldParent: oldParent.id, oldFeature: CONTAINMENT_FEATURE, oldIndex,
+              newParent: newParent.id, newFeature: CONTAINMENT_FEATURE, newIndex }];
   }
   if (intent.kind === "containedCreate") {
     if (project.elements.some((e) => e.id === intent.id)) return []; // already created (a replayed step)
@@ -1094,17 +1136,20 @@ function inv1(history) {
  * fixed seeds, so this is a real assertion and not a softened one — and the per-scenario counts printed beside it
  * keep a future narrowing visible instead of silent.
  *
- * <p><b>The twelfth is `reparent`, and this generator does not emit it.</b> `ReparentOperation` names a move
- * between containers as one operation so two actors moving one child can be paired by the conflict detector; the
- * engine encodes it, and nothing here produces one. The name of this constant is doing its job — it says
- * *generated*, not *encoded* — but the summary line below says what it spans and what it does not, because the
- * two mistakes this docstring is a monument to were both the word *all* applied to a subset. Emitting reparents
- * would need this generator to pick a second container and keep the containment forest's invariants across the
- * move, which is a workload change, not a count change, and is not what adding the operation did.
+ * <p><b>The twelfth is `reparent`, and it is now emitted</b> — in containment scenarios, over the shared grove
+ * fixture `genesis` seeds. It was excluded for a reason that has since become false: this docstring used to say
+ * that move-vs-move is ungraded and that putting a reparent here would turn the soak red on a known defect. The
+ * Java-side record it cited, `ConcurrentReparentIsNotGradedTest`, was renamed to `ConcurrentReparentIsGradedTest`
+ * and now asserts the opposite — one decision, and a merged state with the child in exactly one container.
+ *
+ * <p>The exclusion outlived its reason by the usual mechanism: the workload could not produce the pair, so
+ * nothing here failed when the pair started being graded, so nothing prompted a re-read of the comment that said
+ * why it was excluded. <b>A justification that names a test is only as current as the last time someone opened
+ * that test.</b>
  */
 const GENERATED_FAMILIES = [
   "attribute", "composite", "createDelete", "featureMap", "map",
-  "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "singleRef",
+  "moveAttr", "moveFeatureMap", "moveRef", "multiAttr", "multiRef", "reparent", "singleRef",
 ];
 
 /**
@@ -1475,17 +1520,23 @@ async function commitCrashTokenScenario(bundle) {
  * The two containment invariants are **inert on the torture workload**, and this scenario is what stops that from
  * making them decoration.
  *
- * <h2>Why they never fire above</h2>
- * A double container needs two actors to reparent one element into two parents; a cycle needs them to reparent
- * each into the other. The generator emits **no concurrent reparent at all**, and deliberately: move-vs-move is
- * ungraded — the two adds land on *different* owner elements, so the pairwise detector never pairs them and the
- * merge reports zero decisions — which is what `ConcurrentReparentIsNotGradedTest` records on the Java side. Put a
- * reparent in this generator and the soak goes red on a known, recorded defect instead of finding a new one.
+ * <h2>Why they still do not fire above, and what changed under them</h2>
+ * The generator now emits concurrent reparents over the shared grove fixture, so move-vs-move <em>is</em>
+ * produced. It does not produce a <b>violation</b>, and that is the engine working rather than the workload
+ * failing: two actors moving one sprig to different groves is graded as one decision and the merge lands the
+ * child in exactly one container, which is what `ConcurrentReparentIsGradedTest` pins on the Java side.
  *
- * <p>So the invariants run on every head and correctly report nothing, every time. By this file's own standard
- * that is the unfalsifiable-code condition — `singleContainer` could `return null` unconditionally and 79 of 79
- * would stay green, exactly as the blind map-key clause in {@link referentialIntegrity} survived for its whole
- * life. The difference between a guard and a decoration is whether anything can tell them apart.
+ * <p>The older version of this note said the opposite — that move-vs-move was ungraded and that emitting a
+ * reparent here would turn the soak red on a known defect — and cited a test by a name that no longer exists.
+ * It was true when written and became false when the grading landed, which nothing here could notice, because a
+ * workload that cannot produce the shape also cannot notice the shape changing.
+ *
+ * <p>A cycle still needs two actors to reparent each element into the other, which this fixture cannot produce:
+ * sprigs never contain anything, so there is no pair of moves that composes into a loop. So the invariants still
+ * run on every head and correctly report nothing, every time. By this file's own standard that remains the
+ * unfalsifiable-code condition — `singleContainer` could `return null` unconditionally and 79 of 79 would stay
+ * green, exactly as the blind map-key clause in {@link referentialIntegrity} survived for its whole life. The
+ * difference between a guard and a decoration is whether anything can tell them apart.
  *
  * <h2>What this asserts instead</h2>
  * Hand-built states, no engine and no actors: a clean tree is accepted, a child in two parents is reported, a
@@ -1831,8 +1882,8 @@ if (failures === 0) {
       "singly-contained and containment-acyclic,\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
       `over a committed workload spanning ${GENERATED_FAMILIES.length} of the ${ENCODED_FAMILIES} operation families the\n` +
-      "engine encodes (asserted, not assumed — the missing one is `reparent`, which this generator does not\n" +
-      "produce; the constant is named for the generator, not for the engine) ✓",
+      "engine encodes (asserted, not assumed — `reparent` included since the shared grove fixture made\n" +
+      "move-vs-move producible; the constant is named for the generator, not for the engine) ✓",
   );
 } else {
   console.error(`\nengine-soak harness: ${failures}/${specs.length} scenarios FAILED (seed prints above for replay)`);

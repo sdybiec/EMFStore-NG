@@ -131,6 +131,30 @@ final class TortureHarness {
      * {@code oracle} is the backing {@link RepositoryService} the {@link ConvergenceOracle} later reads — always
      * in-JVM, even when actors reach it over the wire.
      */
+    /**
+     * Seeds the shared movable forest: {@code grove-0..N} holding every {@code sprig-0..M} under the generator's
+     * containment feature.
+     *
+     * <p>All sprigs start in {@code grove-0} rather than spread across the groves, and that is the point: every
+     * actor's checkout agrees on where a sprig lives, so two actors moving one sprig to different groves record
+     * the <b>same</b> {@code oldParent} and differ only in the destination. That is exactly the disagreeing pair
+     * — same key, different value — which the pairwise strategy grades HARD and the reservation engine must
+     * agree with. Spreading them at seed time would leave the two actors disagreeing about the source as well,
+     * which is a different and less interesting shape.
+     */
+    private static void seedSharedGrove(Project base) {
+        for (int g = 0; g < EditGenerator.GROVE_COUNT; g++) {
+            base.addElement(ModelElement.create(
+                    ModelElementId.fromString(EditGenerator.GROVE_PREFIX + g), "Grove"));
+        }
+        ModelElement firstGrove = base.element(ModelElementId.fromString(EditGenerator.GROVE_PREFIX + 0));
+        for (int s = 0; s < EditGenerator.SPRIG_COUNT; s++) {
+            ModelElementId sprig = ModelElementId.fromString(EditGenerator.SPRIG_PREFIX + s);
+            base.addElement(ModelElement.create(sprig, "Sprig"));
+            firstGrove.references(EditGenerator.CONTAINMENT_FEATURE).add(sprig);
+        }
+    }
+
     static Bootstrap bootstrap(ScenarioSpec spec, Path durabilityRoot, RepositoryService oracle,
                                Function<Project, VersionId> share, IntFunction<Backend> backendFor) throws Exception {
         GutenbergFixture fixture = GutenbergFixture.small(spec.books());
@@ -141,6 +165,13 @@ final class TortureHarness {
             for (int i = 0; i < EditGenerator.VICTIM_COUNT; i++) {
                 base.addElement(ModelElement.create(ModelElementId.fromString(EditGenerator.VICTIM_PREFIX + i), "Victim"));
             }
+            // A shared containment fixture, so two actors can move the SAME child. Every containment edge the
+            // generator built until now was inside one actor's own creations, which made move-vs-move
+            // unreachable by construction — the shape ReparentOperation exists for was the shape no workload
+            // could produce. Groves and sprigs are deliberately NOT deletable and are never edit owners: the
+            // one shared-element shape with a known open defect is a deletable element owning a containment
+            // write, and reaching THAT through this fixture would replace a new finding with an old one.
+            seedSharedGrove(base);
         }
         VersionId baseVersion = share.apply(base);
 

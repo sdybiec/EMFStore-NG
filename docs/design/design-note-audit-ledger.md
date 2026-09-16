@@ -14077,3 +14077,69 @@ that explicitly bought *zero* headroom: 347 rows at 15.01 s/row is 86.8 minutes,
 the commit that adds it. Adding one here would spend that, immediately, on the same day the argument was made.
 So the falsification was run by hand and recorded above, and the row is left for whoever settles the budget —
 which is the honest state, not a claim that the guard is manifest-proven.
+
+## 2026-09-16, evening — the workload can now produce the pair it was built for, and a comment outlived its reason
+
+Two findings from the containment audit, taken together because they are the same defect in two harnesses:
+**a limit that was correct when written, and a justification that nothing could notice going stale.**
+
+### The disagreeing pair was unreachable by construction
+
+Every containment edge the Java generator built lived inside **one actor's own creations**. Two actors could
+therefore never move the same child, so move-vs-move — the shape `ReparentOperation` exists for — could not be
+produced at all. `ConvergenceOracle.assertDetectorSelfAgreement` compares the pairwise strategy against the
+reservation engine on every accepted pair of every run, and it stayed green through the entire period in which
+those two detectors disagreed about exactly this.
+
+A shared **grove/sprig** fixture fixes it: `grove-0..2` holding `sprig-0..2`, seeded in adversarial mode, with
+every sprig starting in one grove so all actors agree on the source and two concurrent moves differ **only** in
+the destination. That is same-key-different-value, which the pairwise strategy grades `HARD`.
+
+**Falsified, and this is the part that matters.** Removing the reparent `Slot` from `ReservationContributors` —
+the fix that landed this morning — now turns the soak red and names the pair:
+
+```
+the reservation detector must match the pairwise strategy:
+  Reparent(sprig-1: grove-0.parts -> grove-1.parts)
+  vs Reparent(sprig-1: grove-1.parts -> grove-2.parts)
+  ==> expected: <HARD> but was: <NONE>
+```
+
+Before this fixture that injection was invisible to every torture tier.
+
+**The line the ledger drew is still drawn.** Groves and sprigs are never deleted and never edit owners. The
+other shared-containment shape — a deletable element owning a containment write — still has an open engine
+defect, and widening into it would have traded a new finding for a known one.
+
+### A justification is only as current as the last time someone opened the test it names
+
+`engine-soak.mjs` excluded `reparent` from its generator, saying move-vs-move was ungraded and that emitting one
+would turn the soak red on a known defect, citing `ConcurrentReparentIsNotGradedTest`. That test was renamed to
+`ConcurrentReparentIsGradedTest` and now asserts the **opposite**. Both halves of the justification were false.
+
+Emitting reparents over the same fixture: **79/79 scenarios converged, `reparent=19`, 12 of 12 families.**
+
+The mechanism by which it went stale is worth more than the fix. The workload could not produce the shape, so
+nothing failed when the grading changed, so nothing prompted a re-read of the comment explaining the exclusion.
+**A workload that cannot produce a shape also cannot notice that shape changing** — which is the same property
+that made the detector disagreement invisible, arriving this time as a stale comment rather than a silent gap.
+
+### Two all-kinds loops, two different reasons to exclude the new kind
+
+`SHARED_REPARENT` is a new `OpKind`, and two separate tests iterate every kind and require a non-zero count.
+They needed opposite treatment, which is why each exclusion carries its own argument rather than a shared one:
+
+| loop | treatment | because |
+| --- | --- | --- |
+| `TierATortureTest` catalog | skipped in the non-adversarial run, **asserted in the adversarial one** | the fixture is adversarial-only, so the guard moves rather than retires |
+| `HessianTortureTest` wire | skipped outright | it is a claim about **marshalling**, and a shared reparent is the same wire shape as an own one — `REPARENT` already proves the codec carries it |
+
+Patching both the same way would have been wrong in one of them: making the Hessian scenario adversarial buys
+no marshalling coverage and quietly changes what that tier asserts.
+
+### What still cannot fire
+
+The browser soak's containment invariants remain inert. A cycle needs two actors reparenting each element into
+the other, and sprigs contain nothing, so this fixture cannot compose a loop. `singleContainer` could still
+`return null` unconditionally and 79 of 79 would stay green. That is the file's own unfalsifiable-code condition
+and it is **not** closed by this change — recorded here so the added `reparent=19` is not read as covering it.

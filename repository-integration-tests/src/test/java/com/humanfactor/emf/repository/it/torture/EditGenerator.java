@@ -68,7 +68,15 @@ final class EditGenerator {
         /** A delete of an element that owns children, so the recorder's cascade has something to cascade. */
         SUBTREE_DELETE,
         /** A move of an already-parented child from one containment parent to another — one ReparentOperation. */
-        REPARENT
+        REPARENT,
+        /**
+         * A move of a <b>shared</b> sprig between shared groves, so two actors can move the same child and the
+         * merge has a move-vs-move pair to grade. Counted separately from {@link #REPARENT} precisely because
+         * the two are not interchangeable: an own-creation reparent can never collide with another actor's, so a
+         * histogram that lumped them would report the catalog as covered while the colliding shape stayed at
+         * zero — which is the vacuity this whole band exists to end.
+         */
+        SHARED_REPARENT
     }
 
     /**
@@ -99,6 +107,28 @@ final class EditGenerator {
     /** In adversarial mode the harness seeds this many dedicated deletable elements, named {@code victim-0..N}. */
     static final String VICTIM_PREFIX = "victim-";
     static final int VICTIM_COUNT = 4;
+
+    /**
+     * The shared movable forest, seeded in adversarial mode: {@code grove-*} containers and the {@code sprig-*}
+     * children every actor may move between them.
+     *
+     * <h2>What this exists for</h2>
+     * Every containment edge this generator built lived inside <b>one actor's own creations</b>, so two actors
+     * could never move the same child and <b>move-vs-move was unreachable by construction</b> — the shape
+     * {@code ReparentOperation} was built for was the shape the workload could not produce. The consequence was
+     * not a missing test but a misleading one: {@code ConvergenceOracle.assertDetectorSelfAgreement} compares the
+     * pairwise strategy against the reservation engine on every run and stayed green while they disagreed about
+     * exactly this, because the disagreeing pair was never put in front of it.
+     *
+     * <p><b>Neither groves nor sprigs are ever deleted or edited as owners.</b> That is the line between this
+     * widening and the one still held back: a shared element that is also a delete target makes a deletable
+     * element the owner of a containment write, and a second, open engine defect lives in that shape (see
+     * {@code containmentParent}). Widening into it would trade a new finding for a known one.
+     */
+    static final String GROVE_PREFIX = "grove-";
+    static final int GROVE_COUNT = 3;
+    static final String SPRIG_PREFIX = "sprig-";
+    static final int SPRIG_COUNT = 3;
     /** Prefix of elements this generator creates ({@code gen-<tag>-<n>}) — create/delete fodder, never edited. */
     private static final String GEN_PREFIX = "gen-";
 
@@ -108,6 +138,8 @@ final class EditGenerator {
     private final boolean adversarial;
     private final List<ModelElementId> stableSeeds;   // safe edit owners — never deleted, so require() never fails
     private final List<ModelElementId> victims;       // adversarial: the small shared deletable pool (ref + delete targets)
+    private final List<ModelElementId> groves;        // adversarial: shared containment parents, never deleted
+    private final List<ModelElementId> sprigs;        // adversarial: shared movable children, never deleted
     private final List<ModelElementId> refTargets;    // non-adversarial multi-ref target pool (shared, allows duplicates)
     private final List<ModelElementId> ownCreated = new ArrayList<>(); // this actor's creations, always safe to delete
     private final EnumMap<OpKind, Integer> counts = new EnumMap<>(OpKind.class);
@@ -132,6 +164,8 @@ final class EditGenerator {
             seedIds.add(id); // snapshotted at checkout: the model before any edit
         }
         this.victims = new ArrayList<>();
+        this.groves = new ArrayList<>();
+        this.sprigs = new ArrayList<>();
         this.stableSeeds = new ArrayList<>();
         // Partition the present elements. victim-* are the adversarial deletable pool; gen-* are create/delete fodder
         // (they can appear here after a crash-recovery replays a create from the durable log) and are never edited as
@@ -146,6 +180,13 @@ final class EditGenerator {
             String value = id.value();
             if (value.startsWith(VICTIM_PREFIX)) {
                 victims.add(id);
+            } else if (value.startsWith(GROVE_PREFIX)) {
+                groves.add(id);
+            } else if (value.startsWith(SPRIG_PREFIX)) {
+                // Kept out of stableSeeds deliberately, so the shared forest is moved and nothing else: a sprig
+                // that was also an edit owner or a reference target would mix move-vs-move with edit-vs-move in
+                // the same run, and a failure would not say which shape produced it.
+                sprigs.add(id);
             } else if (value.startsWith(GEN_PREFIX)) {
                 if (value.startsWith(ownGenPrefix)) {
                     maxOwnGen = Math.max(maxOwnGen, parseIndex(value.substring(ownGenPrefix.length())));
@@ -222,8 +263,12 @@ final class EditGenerator {
             featureMap(rnd);
         } else if (roll < 91) {
             createOrDelete(rnd);
-        } else if (roll < 94) {
+        } else if (roll < 93) {
             reparent(rnd);
+        } else if (roll < 94) {
+            // Carved out of the reparent band rather than added beside it, so every other band keeps its exact
+            // boundaries and a recorded seed's plan changes only where a reparent was already going to happen.
+            sharedReparent(rnd);
         } else {
             composite(rnd);
         }
@@ -267,6 +312,60 @@ final class EditGenerator {
         int index = space.project().element(newParent).references(CONTAINMENT_FEATURE).size();
         recorder.reparent(child, oldParent, CONTAINMENT_FEATURE, newParent, CONTAINMENT_FEATURE, index);
         tick(OpKind.REPARENT);
+    }
+
+    /**
+     * Moves a <b>shared</b> sprig into a different shared grove — the move-vs-move producer.
+     *
+     * <h2>Why this is the pair that matters</h2>
+     * {@code ReparentOperation} narrows {@code modelElementId()} to the <em>child</em>, which is the pairing key.
+     * Two actors moving one sprig therefore record two operations with the same key and different values, which
+     * the pairwise strategy grades {@code HARD} and the reservation engine must grade the same way. Until this
+     * band existed the workload could not produce that pair at all, so
+     * {@code ConvergenceOracle.assertDetectorSelfAgreement} — which compares the two on every run — was green on
+     * a question it was never asked.
+     *
+     * <p><b>The source is read locally, not assumed.</b> An actor that has already moved this sprig sees it in
+     * whichever grove it put it, and a merged remote move can have relocated it too; recording a stale
+     * {@code oldParent} would manufacture an operation describing a move that never happened, which is a defect
+     * in the generator that would surface as a convergence failure in the engine.
+     *
+     * <p><b>No cycles are possible here by construction</b>, since a sprig never contains anything and a grove is
+     * never a sprig's destination-by-descent. That is why this band needs none of {@link #reparent}'s descendant
+     * guard, and stating it is the point: the guard's absence is a consequence of the fixture's shape rather than
+     * an oversight to be copied into a band where it would matter.
+     */
+    private void sharedReparent(Random rnd) {
+        if (sprigs.isEmpty() || groves.size() < 2) {
+            reparent(rnd); // not the adversarial fixture (no shared forest seeded) — spend the roll as before
+            return;
+        }
+        List<ModelElementId> movable = new ArrayList<>();
+        for (ModelElementId sprig : sprigs) {
+            if (space.project().contains(sprig) && containerOf(sprig) != null) {
+                movable.add(sprig);
+            }
+        }
+        if (movable.isEmpty()) {
+            reparent(rnd);
+            return;
+        }
+        ModelElementId child = movable.get(rnd.nextInt(movable.size()));
+        ModelElementId oldParent = containerOf(child);
+        List<ModelElementId> destinations = new ArrayList<>();
+        for (ModelElementId grove : groves) {
+            if (space.project().contains(grove) && !grove.equals(oldParent)) {
+                destinations.add(grove);
+            }
+        }
+        if (destinations.isEmpty()) {
+            reparent(rnd);
+            return;
+        }
+        ModelElementId newParent = destinations.get(rnd.nextInt(destinations.size()));
+        int index = space.project().element(newParent).references(CONTAINMENT_FEATURE).size();
+        recorder.reparent(child, oldParent, CONTAINMENT_FEATURE, newParent, CONTAINMENT_FEATURE, index);
+        tick(OpKind.SHARED_REPARENT);
     }
 
     /** Own creations that are currently held in some element's containment feature — the movable ones. */

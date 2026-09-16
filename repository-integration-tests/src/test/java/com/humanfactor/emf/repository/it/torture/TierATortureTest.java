@@ -30,6 +30,13 @@ class TierATortureTest {
         ScenarioSpec spec = ScenarioSpec.defaults().withClients(6).withRounds(25).withSyncProbability(0.4).withSeed(7L);
         TortureHarness.Result result = TortureHarness.run(spec);
         for (EditGenerator.OpKind kind : EditGenerator.OpKind.values()) {
+            if (kind == EditGenerator.OpKind.SHARED_REPARENT) {
+                // Adversarial-only: it moves the shared grove fixture, which is seeded only in that mode. Its
+                // non-vacuity is asserted by convergesUnderAdversarialCrossElementIntegrity, where it is
+                // reachable — skipping it here without asserting it there would retire the guard rather than
+                // move it, which is exactly how REPARENT once sat at zero through a green suite.
+                continue;
+            }
             assertTrue(result.coverage().getOrDefault(kind, 0) > 0,
                     "operation kind never exercised: " + kind + " — coverage was " + result.coverage());
         }
@@ -66,6 +73,10 @@ class TierATortureTest {
                 TortureHarness.Result result = TortureHarness.run(spec);
                 assertTrue(result.coverage().getOrDefault(EditGenerator.OpKind.DELETE, 0) > 0,
                         "an adversarial run should exercise deletes — coverage was " + result.coverage());
+                assertTrue(result.coverage().getOrDefault(EditGenerator.OpKind.SHARED_REPARENT, 0) > 0,
+                        "an adversarial run must move the shared forest, or move-vs-move is unreachable and "
+                                + "ConvergenceOracle's detector-agreement check is green on a question nobody "
+                                + "asked it — coverage was " + result.coverage());
             } catch (AssertionError | RuntimeException failure) {
                 throw new AssertionError("adversarial scenario failed to converge for seed=" + seed, failure);
             }
