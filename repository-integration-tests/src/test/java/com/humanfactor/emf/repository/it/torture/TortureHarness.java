@@ -72,8 +72,53 @@ final class TortureHarness {
                 ? Files.createTempDirectory("vellum-torture-") : null;
         try {
             return runIn(spec, durabilityRoot);
+        } catch (AssertionError failure) {
+            attachWriteSequences(failure, durabilityRoot);
+            throw failure;
+        } catch (RuntimeException failure) {
+            attachWriteSequences(failure, durabilityRoot);
+            throw failure;
         } finally {
             deleteRecursively(durabilityRoot);
+        }
+    }
+
+    /**
+     * Attaches each actor's durable write sequence to a failing scenario.
+     *
+     * <h2>Why the trace has to be joined here</h2>
+     * {@link com.humanfactor.emf.repository.client.PowerLossLog} records every durable write and every simulated
+     * cut, but the failures worth reading it for do <b>not</b> arrive as a {@code PowerLoss}: a duplicated commit
+     * surfaces as the server's {@code ValidationException}, and lost work as the oracle's "did not converge",
+     * both long after the cut that caused them. So the sequence was being recorded and then discarded with the
+     * temp directory, which is the same shape as a check that runs and reports nowhere.
+     *
+     * <p>Written after three wrong hypotheses about the commit-token window in one sitting — an unforced header
+     * write, and a batch-identity marker that proved inert. Each was deduced from one observation because the
+     * order of durable writes around the cut was not visible. <b>When the sequence is the question, print the
+     * sequence.</b>
+     */
+    private static void attachWriteSequences(Throwable failure, Path durabilityRoot) {
+        if (durabilityRoot == null) {
+            return;
+        }
+        StringBuilder report = new StringBuilder();
+        try (Stream<Path> dirs = Files.list(durabilityRoot)) {
+            for (Path dir : dirs.sorted().toList()) {
+                List<String> trace = com.humanfactor.emf.repository.client.PowerLossLog.trace(dir);
+                if (trace.isEmpty()) {
+                    continue;
+                }
+                report.append("\n  ").append(dir.getFileName()).append(" durable writes:");
+                for (String line : trace) {
+                    report.append("\n    ").append(line);
+                }
+            }
+        } catch (IOException unreadable) {
+            report.append("\n  (could not read the durability root: ").append(unreadable).append(')');
+        }
+        if (report.length() > 0) {
+            failure.addSuppressed(new IllegalStateException("durable write sequences at failure:" + report));
         }
     }
 

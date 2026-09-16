@@ -4,7 +4,11 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A {@link PendingLog} that stops existing after the <em>n</em>th durable write — a power loss, not a shutdown.
@@ -40,12 +44,29 @@ public final class PowerLossLog implements PendingLog {
 
         private static final long serialVersionUID = 1L;
 
-        PowerLoss(int afterWrites) {
-            super("simulated power loss after " + afterWrites + " durable write(s)");
+        PowerLoss(int afterWrites, List<String> trace) {
+            super("simulated power loss after " + afterWrites + " durable write(s)"
+                    + (trace.isEmpty() ? "" : "; durable write sequence so far:\n  " + String.join("\n  ", trace)));
         }
     }
 
+    /**
+     * Every durable write and every simulated cut, per durability directory, accumulated ACROSS INCARNATIONS.
+     *
+     * <h2>Why this is static, which is not the usual excuse</h2>
+     * A power cut discards the {@code ProjectSpace} and its log; the harness rebuilds both from the directory.
+     * So the one object that could hold a per-actor trace is exactly the object the fault destroys, and an
+     * instance field would reset at the moment the interesting part begins. Keying on the directory follows the
+     * actor rather than the object, which is what makes a sequence spanning a restart readable at all.
+     *
+     * <p>Test-only, and the torture harness runs one scenario per thread, so the map is guarded for safety rather
+     * than for contention. {@link #clearTrace} exists because a soak runs thirty scenarios through the same
+     * directories and an uncleared trace would answer with somebody else's run.
+     */
+    private static final Map<String, List<String>> TRACES = new ConcurrentHashMap<>();
+
     private final PendingLog delegate;
+    private final String traceKey;
     private int failAfter;  // 0 = disarmed
     private boolean before; // fail INSTEAD of the nth write rather than after it
     private int writes;
@@ -53,7 +74,39 @@ public final class PowerLossLog implements PendingLog {
 
     /** Wraps {@code delegate} <b>disarmed</b>: it behaves exactly like the delegate until {@link #arm} is called. */
     public PowerLossLog(PendingLog delegate) {
+        this(delegate, null);
+    }
+
+    private PowerLossLog(PendingLog delegate, Path dir) {
         this.delegate = delegate;
+        this.traceKey = dir == null ? null : dir.toString();
+    }
+
+    /** The durable writes and cuts recorded for {@code dir}, oldest first, across every incarnation of its log. */
+    public static List<String> trace(Path dir) {
+        return List.copyOf(TRACES.getOrDefault(dir.toString(), List.of()));
+    }
+
+    /** Forgets {@code dir}'s trace — call between scenarios, or a soak reads the previous one's sequence. */
+    public static void clearTrace(Path dir) {
+        TRACES.remove(dir.toString());
+    }
+
+    /** Forgets every trace. */
+    public static void clearTraces() {
+        TRACES.clear();
+    }
+
+    /** Appends one line to this log's trace, if it is tracing. */
+    private void note(String line) {
+        if (traceKey != null) {
+            TRACES.computeIfAbsent(traceKey, k -> Collections.synchronizedList(new ArrayList<>())).add(line);
+        }
+    }
+
+    /** The trace lines for this log's directory — what a PowerLoss message carries. */
+    private List<String> myTrace() {
+        return traceKey == null ? List.of() : List.copyOf(TRACES.getOrDefault(traceKey, List.of()));
     }
 
     /**
@@ -69,7 +122,7 @@ public final class PowerLossLog implements PendingLog {
      * @param syncEachRecord the fsync policy, matching {@code ProjectSpace.DurabilityMode.SYNC_EACH} when true
      */
     public static PowerLossLog overFilesystem(Path dir, boolean syncEachRecord) {
-        return new PowerLossLog(new FilePendingLog(dir, syncEachRecord));
+        return new PowerLossLog(new FilePendingLog(dir, syncEachRecord), dir);
     }
 
     /**
@@ -117,25 +170,25 @@ public final class PowerLossLog implements PendingLog {
     @Override
     public void append(AbstractOperation operation) {
         alive();
-        aboutToWrite();
+        aboutToWrite("append");
         delegate.append(operation);
-        recordWrite();
+        recordWrite("append " + operation);
     }
 
     @Override
     public void flush() {
         alive();
-        aboutToWrite();
+        aboutToWrite("flush");
         delegate.flush();
-        recordWrite();
+        recordWrite("flush");
     }
 
     @Override
     public void clear() {
         alive();
-        aboutToWrite();
+        aboutToWrite("clear");
         delegate.clear();
-        recordWrite();
+        recordWrite("clear (pending log emptied)");
     }
 
     /**
@@ -155,9 +208,9 @@ public final class PowerLossLog implements PendingLog {
     @Override
     public void rewrite(List<AbstractOperation> operations) {
         alive();
-        aboutToWrite();
+        aboutToWrite("rewrite");
         delegate.rewrite(operations);
-        recordWrite();
+        recordWrite("rewrite to " + operations.size() + " op(s)");
     }
 
     /**
@@ -180,17 +233,18 @@ public final class PowerLossLog implements PendingLog {
     public void rebase(List<AbstractOperation> operations, String projectId, VersionId baseVersion,
                        String commitToken) {
         alive();
-        aboutToWrite();
+        aboutToWrite("rebase");
         delegate.rebase(operations, projectId, baseVersion, commitToken);
-        recordWrite();
+        recordWrite("rebase to " + operations.size() + " op(s), base=" + baseVersion
+                + ", token=" + shortToken(commitToken));
     }
 
     @Override
     public void writeHeader(String projectId, VersionId baseVersion, String commitToken) {
         alive();
-        aboutToWrite();
+        aboutToWrite("writeHeader");
         delegate.writeHeader(projectId, baseVersion, commitToken);
-        recordWrite();
+        recordWrite("writeHeader base=" + baseVersion + ", token=" + shortToken(commitToken));
     }
 
     @Override
@@ -216,23 +270,38 @@ public final class PowerLossLog implements PendingLog {
 
     private void alive() {
         if (lost) {
-            throw new PowerLoss(failAfter);
+            throw new PowerLoss(failAfter, myTrace());
         }
     }
 
     /** Fails in place of the write that is about to happen, when armed with {@link #armBefore}. */
-    private void aboutToWrite() {
+    private void aboutToWrite(String what) {
         if (before && failAfter > 0 && writes + 1 >= failAfter) {
             lost = true;
-            throw new PowerLoss(failAfter);
+            note("== POWER LOSS instead of write " + (writes + 1) + " (" + what + ") ==");
+            throw new PowerLoss(failAfter, myTrace());
         }
     }
 
-    private void recordWrite() {
+    /**
+     * The token as the trace shows it: enough to tell one from another and from absent, without the noise of a
+     * full UUID on every line. <b>{@code none} is the interesting value</b> — a header written with no token is
+     * the state a recovered client cannot de-duplicate from, so it is what a reader of this trace is looking for.
+     */
+    private static String shortToken(String commitToken) {
+        if (commitToken == null || commitToken.isEmpty()) {
+            return "none";
+        }
+        return commitToken.length() <= 8 ? commitToken : commitToken.substring(0, 8) + "…";
+    }
+
+    private void recordWrite(String what) {
         writes++;
+        note(writes + ". " + what);
         if (!before && failAfter > 0 && writes >= failAfter) {
             lost = true;
-            throw new PowerLoss(failAfter);
+            note("== POWER LOSS after write " + writes + " (" + what + ") ==");
+            throw new PowerLoss(failAfter, myTrace());
         }
     }
 }
