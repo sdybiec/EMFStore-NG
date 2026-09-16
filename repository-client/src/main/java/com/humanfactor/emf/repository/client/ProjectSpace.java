@@ -503,8 +503,16 @@ public final class ProjectSpace implements EditSessionSpace {
      */
     public void confirmCommitted(VersionId committedVersion, int committed) {
         requireOpen("confirm a commit");
-        clearCommitted(committed);
-        setBaseVersion(committedVersion);
+        int drop = Math.min(Math.max(committed, 0), pending.size());
+        pending.subList(0, drop).clear();
+        this.baseVersion = committedVersion;
+        this.commitToken = null;
+        if (log != null) {
+            // ONE durable write for all three facts. rebase stamps the base inside the file its rename swaps, so
+            // the batch and the base change at a single instant; passing a null token clears it in the same
+            // header. Doing them separately is what opened the window below.
+            log.rebase(List.copyOf(pending), projectId, committedVersion, null);
+        }
     }
 
     /**
