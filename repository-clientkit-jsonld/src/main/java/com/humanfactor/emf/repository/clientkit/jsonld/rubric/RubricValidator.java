@@ -7,12 +7,14 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 import com.humanfactor.emf.repository.validate.Violation;
+import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdModelMapping;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Attribute;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Clazz;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Datatype;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.EnumType;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Feature;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Reference;
+import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
@@ -175,6 +177,7 @@ public final class RubricValidator implements ModelValidator {
 
     private void validateElement(Project project, ModelElement element, List<Violation> out) {
         String elementId = element.id().value();
+        checkRecordedOwner(project, element, elementId, out);
         Resolved resolved = resolveClass(element.type());
         if (resolved == null || resolved.rubric() != rubric) {
             // Unresolved, or an imported class we only existence-check: nothing local to validate against.
@@ -197,6 +200,70 @@ public final class RubricValidator implements ModelValidator {
             }
             // A feature map is not value-checked in step 1.
         }
+    }
+
+    /**
+     * A node's recorded owner must actually hold it.
+     *
+     * <h2>The claim nobody was checking</h2>
+     * Rubric records containment as a back-pointer on the child — {@code @vellum:owner} and
+     * {@code @vellum:ownerFeature} — because a generic JSON-LD document has no schema to answer "is this predicate
+     * containment?" by name. The back-pointer is therefore <b>data</b>, and like any data it can be wrong: an
+     * element can name an owner that does not list it.
+     *
+     * <p>Nothing reported that, and nothing could. An element no one contains is a <em>root</em>, and roots are
+     * legal, so a beheaded child is indistinguishable from a legitimate top-level node by any single-state
+     * invariant — {@code SingleContainerConstraint} and {@code ReferentialIntegrityConstraint} both read such a
+     * project as clean. The back-pointer is the one piece of evidence that the element was <em>meant</em> to be
+     * contained, which is exactly why checking it can tell the two apart.
+     *
+     * <h2>What produces one</h2>
+     * Ingress does, today, and that is what this was written for. {@code RubricNormalizer} clamps a multi-valued
+     * feature to its declared {@code upper} at ingest — "repair, don't reject" — by dropping the tail of the
+     * owner's list. The dropped children stay in the project with their back-pointers intact, so a document whose
+     * containment feature overruns its bound lifts to a model with orphans that claim an owner, and
+     * {@code toModel} then drops them on the way out: a round trip that loses data silently. Measured, not
+     * supposed. It is reported here rather than repaired there, because clamping is a deliberate ingest policy and
+     * a validator is where this repository says a non-repairable finding belongs.
+     *
+     * <h2>Both structures an owner can hold a child in</h2>
+     * A plain reference list and a feature-map entry. Rubric's grammar puts containment in both — mixed content is
+     * a feature map whose members can be containment refs — so a check reading only {@code references()} would
+     * call every feature-map child an orphan. Keyed maps are the third structure a {@code ModelElement} can hold
+     * an id in and are deliberately not walked: Rubric has no map-valued feature, so a branch for them could not
+     * run, and an unreachable reader of an edge kind is the shape this codebase has twice found decaying unnoticed.
+     */
+    private void checkRecordedOwner(Project project, ModelElement element, String elementId, List<Violation> out) {
+        JsonLdModelMapping.RecordedOwner recorded = JsonLdModelMapping.recordedOwnerOf(element).orElse(null);
+        if (recorded == null) {
+            return; // records no owner: a root, which is legal
+        }
+        ModelElement owner = project.element(recorded.owner());
+        if (owner == null) {
+            out.add(Violation.element("orphaned-child", elementId,
+                    "records owner '" + recorded.owner().value() + "' via '" + recorded.feature()
+                            + "', but that element is not in the project"));
+            return;
+        }
+        if (!holds(owner, recorded.feature(), element.id())) {
+            out.add(Violation.element("orphaned-child", elementId,
+                    "records owner '" + recorded.owner().value() + "' via '" + recorded.feature()
+                            + "', but that feature does not hold it — the element is contained by nothing, which "
+                            + "no state invariant reports because an uncontained element is a legal root"));
+        }
+    }
+
+    /** Whether {@code owner} holds {@code childId} under {@code feature}, in either structure that can. */
+    private static boolean holds(ModelElement owner, String feature, ModelElementId childId) {
+        if (owner.references(feature).contains(childId)) {
+            return true;
+        }
+        for (FeatureMapEntry entry : owner.featureMap(feature)) {
+            if (entry.isReference() && childId.equals(entry.value().reference())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void checkAttribute(ModelElement element, String elementId, Attribute a, List<Violation> out) {

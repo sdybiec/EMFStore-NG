@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 
@@ -370,6 +371,29 @@ public final class JsonLdModelMapping implements ModelMapper<JsonLdDocument> {
     public static void recordOwnership(ModelElement child, ModelElementId owner, String feature) {
         child.setAttribute(RK_OWNER, owner.value());
         child.setAttribute(RK_OWNER_FEATURE, feature);
+    }
+
+    /** What a node records about its container: which element embedded it, and under which predicate. */
+    public record RecordedOwner(ModelElementId owner, String feature) {
+    }
+
+    /**
+     * The owner {@code child} records, or empty when it records none — a root, or a node nothing embedded.
+     *
+     * <p>Public for the same reason {@link #recordOwnership} is, and for its mirror image. That method exists so a
+     * caller grafting an element can <em>say</em> who owns it; this one exists so a reader can <em>check</em> the
+     * claim. Containment here is data rather than schema, and a claim nobody validates is how an element ends up
+     * naming an owner that does not hold it — visible to nothing, because an element with no container is a legal
+     * root. Exposed as a named operation rather than by widening the two attribute keys, so the reason travels with
+     * the call.
+     */
+    public static Optional<RecordedOwner> recordedOwnerOf(ModelElement child) {
+        if (child == null
+                || !(child.getAttribute(RK_OWNER) instanceof String owner)
+                || !(child.getAttribute(RK_OWNER_FEATURE) instanceof String feature)) {
+            return Optional.empty();
+        }
+        return Optional.of(new RecordedOwner(ModelElementId.fromString(owner), feature));
     }
 
     /** True when {@code parent} is the recorded owner of {@code childId} via {@code predicate} (so it embedded it). */

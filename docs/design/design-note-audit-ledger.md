@@ -13284,3 +13284,58 @@ displace something.
   guarded seam must not swallow them, which is asserted rather than assumed.
 - **An undeclared destination passes through unguarded**, the same lenient posture the lift and the validator take.
 - **Nothing calls `RubricEditor.move` in production**, as nothing calls `JsonLdEditor.move`. Both are kit surfaces.
+
+## 2026-09-16 — The orphan ingest could always make is now reported
+
+`RubricValidator` reports `orphaned-child` when a node's recorded owner does not hold it. The condition was raised
+in the previous entry and the chosen repair was to report it rather than change what ingest means.
+
+### The claim nobody was checking
+
+Rubric records containment as a back-pointer on the child, because a generic JSON-LD document has no schema to
+answer *"is this predicate containment?"* by name. The back-pointer is therefore **data**, and like any data it can
+be wrong. `JsonLdModelMapping.recordOwnership`'s javadoc has said so all along — *"the element is unreachable from
+its owner and survives that owner's deletion as an orphan — which no invariant reports, since an element with no
+container is a legal root"* — and nothing acted on it. The check is the mirror of that method: one exists so a
+caller can **say** who owns a node, the other so a reader can **check** the claim. Both are exposed as named
+operations rather than by widening the two attribute keys, so the reason travels with the call.
+
+### Reported, not repaired, and the seam that decides which
+
+Clamping at ingest is deliberate policy: `RubricNormalizer` trims a multi-valued feature to its declared `upper`
+because bulk external data is repaired rather than refused. So the clamp stays. What was wrong is that its
+consequence was invisible, and this repository already has the seam for a finding that is real and not
+automatically repairable — the validator, which "reports violations; it never mutates and never decides".
+
+The practical reach is wider than the clamp. The rule catches the condition from **any** source — a hand-edited
+document, a future recorder defect, a merge that drops an edge — because it reads the project rather than the
+ingest path.
+
+### Both structures, and the one deliberately left out
+
+An owner can hold a child in a reference list or a feature-map entry, and Rubric's grammar puts containment in
+both (mixed content is a feature map whose members can be containment refs). A check reading only `references()`
+would call every mixed-content child an orphan — the fourth appearance of the four-edge-kinds trap on this branch,
+and the first one caught before it shipped rather than after. Keyed maps are the third structure and are
+deliberately not walked: Rubric has no map-valued feature, so the branch could not run, and an unreachable reader
+of an edge kind is what this codebase has twice found decaying unnoticed.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `rubric-orphan-is-reported` | the check is not called | red, the dropped child is reported by nothing |
+
+**338 rows, 69.2 minutes against the 71-minute ceiling — eight rows of headroom.** Correcting the previous entry,
+which said two: that was an arithmetic slip, not a change in the ceiling. The row earns its seconds on the
+clearest version of the stated criterion — the test asserts, as its own second case, that the two state invariants
+written for this family both report the orphaned project as clean.
+
+### What this does not say
+
+- **The orphan is still in the project.** Reporting makes it visible; it does not re-attach the child, and
+  `toModel` still drops it on the way out. A document that overruns a bound still loses that data on a round trip
+  — it now does so with a violation naming the element rather than silently.
+- **Nothing fails a commit on this yet.** The validator is wired to the pre-commit gate through
+  `MetamodelBinding.validator()`, so whether an `orphaned-child` blocks a commit is that gate's policy, not this
+  rule's.
