@@ -66,7 +66,9 @@ final class EditGenerator {
         /** A create parented into an existing element, so the model grows a real containment subtree. */
         CONTAINED_CREATE,
         /** A delete of an element that owns children, so the recorder's cascade has something to cascade. */
-        SUBTREE_DELETE
+        SUBTREE_DELETE,
+        /** A move of an already-parented child from one containment parent to another — one ReparentOperation. */
+        REPARENT
     }
 
     /**
@@ -134,8 +136,10 @@ final class EditGenerator {
         // Partition the present elements. victim-* are the adversarial deletable pool; gen-* are create/delete fodder
         // (they can appear here after a crash-recovery replays a create from the durable log) and are never edited as
         // owners or used as reference targets — matching the pre-crash snapshot, where they did not yet exist. The
-        // remaining stable seeds are the safe edit owners. A recovered generator also resumes the created-id counter
-        // past any of its own gen-* ids, so it never re-creates (then deletes) an id that already exists.
+        // remaining stable seeds are the safe edit owners. The created-id counter resumes past any of its own gen-*
+        // ids found HERE, which is a floor and not the guarantee: this checkout can be behind the head after a power
+        // cut, and an id already created-then-deleted is absent from it by construction. ClientActor.restart hands
+        // the real high-water mark across — see resumeCreatedIdsFrom, which carries what this scan cannot see.
         String ownGenPrefix = GEN_PREFIX + tag + "-";
         int maxOwnGen = -1;
         for (ModelElementId id : seedIds) {
@@ -154,6 +158,30 @@ final class EditGenerator {
         // A small pool shared by every actor, so two actors routinely add the same multi-reference target and a
         // single list accumulates duplicate entries (design note #2b — now convergent).
         this.refTargets = new ArrayList<>(stableSeeds.subList(0, Math.min(MULTI_REF_POOL, stableSeeds.size())));
+    }
+
+    /**
+     * Carries the created-id high-water mark across a restart, so a recovered actor never re-mints an id.
+     *
+     * <h2>The defect this exists for</h2>
+     * The constructor resumes the counter past its own {@code gen-*} ids <b>found in its checkout</b>, and called
+     * that "never re-creates an id that already exists". That is true of a clean restart and false after a power
+     * cut, because the checkout is then <em>behind the head</em> in two ways at once: an id this actor created and
+     * deleted is absent by construction, and an id it committed after its durable base has not been checked out
+     * yet. Both read as "never used".
+     *
+     * <p>Measured, not reasoned about: power-cut soak seed 17 committed {@code Create(gen-c3-1)} at operation 166
+     * and {@code Create(gen-c3-2)} at 167 — ids already created at 57 and 64 — and the second {@code gen-c3-2}
+     * arrived parented under a different element than the first. The head then held one element in two containers
+     * and {@code SingleContainerConstraint} reported it, which looks exactly like a merge defect and is not one.
+     *
+     * <p>A real client does not have this problem because real ids are UUIDs; the sequential ids here are the
+     * artificial part, and minting a random one instead would trade this defect for a generator that is no longer
+     * a pure function of its seed. So the mark is handed across the restart the same way {@link #counts()} is, and
+     * for the same reason: it is scaffolding, not something the product is being asked to guarantee.
+     */
+    void resumeCreatedIdsFrom(EditGenerator previous) {
+        this.createdCounter = Math.max(this.createdCounter, previous.createdCounter);
     }
 
     /** The trailing integer of a {@code gen-<tag>-<n>} id, or {@code -1} if it is not a plain integer. */
@@ -192,11 +220,89 @@ final class EditGenerator {
             map(rnd);
         } else if (roll < 88) {
             featureMap(rnd);
-        } else if (roll < 94) {
+        } else if (roll < 91) {
             createOrDelete(rnd);
+        } else if (roll < 94) {
+            reparent(rnd);
         } else {
             composite(rnd);
         }
+    }
+
+    /**
+     * Moves an already-parented own creation from the parent holding it into a different own creation.
+     *
+     * <p>Taken out of {@code createOrDelete}'s band rather than added beside it, so the plan for an existing seed
+     * changes in exactly one place. The band is narrow because a reparent needs a forest to already exist: the
+     * candidate set is empty until enough contained creates have landed, and an empty draw falls through to a
+     * create so the roll is never wasted.
+     *
+     * <p><b>Own creations only, both ends.</b> The same limit {@link #containmentParent} states and for the same
+     * reason: a shared {@code victim-*} as either end makes a deletable element the owner of a containment write,
+     * which is a known-defect shape rather than a new finding.
+     *
+     * <p><b>Descendants are excluded from the destination.</b> Moving a parent into its own subtree is a cycle, and
+     * {@code ContainmentAcyclicConstraint} would report it — correctly, as a defect in this generator rather than in
+     * the engine. A workload that manufactures illegal input tests nothing except the constraint.
+     */
+    private void reparent(Random rnd) {
+        List<ModelElementId> movable = parentedOwnCreated();
+        if (movable.isEmpty()) {
+            growForest(rnd); // no parented child yet — spend the roll building the precondition, not a random op
+            return;
+        }
+        ModelElementId child = movable.get(rnd.nextInt(movable.size()));
+        ModelElementId oldParent = containerOf(child);
+        List<ModelElementId> destinations = new ArrayList<>();
+        for (ModelElementId candidate : presentOwnCreated()) {
+            if (!candidate.equals(child) && !candidate.equals(oldParent) && !isDescendantOf(candidate, child)) {
+                destinations.add(candidate);
+            }
+        }
+        if (destinations.isEmpty()) {
+            growForest(rnd); // only one tree, or every candidate is inside the child — grow a second destination
+            return;
+        }
+        ModelElementId newParent = destinations.get(rnd.nextInt(destinations.size()));
+        int index = space.project().element(newParent).references(CONTAINMENT_FEATURE).size();
+        recorder.reparent(child, oldParent, CONTAINMENT_FEATURE, newParent, CONTAINMENT_FEATURE, index);
+        tick(OpKind.REPARENT);
+    }
+
+    /** Own creations that are currently held in some element's containment feature — the movable ones. */
+    private List<ModelElementId> parentedOwnCreated() {
+        List<ModelElementId> movable = new ArrayList<>();
+        for (ModelElementId id : presentOwnCreated()) {
+            if (containerOf(id) != null) {
+                movable.add(id);
+            }
+        }
+        return movable;
+    }
+
+    /** The element whose containment feature holds {@code child}, or {@code null} when it is a root. */
+    private ModelElementId containerOf(ModelElementId child) {
+        for (ModelElementId id : space.project().elementIds()) {
+            ModelElement element = space.project().element(id);
+            if (element != null && element.references(CONTAINMENT_FEATURE).contains(child)) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    /** Whether {@code candidate} sits anywhere inside {@code root}'s containment subtree (root itself excluded). */
+    private boolean isDescendantOf(ModelElementId candidate, ModelElementId root) {
+        ModelElement element = space.project().element(root);
+        if (element == null) {
+            return false;
+        }
+        for (ModelElementId child : element.references(CONTAINMENT_FEATURE)) {
+            if (child.equals(candidate) || isDescendantOf(candidate, child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- recorder-backed kinds -------------------------------------------------------------------------------
@@ -252,29 +358,59 @@ final class EditGenerator {
         }
         boolean create = ownCreated.isEmpty() || (createdCounter < MAX_CREATED && rnd.nextBoolean());
         if (create) {
-            ModelElementId id = ModelElementId.fromString(GEN_PREFIX + tag + "-" + createdCounter++);
-            ModelElement element = ModelElement.create(id, "Gen");
-            element.setAttribute("title", "created-" + tag);
-            ModelElementId parent = containmentParent(rnd);
-            if (parent == null) {
-                recorder.create(element);
-                tick(OpKind.CREATE);
-            } else {
-                // Create INTO a parent, as one composite: the element exists and is owned in the same breath, so
-                // a later delete of the parent has a subtree to take with it. Recorded as one operation because
-                // that is what a client doing `new Chapter()` inside a book actually produces.
-                space.beginComposite();
-                recorder.create(element);
-                recorder.addToReference(parent, CONTAINMENT_FEATURE,
-                        space.project().element(parent).references(CONTAINMENT_FEATURE).size(), List.of(id));
-                space.endComposite();
-                tick(OpKind.CONTAINED_CREATE);
-            }
-            ownCreated.add(id);
+            createElement(containmentParent(rnd));
         } else {
             deleteAndTick(ownCreated.remove(rnd.nextInt(ownCreated.size()))); // only ever our own creations
             pruneOwnCreated(); // a cascade may have taken descendants we still had listed
         }
+    }
+
+    /**
+     * Creates one element, at the top level when {@code parent} is null and inside it otherwise.
+     *
+     * <p>Extracted so {@link #growForest} and {@code createOrDelete} share one implementation. Two copies of
+     * "create into a parent" is how the composite framing on one of them silently stops matching the other.
+     *
+     * @return the id created
+     */
+    private ModelElementId createElement(ModelElementId parent) {
+        ModelElementId id = ModelElementId.fromString(GEN_PREFIX + tag + "-" + createdCounter++);
+        ModelElement element = ModelElement.create(id, "Gen");
+        element.setAttribute("title", "created-" + tag);
+        if (parent == null) {
+            recorder.create(element);
+            tick(OpKind.CREATE);
+        } else {
+            // Create INTO a parent, as one composite: the element exists and is owned in the same breath, so
+            // a later delete of the parent has a subtree to take with it. Recorded as one operation because
+            // that is what a client doing `new Chapter()` inside a book actually produces.
+            space.beginComposite();
+            recorder.create(element);
+            recorder.addToReference(parent, CONTAINMENT_FEATURE,
+                    space.project().element(parent).references(CONTAINMENT_FEATURE).size(), List.of(id));
+            space.endComposite();
+            tick(OpKind.CONTAINED_CREATE);
+        }
+        ownCreated.add(id);
+        return id;
+    }
+
+    /**
+     * Builds the precondition a reparent needs: a child held by a parent, with a second parent to move it to.
+     *
+     * <p>A reparent cannot be produced by rolling dice harder — it needs a forest that the ordinary create/delete
+     * band produces only incidentally (one contained create in a whole Tier A run, measured). So the reparent band
+     * spends its roll on the missing structure rather than falling through to a random operation, which is what
+     * left {@code REPARENT} at zero while every test stayed green.
+     */
+    private void growForest(Random rnd) {
+        if (createdCounter >= MAX_CREATED - 1) {
+            attribute(rnd); // out of create budget; spend the roll on something harmless rather than nothing
+            return;
+        }
+        List<ModelElementId> ours = presentOwnCreated();
+        ModelElementId parent = ours.isEmpty() ? createElement(null) : ours.get(rnd.nextInt(ours.size()));
+        createElement(parent);
     }
 
     /**

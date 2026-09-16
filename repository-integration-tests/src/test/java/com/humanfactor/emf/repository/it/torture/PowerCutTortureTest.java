@@ -130,9 +130,15 @@ class PowerCutTortureTest {
     @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
     void powerCutSoak() throws Exception {
         for (long seed = 0; seed < 30; seed++) {
-            TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(6).withRounds(40)
-                    .withSyncProbability(0.4).withCrashProbability(0.25).withPowerCutProbability(0.7)
-                    .withSeed(seed));
+            try {
+                TortureHarness.run(ScenarioSpec.defaults().withAdversarial(true).withClients(6).withRounds(40)
+                        .withSyncProbability(0.4).withCrashProbability(0.25).withPowerCutProbability(0.7)
+                        .withSeed(seed));
+            } catch (AssertionError | RuntimeException failure) {
+                // Every sibling in this file names its seed on the way out; this one did not, and a soak that
+                // reports "something in 0..29 failed" costs a bisect by hand before the investigation can start.
+                throw new AssertionError("power-cut soak failed to converge for seed=" + seed, failure);
+            }
         }
     }
 }

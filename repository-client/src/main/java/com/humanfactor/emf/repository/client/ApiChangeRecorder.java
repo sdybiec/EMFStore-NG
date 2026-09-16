@@ -432,6 +432,14 @@ public final class ApiChangeRecorder implements ChangeRecorder, SessionEditor {
         }
         source.remove(oldIndex);
         List<ModelElementId> target = to.references(newFeature);
+        if (target.contains(child)) {
+            // Already in the destination, so the detach above is the whole mutation — references are unique, and
+            // inserting beside itself would put the same element twice in a containment feature. Still recorded,
+            // because the detach is a real change and ReparentOperation.apply reproduces exactly this.
+            record(new ReparentOperation(child, oldParent, oldFeature, oldIndex, newParent, newFeature,
+                    target.indexOf(child)));
+            return;
+        }
         int i = Math.min(Math.max(newIndex, 0), target.size());
         target.add(i, child);
         record(new ReparentOperation(child, oldParent, oldFeature, oldIndex, newParent, newFeature, i));

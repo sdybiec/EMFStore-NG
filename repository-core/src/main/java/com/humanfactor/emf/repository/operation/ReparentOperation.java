@@ -119,6 +119,23 @@ public final class ReparentOperation extends FeatureOperation {
      * the same tolerance every other operation here has for being replayed against a state that moved on. A
      * partial apply would be worse than none: removing the child without re-attaching it is the orphan case no
      * invariant can report.
+     *
+     * <h2>The add is conditional, because references are unique</h2>
+     * Every EMF {@code EReference} is {@code isUnique()}, and the rest of this package already honours that: the
+     * recorder skips a duplicate add, and the merge trims a synthesized redundant one. This operation did not, and
+     * inserted unconditionally — so a replay that found the child <b>already in the destination</b> produced the
+     * one thing a containment feature must never hold, the same element twice, in the feature whose entire meaning
+     * is single ownership.
+     *
+     * <p>Reachable without any concurrency. The power-cut soak committed one batch twice (seed 23): the re-run
+     * {@code MultiRef(P, parts, add [child])} succeeded, because the first reparent had already moved the child to
+     * {@code Q}, and the re-run reparent then removed it from {@code P} and added it to {@code Q} beside itself.
+     * Two operations that are each individually tolerant of a state that moved on, composing into a state neither
+     * would produce alone.
+     *
+     * <p>The detach still happens in that case. That is the point rather than an edge: reaching here means the
+     * child was in <em>both</em> containers, and removing the source edge is exactly the repair — it converges on
+     * the state the operation describes instead of preserving a violation it did not create.
      */
     @Override
     public void apply(Project project) {
@@ -132,6 +149,9 @@ public final class ReparentOperation extends FeatureOperation {
             return; // not where we were told it was — leave both ends alone
         }
         List<ModelElementId> target = to.references(newFeature);
+        if (target.contains(elementId)) {
+            return; // already there — the detach above is the whole effect, and a second copy is unrepresentable
+        }
         target.add(Math.min(Math.max(newIndex, 0), target.size()), elementId);
     }
 

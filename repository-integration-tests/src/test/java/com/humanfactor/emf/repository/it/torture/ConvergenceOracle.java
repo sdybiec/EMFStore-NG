@@ -26,6 +26,8 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,8 +64,10 @@ final class ConvergenceOracle {
         Project head = service.checkout(projectId).project();
         assertReplicasMatchHead(head, actors);
         assertReferentiallyConsistent(head);
-        assertReferencesAreUnique(head);
-        assertContainmentInvariants(head);
+        List<AbstractOperation> accepted =
+                service.getChanges(projectId, baseVersion, service.headOf(projectId, Branch.DEFAULT));
+        assertReferencesAreUnique(head, accepted);
+        assertContainmentInvariants(head, accepted);
         assertSerialReplayReproducesHead(service, projectId, baseVersion, head);
         // The reverse-cancellation axiom on the whole accepted history — including merge commits, which the merger now
         // re-records well-formed against the rebased state so they are cleanly invertible (design note finding #3,
@@ -273,13 +277,18 @@ final class ConvergenceOracle {
      * delete</b>. Both are covered here, including the shared case where two actors cascade overlapping subtrees
      * and the case where one actor deletes a subtree another actor is editing inside.
      *
-     * <p>It deliberately does <b>not</b> generate a concurrent <b>reparent</b> — two actors moving one element to
-     * two different parents. That is not caution about flakiness: the engine does not grade it. Two reparents
-     * merge with zero decisions and land an element in two containers, which this very check would then report on
-     * every run. {@code ConcurrentReparentIsNotGradedTest} pins that behaviour as the finding it is, so this
-     * oracle asserts what the system actually guarantees rather than being quietly weakened to accommodate a gap.
+     * <p>It also generates a <b>reparent</b> — an already-parented child moved between parents, as one
+     * {@link com.humanfactor.emf.repository.operation.ReparentOperation}. Concurrent reparents of one child are
+     * graded since that operation exists ({@code ConcurrentReparentIsGradedTest}), so this check is held to the
+     * result rather than excused from it.
+     *
+     * <h2>Why the message names operations</h2>
+     * A violation here is a statement about the <em>head</em>, and the head is the replay of every accepted
+     * package — so the question it immediately raises is which accepted operations put that edge there. Without
+     * them the next step is bisecting a thirty-seed soak by hand. The committed history is already in the caller's
+     * hand for the detector layers, so naming the operations that touch the offending elements costs one filter.
      */
-    static void assertContainmentInvariants(Project head) {
+    static void assertContainmentInvariants(Project head, List<AbstractOperation> committed) {
         for (IntegrityConstraint constraint : List.of(
                 new SingleContainerConstraint(EditGenerator.CONTAINMENT),
                 new ContainmentAcyclicConstraint(EditGenerator.CONTAINMENT))) {
@@ -288,18 +297,46 @@ final class ConvergenceOracle {
                     "the converged head violates " + constraint.name() + ": " + violations
                             + " — a cascade or a concurrent containment edit left the model's ownership "
                             + "structure broken, which no replica-equality check can see because every replica "
-                            + "agrees on the broken state");
+                            + "agrees on the broken state"
+                            + culprits(violations, committed));
         }
     }
 
-    static void assertReferencesAreUnique(Project project) {
+    /** Every accepted operation naming any element the violations named, in history order. */
+    private static String culprits(List<IntegrityViolation> violations, List<AbstractOperation> committed) {
+        Set<ModelElementId> involved = new LinkedHashSet<>();
+        for (IntegrityViolation violation : violations) {
+            involved.addAll(violation.elements());
+        }
+        StringBuilder out = new StringBuilder("\n  accepted operations naming " + involved + ":");
+        int index = 0;
+        for (AbstractOperation op : committed) {
+            index++;
+            if (!Collections.disjoint(op.involvedModelElements(), involved)) {
+                out.append("\n    #").append(index).append("  ").append(op);
+            }
+        }
+        return out.toString();
+    }
+
+    static void assertReferencesAreUnique(Project project, List<AbstractOperation> committed) {
         for (ModelElementId ownerId : project.elementIds()) {
             for (Map.Entry<String, List<ModelElementId>> ref : project.element(ownerId).allReferences().entrySet()) {
                 List<ModelElementId> targets = ref.getValue();
                 assertEquals(targets.size(), Set.copyOf(targets).size(),
                         ownerId + "." + ref.getKey() + " holds a duplicate reference target " + targets
-                                + " — references are unique (set-union), a duplicate escaped the recorder and merge");
+                                + " — references are unique (set-union), a duplicate escaped the recorder and merge"
+                                + culprits(List.of(new IntegrityViolation("duplicate-reference", "",
+                                        concat(ownerId, targets))), committed));
             }
         }
+    }
+
+    /** The owner and everything it points at — the element set a duplicate-reference report is about. */
+    private static List<ModelElementId> concat(ModelElementId owner, List<ModelElementId> targets) {
+        List<ModelElementId> all = new java.util.ArrayList<>();
+        all.add(owner);
+        all.addAll(targets);
+        return all;
     }
 }

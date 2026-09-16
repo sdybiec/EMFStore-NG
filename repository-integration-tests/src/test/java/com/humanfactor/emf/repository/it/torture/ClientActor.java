@@ -308,6 +308,7 @@ final class ClientActor {
         SynchronizationController newController = new SynchronizationController(backend.endpoint(), recovered);
         EditGenerator newGenerator = new EditGenerator(recovered, newRecorder, name, index, count, adversarial);
         newGenerator.counts().putAll(generator.counts()); // preserve catalog coverage across the restart
+        newGenerator.resumeCreatedIdsFrom(generator);    // …and the created-id mark, which the checkout understates
         ClientActor resumed = new ClientActor(name, index, count, adversarial, backend, projectId, durabilityDir,
                 recovered, freshLog, newController, newRecorder, newGenerator);
         resumed.commits = commits;
