@@ -181,10 +181,33 @@ public final class Canonization {
 
     /**
      * An operation with no effect: a self-valued attribute or single-reference set, a move to the same index,
-     * an empty multi-reference add/remove, or an empty composite. The {@link MReferenceMoveOperation} check
-     * precedes the {@link MultiReferenceOperation} one because a move is a subclass of it.
+     * an empty multi-reference add/remove, a reparent that does not move anything, or an empty composite. The
+     * {@link MReferenceMoveOperation} check precedes the {@link MultiReferenceOperation} one because a move is
+     * a subclass of it.
+     *
+     * <h2>What this class does and does not do with a reparent</h2>
+     * The inert case is caught below. Everything else about a reparent falls through every rule in this file
+     * untouched — no pair reduction, no cancellation beyond the generic {@code b.equals(a.reverse())} that
+     * {@link #cancels} already applies to any operation with a {@code reverse()}.
+     *
+     * <p>That pass-through is <b>safe rather than merely unimplemented</b>, which is the distinction worth
+     * recording: this class only ever removes or combines operations it recognises, so an unrecognised one is
+     * emitted verbatim and the sequence keeps its meaning. It is therefore not an instance of the
+     * unaware-reader defect class that has bitten this branch seven times — those all produced a wrong or
+     * missing <em>answer</em>; this produces a correct, unreduced one.
+     *
+     * <p>What is left on the table is a reduction, not a correctness fix: two consecutive reparents of one
+     * child compose ({@code A->B} then {@code B->C} is {@code A->C}). Not implemented, because a composition
+     * rule has to be right about indices and about the case where the intermediate parent is itself deleted in
+     * the same package, and nothing currently needs the shorter sequence.
      */
     private static boolean isInert(AbstractOperation op) {
+        if (op instanceof ReparentOperation r) {
+            // Same container and same feature: the detach and the attach cancel, whatever the indices say,
+            // because ReparentOperation.apply removes then re-inserts into the one list.
+            return r.oldParent().equals(r.newParent()) && r.oldFeature().equals(r.newFeature())
+                    && r.oldIndex() == r.newIndex();
+        }
         if (op instanceof AttributeOperation a) {
             return Objects.equals(a.oldValue(), a.newValue());
         }

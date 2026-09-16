@@ -30,7 +30,24 @@ final class OppositeReservations {
     /** What a bidirectional reference op implies for a single-valued opposite endpoint {@code (target, feature)}. */
     record Claim(ModelElementId target, String feature, ModelElementId owner) {}
 
-    /** The opposite-endpoint claims of an operation's primitives; empty unless the opposite dimension is enabled. */
+    /**
+     * The opposite-endpoint claims of an operation's primitives; empty unless the opposite dimension is enabled.
+     *
+     * <h2>A reparent contributes nothing here, and that is correct rather than an oversight</h2>
+     * Written down because it looks exactly like the defect class this branch has hit seven times — a reader
+     * that dispatches on operation type and was never taught about a new one. It is not, and the difference is
+     * worth being able to check rather than re-derive.
+     *
+     * <p>This filter needs {@code bidirectional()} and {@code oppositeFeature()}, which live on
+     * {@link ReferenceOperation}. {@code ReparentOperation} is a {@code FeatureOperation} and carries neither:
+     * it names two containment features but no opposite for either, so there is no claim it could make that
+     * would not be invented. Containment's own "opposite" — a child's single container — is a separate
+     * dimension with its own contributor ({@code ReservationContributors.containers}), which a reparent
+     * <em>does</em> now contribute to.
+     *
+     * <p>So the rule for anyone auditing this file: a reparent skipped here is by construction; a reparent
+     * missing from {@code containers} or {@code slots} would be the defect.
+     */
     static List<Claim> claims(List<AbstractOperation> primitives, Set<String> singleValuedOpposites) {
         if (singleValuedOpposites.isEmpty()) {
             return List.of();

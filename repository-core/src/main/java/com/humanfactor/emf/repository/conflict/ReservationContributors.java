@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 
 import java.util.HashMap;
@@ -95,11 +96,34 @@ final class ReservationContributors {
         };
     }
 
-    /** Single-valued attribute/reference slots (spec §8.4). */
+    /**
+     * Single-valued attribute/reference slots (spec §8.4), and a reparent's destination.
+     *
+     * <h2>Why a reparent is a slot</h2>
+     * A child has exactly one container, so "where this child is going" is a single-valued cell keyed on the
+     * child — which is precisely the pairing {@link ReparentOperation} narrows {@code modelElementId()} to.
+     * {@link Reservations.Slot} then reproduces {@link FineGrainedConflictStrategy}'s rule for two reparents
+     * without restating it: same key and equal value is {@code NONE}, same key and different value is
+     * {@code HARD}, which is exactly {@code agreesWith} and its negation.
+     *
+     * <p>The value is the <b>pair</b> {@code (newParent, newFeature)}, not the parent alone: two reparents that
+     * send one child to the same element but into different containment features disagree just as much as two
+     * that send it to different elements, and {@code agreesWith} compares both.
+     *
+     * <p>Without this the vocabulary was silent on reparents while the pairwise strategy graded them, so the two
+     * detectors disagreed and this class's own claim — that {@link #standard} reproduces the pairwise strategy
+     * exactly — was false. {@code ConvergenceOracle.assertDetectorSelfAgreement} compares them on every accepted
+     * pair and never caught it, because the torture generator only ever reparents an actor's own creations
+     * between its own parents: two actors cannot move the same child, so the disagreeing pair is unreachable
+     * from that workload. Pinned directly instead, by {@code ReparentGradingAgreesAcrossDetectorsTest}.
+     */
     static ReservationContributor slots() {
         return (primitives, sink) -> {
             for (AbstractOperation p : primitives) {
-                if (p instanceof AttributeOperation a) {
+                if (p instanceof ReparentOperation r) { // before FeatureOperation kin — it is none of the others
+                    sink.add(new Reservations.Slot(r.child(), r.oldFeature(), ReparentOperation.class,
+                            List.of(r.newParent(), r.newFeature())));
+                } else if (p instanceof AttributeOperation a) {
                     sink.add(new Reservations.Slot(a.modelElementId(), a.featureName(),
                             AttributeOperation.class, a.newValue()));
                 } else if (p instanceof SingleReferenceOperation s) {
@@ -161,10 +185,24 @@ final class ReservationContributors {
         };
     }
 
-    /** Containment slots (spec §8.5), opt-in: attaching a child to a containment feature claims its container. */
+    /**
+     * Containment slots (spec §8.5), opt-in: attaching a child to a containment feature claims its container.
+     *
+     * <p>A {@link ReparentOperation} is an attach and claims {@code newParent}. It used to claim nothing, because
+     * this matched only {@code MultiReferenceOperation} — so with containment enabled, a reparent and a
+     * contained-create of the same child raised no container claim against one another, which is the exact
+     * dimension this contributor exists for. The old parent is deliberately not claimed: a container reservation
+     * says where a child <em>ends up</em>, and the detach is not a competing answer to that question.
+     */
     static ReservationContributor containers(Set<String> containmentFeatures) {
         return (primitives, sink) -> {
             for (AbstractOperation p : primitives) {
+                if (p instanceof ReparentOperation r) {
+                    if (containmentFeatures.contains(r.newFeature())) {
+                        sink.add(new Reservations.Container(r.child(), r.newParent()));
+                    }
+                    continue;
+                }
                 if (!(p instanceof MultiReferenceOperation m) || p instanceof MReferenceMoveOperation
                         || !containmentFeatures.contains(m.featureName())) {
                     continue;
@@ -190,11 +228,24 @@ final class ReservationContributors {
         return m instanceof MReferenceMoveOperation mv ? Set.of(mv.value()) : Set.copyOf(m.values());
     }
 
-    /** The elements an operation touches or names — its own element (if a feature op) plus any referenced ids. */
+    /**
+     * The elements an operation touches or names — its own element (if a feature op) plus any referenced ids.
+     *
+     * <p><b>A reparent names three.</b> {@code modelElementId()} answers with the child, because that is the
+     * operation's pairing key rather than the element it writes; the elements it actually writes are the two
+     * parents. Reading the key alone left a delete of either parent unreserved against the move, so the
+     * delete-vs-use dimension did not grade a pair the pairwise strategy grades. Third independent copy of
+     * "what ids does this operation name" to need teaching about this operation, after
+     * {@code FineGrainedConflictStrategy.referencedIds} and {@code involvedModelElements()}.
+     */
     private static Set<ModelElementId> uses(AbstractOperation op) {
         Set<ModelElementId> ids = new HashSet<>();
         if (op instanceof FeatureOperation fo) {
             ids.add(fo.modelElementId());
+        }
+        if (op instanceof ReparentOperation r) {
+            ids.add(r.oldParent());
+            ids.add(r.newParent());
         }
         if (op instanceof MReferenceMoveOperation mv) {
             ids.add(mv.value());
