@@ -105,6 +105,8 @@ public final class VellumConfigKeys {
     public static final String ADMIN_CONSOLE = "vellum.admin.console";
     public static final String ENCRYPTION_AT_REST = "vellum.encryption.at-rest";
     public static final String TENANTS = "vellum.tenants";
+    public static final String SOFT_CONFLICT_INTERVAL = "vellum.soft-conflicts.interval";
+    public static final String SOFT_CONFLICT_CONTAINMENT = "vellum.soft-conflicts.containment-features";
 
     // Settings that had a `withX` builder and no key, so only an embedder could reach them. Each one was
     // declared UNTUNED in CompositionSurfaceTest with its reason; these are those decisions, taken.
@@ -236,6 +238,23 @@ public final class VellumConfigKeys {
                             + "holds plaintext versions makes those versions unreadable, and disabling it over "
                             + "a store that holds ciphertext does the same, so switch it on at provisioning "
                             + "time, not on a populated store."),
+            ConfigKey.optional(SOFT_CONFLICT_INTERVAL, null,
+                    "How often the node checks every project's branch heads for model-integrity violations -- "
+                            + "soft conflicts (spec §8.5), e.g. 6h. These are global and expensive, which is why "
+                            + "they run here and not on the commit path, and why they are advisory: a violation "
+                            + "is reported, never a refused commit. The one that cannot be found any other way "
+                            + "is a containment cycle -- two clients each moving one element under the other, "
+                            + "each side legal alone -- which no pair of operations and no single commit can "
+                            + "see. Absent (default) ⇒ no scheduled sweep; the admin surface can still check one "
+                            + "project on demand."),
+            ConfigKey.optional(SOFT_CONFLICT_CONTAINMENT, null,
+                    "Feature names that hold containment (parent→child), comma-separated, e.g. "
+                            + "chapters,sections. Required for the single-container and containment-acyclic "
+                            + "checks to look at anything: the server stores metamodels as opaque .ecore bytes "
+                            + "and so cannot read EReference.isContainment() for itself. Absent, those two "
+                            + "constraints are installed and INERT -- they walk no edges and report nothing -- "
+                            + "while the referential-integrity and sibling-uniqueness checks, which need no "
+                            + "policy, still run. Boot logs which of the two states this node is in."),
             ConfigKey.optional(TENANTS, null,
                     "Tenants to provision at boot, comma-separated (e.g. acme,euCo). Each is registered ACTIVE "
                             + "with the tenant lifecycle (PROD-10) so it can be suspended, resumed, held and "

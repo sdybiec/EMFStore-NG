@@ -26,6 +26,7 @@ import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.api.quota.QuotaUsage;
 import com.humanfactor.emf.repository.server.persistence.StoreBackup;
 import com.humanfactor.emf.repository.api.backup.IntegrityReport;
+import com.humanfactor.emf.repository.integrity.IntegrityViolation;
 import com.humanfactor.emf.repository.api.admin.AdminNotConfiguredException;
 import com.humanfactor.emf.repository.api.admin.NodeReadiness;
 import com.humanfactor.emf.repository.api.admin.AclGrant;
@@ -77,6 +78,7 @@ public final class AdminControlApi {
     private WormAuditLog worm;          // null ⇒ audit integrity is unverifiable
     private LegalHoldRegistry legalHolds; // holds without the full tenant lifecycle
     private com.humanfactor.emf.repository.server.RepositoryService repository; // null ⇒ no model inspection
+    private com.humanfactor.emf.repository.server.SoftConflictService softConflicts; // null ⇒ §8.5 unreachable
 
     /** The campaign types this node can run: the work-list to cover, and the step to apply to each item. */
     private final Map<String, Campaign> campaigns = new ConcurrentHashMap<>();
@@ -157,6 +159,19 @@ public final class AdminControlApi {
      */
     public AdminControlApi withRepository(com.humanfactor.emf.repository.server.RepositoryService repository) {
         this.repository = repository;
+        return this;
+    }
+
+    /**
+     * The model-integrity (soft-conflict) checker, so an operator can check one project on demand (spec §8.5).
+     *
+     * <p>Wired independently of the scheduled sweep: the sweep answers "is anything wrong across the store,
+     * periodically", and this answers "is this project wrong, now" — which is the question during an incident,
+     * when waiting for the next pass is not an option. A node with the sweep switched off still has this.
+     */
+    public AdminControlApi withSoftConflicts(
+            com.humanfactor.emf.repository.server.SoftConflictService softConflicts) {
+        this.softConflicts = softConflicts;
         return this;
     }
 
@@ -281,6 +296,37 @@ public final class AdminControlApi {
     public IntegrityReport verifyBackup(SessionId sid, InputStream archive) {
         requireOperator(sid);
         return require(backup, "backup").verify(archive);
+    }
+
+    /**
+     * Model-integrity violations at every branch head of one project (spec §8.5), keyed by branch — an empty
+     * map means sound. An operator read: nothing is mutated and no commit is refused.
+     *
+     * <h2>What this catches that the commit path cannot</h2>
+     * Soft conflicts are the violations no single commit and no <em>pair</em> of operations can see, because
+     * each side is legal on its own and only the composed state is wrong. The containment cycle is the clearest
+     * case: one client moves X under Y while another moves Y under X, both commits validate, and the merged
+     * state contains a loop. Grading operations against each other cannot find it — there is no wrong operation
+     * to find — so a check over materialized state is the only instrument that reaches it.
+     *
+     * <p><b>It is only as strong as the containment policy the node was given.</b> The server holds metamodels
+     * as opaque bytes, so the containment features come from {@code vellum.soft-conflicts.containment-features};
+     * undeclared, the two containment constraints are installed and walk no edges, and this reports only the
+     * referential-integrity and sibling-uniqueness families. The audit event written at boot says which.
+     *
+     * @throws AdminNotConfiguredException if this node has no soft-conflict service wired
+     */
+    public Map<String, List<IntegrityViolation>> softConflicts(SessionId sid, String projectId) {
+        Session s = requireOperator(sid);
+        Map<String, List<IntegrityViolation>> byBranch =
+                require(softConflicts, "soft-conflicts").checkProjectHeads(projectId);
+        // Audited even when clean: "checked and sound" is a fact an operator may need to prove later, and a
+        // record that appears only on failure cannot distinguish a clean project from one nobody looked at.
+        record(s, "soft-conflict-check", projectId, byBranch.isEmpty()
+                ? "no violations at any branch head"
+                : byBranch.values().stream().mapToInt(List::size).sum()
+                        + " violation(s) across branch(es): " + byBranch.keySet());
+        return byBranch;
     }
 
     /**

@@ -61,7 +61,8 @@ changing the call site, and changing the schema so the documentation still tells
 
 ## 3. What this surface actually defaults to
 
-The config surface is **73 keys** (not 78 — see §7). Of those, 37 carry a stated default and 36 have none;
+The config surface is **75 keys** (the schema's own count, not the reference doc's tables — see §7). Of
+those, 37 carry a stated default and 38 have none;
 three are required and seven are runtime-mutable. Eight are booleans, and the split is the interesting part:
 
 | Boolean key | Default |
@@ -179,7 +180,9 @@ ledger's row for it all said 78. The count included the config reference's *secr
 — the database password, the three TLS passwords, the keyring master — are all keys already counted in the Keys
 table above it. Checked two ways that do not share a failure: the generated table has 73 rows, and
 `VellumConfigKeys.SCHEMA` holds 73 `ConfigKey` entries (1 required + 2 secret + 3 optional-secret + 60 optional +
-7 mutable-optional). Corrected in all four places, and `ConfigSurfaceClaimsTest` now holds the line
+7 mutable-optional). Those are the figures as measured on the day; the surface has grown since (75 at the
+time of writing, the two soft-conflict keys), which is what the pins below exist to keep true rather than
+something to re-edit here. Corrected in all four places, and `ConfigSurfaceClaimsTest` now holds the line
 three ways: no document may state *more* keys than the schema holds — a partial count is never larger than the
 whole, so that rule needs no exemption list; the four documents that state the total are pinned to the schema's
 own count; and every row of the reference's secret table must name a key already in the Keys table. The third

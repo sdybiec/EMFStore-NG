@@ -264,9 +264,18 @@ class ContainmentInvariantsTest {
      * repository's own readiness audit, and the seam takes a policy rather than a flag so that a caller without a
      * metamodel gets no theatre.
      *
-     * <p>The <b>server</b> side below is still constructed per call: nothing assembles a {@link SoftConflictService}
-     * with these constraints in production, because nothing assembles one at all — no {@code src/main} builds an
-     * {@link IntegrityChecker} for it.
+     * <p>The <b>server</b> side below constructs its checker per call, and that is now a property of this test
+     * rather than of the product: {@code ServerLauncher} builds one {@link IntegrityChecker} and hands it to the
+     * single {@link SoftConflictService} a booted node holds, reachable both from the scheduled sweep
+     * ({@code vellum.soft-conflicts.interval}) and from the operator's on-demand check. What that composition
+     * installs is asserted by {@code TheServerChecksModelIntegrityTest}, which goes through the launcher's own
+     * builder so that changing what ships changes the test; this one stays a statement about the constraints
+     * themselves.
+     *
+     * <p>The containment half of it remains conditional on the operator declaring feature names, for the reason
+     * given above: the server stores metamodels as opaque bytes and cannot read {@code isContainment()} itself.
+     * Undeclared, these two constraints are installed and inert there exactly as they are under
+     * {@code defaults()} here.
      */
     @Test
     void theServerSurfacesThemOverACommittedHead() {

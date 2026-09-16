@@ -14009,3 +14009,71 @@ cost change, not another minute.
 "the entry in force", and the guard reads the *last* entry — so appending to this list silently kills the row
 unless it moves with it. That happened on 2026-09-08 and the row stayed dead for five days. It was moved onto
 the 87 entry and replayed rather than assumed: **ok, red naming the injected defect**.
+
+## 2026-09-16, later still — the soft-conflict service was wired, and the check it exists for was still not on by default
+
+`SoftConflictService` was constructed in three integration tests and in **no `src/main` anywhere**. Every green
+it ever produced was a claim about a checker the test had just built. That is the §2.3 shape this repository
+keeps finding: a control written, unit-tested, cited by a checklist row, and reached by nothing that ships —
+and `ContainmentInvariantsTest` said so in its own javadoc, which is the honest version of the same failure.
+
+### What it was hiding
+
+The containment-cycle check is the one that **cannot** be done any other way. Two clients, each acting
+legally: one moves X under Y, the other moves Y under X. Both commits validate. No operation is wrong and *no
+pair of operations is wrong*, so the pairwise strategy and the reservation engine are both structurally unable
+to see it — `ContainmentAcyclicConstraint`'s own javadoc makes this argument, and it is why §8.5 puts a check
+over materialized state on the server. Nothing was running it.
+
+### The wiring, and the seam that could not be closed
+
+One `IntegrityChecker` built by `ServerLauncher.softConflictChecker`, one `SoftConflictService`, reached two
+ways: a config-gated sweep (`vellum.soft-conflicts.interval`) shaped exactly like the retention sweep, and an
+operator-authorized `AdminControlApi.softConflicts(sid, projectId)` for the incident case where waiting for the
+next pass is not an option. Violations go to the audit trail and to three metrics.
+
+**Two of the four constraints need a policy this server cannot derive, and that is the real limitation.**
+`single-container` and `containment-acyclic` take a `ContainmentPolicy` — which feature names hold parent→child
+edges. The authoritative answer is `EReference.isContainment()`, and the server cannot ask: metamodels are
+stored as **opaque `.ecore` bytes** (ADR 0008, Option B(i)) precisely so that only `repository-clientkit-emf`
+depends on EMF. So the names are declared by the operator, which is the shape
+`ContainmentFragmentingStrategy` already took before `ContainmentPolicy` existed.
+
+> **The default deployment still does not catch the cycle.** An operator who sets an interval and no
+> containment features gets a sweep that runs, reports, and cannot see the family it was wired for. That is a
+> smaller gap than "nothing runs at all" and it is not nothing, and calling this row done without the sentence
+> would be the same overclaim in a new place.
+
+The constraints are installed anyway rather than omitted when undeclared, and the reason is testability: the
+alternative makes the *shape* of the checker carry the information, and nothing downstream reads the shape —
+the metric and the operator's result look identical either way. Inert-and-announced is checkable; the boot
+audit event names which of the two states the node is in.
+
+### The metric shape, which took a second look
+
+The violation count is a **gauge replaced each pass**, not a counter. A violation is standing state: one
+un-repaired cycle is found again by every later sweep, and summing those finds makes it read as an escalating
+incident whose rate tracks the sweep interval and nothing else. Sweeps and per-project failures accumulate; the
+violation count does not. It starts at **-1**, so "no sweep has completed" and "a sweep found nothing" are
+different readings — the same nobody-was-looking-versus-nothing-went-wrong criterion the 2026-09-12 budget
+entry was argued on.
+
+### What proves it, and what it cost in documents
+
+`TheServerChecksModelIntegrityTest` goes through the launcher's own builder rather than assembling a checker,
+so changing what ships changes the test — the property that was missing. Falsified by hand: drop
+`ContainmentAcyclicConstraint` from the launcher's checker and 2 of its 5 go red. Its sibling test asserts the
+inert case explicitly, so "the cycle is found" cannot pass on a checker that is empty for a different reason.
+
+Two guards caught this change rather than a person: `ConfigTest` on the generated config-reference table, and
+`ConfigSurfaceClaimsTest` on the **five separate documents** that state the size of the config surface (73 →
+75). A third, `RenderedTwinsTest`, then required the rendered index be brought into line before its row could
+be re-locked. Three pins, three real catches, on a change whose author had not thought about any of them.
+
+### Not done, and why it is a decision rather than an oversight
+
+**No falsification-manifest row was added.** The budget was raised to 87 minutes earlier today on an argument
+that explicitly bought *zero* headroom: 347 rows at 15.01 s/row is 86.8 minutes, and row 348 fails the guard on
+the commit that adds it. Adding one here would spend that, immediately, on the same day the argument was made.
+So the falsification was run by hand and recorded above, and the row is left for whoever settles the budget —
+which is the honest state, not a claim that the guard is manifest-proven.

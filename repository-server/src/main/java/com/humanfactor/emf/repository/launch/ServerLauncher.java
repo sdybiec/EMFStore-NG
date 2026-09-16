@@ -105,7 +105,15 @@ import com.humanfactor.emf.repository.server.RepositoryService;
 import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.SessionScopedRepository;
 import com.humanfactor.emf.repository.server.persistence.StoreBackup;
+import com.humanfactor.emf.repository.server.SoftConflictService;
 import com.humanfactor.emf.repository.server.VersioningEngine;
+import com.humanfactor.emf.repository.integrity.ContainmentAcyclicConstraint;
+import com.humanfactor.emf.repository.integrity.IntegrityChecker;
+import com.humanfactor.emf.repository.integrity.IntegrityViolation;
+import com.humanfactor.emf.repository.integrity.ReferentialIntegrityConstraint;
+import com.humanfactor.emf.repository.integrity.SiblingUniquenessConstraint;
+import com.humanfactor.emf.repository.integrity.SingleContainerConstraint;
+import com.humanfactor.emf.repository.model.ContainmentPolicy;
 import com.humanfactor.emf.repository.transport.http.server.AdminHttpServer;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.transport.EmbeddedServerPolicy;
@@ -273,12 +281,13 @@ public final class ServerLauncher {
              * @param retentionArchiveDir  cold-storage directory a prune archives into, null = discard -- PROD-09
              * @param caching              the vellum.cache.* snapshot-cache tier -- PROD-06
              * @param tunables             the settings that had a builder and no key -- PROD-06
+             * @param softConflicts        the scheduled model-integrity sweep -- spec §8.5
              */
             public record Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
                                      long retentionIntervalMillis, int retentionKeepVersions,
                                      boolean adminConsole, boolean encryptionAtRest, List<String> tenants,
                                      String retentionArchiveDir, CachingProviderFactory.Settings caching,
-                                     Tunables tunables) {
+                                     Tunables tunables, SoftConflicts softConflicts) {
 
                 /**
                  * <b>The settings that had a {@code withX} builder and no config key.</b> Each was a real knob on
@@ -341,15 +350,68 @@ public final class ServerLauncher {
                     }
                 }
 
+                /**
+                 * <b>The scheduled model-integrity sweep (spec §8.5), and the policy it needs to mean anything.</b>
+                 *
+                 * <h2>Why containment features are configured here rather than read from the metamodel</h2>
+                 * Two of the four integrity constraints — {@code single-container} and {@code containment-acyclic}
+                 * — take a {@code ContainmentPolicy}, which says which feature names hold parent→child edges.
+                 * The authoritative answer is {@code EReference.isContainment()}, and the server cannot ask it:
+                 * a project's metamodel is stored as <b>opaque {@code .ecore} bytes</b> (ADR 0008, Option B(i)),
+                 * deliberately, so that only {@code repository-clientkit-emf} depends on EMF. Parsing them here
+                 * would put EMF in the server to answer one predicate.
+                 *
+                 * <p>So the feature names are declared by the operator, which is the same shape
+                 * {@code ContainmentFragmentingStrategy} already took ({@code Set<String>} injected) before
+                 * {@code ContainmentPolicy} existed. The cost is honest and worth stating: <b>a wrong or empty
+                 * declaration makes those two constraints silently inert rather than wrong</b> — they install,
+                 * walk no edges and report nothing. That is why {@code containmentFeatures} being empty is
+                 * reported at boot rather than treated as a configured choice.
+                 *
+                 * <h2>What the interval buys, and why zero is the default</h2>
+                 * The check is global and expensive — it materializes a branch head per project — which is the
+                 * reason §8.5 puts it on the server and off the commit path in the first place. Zero means no
+                 * sweep, matching {@code retentionIntervalMillis}: a node that was never told to run a periodic
+                 * job does not acquire one by upgrading. The on-demand admin call works either way.
+                 *
+                 * @param intervalMillis      sweep period, 0 = no scheduled sweep (the on-demand call still works)
+                 * @param containmentFeatures feature names holding containment, for the two constraints that
+                 *                            need a policy; empty ⇒ those two are installed and inert
+                 */
+                public record SoftConflicts(long intervalMillis, List<String> containmentFeatures) {
+
+                    public SoftConflicts {
+                        containmentFeatures = containmentFeatures == null
+                                ? List.of() : List.copyOf(containmentFeatures);
+                    }
+
+                    /** No sweep, no declared containment — the shape of a node that was told nothing. */
+                    public static SoftConflicts defaults() {
+                        return new SoftConflicts(0L, List.of());
+                    }
+                }
+
                 public Operations {
                     tenants = tenants == null ? List.of() : List.copyOf(tenants);
                     caching = caching == null ? CachingProviderFactory.Settings.defaults() : caching;
                     tunables = tunables == null ? Tunables.defaults() : tunables;
+                    softConflicts = softConflicts == null ? SoftConflicts.defaults() : softConflicts;
+                }
+
+                /** The shape before the soft-conflict sweep got keys; it takes the no-sweep default. */
+                public Operations(String dbMigrate, boolean dbResilience, long auditWormRetentionMillis,
+                                  long retentionIntervalMillis, int retentionKeepVersions,
+                                  boolean adminConsole, boolean encryptionAtRest, List<String> tenants,
+                                  String retentionArchiveDir, CachingProviderFactory.Settings caching,
+                                  Tunables tunables) {
+                    this(dbMigrate, dbResilience, auditWormRetentionMillis, retentionIntervalMillis,
+                            retentionKeepVersions, adminConsole, encryptionAtRest, tenants, retentionArchiveDir,
+                            caching, tunables, SoftConflicts.defaults());
                 }
 
                 /**
-                 * Migrations on, DB resilience on, no WORM chain, no scheduled sweep, no console, no
-                 * encryption at rest, no provisioned tenants beyond the default.
+                 * Migrations on, DB resilience on, no WORM chain, no scheduled retention sweep, no console, no
+                 * encryption at rest, no provisioned tenants beyond the default, and no soft-conflict sweep.
                  */
                 public static Operations defaults() {
                     return new Operations("migrate", true, 0L, 0L, 50, false, false, List.of(), null,
@@ -680,7 +742,16 @@ public final class ServerLauncher {
                                             EmbeddedServerPolicy.DEFAULT_MAX_REQUEST_BYTES),
                                     cfg.getDuration(VellumConfigKeys.SYNC_LOCK_LEASE,
                                             java.time.Duration.ofMillis(
-                                                    LockManager.DEFAULT_LEASE_MILLIS)).toMillis())));
+                                                    LockManager.DEFAULT_LEASE_MILLIS)).toMillis()),
+                            new Tuning.Operations.SoftConflicts(
+                                    cfg.find(VellumConfigKeys.SOFT_CONFLICT_INTERVAL).filter(v -> !v.isBlank())
+                                            .map(v -> cfg.getDuration(VellumConfigKeys.SOFT_CONFLICT_INTERVAL,
+                                                    java.time.Duration.ZERO).toMillis())
+                                            .orElse(0L),
+                                    cfg.find(VellumConfigKeys.SOFT_CONFLICT_CONTAINMENT).filter(v -> !v.isBlank())
+                                            .map(v -> java.util.Arrays.stream(v.split(","))
+                                                    .map(String::trim).filter(s -> !s.isEmpty()).toList())
+                                            .orElse(List.of()))));
             return new Config(
                     cfg.getInt(VellumConfigKeys.REPOSITORY_PORT, 8080),
                     cfg.getInt(VellumConfigKeys.ADMIN_PORT, 8081),
@@ -1337,8 +1408,17 @@ public final class ServerLauncher {
                         () -> List.copyOf(provider.projectIds()),
                         retention::collectOrphans));
 
+        // Model integrity (spec §8.5), over the SAME engine the commit path resolves through. These checks are
+        // global and expensive, which is why they are here and not on the commit path, and advisory: a violation
+        // is reported and never refuses a commit. The family that makes this worth wiring at all is the one no
+        // commit and no operation PAIR can see -- two clients each moving one element under the other, each side
+        // legal alone, composing into a containment cycle.
+        SoftConflictService softConflicts =
+                new SoftConflictService(engine, softConflictChecker(ops.softConflicts().containmentFeatures()));
+
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
+                .withSoftConflicts(softConflicts)
                 .withHealth(health)
                 .withJobs(jobs)
                 .withCampaigns(campaigns, campaignTypes)
@@ -1591,6 +1671,35 @@ public final class ServerLauncher {
             closers.add(sweeper::shutdownNow);
         }
 
+        // The scheduled soft-conflict sweep (spec §8.5), when an interval is configured. Same shape as the
+        // retention sweep above and for the same reasons: one daemon thread, one project at a time, first run
+        // one interval after boot, and a project that throws is audited and the sweep carries on rather than
+        // abandoning every project after it.
+        if (ops.softConflicts().intervalMillis() > 0) {
+            long every = ops.softConflicts().intervalMillis();
+            List<String> declared = ops.softConflicts().containmentFeatures();
+            // Recorded at boot, not on the first pass, and recorded WHICH of the two states this node is in.
+            // An inert containment policy and a sound store produce the same silence at every later pass, so
+            // the one moment the distinction can be stated is before any result exists to be misread.
+            audit.record(new AuditEvent("soft-conflicts", System.currentTimeMillis(),
+                    "soft-conflict-sweep-configured", "<store>",
+                    declared.isEmpty()
+                            ? "every " + every + "ms; containment checks INERT — no "
+                                    + VellumConfigKeys.SOFT_CONFLICT_CONTAINMENT + " declared, so cycles and "
+                                    + "double containers are NOT being looked for"
+                            : "every " + every + "ms; containment features " + declared));
+            java.util.concurrent.ScheduledExecutorService softSweeper =
+                    java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread t = new Thread(r, "vellum-soft-conflicts");
+                        t.setDaemon(true);
+                        return t;
+                    });
+            softSweeper.scheduleWithFixedDelay(
+                    () -> sweepSoftConflicts(provider, softConflicts, audit, performanceMetrics),
+                    every, every, java.util.concurrent.TimeUnit.MILLISECONDS);
+            closers.add(softSweeper::shutdownNow);
+        }
+
         // The operator console (PROD-18): the CLI on this process's stdin/stdout, over the very AdminControlApi
         // the admin port fronts. A daemon thread, so an unattached process (no terminal, stdin at EOF) exits the
         // loop immediately and never holds up shutdown.
@@ -1689,6 +1798,59 @@ public final class ServerLauncher {
                         projectId, String.valueOf(e.getMessage())));
             }
         }
+    }
+
+    /**
+     * The constraint set the soft-conflict checks run (spec §8.5).
+     *
+     * <h2>Two of the four need a policy this node cannot derive, and they are installed anyway</h2>
+     * {@code single-container} and {@code containment-acyclic} take a {@link ContainmentPolicy} — which feature
+     * names hold parent→child edges. The authoritative answer is {@code EReference.isContainment()}, and the
+     * server cannot ask it: metamodels are stored as opaque {@code .ecore} bytes so that only
+     * {@code repository-clientkit-emf} depends on EMF. So the names are declared by the operator.
+     *
+     * <p>They are installed even when nothing is declared, which makes them <b>inert</b> — present, walking no
+     * edges, reporting nothing. The alternative, installing them only when configured, was rejected because it
+     * makes the checker's <em>shape</em> carry the information, and nothing downstream reads the shape: the
+     * metric and the operator's on-demand result would look identical either way. Inert-and-announced is
+     * checkable; absent-and-silent is the failure mode this whole service exists to end.
+     *
+     * <p>The other two need no policy and always run: {@code referential-integrity} (a reference to an element
+     * that is not there) and {@code sibling-uniqueness} (two children of one parent claiming the same name).
+     */
+    static IntegrityChecker softConflictChecker(List<String> containmentFeatures) {
+        ContainmentPolicy containment = ContainmentPolicy.of(new java.util.LinkedHashSet<>(containmentFeatures));
+        return new IntegrityChecker(new SiblingUniquenessConstraint(), new ReferentialIntegrityConstraint())
+                .add(new SingleContainerConstraint(containment))
+                .add(new ContainmentAcyclicConstraint(containment));
+    }
+
+    /**
+     * One pass of the soft-conflict sweep: every project's branch heads, audited when anything is found.
+     *
+     * <p>The metric is recorded once for the whole pass rather than per project, because the violation count is
+     * standing state — see {@code PerformanceMetrics.recordSoftConflictSweep}. A project that throws is counted
+     * separately and does not zero the pass: "could not be checked" is not "clean".
+     */
+    static void sweepSoftConflicts(PersistenceProvider provider, SoftConflictService service,
+                                   AuditLog audit, PerformanceMetrics metrics) {
+        long violations = 0;
+        for (String projectId : List.copyOf(provider.projectIds())) {
+            try {
+                Map<String, List<IntegrityViolation>> byBranch = service.checkProjectHeads(projectId);
+                for (Map.Entry<String, List<IntegrityViolation>> branch : byBranch.entrySet()) {
+                    violations += branch.getValue().size();
+                    audit.record(new AuditEvent("soft-conflicts", System.currentTimeMillis(),
+                            "soft-conflict-found", projectId,
+                            branch.getKey() + ": " + branch.getValue()));
+                }
+            } catch (RuntimeException e) {
+                metrics.recordSoftConflictSweepFailure();
+                audit.record(new AuditEvent("soft-conflicts", System.currentTimeMillis(),
+                        "soft-conflict-sweep-failed", projectId, String.valueOf(e.getMessage())));
+            }
+        }
+        metrics.recordSoftConflictSweep(violations);
     }
 
     /** The optional embedded-transport binding (Hessian RPC), or a clear failure if none is on the classpath. */

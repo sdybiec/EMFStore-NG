@@ -45,6 +45,10 @@ public final class PerformanceMetrics {
     private final LongAdder lockAcquiresRejected = new LongAdder();
     private final LongAdder lockStaleBreaks = new LongAdder();
 
+    private final LongAdder softConflictSweeps = new LongAdder();
+    private final LongAdder softConflictSweepFailures = new LongAdder();
+    private final LongAccumulator softConflictViolations = new LongAccumulator((prev, next) -> next, -1);
+
     private volatile Supplier<CacheStatsSource> snapshotCache; // optional (spec §12, §13.3.1)
     private volatile ReuseDistanceProfiler reuseProfiler;      // optional cache diagnostic (spec §13.3.1)
 
@@ -92,6 +96,35 @@ public final class PerformanceMetrics {
     public void recordLockStaleBreak() { lockStaleBreaks.increment(); }
 
     /**
+     * A soft-conflict sweep finished, having found {@code violations} model-integrity violations across the
+     * projects it reached (spec §8.5).
+     *
+     * <h2>Why the violation count is a gauge and the sweeps are a counter</h2>
+     * A violation is <b>standing state</b>, not an event: a containment cycle at a branch head is found again by
+     * every later sweep until someone fixes it. Summing those finds would make one un-repaired cycle read as an
+     * escalating incident — the rate would rise with the sweep interval and with nothing else. So the count is
+     * the <em>last sweep's</em> figure, replaced each pass, and the passes themselves are what accumulates.
+     *
+     * <p>Read the three together. Sweeps rising with violations at zero is the healthy shape. Violations above
+     * zero says the fleet is carrying a model the invariants reject. Sweeps flat says nothing is running at all,
+     * which is the state this node was in before the service was wired to anything — and the distinction the
+     * gauge alone cannot make, because "no violations found" and "nobody looked" are both a quiet number.
+     */
+    public void recordSoftConflictSweep(long violations) {
+        softConflictSweeps.increment();
+        softConflictViolations.accumulate(violations);
+    }
+
+    /**
+     * One project's soft-conflict check threw and the sweep moved on to the next.
+     *
+     * <p>Separate from the violation gauge on purpose: a project that could not be checked has an
+     * <em>unknown</em> integrity status, which is not the same as a clean one, and a sweep that silently skipped
+     * half the store would otherwise export the same zero as a sweep that cleared it.
+     */
+    public void recordSoftConflictSweepFailure() { softConflictSweepFailures.increment(); }
+
+    /**
      * Attaches a snapshot cache (spec §12) so its hit ratio and residency are exported on scrape. The source
      * is pulled fresh at each {@link #export}, so pass a supplier over the live cache, e.g.
      * {@code metrics.trackSnapshotCache(() -> cachingProvider.cache().stats())}.
@@ -128,6 +161,15 @@ public final class PerformanceMetrics {
 
     public long lockStaleBreaks() { return lockStaleBreaks.sum(); }
 
+    /** Soft-conflict sweeps completed since start. Zero means the sweep is off or has not run yet. */
+    public long softConflictSweeps() { return softConflictSweeps.sum(); }
+
+    /** Projects whose soft-conflict check threw, leaving their integrity status unknown. */
+    public long softConflictSweepFailures() { return softConflictSweepFailures.sum(); }
+
+    /** Violations found by the most recent sweep, or {@code -1} when no sweep has completed. */
+    public long softConflictViolations() { return softConflictViolations.get(); }
+
     /** Fraction of {@code sync}-lock acquire attempts refused — the lock-contention signal (0 if none). */
     public double lockContentionRatio() {
         long attempts = lockAcquiresGranted() + lockAcquiresRejected();
@@ -158,6 +200,18 @@ public final class PerformanceMetrics {
                 lockedCommitRejections());
         exporter.counter("vellum_lock_stale_breaks_total",
                 "Expired leases reclaimed from a dead holder (spec §14.8 stale-lock break)", lockStaleBreaks());
+
+        exporter.counter("vellum_soft_conflict_sweeps_total",
+                "Soft-conflict sweeps completed (spec §8.5) — flat means nothing is checking model integrity",
+                softConflictSweeps());
+        exporter.counter("vellum_soft_conflict_sweep_failures_total",
+                "Projects whose soft-conflict check threw, leaving their integrity status unknown rather than "
+                        + "clean", softConflictSweepFailures());
+        // -1 until a sweep completes, so "no sweep has run" and "a sweep found nothing" are different readings.
+        // Exported unconditionally: a gauge that appears only once it is non-zero cannot be alerted on.
+        exporter.gauge("vellum_soft_conflict_violations",
+                "Model-integrity violations found by the most recent sweep — standing state, replaced each pass, "
+                        + "-1 before the first sweep completes", softConflictViolations());
 
         Supplier<CacheStatsSource> cacheSource = snapshotCache;
         CacheStatsSource cache = cacheSource == null ? null : cacheSource.get();
