@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.api.ValidationException;
 
 import java.util.HashSet;
@@ -102,11 +103,28 @@ public final class CommitValidator {
                     }
                 }
             } else if (op instanceof FeatureOperation fo) {
-                if (!present.contains(fo.modelElementId())) {
-                    throw new ValidationException(
-                            "operation on unknown element (use before create): " + fo.modelElementId());
+                requirePresent(present, fo.modelElementId());
+                if (op instanceof ReparentOperation r) {
+                    // modelElementId() is the CHILD for this operation — its pairing key, not the element it
+                    // writes. The elements it writes are the two parents, and reading the key alone let a
+                    // reparent naming a parent that does not exist through the boundary. Fourth independent copy
+                    // of "what ids does this operation name" to need teaching about it, after
+                    // FineGrainedConflictStrategy.referencedIds, ReservationContributors.uses and
+                    // involvedModelElements().
+                    //
+                    // The old parent as well as the new one: a reparent out of an element that is not there is
+                    // as much a use-before-create as one into it, and ReparentOperation.apply reads both.
+                    requirePresent(present, r.oldParent());
+                    requirePresent(present, r.newParent());
                 }
             }
+        }
+    }
+
+    /** One message for the one rule; the id it names says which element was missing. */
+    private static void requirePresent(Set<ModelElementId> present, ModelElementId id) {
+        if (!present.contains(id)) {
+            throw new ValidationException("operation on unknown element (use before create): " + id);
         }
     }
 }
