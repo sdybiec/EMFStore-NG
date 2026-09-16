@@ -29,7 +29,7 @@ verdict about a test: the failure class this whole manifest exists to record. `s
 collapse, so the trap is gone rather than worked around.
 
 --------------------------------------------------------------------------------------------------------------
-COST, AND THE FOUR THINGS DONE ABOUT IT
+COST, AND THE FIVE THINGS DONE ABOUT IT
 
 A full replay is ~48 minutes over 191 rows — 15.1 s a row, and the cost is dominated by Maven rather than by the
 tests. It grows with every row, and the manifest grew from 107 to 191 rows in two days, so the arithmetic is the
@@ -38,7 +38,37 @@ problem: a day's work adds ~10 minutes to every later full replay.
 DURATION IS NOT THE WORST OF IT. A replay edits files in the tree and installs the injected artifact into the
 local Maven repository for the length of each row, so it does not merely occupy the machine — it makes the
 checkout and ~/.m2 untrustworthy while it runs. A developer could not build alongside it, which turned a
-48-minute audit into 48 minutes of stopped work. Four changes, none of which weakens a verdict:
+48-minute audit into 48 minutes of stopped work. Five changes, none of which weakens a verdict:
+
+0. THE WIPE IS KEYED ON THE INJECTED FILE, NOT ON TWO MODULES. Every row discarded two build-output trees
+   before its run: the patched module's `target/classes` and the TEST module's `target/test-classes`. The
+   second is what cost, and 319 of 347 rows paid it for nothing.
+
+   IT WAS MEASURED BEFORE IT WAS CHANGED, because "Maven dominates" is a claim about which Maven. Timing the
+   two phases a row runs, three iterations each on the manifest's biggest triple (an injection in
+   repository-server, a subject in repository-integration-tests):
+
+       install phase   10.68 / 11.05 / 11.14 s        -- with -am
+       test phase      12.43 / 12.07 / 12.47 s        -- test-classes wiped, as the old rule left them
+       test phase       4.96 / 5.03 s                 -- test-classes kept
+
+   So the wipe was 7.8 s of a 12.5 s test phase, and `-am` — the other suspect, and the one this note would
+   have guessed — costs NOTHING: 10.94 vs 10.91 s without it, because Maven's incremental build makes the
+   upstream modules no-ops. The model predicts 220*(11.0+12.3) + 127*11.0 = 6,514 s against the 6,272 s the
+   full replay of 2026-09-16 actually took, which is close enough to say the two phases are the whole cost.
+
+   WHY DROPPING IT DOES NOT WEAKEN A VERDICT. The replay changes one file. If that file is production code,
+   the test module's test sources are byte-identical and the JVM binds them to the installed artifact by name
+   at run time, so there is nothing the replay could have made stale. The hazard is the other direction — an
+   injected class outliving its row — and that is answered where it arises: the row that injects wipes its own
+   output tree afterwards as well as before, so a later row never has to clear up after a predecessor it
+   cannot see. Relying instead on maven-compiler-plugin noticing a newer source would be a staleness heuristic
+   standing in for a guarantee, which is the substitution this manifest exists to catch.
+
+   IT ALSO FIXES TWO THINGS THE MODULE RULE HAD WRONG. A row injecting into a test source wiped the tree of
+   the module its SUBJECT runs in, which for `rebase-loops-wait-headof` is not the module the injected file
+   lives in — so that row's injected class reached its run only by the heuristic just named. And eleven rows
+   whose injection is a markdown file, a workflow or a pom were rebuilding a test tree to change a sentence.
 
 1. ONE INSTALL PER ROW INSTEAD OF TWO. Each row used to install its module twice -- once carrying the
    injection, once to restore -- so 151 installing rows meant ~302 reactor builds. The restore-install exists
@@ -169,7 +199,7 @@ CLASS_PREFIX = "com.humanfactor.emf."
 # Membership is checked, not trusted: `--self-test` fails if a module-level function is in none of these lists or
 # in more than one, so adding a function forces the classification rather than defaulting to "harmless".
 VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "tool", "remove_tree", "head_commit", "read_state",
-                  "install", "replay", "grouped", "run"]
+                  "install", "injected_output", "replay", "grouped", "run"]
 SKIP_RULE = ["changed_paths_since", "patched_modules", "subject_source", "names_referenced_by",
              "invalidating_change", "skippable", "read_coverage", "class_of", "existed_at", "coverage_for"]
 NOT_AN_INSTRUMENT = ["write_state", "engine_fingerprint", "module_functions", "classification_is_complete",
@@ -550,6 +580,33 @@ def install(module):
         mvn(["-q", "-pl", module, "-am", "-DskipTests", "install"])
 
 
+def injected_output(rel):
+    """The one build-output tree the injected file compiles into, or None when it compiles into none.
+
+    This replaces a pair of wipes chosen by MODULE — the patched module's `target/classes` and the test module's
+    `target/test-classes` — with the single tree the injected source actually produces. The two rules agree on
+    the common case and differ in three ways that matter:
+
+    * A row injecting into production code no longer discards the test module's compiled tests. Nothing the
+      replay did could have made them stale: the test sources are byte-identical, and the JVM binds them to the
+      installed artifact by name at run time. Measured, that wipe was 7.8 s of a 12.5 s test phase and 319 of
+      347 rows paid it for nothing.
+    * A row injecting into a TEST source now wipes that source's OWN module's test tree. The module rule wiped
+      the tree of the module the SUBJECT runs in, which is a different module for `rebase-loops-wait-headof` —
+      so that row's injected class reached its run only because maven-compiler-plugin noticed a newer source,
+      which is a staleness heuristic and not a guarantee.
+    * A row injecting into something that is not compiled at all — a markdown file, a workflow, a pom — wipes
+      nothing. Eleven rows were rebuilding a test tree to change a sentence in `docs/deployment.md`.
+
+    Returns a repository-relative path, or None. A path under neither src tree (a Tycho module laid out as
+    `repository-rcp/<bundle>/src/...`, a doc, a pom) has no output tree here and yields None.
+    """
+    for marker, out in (("/src/test/", "test-classes"), ("/src/main/", "classes")):
+        if marker in rel:
+            return os.path.join(rel.split(marker)[0], "target", out)
+    return None
+
+
 def replay(row):
     """Inject, run the one test, restore the source. The install is NOT restored here — see `dirty` in main."""
     path = os.path.join(ROOT, row["file"])
@@ -562,22 +619,25 @@ def replay(row):
     if occurrences != 1:
         return "STALE", "anchor occurs %d time(s) in %s" % (occurrences, row["file"])
 
-    pmod = row["file"].split("/")[0]
+    stale = injected_output(row["file"])
     try:
         open(path, "w", encoding="utf-8", newline="\n").write(
             original.replace(row["anchor"], row["replacement"], 1))
-        for d in (os.path.join(ROOT, pmod, "target", "classes"),
-                  os.path.join(ROOT, row["module"], "target", "test-classes")):
-            remove_tree(d)
+        # Before: so the build compiles the INJECTED source rather than reusing output from the restored one.
+        if stale is not None:
+            remove_tree(os.path.join(ROOT, stale))
         install(row["install"])
         run = mvn(["-pl", row["module"], "-Dtest=" + row["subject"],
                    "-Dsurefire.failIfNoSpecifiedTests=false", "test"])
     finally:
         open(path, "w", encoding="utf-8", newline="\n").write(original)
-        # Drop the injected classes so the next build recompiles from the restored source. The matching install
-        # is deferred to the group flush; until it happens the local repository still holds the injected jar,
-        # which is why the flush is unconditional and runs even on an interrupt.
-        remove_tree(os.path.join(ROOT, pmod, "target", "classes"))
+        # After: the same tree again, so no injected class outlives the row that made it. This is the half that
+        # lets every OTHER row skip the wipe — the guarantee is made by the row that injected, not by each later
+        # row clearing up after a predecessor it cannot see. The matching install is deferred to the group flush;
+        # until it happens the local repository still holds the injected jar, which is why the flush is
+        # unconditional and runs even on an interrupt.
+        if stale is not None:
+            remove_tree(os.path.join(ROOT, stale))
 
     log = run.stdout + run.stderr
     # "Tests run: 0" means the selector matched nothing. That is neither a pass nor a failure of the test --
