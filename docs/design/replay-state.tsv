@@ -316,6 +316,7 @@ sync-gateway-reaches-the-containment-seam	5a306da86e067671223e72e2d8ba5e6c05b445
 sync-honours-its-commits-result	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	1477e2e0d8dde52d
 sync-lock-lease-is-configurable	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	e7eafd169252be4b
 sync-wait-reaches-the-caller	d3bb811ca563b0dca03a52f2d9a5e52d74d13957	27fa390417a73d81
+tag-only-push-must-not-name-a-branch	2b87b3b12aff84c92783c92ac85b151b7889a0e6	5b2191923b58cbe4
 tag-store-wired-durable	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	97cecf84be097f7a
 tag-survives-restart	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	bfa3c151277f0ebc
 tenant-status-durable	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	9eddada6af2d35c0

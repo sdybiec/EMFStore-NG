@@ -59,6 +59,22 @@ class GateWorkflowTriggersTest {
      * Narrowing one of them to save CI minutes is therefore a change to what this check asserts, and belongs in
      * the ledger as a decision rather than in a commit as a tweak.
      *
+     * <h2>The set is EMPTY as of 2026-09-16, and that is a recorded decision rather than decay</h2>
+     * Every gate lost its {@code push:} trigger that day to stop spending included Actions minutes per commit.
+     * Nothing in this repository now runs CI on a push, and because the default branch <em>is</em> the working
+     * branch and pull requests are not in use, nothing runs on a pull request either until one is opened.
+     *
+     * <p>The floor below is written so an empty set is legal but a <b>silently shrinking</b> one is not: the
+     * assertions that remain still apply to any workflow that keeps a push trigger, which is what this class was
+     * really built to protect. The original defect was never "a gate is missing"; it was <b>a push filter that
+     * looks like it matches and does not</b>, and that trap is still armed for the next workflow to declare one.
+     * {@code supply-chain} is the live case — it keeps {@code tags: ["v*"]} with no {@code branches:}, which
+     * fires on tags only, and the rule below checks that this is deliberate rather than a half-removed filter.
+     *
+     * <p>Restoring a gate means putting its name back here and its {@code push:} block back in the YAML,
+     * together. The pairing is the point: this set is the record of which workflows are <em>supposed</em> to
+     * gate a push, so a trigger deleted without touching this file still fails.
+     *
      * <h2>{@code windows-build.yml} was removed from this set on 2026-09-16, by decision</h2>
      * It is now pull-request and dispatch only, to stop spending ~20 included Actions minutes per commit (it
      * bills at 2x). This is exactly the change the paragraph above says to raise rather than apply, so it was
@@ -76,16 +92,19 @@ class GateWorkflowTriggersTest {
      * branch <em>is</em> the working branch, so with no pull request open the tier does not run at all, and it
      * is the one tier {@code ci-tiers.mjs} cannot substitute for locally.
      */
-    private static final Set<String> GATES = Set.of(
-            "browser-e2e.yml", "starter-template.yml", "supply-chain.yml",
-            "transpiled-engine.yml", "web-ci.yml");
+    private static final Set<String> GATES = Set.of();
 
     /**
-     * Deliberately tag-only: a release fires on {@code v*} and must not fire on a branch. Exempt from the
-     * branch rule, but the exemption is <em>checked</em> below rather than granted — a release workflow that
-     * quietly gained a branch filter would be publishing from a branch.
+     * Deliberately tag-only: these fire on {@code v*} and must not fire on a branch. Exempt from the branch
+     * rule, but the exemption is <em>checked</em> below rather than granted.
+     *
+     * <p>{@code release.yml} because publishing from a branch is the one thing it must never do.
+     * {@code supply-chain.yml} joined on 2026-09-16 when its branch half was removed to stop paying for the
+     * whole reactor per commit; its tag half stays because a release must still be scanned, signed and gated.
+     * For that file the check runs in the opposite direction from release.yml's — a {@code branches:} filter
+     * reappearing there would silently restore the per-commit cost the removal bought.
      */
-    private static final String TAG_ONLY = "release.yml";
+    private static final Set<String> TAG_ONLY = Set.of("release.yml", "supply-chain.yml");
 
     /**
      * Branch names a gate's filter must all match. The slashed one is the whole point: {@code '*'} does not
@@ -101,8 +120,20 @@ class GateWorkflowTriggersTest {
     void everyGateWorkflowFiresOnEveryBranch() {
         Map<String, Push> byFile = pushTriggers();
 
-        // Population floor. A scan that finds nothing passes every assertion below it, and the hand-written
-        // parser in this file is exactly the kind of thing that stops matching. Name what must be there.
+        // Population floor, in two parts now that GATES can legally be empty.
+        //
+        // First: the parser must still work. Every assertion here is built on `byFile`, so a scan that finds
+        // nothing agrees with everything — and the hand-written parser in this class is exactly the kind of
+        // thing that stops matching after a YAML reshuffle. release.yml and supply-chain.yml both declare a
+        // push trigger and are not going to stop, so requiring them proves the reader still reads.
+        assertTrue(byFile.size() >= 2,
+                "the push-trigger parser found " + byFile.size() + " workflow(s), so it has probably stopped "
+                        + "matching: at least release.yml and supply-chain.yml declare push triggers. A parser "
+                        + "that finds nothing passes every check below it. Found: " + byFile.keySet());
+
+        // Second: everything GATES names must be there. Empty is legal (see the class javadoc — every gate's
+        // push trigger was removed by decision), but a name left here whose trigger is gone is a gate that
+        // went dark without the decision being recorded, which is the condition this class exists for.
         List<String> missing = new ArrayList<>();
         for (String gate : GATES) {
             if (!byFile.containsKey(gate)) {
@@ -112,19 +143,25 @@ class GateWorkflowTriggersTest {
         assertTrue(missing.isEmpty(),
                 "these gate workflows have no push: trigger this test could read — either the trigger is gone "
                         + "or the parser in this class stopped matching, and both are failures: " + missing);
-        assertTrue(byFile.containsKey(TAG_ONLY), TAG_ONLY + " has no push: trigger this test could read");
+        for (String tagOnly : TAG_ONLY) {
+            assertTrue(byFile.containsKey(tagOnly),
+                    tagOnly + " has no push: trigger this test could read");
+        }
 
         List<String> wrong = new ArrayList<>();
         for (Map.Entry<String, Push> entry : byFile.entrySet()) {
             String file = entry.getKey();
             Push push = entry.getValue();
 
-            if (file.equals(TAG_ONLY)) {
-                // The exemption, verified rather than assumed.
+            if (TAG_ONLY.contains(file)) {
+                // The exemption, verified rather than assumed. Both members fire on tags and must NOT name a
+                // branch filter: release.yml because publishing from a branch is the thing it must never do,
+                // supply-chain.yml because its branch half was removed by decision on 2026-09-16 and a filter
+                // creeping back would silently restore the per-commit cost that removal bought.
                 assertFalse(push.branches().isPresent(),
-                        TAG_ONLY + " declares a branch filter, so it would publish from a branch: "
+                        file + " declares a branch filter, so it would fire on branch pushes: "
                                 + push.branches().orElse(List.of()));
-                assertTrue(push.tags().isPresent(), TAG_ONLY + " must fire on tags");
+                assertTrue(push.tags().isPresent(), file + " must fire on tags");
                 continue;
             }
 

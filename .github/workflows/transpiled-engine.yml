@@ -45,15 +45,14 @@
 # This is its own workflow rather than a job in `browser-e2e` because the prerequisite sets barely overlap, and
 # running separately means it runs in parallel — so it costs no wall-clock at all.
 
+# ON NOT RUNNING PER COMMIT. The `push:` trigger was removed on 2026-09-16, by decision, to stop spending
+# included Actions minutes on every commit. NOTE that this repository's default branch IS the working
+# branch and pull requests are not currently used, so "it still runs on PRs" means it does not run at all
+# until one exists. Dispatch it by hand, or open a pull request, before trusting a change.
 name: transpiled-engine
 
 on:
   pull_request:
-  push:
-    # '**', not '*' or a literal name: a branch-filter glob does not match '/', and this repository's
-    # default branch has one. `branches: [main]` was here and matched nothing — this workflow had never
-    # run on a push. See the ledger, 2026-09-14, "the trivy pin never resolved".
-    branches: ['**']
   workflow_dispatch:
 
 permissions:
