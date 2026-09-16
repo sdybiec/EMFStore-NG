@@ -154,6 +154,46 @@ class BinaryVersionCodecTest {
     }
 
     /** {@link #canonical()} with a real folded history chain — the FORMAT_4 fixture. */
+    /**
+     * A {@link com.humanfactor.emf.repository.operation.ReparentOperation} survives the store, with both ends.
+     *
+     * <h2>The defect this was written for</h2>
+     * {@code writeOperation} had no branch for it, so the codec threw {@code "unknown operation type for binary
+     * encoding"} — and this is the <b>persistence</b> path, so the effect was that a JDBC-backed server could not
+     * commit any change package containing a reparent at all. Found by the power-cut soak once its generator
+     * started emitting them, through {@code JdbcTortureTest}; every in-memory substrate was green throughout,
+     * because only the JDBC provider encodes a version to bytes.
+     *
+     * <p>It is deliberately <b>not</b> folded into {@link #canonical()}, whose comment claims it exercises every
+     * operation type and which lagged behind exactly this way. That fixture is pinned byte-for-byte by the
+     * FORMAT_3 and FORMAT_4 golden blobs, and editing it would rewrite the on-disk format lock to hide a gap in
+     * coverage. A new opcode is additive: blobs already written contain no tag 12, so the goldens are untouched
+     * and still decode.
+     *
+     * <p>Round-tripping matters more here than for most operations because the pairing key is narrowed to the
+     * child (see {@code ReparentOperation}): a decoder that rebuilt the parents from {@code modelElementId()}
+     * would produce a well-formed operation describing a different move, and a replay would then diverge rather
+     * than fail.
+     */
+    @Test
+    void aReparentRoundTripsWithBothEnds() {
+        com.humanfactor.emf.repository.operation.ReparentOperation move =
+                new com.humanfactor.emf.repository.operation.ReparentOperation(
+                        id("child"), id("oldParent"), "parts", 2, id("newParent"), "sections", 5);
+        ChangePackage cp = new ChangePackage(List.of(move), null);
+        Version original = new Version(VersionId.of("v9"), "main", 9, VersionId.of("v8"), null, cp, null);
+
+        Version decoded = codec.decode("p", codec.encode("p", original));
+
+        assertVersionEquals(original, decoded);
+        com.humanfactor.emf.repository.operation.ReparentOperation back =
+                (com.humanfactor.emf.repository.operation.ReparentOperation)
+                        decoded.changePackage().operations().get(0);
+        assertEquals(move, back, "every field: both parents, both features and both indices");
+        assertEquals(id("newParent"), back.newParent(), "the destination is not derivable from the pairing key");
+        assertEquals(5, back.newIndex(), "and neither is the destination index");
+    }
+
     private static Version chained() {
         Version v = canonical();
         String chain = com.humanfactor.emf.repository.drift.HistoryChain.fold(

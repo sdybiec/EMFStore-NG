@@ -21,6 +21,7 @@ import com.humanfactor.emf.repository.operation.MapOperation;
 import com.humanfactor.emf.repository.operation.MReferenceMoveOperation;
 import com.humanfactor.emf.repository.operation.MultiAttributeOperation;
 import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
@@ -115,6 +116,7 @@ public final class BinaryVersionCodec implements VersionCodec {
     private static final int OP_MULTI_ATTR = 9; // add/remove datatype values of a many-valued attribute
     private static final int OP_MATTR_MOVE = 10; // move one datatype value within a many-valued attribute
     private static final int OP_FEATUREMAP_MOVE = 11; // reorder one entry within a feature-map-valued feature
+    private static final int OP_REPARENT = 12; // move one element between containment features, as one operation
 
     // Attribute-value type tags.
     private static final int V_NULL = 0;
@@ -402,6 +404,18 @@ public final class BinaryVersionCodec implements VersionCodec {
             // the server applies committed spans verbatim and never re-records them, so the merge — the only reader of
             // the flag — never sees a server-decoded op. Decoding restores the default (unique=false, a bag), and the
             // on-disk version format and its golden fixtures stay unchanged.
+        } else if (op instanceof ReparentOperation rp) {
+            // Both ends, both features and both indices. Nothing here is derivable from the rest: the pairing key
+            // narrows to the child (see ReparentOperation), so a decoder that reconstructed the parents from
+            // modelElementId() would rebuild a different operation than the one committed.
+            out.writeByte(OP_REPARENT);
+            writeStr(out, rp.child().value());
+            writeStr(out, rp.oldParent().value());
+            writeStr(out, rp.oldFeature());
+            out.writeInt(rp.oldIndex());
+            writeStr(out, rp.newParent().value());
+            writeStr(out, rp.newFeature());
+            out.writeInt(rp.newIndex());
         } else {
             throw new PersistenceException("unknown operation type for binary encoding: "
                     + op.getClass().getName(), null);
@@ -509,6 +523,16 @@ public final class BinaryVersionCodec implements VersionCodec {
                     values.add(readValue(in));
                 }
                 return new MultiAttributeOperation(id, feature, isAdd, index, values); // unique defaults false (a bag)
+            }
+            case OP_REPARENT: {
+                ModelElementId child = id(readStr(in));
+                ModelElementId oldParent = id(readStr(in));
+                String oldFeature = readStr(in);
+                int oldIndex = in.readInt();
+                ModelElementId newParent = id(readStr(in));
+                String newFeature = readStr(in);
+                int newIndex = in.readInt();
+                return new ReparentOperation(child, oldParent, oldFeature, oldIndex, newParent, newFeature, newIndex);
             }
             default:
                 throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);
