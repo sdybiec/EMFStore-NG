@@ -122,7 +122,8 @@ final class FilePendingLog implements PendingLog {
             Files.deleteIfExists(replacement); // a leftover from an earlier interrupted rewrite; never authoritative
             DurablePendingLog staged = new DurablePendingLog(replacement, false);
             try {
-                staged.writeStamp(baseVersion.value()); // the pairing: this batch belongs to this base
+                // The pairing: this batch belongs to this base AND to this token, all three swapped at once.
+                staged.writeStamp(baseVersion.value(), commitToken);
                 for (AbstractOperation operation : operations) {
                     staged.append(operation);
                 }
@@ -161,8 +162,19 @@ final class FilePendingLog implements PendingLog {
         try {
             Header header = Header.read(dir.resolve(HEADER));
             String stamped = log.stamp();
-            VersionId base = stamped == null ? header.baseVersion : VersionId.of(stamped);
-            return new PendingLogHeader(header.projectId, base, header.commitToken);
+            if (stamped == null) {
+                return new PendingLogHeader(header.projectId, header.baseVersion, header.commitToken);
+            }
+            // A stamp outranks the sidecar, because it is written inside the file whose rename is the atomic
+            // instant: if both exist, the stamp is the newer of the two. writeHeader retires the stamp first
+            // precisely so the sidecar can take over afterwards.
+            int split = stamped.indexOf('\n');
+            if (split < 0) {
+                return new PendingLogHeader(header.projectId, VersionId.of(stamped), header.commitToken);
+            }
+            String token = stamped.substring(split + 1);
+            return new PendingLogHeader(header.projectId, VersionId.of(stamped.substring(0, split)),
+                    token.isEmpty() ? null : token);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read header at " + dir, e);
         }

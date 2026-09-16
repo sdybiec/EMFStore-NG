@@ -75,9 +75,23 @@ final class DurablePendingLog implements Closeable {
      * <p>Only meaningful before any record is appended, which is the only way it is used: a stamp exists to be
      * swapped in with the batch it belongs to, and a stamp added later would not have been paired with anything.
      */
-    void writeStamp(String baseVersion) {
+    /**
+     * Stamps the base version <b>and the commit token</b> into the head of the log file itself.
+     *
+     * <h2>Why the token is in here and not only in the sidecar</h2>
+     * {@code FilePendingLog.rebase} stages this file, fsyncs it and renames it into place — one atomic instant —
+     * and only then writes the header sidecar. A power loss between the rename and that write leaves the NEW
+     * batch beside the OLD sidecar, so a token read from the sidecar would belong to a batch that is no longer
+     * there. Carrying it here puts it inside the atomic step with the operations it covers.
+     *
+     * <p>The body is {@code baseVersion \n commitToken}, with the token empty when there is none. The separator
+     * is always written, so "this stamp says there is no token" is distinguishable from an older stamp that
+     * carried no token field at all — the second falls back to the sidecar, which is what it has always done.
+     */
+    void writeStamp(String baseVersion, String commitToken) {
         try {
-            byte[] bytes = baseVersion.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] bytes = (baseVersion + '\n' + (commitToken == null ? "" : commitToken))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             ByteBuffer buf = ByteBuffer.allocate(2 * Integer.BYTES + bytes.length);
             buf.putInt(STAMP).putInt(bytes.length).put(bytes).flip();
             channel.position(0);
