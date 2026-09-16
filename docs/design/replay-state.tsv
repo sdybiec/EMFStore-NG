@@ -205,7 +205,8 @@ lock-cap-shortens-never-lengthens	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	0055e
 lock-refusal-carries-its-lease	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	5ea7e996cb7692b3
 locked-commit-refusal-is-counted	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	0cf1b69c0886d34a
 lost-answer-axis-actually-lies	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	02a7c9903a848d3d
-merge-drops-edits-of-deleted-owners	14954c3d8db7e1ccec7003cb1a83204a93f0e0a4	0a05c93c850cc791
+merge-asks-presence-at-replay-time	9fa20db488aafb491447ea0c804f4b9ffab42d42	33fde5bafa368c49
+merge-drops-edits-of-deleted-owners	9fa20db488aafb491447ea0c804f4b9ffab42d42	8dc308730f90859a
 merge-strip-narrows-per-element	2de9f1fde744392e4615255244443607286c2106	a90d24cd684640c7
 nested-command-one-entry	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	a3efe15ac6a1a1d9
 node-death-injector-actually-kills	4bc402186a15d454f9bbe9e5788c76ea0ebbdb8e	12fc08c953caa094

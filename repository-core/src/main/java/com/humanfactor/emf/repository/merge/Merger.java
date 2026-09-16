@@ -133,8 +133,9 @@ public final class Merger {
         for (AbstractOperation op : incomingApply) {
             op.apply(workspace);
         }
+        Set<ModelElementId> afterIncoming = idSet(workspace); // exactly the state the kept local ops replay onto
         Set<ModelElementId> deletedByIncoming = new LinkedHashSet<>(beforeIncoming);
-        deletedByIncoming.removeAll(idSet(workspace)); // ids the incoming span removed (net of any it re-created)
+        deletedByIncoming.removeAll(afterIncoming); // ids the incoming span removed (net of any it re-created)
         // Re-record the kept local ops well-formed against the rebased state (spec §9.3): the same forward effect,
         // but with old values / indices corrected to what the workspace now holds, so the committed merge package is
         // cleanly invertible (design note finding #3). Uncontended ops rebuild to themselves.
@@ -156,11 +157,21 @@ public final class Merger {
         List<AbstractOperation> reconciliation = scrubDanglingReferences(workspace);
         List<AbstractOperation> mergedPending =
                 new ArrayList<>(rerecorded.size() + synthesized.size() + reconciliation.size());
-        Set<ModelElementId> present = idSet(workspace);
+        // "Is this operation's owner still there?" has to be asked about the state the operation REPLAYS ONTO, not
+        // about the state the whole package leaves behind. Those differ whenever the package deletes an element it
+        // also edits earlier, and the difference is not cosmetic: an edit made while its owner was alive is not a
+        // no-op, so dropping it removes an effect the workspace actually has.
+        //
+        // It stayed invisible until a reparent existed, because until then the later delete erased the earlier
+        // edit either way — the child went down with its parent. A reparent breaks that, by carrying the edit's
+        // effect to a container the delete does not touch. Found by the torture harness: an actor put a child in a
+        // parent, moved it out, then deleted the parent; the add was dropped as "an edit of a deleted element", the
+        // reparent it fed was kept, and on replay the reparent had nothing to move.
+        Set<ModelElementId> live = new LinkedHashSet<>(afterIncoming);
         for (AbstractOperation op : rerecorded) {
             AbstractOperation stripped = stripRedundantDeletes(op, deletedByIncoming);
             if (stripped != null) {
-                stripped = dropEditsOfAbsentOwners(stripped, present);
+                stripped = dropEditsOfAbsentOwners(stripped, live);
             }
             if (stripped != null) {
                 mergedPending.add(stripped);
@@ -269,18 +280,28 @@ public final class Merger {
      * edits <em>stable seed</em> elements, which are never deleted, so no run ever produced an edit whose owner a
      * concurrent actor could remove. Giving a deletable element children was the first workload that did.
      */
-    private static AbstractOperation dropEditsOfAbsentOwners(AbstractOperation op, Set<ModelElementId> present) {
+    private static AbstractOperation dropEditsOfAbsentOwners(AbstractOperation op, Set<ModelElementId> live) {
         if (op instanceof CompositeOperation composite) {
             List<AbstractOperation> kept = new ArrayList<>();
             for (AbstractOperation sub : composite.subOperations()) {
-                AbstractOperation keptSub = dropEditsOfAbsentOwners(sub, present);
-                if (keptSub != null) {
+                AbstractOperation keptSub = dropEditsOfAbsentOwners(sub, live); // in order: a create here is
+                if (keptSub != null) {                                          // visible to the sub-ops after it
                     kept.add(keptSub);
                 }
             }
             return kept.isEmpty() ? null : new CompositeOperation(kept);
         }
-        if (op instanceof FeatureOperation feature && !present.contains(feature.modelElementId())) {
+        if (op instanceof CreateDeleteOperation cd) {
+            for (ModelElement element : cd.elements()) {
+                if (cd.isDelete()) {
+                    live.remove(element.id());
+                } else {
+                    live.add(element.id());
+                }
+            }
+            return op;
+        }
+        if (op instanceof FeatureOperation feature && !live.contains(feature.modelElementId())) {
             return null;
         }
         return op;

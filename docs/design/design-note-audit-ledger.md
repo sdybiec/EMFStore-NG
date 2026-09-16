@@ -13411,3 +13411,71 @@ fails with `gen-c7-3.parts` holding `gen-c7-5` locally and empty on head.
 339 rows, 69.4 minutes against the 71-minute ceiling — seven rows of headroom. Defect 2 has no row: its test is
 the seed-13 reproduction, which is not shipped, and inventing a synthetic one would be a row asserting something
 no committed workload reaches.
+
+## 2026-09-16 — Seed 13 root-caused: the merge asked presence of the wrong state
+
+`Merger.dropEditsOfAbsentOwners` now asks whether an operation's owner is present in the state that operation
+**replays onto**, rather than in the state the whole package **leaves**. That closes the torture divergence.
+
+### The safety argument that was false
+
+The rule's own javadoc gave the reason it was safe: *"Because the operation was a no-op on the workspace, dropping
+it preserves workspace == head-after-mergedPending."* True whenever the owner was already gone. False when the
+package **itself** deletes the owner later — the edit ran while the owner was alive, so it was not a no-op, and
+dropping it removed an effect the workspace really had.
+
+That could not be observed until a reparent existed, because the later delete erased the earlier edit either way:
+the child went down with its parent. **A reparent breaks the tie**, by carrying the edit's effect to a container
+the delete does not touch. The generator stumbled into the sequence a user would type — put a child in a parent,
+move it out, delete the parent — and the package came out as `Create(child)` + `Reparent(child: P→Q)` + `Delete(P)`
+with the `add child→P` dropped, so the reparent had nothing to move on replay while the client held the edge.
+
+### Two wrong fixes, both caught by measurement
+
+Neither was reasoned away; each was run.
+
+| attempt | result |
+| --- | --- |
+| key the drop on the reparent's parents | **three new divergences** — it removed reparents that *had* applied and whose parent was deleted afterwards |
+| start `live` from the post-incoming state only | seeds 38 and 44 — it dropped edits of elements the package itself creates |
+| fold creates into `live` only after a whole composite was decided | same two seeds — a create must be visible to the sub-operations *after it in the same composite* |
+
+The third is the one worth remembering: the walk has to fold presence **during** the descent, not after it.
+
+### The instrument that should have come first
+
+Four rounds of hypothesis were replaced, in one run, by asserting the Merger's own invariant at the end of every
+merge — replay `mergedPending` onto a snapshot of the post-incoming state and compare with the workspace. It named
+the offending cycle and printed the package. **When a property is the thing you are debugging, assert the property
+rather than guessing which rule broke it.** It is not shipped here (it costs a project copy and a full replay per
+merge) but it belongs in the harness, and that is an open suggestion rather than a claim.
+
+### Coverage: the workload, not the probabilities
+
+`REPARENT` stayed at zero across the whole catalog scenario because the generator rolled a child and gave up when
+the roll landed on a root — and about half its creates are top-level. Choosing from the elements that *are*
+parented fixed it. The same lesson the JS soak already records: widening a family needs a change to what the
+workload contains, not to how often a die is thrown.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `merge-asks-presence-at-replay-time` | `live` reverts to the end state | red, the surviving parent is empty |
+
+340 rows, 69.6 minutes against the 71-minute ceiling — six rows of headroom. `merge-drops-edits-of-deleted-owners`
+was re-anchored: its line moved with this change, and the manifest's rule is to re-establish a row rather than
+delete it. Replayed, still red for its own reason.
+
+### What is still open
+
+**`PowerCutTortureTest.convergesUnderPowerCuts` diverges at seed 42 with a reparent-emitting generator.** Measured
+rather than assumed: it fails **with and without** this fix, so it is pre-existing and merely exposed by the new
+workload — a third instance of the family, in the crash/recovery path this investigation never reached.
+
+The generator widening is therefore **still not shipped**, and the reason has changed: seed 13 is fixed, but
+shipping the workload would make the power-cut tier red. The reproduction is the same recipe as before — add a
+`REPARENT` kind to `EditGenerator` that moves an own-created, *already-parented* child between own-created parents.
+
+The two fixes are pinned by `AnEditAReparentCarriedIsNotDroppedTest`, which reduces the torture seed to a
+deterministic four-operation package, so neither depends on a workload that is not in the tree.
