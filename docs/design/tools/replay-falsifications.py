@@ -57,6 +57,15 @@ checkout and ~/.m2 untrustworthy while it runs. A developer could not build alon
    upstream modules no-ops. The model predicts 220*(11.0+12.3) + 127*11.0 = 6,514 s against the 6,272 s the
    full replay of 2026-09-16 actually took, which is close enough to say the two phases are the whole cost.
 
+   WHAT IT WAS WORTH, AND THE INSTRUMENT THAT NEARLY SAID OTHERWISE. The obvious check is two full replays:
+   6,272 s before, 5,209 s after, 18.07 to 15.01 s a row. That is a 17% cut where the phase timings predict
+   about 40%, and the gap is not the change underperforming -- it is the measurement. The two runs are hours
+   apart, and CLAUDE.md's rule is that absolutes across runs are not comparable; the reference benchmark
+   co-measured with each showed a spread wide enough to hold the whole discrepancy. Twenty rows of the
+   targeted population, replayed under both rules BACK TO BACK on one machine, settle it: 24.25 s/row under
+   the old rule, 16.55 under the new, a saving of 7.70 s -- the 7.8 s the phase timings named. The full-replay
+   figure is what the budget must be set against; it is not what the change should be attributed from.
+
    WHY DROPPING IT DOES NOT WEAKEN A VERDICT. The replay changes one file. If that file is production code,
    the test module's test sources are byte-identical and the JVM binds them to the installed artifact by name
    at run time, so there is nothing the replay could have made stale. The hazard is the other direction — an

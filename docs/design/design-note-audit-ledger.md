@@ -13917,3 +13917,72 @@ has recorded an injection that fails for the wrong reason and thereby verifies n
 Full torture soak: 1237 tests, one failure — the manifest anchor this work re-anchored, **predicted before
 the run** and nothing else. Every previously-red tier green: the 30-seed power-cut soak, lost-answer, JDBC
 every-fault-at-once, the adversarial tiers. 346 manifest rows.
+
+## 2026-09-16 — the replay's cost was in a `rm -rf`, and the obvious way to measure it was the wrong one
+
+The budget guard went red at 347 rows, and the constant it reasons from was stale by 22% in the direction
+that hides the problem: it reported 71 minutes against a 71-minute ceiling while a full replay really cost
+104. So the instruction was to batch the rows per module and cut the cost.
+
+### The premise was already half-implemented, and the other half was not where the cost was
+
+Rows are **already** grouped by install module with the restore-install deferred to the end of each group —
+the tool's own header records it as cost measure #1. Nothing to add there. What the header also said was
+that the cost is "dominated by Maven", which is true and useless: it names the process, not the phase.
+
+Timing the two phases a row actually runs, three iterations each on the manifest's biggest triple:
+
+| phase | measured |
+| --- | --- |
+| install, with `-am` | 10.68 / 11.05 / 11.14 s |
+| install, without `-am` | 10.91 / 11.25 s |
+| test, `target/test-classes` wiped | 12.43 / 12.07 / 12.47 s |
+| test, `target/test-classes` kept | 4.96 / 5.03 s |
+
+`-am` — the suspect this note would have guessed, and the one the header's framing points at — **costs
+nothing**: Maven's incremental build makes the upstream modules no-ops. The cost was a `rm -rf` the tool ran
+before every row, discarding the test module's compiled tests: 7.8 s of a 12.5 s test phase, and **319 of
+347 rows paid it for an injection that could not have made those tests stale**. The replay changes one file;
+when that file is production code the test sources are byte-identical and the JVM binds them to the
+installed artifact by name at run time.
+
+### The fix, and where the guarantee actually lives
+
+The wipe is now keyed on the **injected file** — the one output tree that file compiles into, and nothing
+when it compiles into none. The hazard runs the other way, an injected class outliving its row, and that is
+answered by the row that causes it: the injecting row wipes its own tree afterwards as well as before, so no
+later row has to clear up after a predecessor it cannot see. The alternative was to let
+maven-compiler-plugin's newer-source check carry it, which is **a staleness heuristic standing in for a
+guarantee** — the substitution this manifest exists to catch.
+
+It also corrected two things the module rule had wrong rather than merely slow. `rebase-loops-wait-headof`
+injects into a test source in `repository-server` but runs its subject in `repository-integration-tests`, so
+the old rule wiped the wrong module's tree entirely and that row reached its own injection only by the
+heuristic just named. And eleven rows whose injection is a markdown file, a workflow or a pom were
+rebuilding a test tree to change a sentence.
+
+### The measurement that nearly reported the change as a failure
+
+The obvious check is two full replays: **6,272 s before, 5,209 s after — 18.07 to 15.01 s a row.** A 17% cut
+where the phase timings predict about 40%, which reads as the change underperforming by more than half.
+
+It is not. The two runs are hours apart, and the rule in CLAUDE.md is that absolutes across runs are not
+comparable — the co-measured contention benchmark bracketed the earlier reading (51.60 and 28.50 ms longest
+hold tonight against 41.91 ms this morning) with a spread wide enough to hold the entire discrepancy.
+Twenty rows of the targeted population, replayed under **both rules back to back on one machine**, settle
+it: **24.25 s/row before, 16.55 after — 7.70 s saved, which is the 7.8 s the phase timings named.**
+
+The lesson is not that the cross-run number is wrong. It is the right number to budget against — a full
+replay does now cost 86.8 minutes — and the wrong number to attribute a change from. This ledger has
+recorded the same confusion from the other direction: a tier that appeared to regress 1.85× and bisected to
+no commit at all. Same instrument, same error, opposite sign.
+
+### What this run cannot say
+
+**347 reproduced, 0 not** — a full replay, so it licenses the checklist's "all reproducing". It says nothing
+about Windows: the whole audit ran on Linux, and `windows-build` is not in ci-tiers' roster at all.
+
+And it did **not** solve the problem it was aimed at. At 15.01 s/row the manifest is 86.8 minutes against a
+71-minute ceiling: still 15.8 minutes over, capacity 283 rows against 347. Batching bought back 7.7 s a row
+on the rows it reaches and the guard is still red, which is the budget working as designed — the next move
+is an argument to be made, not a number to be edited.

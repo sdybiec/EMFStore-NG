@@ -332,7 +332,7 @@ class FalsificationManifestTest {
      *
      * <p>2026-09-06: 191 rows in 48 minutes, isolated, against a warm worktree — 15.1 s a row.
      *
-     * <p><b>2026-09-13: 282 rows in 3,464 s (57.7 minutes), isolated — 12.28 s a row.</b> Rows got cheaper, and
+     * <p>2026-09-13: 282 rows in 3,464 s (57.7 minutes), isolated — 12.28 s a row. Rows got cheaper, and
      * by more than that comparison shows, because the machine also got slower: the 100-client contention
      * benchmark re-run the same day against its 2026-09-09 recording came out <b>1.5–3.9× slower</b> across its
      * three model sizes. So the like-for-like improvement is larger than the 19% the raw figures suggest. The
@@ -346,8 +346,28 @@ class FalsificationManifestTest {
      * message from four days later, to say by how much. <b>A measured constant needs a co-measured reference or
      * it cannot be compared to anything.</b> The benchmark named above is that reference for this entry; quote a
      * fresh one when re-measuring, and say which.
+     *
+     * <h2>2026-09-16: 347 rows in 5,209 s (86.8 minutes), isolated — 15.01 s a row</h2>
+     * <b>The 12.28 above was stale by 22%, and it was stale in the direction that hides the problem:</b> it
+     * reported 71 minutes against a 71-minute ceiling while a full replay really cost 104. The manifest had
+     * grown from 282 rows to 347 without the constant being re-measured, and rows had got dearer rather than
+     * cheaper.
+     *
+     * <p>The co-measured reference, as the rule above demands: the 100-client contention benchmark at 200
+     * books, run the same evening — longest lock hold 51.60 ms and 28.50 ms over two runs at 69.4% and 61.3%
+     * contention, bracketing the 41.91 ms recorded beside the 18.07 s/row measurement earlier the same day. So
+     * the machine held between those two runs, to within that spread.
+     *
+     * <h2>What the 18.07 → 15.01 drop is, and what it is not</h2>
+     * Between the two the replay stopped discarding a test module's compiled tests for an injection that could
+     * not have made them stale. <b>The drop across those two full runs understates that change, and the run
+     * comparison is the wrong instrument for it.</b> Twenty rows of the population it targets, replayed under
+     * both rules back to back on one machine, cost 24.25 s/row before and 16.55 s/row after — 7.70 s, which is
+     * the 7.8 s the phase timings predicted. The two full replays were hours apart, and 9% of machine drift
+     * between them is within what the reference benchmark's own spread admits. Compare ratios inside one run:
+     * the whole-run figure is the right number to budget against and the wrong number to attribute with.
      */
-    private static final double SECONDS_PER_ROW = 12.28;
+    private static final double SECONDS_PER_ROW = 15.01;
 
     /** A ceiling on what a full replay may cost, the date it was set, and the argument for setting it there. */
     private record Budget(int minutes, String since, String why) { }
