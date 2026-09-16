@@ -13735,3 +13735,88 @@ Also still open: `CommitValidator` has a `delete of unknown element` rule and no
 server accepts a create for an id already at head — which is how seed 17's duplicate ids were committed at
 all. And a batch was committed twice at soak seed 23; the fix makes the replay idempotent, but the re-commit
 window itself is unchased.
+
+## 2026-09-16 — The three blind dispatchers were not three of the same thing
+
+Closing out the readers that did not know `ReparentOperation`, named as open in the entry above. The useful
+result is not the fixes; it is that **examining them one at a time produced four different answers**, and
+patching all three the same way would have invented two claims in order to fix the one that was real.
+
+| reader | verdict | why |
+| --- | --- | --- |
+| `ReservationContributors` | **real defect, twice** | made the class's own stated contract false |
+| `ReservationContributors.containers()` | **real gap**, opt-in | a reparent claimed no container at all |
+| `OppositeReservations` | **correct by omission** | the operation carries no opposite to claim |
+| `Canonization` | **blind but benign** | an unrecognised operation is emitted verbatim |
+
+### The one that mattered: a contract that was false in its own javadoc
+
+`ReservationContributors` says `standard()` "reproduces the pairwise `FineGrainedConflictStrategy` exactly".
+It did not.
+
+**No contributor produced any reservation for a reparent**, so two actors moving one child to two different
+parents raised **zero** conflicts in the reservation engine while the pairwise strategy graded them `HARD`.
+That is the move-vs-move class — the entire reason `ReparentOperation` was built — ungraded in one of the two
+detectors that are meant to be interchangeable. A `Slot` keyed on the child fixes it without restating the
+rule: same key and equal value is `NONE`, different value is `HARD`, which *is* `agreesWith` and its negation.
+The value is the pair `(newParent, newFeature)`, because two moves sending one child into different features
+of the same element disagree exactly as much as two sending it to different elements.
+
+And `uses()` read only `modelElementId()` — for this operation the **pairing key**, the child, rather than the
+elements it writes — so a delete of either parent reserved nothing against the move. **Third independent copy
+of "what ids does this operation name"** to need teaching about this one operation, after
+`FineGrainedConflictStrategy.referencedIds` and `involvedModelElements()`. Three readers of the same question
+is the structural problem; each was found separately, by a different route, weeks apart.
+
+### The two that did not need fixing, and why saying so is the work
+
+`OppositeReservations` needs `bidirectional()` and `oppositeFeature()`, which live on `ReferenceOperation`.
+`ReparentOperation` is a `FeatureOperation` and carries neither, so **any claim it made there would be
+invented**. Containment's own "opposite" — a child's single container — is a different dimension with its own
+contributor, which a reparent now does contribute to.
+
+`Canonization` only ever removes or combines operations it recognises, so an unrecognised one is emitted
+verbatim and the sequence keeps its meaning. That makes it **safe rather than merely unimplemented**, and not
+an instance of the unaware-reader class at all: every other instance produced a wrong or missing *answer*,
+this one produces a correct, unreduced one. It gained the single rule it was genuinely missing (a reparent
+whose two ends are identical is inert) and deliberately did not gain composition of consecutive reparents,
+which has to be right about indices and about an intermediate parent deleted in the same package.
+
+Both now say this in their javadoc. A reader skipped **by construction** and a reader skipped **by oversight**
+are indistinguishable from the code, and the next person auditing this class of defect should be able to check
+rather than re-derive — or, worse, "fix" the two that were right.
+
+### Why the harness was green through all of it
+
+`ConvergenceOracle.assertDetectorSelfAgreement` already compares the two detectors on every pair of a prefix
+of the accepted history, on every torture run. It stayed green with the move-vs-move gap present.
+
+The workload is the reason. The generator reparents an actor's **own** creations between that actor's **own**
+parents — a limit `containmentParent` states deliberately, to avoid known-defect shapes — so two actors can
+never move the same child, and **the disagreeing pair is unreachable by construction**.
+
+> **An agreement oracle is only as strong as the pairs the workload can put in front of it.** A green
+> cross-checking oracle says the two implementations agree on everything they were shown, which is a claim
+> about the generator as much as about the code.
+
+Widening the generator to move shared elements would reach it, and would also drag in the shapes that
+generator avoids on purpose. So the property is asserted directly instead —
+`ReparentGradingAgreesAcrossDetectorsTest`, five cases, no seed — including the inverted-index path, because a
+reservation with the wrong `keys()` passes a pairwise check and fails only there.
+
+### What is now guarded, and what that is worth
+
+Four of the readers touched today were fixed **because a guard or a test asked**, not because a workload
+failed. Worth stating plainly: the power-cut soak that found the original two defects would still be green
+with every one of these bugs in place. The falsifications are the evidence that the new checks bite —
+removing the `Slot` turns 3 of 5 red on "must match the pairwise strategy"; narrowing `uses()` turns 1 red on
+"delete of the old parent vs the move" — and both are manifest rows now, 344 total, inside the ceiling.
+
+### Still open, unchanged by this entry
+
+`CommitValidator` has a `delete of unknown element` rule and no mirror for create, so the server accepts a
+create for an id already at head. The duplicate-commit window from power-cut soak seed 23 is uninvestigated;
+the reparent fix made the replay idempotent, which removes the symptom that exposed it and not the window.
+
+Neither the Hessian surface nor the transpiled engine is covered by the new enumeration guard, which covers
+two codecs and says so.
