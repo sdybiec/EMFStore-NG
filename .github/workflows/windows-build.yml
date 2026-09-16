@@ -34,13 +34,26 @@
 # config on checkout — verified, not assumed, by cloning with autocrlf=true and finding zero CRLF files.
 # WorkingTreeLineEndingsTest runs first in the reactor and fails loudly if that ever stops being true.
 
+# ON NOT RUNNING PER COMMIT. This workflow lost its `push:` trigger on 2026-09-16, by decision, to stop
+# spending about twenty included Actions minutes on every commit — it bills at 2x on windows-latest and was
+# 43% of the cost of a push.
+#
+# WHAT THAT ACTUALLY COSTS, measured rather than assumed. It is narrower than it first looks, and the first
+# version of this comment got it wrong. `supply-chain`'s sbom-scan-sign job runs the SAME `mvn verify` over
+# the same reactor on ubuntu-latest, on every push. On 2fc3cdf both workflows went red for one cause —
+# BinaryVersionCodec could not encode a ReparentOperation — and the Linux job reported it six minutes
+# sooner. So what a push loses here is NOT the reactor: it is the reactor ON WINDOWS, which is only the
+# platform-specific class this file's header documents (a `\` separator that makes a path filter match
+# nothing, a literal classpath that Path.of rejects, a stop that does not wait). Those are the four defects
+# nothing else in the repository can see; the other two of the six were ordinary and Linux would have found
+# them.
+#
+# Still worth knowing: this tier has no local substitute at all (`ci-tiers.mjs` cannot run it — the whole
+# point is a windows-latest runner), and this repository's default branch IS the working branch, so "on PR"
+# is not the usual safety net. Until a pull request exists this does not run. Dispatch it by hand before a
+# release, which is when the platform-specific class actually matters.
 name: windows-build
 on:
-  push:
-    # '**', not '*' or a literal name: a branch-filter glob does not match '/', and this repository's
-    # default branch has one. `branches: [main]` was here and matched nothing — this workflow had never
-    # run on a push. See the ledger, 2026-09-14, "the trivy pin never resolved".
-    branches: ['**']
   pull_request:
   workflow_dispatch:
 

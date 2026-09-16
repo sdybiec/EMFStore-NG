@@ -58,10 +58,27 @@ class GateWorkflowTriggersTest {
      * design, because a gate that does not fire on a push is the exact condition this class was written for.
      * Narrowing one of them to save CI minutes is therefore a change to what this check asserts, and belongs in
      * the ledger as a decision rather than in a commit as a tweak.
+     *
+     * <h2>{@code windows-build.yml} was removed from this set on 2026-09-16, by decision</h2>
+     * It is now pull-request and dispatch only, to stop spending ~20 included Actions minutes per commit (it
+     * bills at 2x). This is exactly the change the paragraph above says to raise rather than apply, so it was
+     * raised and then decided, and the entry is in the ledger.
+     *
+     * <p>The cost is narrower than it looks, and getting that right took a measurement rather than a glance.
+     * {@code supply-chain}'s {@code sbom-scan-sign} job runs the same {@code mvn verify} over the same reactor
+     * on {@code ubuntu-latest}, on every push. On {@code 2fc3cdf} both went red for one cause and the Linux job
+     * reported it six minutes sooner — so dropping this trigger does not stop the reactor running per push, it
+     * stops the reactor running <em>on Windows</em> per push. What that leaves unguarded is the
+     * platform-specific class alone: a {@code \} separator that makes a path filter match nothing, a literal
+     * classpath {@code Path.of} rejects, a stop that does not wait.
+     *
+     * <p>Still worth stating, because "it runs on PRs" is weaker here than it sounds: this repository's default
+     * branch <em>is</em> the working branch, so with no pull request open the tier does not run at all, and it
+     * is the one tier {@code ci-tiers.mjs} cannot substitute for locally.
      */
     private static final Set<String> GATES = Set.of(
             "browser-e2e.yml", "starter-template.yml", "supply-chain.yml",
-            "transpiled-engine.yml", "web-ci.yml", "windows-build.yml");
+            "transpiled-engine.yml", "web-ci.yml");
 
     /**
      * Deliberately tag-only: a release fires on {@code v*} and must not fire on a branch. Exempt from the

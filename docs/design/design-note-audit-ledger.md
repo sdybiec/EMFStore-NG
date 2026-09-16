@@ -13618,3 +13618,120 @@ Killing `windows-build` was asked for and then reversed before anything was edit
 held because a measurement was in flight, which is the only reason there is nothing to revert. Its
 triggers are unchanged: `branches: ['**']`, `pull_request`, `workflow_dispatch`. Recorded because the
 decision is now on record twice in this document, and the second time is the one that stands.
+
+## 2026-09-16 — Seed 42 was not there; three other defects were, and one reader was the store
+
+`PowerCutTortureTest.convergesUnderPowerCuts` seed 42 was recorded as an open divergence with a
+reparent-emitting generator. Going after it produced a different result in every particular.
+
+### Seed 42 does not reproduce, and that is a weaker statement than "fixed"
+
+Rebuilt the generator from the recipe this ledger left — a `REPARENT` kind moving an own-created,
+already-parented child between own-created parents — and the whole power-cut tier passes, seed 42 included.
+The original was measured against a generator that is not in the tree and cannot be reconstructed exactly.
+**So this neither confirms nor refutes the recorded finding; it says the recipe as recorded does not produce
+it.** Anyone reading the old entry should read this one beside it rather than instead of it.
+
+### The first widening was vacuous, and everything was green
+
+It emitted **zero reparents** and passed every tier. A reparent needs an already-parented child, the ordinary
+create/delete band produces about one contained create in a whole Tier A run, and the fall-through spent each
+reparent roll on something else. `TierATortureTest`'s catalog assertion caught it by name.
+
+Same lesson the containment widening already recorded, re-learned anyway: **a family is widened by changing
+what the workload contains, not how often a die is thrown.** The band now builds its own precondition.
+
+### Three defects, in increasing order of how much they matter
+
+**1. The harness, wearing a merge defect's clothes.** Soak seed 17 put one element in two containers with no
+reparent anywhere in its history. `EditGenerator` re-minted ids it had already created: it resumes its counter
+from its own `gen-*` ids *found in its checkout*, and claimed in a comment to "never re-create an id that
+already exists". True of a clean restart; false after a power cut, where the checkout trails the head two ways
+at once — an id created-then-deleted is absent by construction, and an id committed after the durable base has
+not been checked out yet. The mark now crosses the restart the way `counts()` already did. A random id would
+have fixed it and cost the generator its determinism, which every recorded seed depends on.
+
+**2. The engine, needing no concurrency at all.** `ReparentOperation.apply` inserted into the destination
+unconditionally while every other multi-reference path honours `EReference.isUnique()`. Soak seed 23 reached
+it with one actor: a power cut re-committed a landed batch, the re-run `add` succeeded *because* the first
+pass had already moved the child away, and the re-run reparent then added it beside itself.
+
+> **Tolerance is not closed under composition.** Both operations are deliberately tolerant of a state that
+> moved on, and say so in their javadoc. Composed on a replay path, they reach a state neither produces alone.
+
+**3. The store could not hold the operation.** `BinaryVersionCodec` had no branch for `ReparentOperation`, so
+a JDBC-backed server could not commit a change package containing one *at all*. The operation had already
+shipped across four recording surfaces. Sixth instance of this branch's recurring class, and the first where
+the unaware reader was the durable store.
+
+### The instrument, which is why 1 and 2 each took one run
+
+Both containment assertions in `ConvergenceOracle` now print the accepted operations touching the offending
+elements. A violation there is a claim about the head, the head is the replay of every accepted package, so
+the next question is always *which operations put that edge there* — previously answered by bisecting a
+thirty-seed soak by hand. Both root causes were legible straight off the printed list.
+
+### Wrong turns, recorded because each cost real time
+
+- **A stale surefire report read as a live result.** The failing reactor said `Failures: 1, Errors: 1`; a grep
+  over `target/surefire-reports` surfaced a second class whose assertions looked like a merge regression. It
+  was a file from the previous day — that class had been *renamed*, and its current version passed in the same
+  run. **A report directory is not a result; it is what the last several runs left behind.** Timestamps first,
+  and the directory is now cleared before a verifying run.
+- **A worktree `mvn install` overwrote `~/.m2` with older jars**, mid-investigation, while checking whether a
+  failure pre-existed. Fifth time in this ledger that a build artifact outlived its source. The check itself
+  was also void for a simpler reason: the class did not exist at the commit under test.
+- **"windows-build caught it" was wrong.** See below.
+
+### The correction: Linux caught it too, and the Windows tier is narrower than claimed
+
+`windows-build` went red on `2fc3cdf` and it was reported here as the check that caught the codec defect.
+It was not the only one, and not the first. `supply-chain`'s `sbom-scan-sign` job runs the **same `mvn
+verify` over the same reactor on `ubuntu-latest`**, on every push, and failed on the same commit for the same
+cause **six minutes sooner**; the local Linux reactor reported it too, with identical counts
+(`1237 / 1 / 1 / 51`). The error was querying one workflow's latest run, finding it red, and never asking what
+the Linux gate on that commit did.
+
+That matters beyond the attribution, because it is the argument for what `windows-build` is *for*. It does not
+add reactor coverage — `supply-chain` already runs the reactor per push. It adds the reactor **on Windows**,
+which is only the platform-specific class its own header documents: a `\` separator that makes a path filter
+match nothing and pass, a literal classpath `Path.of` rejects, a stop that does not wait. Four of the six
+defects that motivated it were of that class; the other two Linux would have found.
+
+### Decided: windows-build no longer runs per push
+
+Raised earlier as a change to what `GateWorkflowTriggersTest` asserts, then decided. It is pull-request and
+dispatch only, saving ~20 included minutes per commit (2x billing, 43% of a push). `windows-build.yml` leaves
+the `GATES` set, and both the workflow header and that javadoc carry the measurement above so the cost is not
+re-derived incorrectly later. **The default branch here is the working branch**, so "it still runs on PRs"
+means it does not run at all until a pull request exists — dispatch it before a release.
+
+### The class itself, now guarded
+
+`EveryOperationTypeSurvivesEveryCodecTest` **discovers** concrete `AbstractOperation` subtypes from the
+operation package on the classpath, requires a sample for each, and round-trips every sample through the
+binary store codec and the JSON wire codec. Adding an operation class now turns it red until someone says how
+it serialises.
+
+The near-miss is the design argument. `BinaryVersionCodecTest.canonical()` carries a comment claiming it
+exercises "every operation type" — a hand-maintained list, true when written, silently false later, and
+exactly where this gap lived. **A list of types maintained beside the types goes stale**, so the guard holds
+no list. It was deliberately not folded into `canonical()`, which is pinned byte-for-byte by the FORMAT_3 and
+FORMAT_4 golden blobs; editing a format lock to cover a coverage gap is the wrong direction for a lock. A new
+opcode is additive, so the goldens are untouched and still decode.
+
+Falsified both ways: drop the `ReparentOperation` sample and it names the unsampled type; revert the codec
+branch and it names the type the store cannot hold. Two rows added, 342 total, inside the wall-clock ceiling.
+
+### What this still cannot say
+
+The guard covers two codecs. It does **not** reach the Hessian surface, the transpiled engine, or the three
+type-dispatching readers that are not codecs — `Canonization`, `OppositeReservations`,
+`ReservationContributors` — each a positive-match filter that **silently omits** an operation it does not
+recognise, which is the worse failure mode and still open for reparents. Round-tripping also proves a codec
+pair agrees with itself, not that either matches a format on disk; the golden blobs are what pin that.
+
+Also still open: `CommitValidator` has a `delete of unknown element` rule and no mirror for create, so the
+server accepts a create for an id already at head — which is how seed 17's duplicate ids were committed at
+all. And a batch was committed twice at soak seed 23; the fix makes the replay idempotent, but the re-commit
+window itself is unchased.
