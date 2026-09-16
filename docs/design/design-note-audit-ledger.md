@@ -13820,3 +13820,100 @@ the reparent fix made the replay idempotent, which removes the symptom that expo
 
 Neither the Hessian surface nor the transpiled engine is covered by the new enumeration guard, which covers
 two codecs and says so.
+
+## 2026-09-16 — Four attempts at one window, and the instrument that ended it in a single run
+
+The commit-token window, closed. The fix is four lines; the entry is about the three attempts before it,
+because the pattern is more transferable than the patch.
+
+### How it surfaced: a correct rule exposing an old defect
+
+`CommitValidator` gained the mirror it was missing — it refused a delete of an element that does not exist
+and accepted a create of one that does. The torture soak then went red on **five tiers**, all
+`create of existing element`, including `LostAnswerTortureTest`, whose entire subject is a commit whose
+acknowledgement was lost.
+
+**That was the rule working.** A client was re-sending a batch the server had already committed, and before
+the mirror the duplicate was accepted silently, so the exactly-once guarantee had been broken with nothing
+able to say so. The new refusal did not create the defect; it made it speak.
+
+### Three wrong answers, each deduced from one observation
+
+**1. The unforced header write.** `Header.write` is a plain `Files.write` with no fsync, so the token written
+ahead of the RPC could be lost. Wrong: `PowerLossLog` is a decorator counting *logical* writes and raises
+its failure **after** the delegate returns, so a header write that ran has landed on a real filesystem. The
+missing fsync may matter to a real power cut; it is not what these tiers hit, and I claimed it was.
+
+**2. Clear the token last.** Both orders are unsafe, in opposite directions, and measurement said so:
+token-first gives `create of existing element`, token-last gives a replica that did not converge —
+**duplication versus silent loss**. Swapping two statements swaps the symptom.
+
+**3. A batch-identity marker beside the token.** Built from the model that token-last fails because a stale
+token is adopted by the batch recorded while the commit was in flight. The isolating run killed it:
+coverage recorded with the *original* order reproduced the baseline **down to the element ids**, so it was
+inert; with the new order the failures went from 1 to 8. Coverage did not prevent the failure it was
+designed for, which means the model it came from was wrong.
+
+> Three hypotheses, one shape: **a mechanism inferred from a single observation, without checking the
+> neighbouring one.** The same shape produced "windows-build caught it" earlier the same day, when the Linux
+> gate had caught it six minutes sooner.
+
+### What ended it: recording the sequence instead of deducing it
+
+`PowerLossLog` counted durable writes and never said what they were, so every question about this window was
+answered by reasoning. Making it record — each write numbered and named, `writeHeader` carrying its base
+**and its token**, absence rendered as `token=none`, the cut itself a line — named the window on the first
+run:
+
+```
+20. writeHeader base=v4, token=7d9a6953…
+21. writeHeader base=v4, token=none
+22. clear (pending log emptied)
+```
+
+**Between 21 and 22 the token is gone and the batch is still there.** One durable write wide, so it can be
+armed exactly — and a defect that can be armed does not need thirty seeds to argue about.
+
+Two details made the instrument usable rather than merely present. The trace is keyed on the **durability
+directory, not the log instance**, because a cut destroys the object that would otherwise hold it and the
+interesting half begins after the restart. And it is **joined to the harness failure path**, because the
+failures worth reading it for arrive as the server's `ValidationException` or the oracle's "did not
+converge", never as a `PowerLoss` — without that it was recorded and then deleted with the temp directory,
+which is a check that runs and reports nowhere.
+
+Same lesson as the seed-13 investigation, relearned at cost: **when the sequence is the question, record the
+sequence.** The information was already in the class; it simply never left it.
+
+### The fix, which the trace also pointed at
+
+`confirmCommitted` made three durable writes. It now makes one: `rebase` stages a log with the base stamped
+**inside the file its rename swaps**, so batch and base change at a single instant, and a null token clears
+it in the same header. There is no longer an instant between "the token is gone" and "the batch is gone".
+
+The primitive already existed and was already in use — write 10 of the same trace carries operations, base
+and token together while 21–23 carried them separately. The trace is what made that visible.
+
+### Residual, named rather than left to read as finished
+
+`rebase` is atomic for (operations + base) but writes the header **after** the `ATOMIC_MOVE`, so a real power
+cut can land between them and leave a stale token beside a different batch. `PowerLossLog` counts `rebase`
+as one write and cannot arm into that gap: **the fault model cannot express it**, which is a limit of the
+model as much as of the code. Closing it means moving the token inside the stamped file, changing the
+on-disk stamp format.
+
+### A row dropped, and why that is the interesting part
+
+`token-does-not-outlive-its-batch` was written, replayed, and **removed**: no injection falsifies it that
+the sibling row does not already cover, because the property is guaranteed *by* the atomicity and the only
+way to break it is to split the write. The test stays; the row does not. **A row that cannot fail on its own
+is a claim wearing a guard's clothes**, and this manifest is budgeted in wall-clock minutes for guards.
+
+The create-mirror row also reproduced the **wrong defect** first — `else if (false)` skipped the
+registration as well as the refusal, so later operations failed as use-before-create. Fifth time this ledger
+has recorded an injection that fails for the wrong reason and thereby verifies nothing.
+
+### Verified
+
+Full torture soak: 1237 tests, one failure — the manifest anchor this work re-anchored, **predicted before
+the run** and nothing else. Every previously-red tier green: the 30-seed power-cut soak, lost-answer, JDBC
+every-fault-at-once, the adversarial tiers. 346 manifest rows.
