@@ -97,14 +97,26 @@ final class MergeRerecord {
             // branch reads the parents directly rather than `element`. The old end has already been rebased onto the
             // incoming span by the Merger, which knows where an incoming reparent put the child; what is left for
             // here is the same index correction every other multi-valued op gets.
+            // A reparent that will do NOTHING is dropped, not kept. Both shapes below are no-ops on this state —
+            // an end that is gone, or a child that is not where the operation says it was — and a reparent's
+            // forward no-op has a reverse that is emphatically not one: it would move the child back out of the
+            // container it is actually in. That is precisely the case this class already drops for a multi-valued
+            // remove of an absent value, and the reason is the same.
+            //
+            // Keeping it was the torture harness's one-seed-in-fifty divergence. An actor moved a child out of a
+            // parent and then deleted that parent; the client applied the move at record time, while the parent
+            // still existed. On every later replay the operation found no old parent and did nothing, so the
+            // committed package could not reproduce the edge the client was holding. Dropping it is safe for the
+            // usual reason — the operation contributed nothing to this workspace — and honest for the deeper one:
+            // a package should not carry an operation that has stopped meaning anything.
             ModelElement from = ws.element(r.oldParent());
             ModelElement to = ws.element(r.newParent());
             if (from == null || to == null) {
-                return op; // an end is missing — a no-op on this state; leave it as recorded
+                return null;
             }
             int oldIndex = from.references(r.oldFeature()).indexOf(r.child());
             if (oldIndex < 0) {
-                return op; // the child is not where this op says it was — also a no-op; apply() agrees
+                return null;
             }
             // Mirror apply()'s arithmetic exactly: the detach happens first, so when both ends are the same list the
             // insertion point is clamped against a list one shorter.

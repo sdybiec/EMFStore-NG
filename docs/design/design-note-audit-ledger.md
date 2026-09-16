@@ -13339,3 +13339,75 @@ written for this family both report the orphaned project as clean.
 - **Nothing fails a commit on this yet.** The validator is wired to the pre-commit gate through
   `MetamodelBinding.validator()`, so whether an `orphaned-child` blocks a commit is that gate's policy, not this
   rule's.
+
+## 2026-09-16 — Two reparent defects root-caused and fixed, and the one that is not
+
+The torture generator's reparent divergence was investigated properly. **Two real defects were found and fixed;
+the seed that started it is still red.** All three facts belong here, and the third is the one a later reader
+will need.
+
+### Defect 1 — the conflict strategy's own id extractor did not know the operation
+
+`ReparentOperation` overrides `involvedModelElements()` to name the child and both containers, and its javadoc
+explains why: everything that asks what an operation *reaches* has to see the parents.
+`FineGrainedConflictStrategy` asks exactly that — through its **own private `referencedIds`**, a second,
+independent reader that knew nothing about the new operation. So `refersTo(reparent, id)` matched only the child,
+via `modelElementId()`.
+
+The delete-vs-reference rule is written in terms of `refersToAny`, so **a delete of a reparent's parent did not
+conflict with the reparent at all.** Fixed by naming both parents there, with a note at the extractor saying that
+a new operation kind has to be added in two places and that `involvedModelElements()` is a *third* reader which
+can be correct while this one is wrong.
+
+This is the fifth appearance of this branch's recurring defect class. The previous four were walkers over the
+four edge-bearing structures; this one is a walker over **operations**.
+
+### Defect 2 — a package carrying an operation that had stopped meaning anything
+
+`MergeRerecord`'s reparent branch returned the operation unchanged in both no-op cases: an end that is gone, and a
+child that is not where the operation says it was. `MergeRerecord`'s whole contract is that a forward no-op whose
+**reverse is not a no-op** must be dropped — that is why it drops a remove of an absent value — and a reparent is
+exactly that shape: doing nothing forward, while its reverse would move the child out of the container it is
+actually in. Both now drop.
+
+### What is still red, and what it is not
+
+Seed 13 of the Tier-A soak still diverges with a reparent-emitting generator, identically to before. **Neither fix
+touches it**, which was measured rather than assumed: 50 seeds, 1 divergence, before and after.
+
+What it is **not** — each ruled out by an experiment, not by reading:
+
+| ruled out | how |
+| --- | --- |
+| `Merger.rebaseOntoIncomingReparent` | neutralised; still diverges |
+| the `MergeRerecord` reparent branch | neutralised; still diverges |
+| a composite losing a sub-operation | traced every sub-op drop; none fired |
+| `dropEditsOfAbsentOwners` keyed on the child | fixed that way; **introduced three new divergences** and left seed 13 |
+| `present` being the end state rather than the replay state | changed; no effect, so reverted unshipped |
+
+What it **is**, from the full trace of the diverging actor: the package ends as `Create(child)`,
+`Reparent(child: P→Q)`, scrub, `Delete(P)`. The `MultiRef add child→P` that the contained-create composite
+recorded has been dropped, correctly by the old rule, because `P` is deleted by the end. But **the reparent had
+already carried that add's effect to `Q`, which survives** — so the add was not a no-op after all, and the package
+can no longer reproduce the edge the client is holding. The client applied the move at record time, when `P` was
+alive.
+
+So the shape is: *a rule whose safety argument is "an edit of a deleted element is a no-op", meeting an operation
+that can relocate an edit's effect to something that is not deleted.* The fourth row above is the evidence that
+the obvious repair is wrong: keying the drop on the parents removes reparents that **did** apply and whose parent
+was deleted afterwards, which diverges three further seeds.
+
+**The generator widening is not shipped**, so no tier is red. It is the reproduction, not the deliverable:
+`EditGenerator` gains a `REPARENT` kind moving an own-created child between own-created parents, and
+`TortureHarness.run(ScenarioSpec.defaults().withClients(8).withRounds(60).withSyncProbability(0.5).withSeed(13))`
+fails with `gen-c7-3.parts` holding `gen-c7-5` locally and empty on head.
+
+### Falsified
+
+| row | injection | outcome |
+| --- | --- | --- |
+| `reparent-names-both-parents` | the two parents are not named to the strategy | red, a delete of the new parent grades NONE |
+
+339 rows, 69.4 minutes against the 71-minute ceiling — seven rows of headroom. Defect 2 has no row: its test is
+the seed-13 reproduction, which is not shipped, and inventing a synthetic one would be a row asserting something
+no committed workload reaches.

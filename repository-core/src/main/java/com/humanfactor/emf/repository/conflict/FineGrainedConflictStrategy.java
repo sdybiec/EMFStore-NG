@@ -393,6 +393,15 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
         return referencedIds(op).contains(id);
     }
 
+    /**
+     * Every element id {@code op} names as a <b>value or an owner other than its own</b> — the second half of
+     * {@link #refersTo}, whose first half is {@code FeatureOperation.modelElementId()}.
+     *
+     * <p><b>A new operation kind has to be added here as well as there.</b> The two readers are independent, and
+     * {@code AbstractOperation.involvedModelElements()} is a third; an operation can override that one correctly
+     * and still be invisible to this one. {@link ReparentOperation} was, and the consequence was a delete of one
+     * of its parents going ungraded.
+     */
     private static Set<ModelElementId> referencedIds(AbstractOperation op) {
         Set<ModelElementId> ids = new HashSet<>();
         if (op instanceof MReferenceMoveOperation mv) {
@@ -410,6 +419,14 @@ public final class FineGrainedConflictStrategy implements ConflictDetectionStrat
             }
         } else if (op instanceof FeatureMapOperation fm) {
             addMapRef(ids, fm.entry().value()); // a reference-valued entry names its element
+        } else if (op instanceof ReparentOperation r) {
+            // BOTH containers. This operation is the one whose modelElementId() is deliberately NOT the element
+            // whose feature it writes — it is the child, narrowed so two reparents pair — so the parents reach this
+            // reader by no other route, and without them a delete of either one did not conflict with the move.
+            // The merge then kept a reparent whose old parent had gone, where it is a no-op; the client had already
+            // applied the move at record time and so kept an edge its committed package never carried.
+            ids.add(r.oldParent());
+            ids.add(r.newParent());
         }
         return ids;
     }
