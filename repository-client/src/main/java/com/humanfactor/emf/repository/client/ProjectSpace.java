@@ -424,6 +424,42 @@ public final class ProjectSpace implements EditSessionSpace {
      * <p>When nothing was recorded during the commit — overwhelmingly the common case — {@code committed} equals
      * the whole list and this is exactly {@link #clearPending()} plus the token clear the caller did anyway.
      */
+    /**
+     * Drops the first {@code committed} pending operations, and the commit token with them.
+     *
+     * <h2>OPEN DEFECT: this order and its opposite are both wrong, and that is measured</h2>
+     * The token clear and the log clear are two durable writes to two files with no atomicity between them, so
+     * the order decides which half-done state a power loss can leave. <b>Neither order is safe</b>, and the two
+     * fail in opposite directions:
+     *
+     * <ul>
+     *   <li><b>Token first (this code).</b> A cut between the two leaves the batch still in the pending log with
+     *       its token gone. The recovered client finds work to do, mints a <em>fresh</em> token, and re-sends a
+     *       batch the server already committed — which the server cannot recognise, because de-duplication is
+     *       keyed on the token it was told the first time. <b>The batch lands twice.</b></li>
+     *   <li><b>Token last.</b> A cut after the log is rewritten leaves a <em>stale</em> token paired with a
+     *       <em>different</em> batch — the operations recorded while the commit was in flight, which this class
+     *       deliberately keeps recording. The retry presents that token, the server says "already committed" and
+     *       returns the old version, and the client clears the new batch as though it had landed.
+     *       <b>Work is silently lost.</b></li>
+     * </ul>
+     *
+     * <p>Measured rather than reasoned: with this order {@code LostAnswerTortureTest} fails with
+     * "create of existing element"; with the token cleared last it fails with a replica that did not converge to
+     * the head, missing edits. Swapping the two statements swaps the symptom.
+     *
+     * <p><b>This order is the deliberate choice of the two</b>, because a duplicated commit is detectable — the
+     * commit validator refuses it by name, which is how this was found at all — while the other is silent data
+     * loss. That is a preference between two defects, not a fix.
+     *
+     * <h2>What an actual fix requires</h2>
+     * The token must be bound to the batch it was minted for, so a recovered client reuses it only when the
+     * pending log still holds that same batch and mints a fresh one otherwise. Ordering cannot express that:
+     * both states above are reachable precisely because the token and the batch are separate durable facts that
+     * can disagree. Carrying the token <em>inside</em> the pending log, or recording alongside it what it
+     * covers, is the shape of the repair; it changes the {@link PendingLog} surface, which has five
+     * implementations including the browser bridge, so it is a design change rather than a patch.
+     */
     public void clearCommitted(int committed) {
         requireOpen("clear the committed operations");
         clearCommitToken();
