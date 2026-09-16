@@ -13553,3 +13553,68 @@ API surface available here carries no annotation and no log for a run that never
 candidate and is exactly the kind of obvious candidate this ledger keeps being wrong about, so it is written down
 as unverified. It is now moot for cost — the schedule is gone — but a scheduled job that dies at startup would
 have looked identical on any other night.
+
+## 2026-09-16 — The quota ran out, and the local sweep was not the substitute I called it
+
+Appended rather than edited into the entry above it, which is still the record of what was known at
+11:00 UTC. Two of its open items are now closed, and one of my own claims was wrong.
+
+### The dispatch-time failures were the quota. Established, not inferred
+
+The entry above recorded `flake-hunt` run 13 dying three seconds after creation with no runner, no steps
+and a 404 log, and named the quota as "the obvious candidate... written down as unverified rather than
+asserted". The next push settled it. `a921ea2` produced **six gate runs that all failed in 2-5 seconds
+with the identical signature** — no runner allocated, no steps, log 404 — across three different workflow
+files and two runner operating systems, including four workflows that commit did not touch. Nothing in a
+YAML can fail that way in four files at once. The account owner then confirmed 100% of the included
+minutes consumed.
+
+So the shape is worth keeping: **a run that never started is not a failing run, and GitHub reports it as
+one.** There is no annotation and no log to distinguish them; the only signals are the absence of a
+`runner_id`, the absence of a `steps` array, and a duration too short to have checked anything out. Any
+future watcher of these workflows needs that distinction, because the red mail is identical.
+
+### What that costs, stated plainly
+
+**No commit after `e100818` has been verified by the gates.** `a921ea2` and `6857bc1` were pushed, and
+both pushes cost zero minutes because nothing started. A pushed commit and a verified commit have come
+apart, and the run history will not show it — the six red runs on `a921ea2` look like six failures.
+
+### The claim that was wrong within the hour
+
+I told the owner the local sweep could stand in for the dead gates, because `run-ci-tiers.mjs` derives
+its checks from the same workflow YAML. Then I ran it: **30 of 50 passed and 20 never executed**, refused
+by the freshness guard because the bundle predated `Merger.java` as `e100818` left it. Five parity
+harnesses, both engine-soak tiers and thirteen browser tiers would otherwise have reported on an engine
+that was not in the tree.
+
+The substitution claim was therefore true of 30 checks and I stated it of 50, from the same reasoning
+error this repository keeps recording: **deriving a capability from a mechanism rather than running it.**
+The runner does derive its list correctly; what I skipped was that a derived list still has to execute,
+and a guard between the list and the execution is exactly the kind of thing reasoning does not see. The
+guard is what made the gap visible, at a cost of one 14-second rebuild — the case for it, again.
+
+After `mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests`, all 50 pass:
+transpiled-engine 7/7 (parity 32/32 four ways and 18/18 conflict, engine-soak 79/79 scenarios) and
+browser-e2e 15/15 (55, 22, 33, 27, 9, 11, 19, 7, 10, 6, 2, 4, 5, 5, 4). Recorded as **two passes, not
+one run**: the 30 were measured before the rebuild and the 22 in those two workflows after it.
+
+### What this still cannot say
+
+The local sweep runs on Linux. **`windows-build` has no local substitute at all** — it is not in
+`ci-tiers.mjs`'s `WORKFLOWS` and could not be, since the whole point is a `windows-latest` runner. While
+the quota is out, the `\`-separator class of defect that workflow exists to catch is unguarded, and no
+green result anywhere in this tree speaks to it.
+
+Also worth separating, because two different sets of six are in play and they are not the same six: the
+tier runner's six are `transpiled-engine`, `browser-e2e`, `web-ci`, `starter-template`, `rcp-resolve` and
+`supply-chain`; `GateWorkflowTriggersTest`'s six are those minus `rcp-resolve` plus `windows-build`. A
+sentence about "the six gate workflows" is ambiguous in this repository and has been since both were
+written.
+
+### A decision raised, and then withdrawn by the person who raised it
+
+Killing `windows-build` was asked for and then reversed before anything was edited — the working tree was
+held because a measurement was in flight, which is the only reason there is nothing to revert. Its
+triggers are unchanged: `branches: ['**']`, `pull_request`, `workflow_dispatch`. Recorded because the
+decision is now on record twice in this document, and the second time is the one that stands.
