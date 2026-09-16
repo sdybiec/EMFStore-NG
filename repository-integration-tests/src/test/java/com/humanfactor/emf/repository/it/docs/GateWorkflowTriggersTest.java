@@ -50,8 +50,14 @@ class GateWorkflowTriggersTest {
 
     /**
      * The gate workflows, named rather than pattern-matched. A pattern over the directory would also swallow
-     * {@code flake-hunt} (scheduled) and {@code desktop-installers} (dispatch-only), which are deliberately not
+     * {@code flake-hunt} and {@code desktop-installers} (both dispatch-only), which are deliberately not
      * push-triggered; naming these makes a silently-removed push trigger a failure rather than a smaller scan.
+     *
+     * <p>Every name here is load-bearing in the other direction too. This set is what makes a gate's push
+     * trigger un-droppable: taking {@code push:} off one of these files fails the population floor below, by
+     * design, because a gate that does not fire on a push is the exact condition this class was written for.
+     * Narrowing one of them to save CI minutes is therefore a change to what this check asserts, and belongs in
+     * the ledger as a decision rather than in a commit as a tweak.
      */
     private static final Set<String> GATES = Set.of(
             "browser-e2e.yml", "starter-template.yml", "supply-chain.yml",

@@ -23,9 +23,20 @@ permissions:
   id-token: write   # keyless cosign (OIDC)
   packages: write
 
+# cancel-in-progress is FALSE here, unlike the other gates, and the tag trigger above is the reason: a run that
+# reaches "Push image" or the cosign attestation is half-publishing, and cancelling it leaves a pushed image with
+# no signature. The group is still worth having — it serialises runs per ref so a burst of pushes cannot put four
+# `mvn verify` jobs on runners at once — but this workflow must finish what it starts.
+concurrency:
+  group: supply-chain-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   sbom-scan-sign:
     runs-on: ubuntu-latest
+    # About ten minutes in practice, nearly all of it `mvn verify`. The bound exists so a hang cannot spend
+    # GitHub's 360-minute default out of a 2,000-minute monthly allowance.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -163,6 +174,7 @@ jobs:
   # the repository can see that class of defect.
   postgres-dialect:
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # ~50s in practice, most of it waiting for the postgres service to report healthy
     services:
       postgres:
         image: postgres:16
@@ -205,6 +217,7 @@ jobs:
   # rather than a failure when the history is not there, which a shallow checkout would silently turn into.
   replay-skip-rule:
     runs-on: ubuntu-latest
+    timeout-minutes: 10   # ~8s in practice; it runs no Maven and no tests
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,6 +243,7 @@ jobs:
   # notices — which caught a false rule on its first run, before that rule had ever been believed.
   release-gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10   # ~9s in practice; two python scripts over the tree
     steps:
       - uses: actions/checkout@v4
 

@@ -47,9 +47,21 @@ on:
 permissions:
   contents: read
 
+# The other five gate workflows have carried this block since they were written; this one and `supply-chain` were
+# the two that did not, and the omission is worth more here than anywhere else in the tree. A superseded run on
+# windows-latest is billed at 2x, so every push that landed while the previous one was still building spent about
+# twenty included minutes answering a question about a commit nobody was waiting on any more.
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   reactor:
     runs-on: windows-latest
+    # The reactor takes about ten minutes here. Without this the job inherits GitHub's 360-minute default, which
+    # on a 2x-billed runner is 720 included minutes from a single hang — more than a third of the monthly
+    # allowance, spent by one stuck job. 30 leaves room for a slow runner without leaving room for that.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

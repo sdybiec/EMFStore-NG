@@ -13479,3 +13479,77 @@ shipping the workload would make the power-cut tier red. The reproduction is the
 
 The two fixes are pinned by `AnEditAReparentCarriedIsNotDroppedTest`, which reduces the torture seed to a
 deterministic four-operation package, so neither depends on a workload that is not in the tree.
+
+## 2026-09-16 — The Actions budget, and the check that will not let the expensive gate be narrowed
+
+A GitHub billing mail: 1,805 of 2,000 included Actions minutes used, 90% of the month, with roughly 195 left.
+This is a CI-cost entry rather than a Vellum one, but two of its findings are about what this repository asserts.
+
+### Where the minutes actually go, measured rather than estimated
+
+`get_workflow_run_usage` returns `total_ms: 0` for every job in this repository, so the billable figures below are
+**derived from wall-clock job durations**, not read from the billing API. Each job is rounded up to the minute and
+`windows-latest` multiplied by 2, which is how GitHub bills. Stated because it is the weaker kind of number:
+
+| workflow | jobs | wall clock | billed (derived) |
+| --- | --- | --- | --- |
+| windows-build | 1 | 10m00s | **20** (2x multiplier) |
+| supply-chain | 4 | 9m26s + 50s + 9s + 8s | 13 |
+| browser-e2e | 1 | 4m26s | 5 |
+| transpiled-engine | 1 | 2m15s | 3 |
+| web-ci | 1 | 2m04s | 3 |
+| starter-template | 1 | 1m37s | 2 |
+| | | | **≈46 per push** |
+
+`windows-build` alone is 43% of every push, on one job, because of the multiplier.
+
+The larger consumer was `flake-hunt`. Its ten most recent scheduled runs: 89, 89, 72, 85, 47, 20, 37 and 127
+minutes, plus two that died in under two minutes. **Roughly 85 minutes a night, about 2,500 a month if every night
+completed** — more than the entire allowance, on a job nothing gates.
+
+### What changed
+
+`flake-hunt`'s nightly schedule is removed; `workflow_dispatch` stays, so the job and its reporting logic are
+intact and a deliberate `runs: 4` costs about 30 minutes. **This is a budget decision, not a verdict on the
+soak.** It has caught three real defects, two of them invisible without contention, and the file now carries the
+alternatives — a self-hosted runner being the one that costs nothing and needs only a `runs-on` change.
+
+Not an alternative, and recorded so it is not rediscovered: **the agent container.** It was tried three times when
+this job was first requested and died three times without completing a run, because the container suspends when
+the session goes idle. That measurement is why `flake-hunt` became a CI job, and the budget does not change it.
+
+`windows-build` and `supply-chain` gain the `concurrency` group the other five gates have carried since they were
+written, and `timeout-minutes` on every job. Both were plain omissions. The second is worth the arithmetic: a job
+with no bound inherits GitHub's 360-minute default, and on the 2x runner **one hung Windows job can spend 720
+included minutes** — over a third of a month. `supply-chain` takes `cancel-in-progress: false` rather than the
+usual `true`, because its tag path half-publishes: cancelling a run mid-cosign leaves a pushed image unsigned.
+
+### The finding that stopped a change, and the one that made it pointless anyway
+
+The plan included scoping `windows-build` off per-push runs to save its 20 minutes. Two things were found on the
+way, in this order, and each alone is decisive:
+
+1. **This repository's default branch is `claude/emf-repository-spec-g0h856`** — the working branch, confirmed
+   from the API's `default_branch`, not inferred. So "run it on PRs and the default branch" is a *no-op*: every
+   push here is a push to the default branch. The saving would have been zero, and the change would have read as
+   if it had worked.
+2. **`GateWorkflowTriggersTest` names `windows-build.yml` in its `GATES` set and fails if it has no readable
+   `push:` trigger.** That is not an obstacle to route around; it is the check working. It was written because all
+   six gates carried `branches: [main]`, matched nothing, and hid an unresolvable Trivy pin for two weeks. Taking
+   `push:` off a gate to save minutes is a change to what that check asserts, which is a decision to raise rather
+   than a fix to apply. Raised, not applied.
+
+The test's `GATES` javadoc now says this in the file, because the constraint was legible only by reading the
+failure it would produce.
+
+### What this entry cannot say
+
+The 1,805-minute figure is GitHub's; the attribution of it is mine, derived from durations, and no arithmetic here
+reconciles the two. The per-push table is one push — `e100818`, all six green — not an average over the month.
+
+`flake-hunt` run 13 (2026-09-16 08:38 UTC) **failed three seconds after it was created**, with no runner assigned,
+no steps recorded, and its log 404. So last night's soak did not run, and **the cause is not established**: the
+API surface available here carries no annotation and no log for a run that never started. The quota is the obvious
+candidate and is exactly the kind of obvious candidate this ledger keeps being wrong about, so it is written down
+as unverified. It is now moot for cost — the schedule is gone — but a scheduled job that dies at startup would
+have looked identical on any other night.

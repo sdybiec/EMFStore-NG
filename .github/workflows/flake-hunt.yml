@@ -67,14 +67,47 @@
 # job whose red mail is usually somebody else's news is one people stop opening, which costs precisely the run
 # this exists for.
 #
-# ONE THING NOT EXPLAINED. The schedule below says 03:15 UTC and has since this file was written, but the four
-# scheduled runs to date started between 07:57 and 08:11 UTC — consistently, never near 03:15. GitHub delays
-# queued schedules under load, though not usually by nearly five hours. Recorded rather than quietly assumed
-# away, because anyone reasoning about "what the tree looked like at 03:15" would be reasoning about a tree this
-# job did not test.
+# ONE THING NOT EXPLAINED, while the schedule existed. It said 03:15 UTC from the day this file was written, but
+# the scheduled runs started between 07:57 and 08:43 UTC — consistently, never near 03:15. GitHub delays queued
+# schedules under load, though not usually by nearly five hours. Recorded rather than quietly assumed away,
+# because anyone reasoning about "what the tree looked like at 03:15" would be reasoning about a tree this job
+# did not test. It also matters for what replaces the schedule: whatever runs this next does not have to
+# reproduce a fire time that was never honoured.
+#
+# THE SCHEDULE IS GONE, AND THE REASON IS MINUTES RATHER THAN VALUE. Ten scheduled runs were measured from the
+# run history: the four full ones on consecutive nights took 89, 89, 72 and 85 minutes, and the longest on
+# record was 127. That is the single largest consumer of this account's 2,000 included Actions minutes a month —
+# roughly 85 a night against a budget the six gates already spend about 46 of per push. The job was switched off
+# at 90% of the month's allowance, with the gates needing what was left.
+#
+# This is a budget decision and NOT a judgement that the soak stopped earning its place. It has caught three
+# real defects, listed above, two of them invisible without contention. The argument for running it somewhere is
+# unchanged; the argument for running it HERE is that GitHub's runners are the machine that stays awake, and
+# that is now the expensive part rather than the free one.
+#
+# WHERE IT COULD RUN INSTEAD, with what is actually known about each:
+#
+#   - Manually, here, via workflow_dispatch — which is what this file still offers, and the reason the job is not
+#     deleted. `runs: 4` costs about 30 minutes and is affordable when a specific suspicion needs testing. This
+#     is the only option below that needs nothing built.
+#   - A self-hosted runner. Same workflow, no included-minutes charge at all (self-hosted minutes are free), and
+#     the `runs-on` line is the whole diff. It needs a machine that stays awake, which is the requirement the
+#     agent container fails.
+#   - A developer or lab machine running the soak loop directly. The loop is nine lines of shell; the job's value
+#     is in its reporting, not its mechanism. Note the measured obstacle below before choosing this.
+#   - Another CI account or provider with its own free tier.
+#
+# WHY NOT THIS AGENT CONTAINER, which is the option that looks free and is not. It was tried, three times, in the
+# container this job was requested from, and died three times without recording a single completed run: the
+# container is suspended when the session goes idle and resumed when something wakes it, so a background loop
+# only runs while someone is actively working — which is exactly when a competing full build should not be. That
+# measurement is why this became a CI job in the first place, and nothing about the minutes budget changes it.
 
 name: flake-hunt
 on:
+  # Manual only. The nightly schedule was removed on 2026-09-16; see THE SCHEDULE IS GONE above for the budget
+  # arithmetic and for the alternatives. Restoring it is one `schedule:` block, and costs about 85 minutes a
+  # night at the default repeat count.
   workflow_dispatch:
     inputs:
       runs:
@@ -85,9 +118,6 @@ on:
         description: "Maven -pl selector to narrow the soak; blank (the default) soaks the whole reactor"
         required: false
         default: ""
-  schedule:
-    # 03:15 UTC nightly. Off the hour because GitHub's scheduler is busiest there and delays the queue.
-    - cron: "15 3 * * *"
 
 permissions:
   contents: read
