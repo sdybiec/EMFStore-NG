@@ -418,7 +418,31 @@ class FalsificationManifestTest {
                             + "than arriving inside headroom somebody pre-paid. The alternative was retiring a "
                             + "row to stay at seventy, and the only rows cheap enough to lose are the ones whose "
                             + "own tests carry a floor that would fail loudly instead -- which is to say, not "
-                            + "cheap for this reason at all."));
+                            + "cheap for this reason at all."),
+            new Budget(87, "2026-09-16",
+                    "THE FIRST RAISE THAT BUYS NO ROWS, and that distinction is the whole argument. Every entry "
+                            + "above paid for guards being added. This one pays for a MEASUREMENT that was "
+                            + "wrong: SECONDS_PER_ROW stood at 12.28 while a full replay really cost 18.07 a "
+                            + "row, so this guard reported 71 minutes against its own 71-minute ceiling while "
+                            + "the audit it bounds took 104. About twelve of these sixteen minutes were already "
+                            + "being spent and merely not counted. A ceiling that sits under its limit because "
+                            + "its ruler is short is worse than no ceiling: it is an alarm wired to a number "
+                            + "nobody re-measured. "
+                            + "THE CHEAPER MOVE WAS TAKEN FIRST AND IS ALREADY IN THIS PRICE. The replay was "
+                            + "discarding a test module's compiled tests before every row, for an injection "
+                            + "that could not have made them stale; keying that wipe on the injected file "
+                            + "instead saved 7.70 s a row on the rows it reaches, measured under both rules "
+                            + "back to back on one machine (24.25 to 16.55). That is what brought a full replay "
+                            + "from 104 minutes to 86.8, and it is why this asks for 87 rather than 105. "
+                            + "IT BUYS ZERO HEADROOM, DELIBERATELY. At 15.01 s a row, 87 minutes admits exactly "
+                            + "347 rows and the manifest is 347. The next row added fails this guard on the "
+                            + "commit that adds it -- which is the behaviour the entry above asked for when it "
+                            + "refused to pre-pay headroom, and the argument made here cannot be made twice, "
+                            + "because the ruler is correct now and the cheap cut is spent. "
+                            + "WHAT WOULD MAKE THIS THE WRONG MOVE: 87 unattended minutes are no harder to "
+                            + "schedule around than 71, and that is the only reason it is defensible. If this "
+                            + "audit ever has to be watched, the case for growth collapses and the move is "
+                            + "retirement on the silent-failure criterion below, not another minute here."));
 
     /**
      * A full replay stays inside the budget.

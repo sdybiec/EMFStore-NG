@@ -13986,3 +13986,26 @@ And it did **not** solve the problem it was aimed at. At 15.01 s/row the manifes
 71-minute ceiling: still 15.8 minutes over, capacity 283 rows against 347. Batching bought back 7.7 s a row
 on the rows it reaches and the guard is still red, which is the budget working as designed — the next move
 is an argument to be made, not a number to be edited.
+
+### 2026-09-16, later — the ceiling raised to 87, and the first raise that buys no rows
+
+Every previous entry in `BUDGET` paid for guards being added. This one pays for a **measurement that was
+wrong**: `SECONDS_PER_ROW` stood at 12.28 while a full replay really cost 18.07 a row, so the guard reported
+71 minutes against its own 71-minute ceiling while the audit it bounds took 104. About twelve of the sixteen
+minutes were already being spent and merely not counted. **A ceiling that sits under its limit because its
+ruler is short is worse than no ceiling** — an alarm wired to a number nobody re-measured.
+
+The cheaper move was taken first and is already in the price: keying the replay's wipe on the injected file
+saved 7.70 s a row on the rows it reaches, which is what brought a full replay from 104 minutes to 86.8 and
+why this asks for 87 rather than 105.
+
+**It buys zero headroom, and that is the point.** At 15.01 s a row, 87 minutes admits exactly 347 rows and
+the manifest is 347. The next row added fails this guard on the commit that adds it — the behaviour the
+2026-09-12 entry asked for when it refused to pre-pay headroom. The argument made here cannot be made a
+second time: the ruler is correct now and the cheap cut is spent, so the next move is retirement or a real
+cost change, not another minute.
+
+**The row was re-anchored, which is the part that has failed before.** `replay-budget-binds` injects into
+"the entry in force", and the guard reads the *last* entry — so appending to this list silently kills the row
+unless it moves with it. That happened on 2026-09-08 and the row stayed dead for five days. It was moved onto
+the 87 entry and replayed rather than assumed: **ok, red naming the injected defect**.
