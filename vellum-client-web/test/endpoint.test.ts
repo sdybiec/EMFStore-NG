@@ -123,6 +123,26 @@ describe("RepositoryEndpoint", () => {
     expect(mf.last().body).toMatchObject({ metamodel: "rubric:book", contentType: "application/vnd.book+json" });
   });
 
+  it("share publishes the containment policy when the app declares one", async () => {
+    const mf = mockFetch({ json: { version: "v1", branch: "trunk", sequence: 0 } });
+    await endpoint(mf).share("p", { elements: [] }, { author: "a", timestamp: null, message: "m" }, {
+      containment: "owns,parts",
+    });
+    // The key the server reads (RepositoryHttpServer: body.get("containment")), in the same comma-separated
+    // syntax the vellum.soft-conflicts.containment-features config key uses, so a published policy and a
+    // declared one stay interchangeable.
+    expect(mf.last().body).toMatchObject({ containment: "owns,parts" });
+  });
+
+  it("share omits containment entirely when the app declares none, rather than sending null", async () => {
+    const mf = mockFetch({ json: { version: "v1", branch: "trunk", sequence: 0 } });
+    await endpoint(mf).share("p", { elements: [] }, { author: "a", timestamp: null, message: "m" });
+    // Absent, not null: the server distinguishes "published nothing" from "published an empty policy", and
+    // falls back to its configured set only for the first. A null on the wire would publish emptiness, and
+    // the two containment checks would then walk no edges and call every project clean.
+    expect(mf.last().body).not.toHaveProperty("containment");
+  });
+
   it("materializes a checkout (project state + version at head)", async () => {
     const project = { elements: [{ id: "book", attributes: { title: { k: "s", v: "orig" } } }] };
     const mf = mockFetch({ json: { project, version: "v9", branch: "trunk" } });

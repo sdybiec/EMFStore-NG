@@ -46,6 +46,21 @@ export interface ShareOptions {
   metamodel?: string;
   /** The project's content-type (ADR 0014), stored opaquely; omit when none is recorded. */
   contentType?: string;
+  /**
+   * The project's containment policy (spec §8.5): the feature names holding parent→child edges,
+   * comma-separated, as in `"owns,parts"`. Omit and the node falls back to its configured set.
+   *
+   * <p>Why the browser declares this rather than deriving it, unlike the EMF client. The authoritative
+   * source is `EReference.isContainment()`, and there is no EMF here — so a web app states the features
+   * its own model uses. The syntax is deliberately the one `vellum.soft-conflicts.containment-features`
+   * uses, so a published policy and a configured one stay interchangeable rather than becoming two
+   * formats with two parsers.
+   *
+   * <p>What is lost by omitting it: the server's two containment checks — `single-container` and
+   * `containment-acyclic` — walk no edges and report every project clean, which is indistinguishable
+   * from a project that has no containment problems.
+   */
+  containment?: string;
 }
 
 /** Options for a {@link RepositoryEndpoint.commit}. */
@@ -153,7 +168,8 @@ export class RepositoryEndpoint {
    * version's {@link CommitReceipt} — whose `branch` field reports the branch the project was actually created on (a
    * new project always starts on the server default; there is no client-chosen initial branch, matching the Java
    * `RepositoryHttpClient.share`). `options.metamodel` / `options.contentType` record the project's metamodel id
-   * (ADR 0008) / content-type (ADR 0014).
+   * (ADR 0008) / content-type (ADR 0014), and `options.containment` publishes its containment policy (§8.5)
+   * so the server's soft-conflict checks can walk real edges without parsing a metamodel it stores as bytes.
    */
   async share(
     projectId: string,
@@ -167,6 +183,7 @@ export class RepositoryEndpoint {
         log,
         ...(options.metamodel !== undefined ? { metamodel: options.metamodel } : {}),
         ...(options.contentType !== undefined ? { contentType: options.contentType } : {}),
+        ...(options.containment !== undefined ? { containment: options.containment } : {}),
       },
     });
   }
