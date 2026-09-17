@@ -175,6 +175,10 @@ class SynchronizationControllerTest {
         // The commit attempt must not have rewritten (truncate-then-refill) or emptied the durable log: a
         // crash during commit could otherwise have lost B's offline work. Recovery still yields exactly the
         // recorded pending.
+        // The pre-restart session ends here, because that is what a restart is. Left open it puts a
+        // second handle on the same pending.log: free on Linux, and on Windows it refuses the rename
+        // that FilePendingLog.rebase makes on the next commit.
+        ps.close();
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertEquals(recorded, recovered.pendingOperations(), "durable pending is intact after a commit attempt");
         recovered.close();
@@ -199,6 +203,10 @@ class SynchronizationControllerTest {
         rec.setAttribute(book, "title", "b");
 
         // Simulate a process restart: group-commit records are already in the file, so recovery gets them.
+        // The pre-restart session ends here, because that is what a restart is. Left open it puts a
+        // second handle on the same pending.log: free on Linux, and on Windows it refuses the rename
+        // that FilePendingLog.rebase makes on the next commit.
+        ps.close();
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertEquals(2, recovered.pendingOperations().size(), "group-commit records survive a process restart");
 
@@ -230,6 +238,10 @@ class SynchronizationControllerTest {
 
         // clearPending() force-truncates the log on success even under group-commit, and the header advanced,
         // so recovery shows no pending at the new base — no double-commit on restart.
+        // The pre-restart session ends here, because that is what a restart is. Left open it puts a
+        // second handle on the same pending.log: free on Linux, and on Windows it refuses the rename
+        // that FilePendingLog.rebase makes on the next commit.
+        ps.close();
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertFalse(recovered.hasPendingOperations(), "durable log cleared on a successful group-commit commit");
         assertEquals(result.newVersion(), recovered.baseVersion());
@@ -254,6 +266,10 @@ class SynchronizationControllerTest {
                 new ChangePackage(ps.pendingOperations(), log), log, "B", token);
 
         // Restart: recover pending AND the token from disk, then retry.
+        // The pre-restart session ends here, because that is what a restart is. Left open it puts a
+        // second handle on the same pending.log: free on Linux, and on Windows it refuses the rename
+        // that FilePendingLog.rebase makes on the next commit.
+        ps.close();
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertEquals(token, recovered.commitToken(), "the commit token survived the restart");
         SynchronizationController sync = new SynchronizationController(server, recovered, "trunk",
@@ -301,6 +317,10 @@ class SynchronizationControllerTest {
         ps.currentCommitToken();  // token persisted to the header
         ps.clearPending();        // pending emptied; the header token lingers (crash before clearCommitToken)
 
+        // The pre-restart session ends here, because that is what a restart is. Left open it puts a
+        // second handle on the same pending.log: free on Linux, and on Windows it refuses the rename
+        // that FilePendingLog.rebase makes on the next commit.
+        ps.close();
         ProjectSpace recovered = ProjectSpace.recover(dir, bookBaseProject());
         assertFalse(recovered.hasPendingOperations());
         assertNull(recovered.commitToken(), "empty pending ⇒ no active token after recovery");

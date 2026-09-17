@@ -14200,3 +14200,31 @@ taken, because it changes what every test asserts.
 > Twice today the cheap check nearly stood in for the expensive one: a full-replay figure attributed to a change
 > it could not measure, and now an end-of-test guard proposed for a mid-test property. Both were caught by asking
 > what the instrument can actually see, and neither was caught by the instrument.
+
+### The same day, later — the count was in the log and I reported the one I had extracted
+
+The Windows run said `Tests run: 1237, Failures: 0, Errors: 4`. I pulled the failing names out with a regex,
+it matched two of the four, and I reported **"four errors in two tests"** — carrying the count I had derived
+next to a count the log stated plainly, without noticing they disagreed. Two real failures stayed open through
+a commit that described the class as swept.
+
+The two missed were `SynchronizationControllerTest` at `:209` and `:261`, found only because the developer
+pasted their own Windows build. Same shape again: `ps` left open across a `ProjectSpace.recover` on the same
+directory, then a commit that renames. **All five restart sites in that file close `recovered` and none closed
+`ps`**; two of the five commit afterwards, which is the entire reason only two failed. All five are fixed,
+since the other three are the same bug waiting for a rename to be added.
+
+Nine sites across four files now. Each round found the subset that happened to rename, which is why this is the
+third round — and the argument for the end-of-test guard rather than against it.
+
+### A local Windows build reproduces this workflow exactly, which is worth real money
+
+The developer's `mvn clean install` on Windows and the dispatched `windows-build` produced **the same four
+errors and the same `1237 / 0 / 4 / 51`**. That matters because the workflow bills at 2x on `windows-latest`
+and the account is over its included minutes: roughly twenty billable minutes per dispatch, for a result a
+workstation already gives.
+
+The difference that remains is **not** the platform but the tree. CI checks out fresh; `clean install` cleans
+the build and not the working directory, which is exactly how a stale `target/test-classes` entry cost a
+green run earlier tonight. So a local Windows build is a sound routine check, and a fresh clone is what makes
+it trustworthy before a release.
