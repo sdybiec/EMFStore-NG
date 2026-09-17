@@ -1,18 +1,24 @@
 package com.humanfactor.emf.repository.it;
 
+import com.humanfactor.emf.repository.api.ProjectManagementEndpoint;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,6 +52,33 @@ class ModuleBoundaryTest {
     private static final JavaClasses CLIENTKIT = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("com.humanfactor.emf.repository.clientkit");
+
+    /**
+     * The packages allowed to depend on EMF, named rather than inferred.
+     *
+     * <p>This list is the rule. A whitelist fails when a <em>new</em> package starts using EMF, which is the
+     * event worth catching; the obvious alternative — listing the tiers that must stay EMF-free — passes
+     * silently for any tier nobody remembered to list, and a tier nobody remembered is exactly where this would
+     * go wrong.
+     *
+     * <p>{@code repository-emf} (the {@code emf}, {@code cambium} and {@code tessera} packages) is an
+     * EMF-facing module in its own right, not a violation: structured checkout, metamodel migration and
+     * fragmentation all take {@code EPackage} by design. The invariant ADR 0008 actually needs is narrower than
+     * "only the client kit" — it is that the <b>spine</b> the server is built from never needs EMF.
+     */
+    private static final String[] EMF_FACING = {
+        "..clientkit.emf..",
+        "..clientkit.samples..",
+        "com.humanfactor.emf.repository.emf..",
+        "com.humanfactor.emf.repository.cambium..",
+        "com.humanfactor.emf.repository.tessera..",
+        "com.humanfactor.emf.repository.sample..",
+    };
+
+    /** "This class has a direct dependency on EMF" — the predicate both halves of the EMF rule are built on. */
+    private static final DescribedPredicate<JavaClass> DEPENDS_ON_EMF =
+            DescribedPredicate.describe("depend on org.eclipse.emf", c -> c.getDirectDependenciesFromSelf().stream()
+                    .anyMatch(d -> d.getTargetClass().getPackageName().startsWith("org.eclipse.emf")));
 
     private static final JavaClasses CLIENTKIT_EMF = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -123,6 +156,122 @@ class ModuleBoundaryTest {
                 .should().dependOnClassesThat()
                 .resideInAnyPackage("..transport.hessian.client..", "..transport.hessian.server..")
                 .check(withoutHessian);
+    }
+
+    /**
+     * <b>Only {@code repository-clientkit-emf} depends on EMF</b> — ADR 0008 Option B(i), enforced rather than
+     * asserted in prose.
+     *
+     * <h2>What rests on this</h2>
+     * The server stores metamodels as opaque {@code .ecore} bytes <em>because</em> of this line. Every design
+     * decision that followed — the containment policy being published by the client at share time rather than
+     * derived on the server, the soft-conflict checker being built per project from a string — exists to keep the
+     * server from needing to parse a metamodel. One import of {@code org.eclipse.emf} into any other module
+     * dissolves the reason for all of it, compiles cleanly, and passes every other test here.
+     *
+     * <p>Until now the claim was guarded by a sentence in {@code DirectoryFacade}'s javadoc saying "EMF-free: no
+     * {@code org.eclipse.emf} dependency". A javadoc claim is the shape this repository's ledger keeps catching
+     * in decay.
+     *
+     * <h2>The control, which is the half that makes the rule mean something</h2>
+     * The rule is "nothing outside depends on {@code org.eclipse.emf..}", and a package pattern that matches
+     * nothing at all would satisfy it for free — the same vacuity the floor above exists for, arriving here as a
+     * pattern rather than as a missing tier. So the pattern is first shown to match: {@code clientkit-emf}
+     * itself must depend on EMF. If that ever stops being true, this rule is checking a spelling.
+     */
+    @Test
+    void onlyTheEmfClientKitDependsOnEmf() {
+        assertTrue(CLIENTKIT_EMF.stream().anyMatch(DEPENDS_ON_EMF),
+                "no class in clientkit-emf depends on org.eclipse.emf, so the pattern below matches nothing and "
+                        + "the rule passes without checking anything");
+
+        assertTrue(PRODUCTION.stream().anyMatch(DEPENDS_ON_EMF),
+                "no class in the production scan depends on EMF at all, so the whitelist below is checked against "
+                        + "an empty set and cannot fail");
+
+        classes().that(DEPENDS_ON_EMF)
+                .should().resideInAnyPackage(EMF_FACING)
+                .because("the server stores metamodels as opaque .ecore bytes so that the spine — api, client, "
+                        + "server, transport and the wire core — needs no EMF (ADR 0008 Option B(i)). That is what "
+                        + "makes the containment policy something the client publishes rather than something the "
+                        + "server derives, so an EMF dependency outside the declared EMF-facing packages removes "
+                        + "the reason for the whole design")
+                .check(PRODUCTION);
+
+        assertTrue(CLIENTKIT.stream().anyMatch(DEPENDS_ON_EMF),
+                "the client-kit scan holds nothing that depends on EMF, so the same whitelist is checked against "
+                        + "an empty set there");
+
+        classes().that(DEPENDS_ON_EMF)
+                .should().resideInAnyPackage(EMF_FACING)
+                .because("the EMF binding is one sub-package of the client kit, not a dependency of the kit: "
+                        + "clientkit.sync, clientkit.editor and the rest are the EMF-free half, and the whole "
+                        + "point of ADR 0004 is that an application can use them without EMF on the classpath")
+                .check(CLIENTKIT);
+    }
+
+    /**
+     * {@link ProjectManagementEndpoint}'s signatures obey the three wire constraints its own contract names.
+     *
+     * <h2>Why this interface and not the family</h2>
+     * The constraints are documented on this interface because they were measured against the Hessian dialect's
+     * serializers for it, and they are <b>not</b> uniform across the endpoints: {@code RepositoryEndpoint} carries
+     * eight {@code default} methods, every one of them throwing {@code UnsupportedOperationException} for the
+     * in-test doubles that implement the sync surface and nothing else. Widening this rule to "every endpoint"
+     * would fail on that the moment it was written, and narrowing the interfaces to satisfy it would be changing
+     * the system to suit the guard. The rule therefore says exactly what the contract says, about the interface
+     * the contract is on.
+     *
+     * <h2>What it has already cost</h2>
+     * The no-{@code default} clause is not theoretical: a default is silently not dispatched, and that is how the
+     * sync contract's idempotency token came to be dropped on this wire. The no-overload clause is why
+     * {@code share} was <em>widened</em> to six parameters rather than overloaded when the containment policy was
+     * added — a decision made by reading the javadoc, which is exactly the kind of compliance that lapses.
+     *
+     * <h2>It cannot pass vacuously</h2>
+     * {@code JavaClasses.get} throws when the class is absent from the scan, so a rule that loses its subject
+     * fails loudly instead of reporting a clean interface that is not there. That is a property of this rule
+     * rather than of the floor above, and it is the reason this one is written against the class rather than as
+     * a {@code noClasses().that()...} over a package.
+     */
+    @Test
+    void theProjectManagementEndpointObeysTheWireConstraintsItsContractNames() {
+        JavaClass endpoint = PRODUCTION.get(ProjectManagementEndpoint.class);
+        List<String> problems = new ArrayList<>();
+        Map<String, Integer> signatures = new LinkedHashMap<>();
+
+        for (JavaMethod method : endpoint.getMethods()) {
+            signatures.merge(method.getName(), 1, Integer::sum);
+            if (method.reflect().isDefault()) {
+                problems.add(method.getName() + " is a default method; a skeleton does not dispatch it, so it is "
+                        + "a method that appears to exist and is never called");
+            }
+            refuseUnwireableType(method.getRawReturnType().getName(), method.getName() + "'s return type", problems);
+            for (JavaClass parameter : method.getRawParameterTypes()) {
+                refuseUnwireableType(parameter.getName(), method.getName() + "'s parameter", problems);
+            }
+        }
+        signatures.forEach((name, count) -> {
+            if (count > 1) {
+                problems.add(name + " has " + count + " signatures; RPC dispatch is by name, so an overload is an "
+                        + "ambiguity. Widen the one signature and pass null for what a caller does not care about");
+            }
+        });
+
+        assertEquals(List.of(), problems,
+                "ProjectManagementEndpoint's javadoc states these as constraints its signatures obey, measured "
+                        + "against the Hessian dialect rather than chosen for style:\n  "
+                        + String.join("\n  ", problems));
+    }
+
+    /** Optional is not Serializable and a Set is re-read as a List — both are refused by the Hessian dialect. */
+    private static void refuseUnwireableType(String type, String where, List<String> problems) {
+        if (type.equals("java.util.Optional")) {
+            problems.add(where + " is Optional, which the encoder refuses outright; absent is null here");
+        } else if (type.equals("java.util.Set")) {
+            problems.add(where + " is a Set, which is re-read as a List and hands the caller a ClassCastException "
+                    + "rather than a value");
+        }
     }
 
     /** Records any of {@code packages} that matches no class in {@code classes}. */
