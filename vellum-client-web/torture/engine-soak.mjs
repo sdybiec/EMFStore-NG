@@ -503,6 +503,15 @@ function containmentIntent(rng, spec, actor, counters) {
   // not this actor's own creations. That is safe for the reason the note above gives: groves and sprigs are never
   // deleted, so this reaches the colliding-move shape without reaching the deletable-owner shape beside it.
   if (roll < 0.54) return { kind: "sharedReparent", actor, pickChild: rng(), pickGrove: rng() };
+  // The two halves of a containment cycle, keyed on the actor rather than rolled. Even actors move `sprig-0`
+  // under `sprig-1`; odd actors move `sprig-1` under `sprig-0`. Each half is legal in the state that records it
+  // — both sprigs start under `grove-0` — and only the MERGE puts them together into `sprig-0 owns sprig-1 owns
+  // sprig-0`.
+  //
+  // Keyed, not rolled, for the same reason every sprig starts in `grove-0`: leaving the pair possible is not the
+  // same as making it happen. With destinations merely widened to include sprigs, no cycle composed in 79
+  // scenarios even with move-vs-move grading removed entirely, so the shape has to be constructed on purpose.
+  if (roll < 0.58) return { kind: "cycleHalf", actor, half: actor % 2 };
   return null;
 }
 
@@ -742,6 +751,24 @@ function realize(host, intent, faultMode) {
     const newIndex = (newParent.references?.[CONTAINMENT_FEATURE] ?? []).length;
     return [{ op: "reparent", child, oldParent: oldParent.id, oldFeature: CONTAINMENT_FEATURE, oldIndex,
               newParent: newParent.id, newFeature: CONTAINMENT_FEATURE, newIndex }];
+  }
+  if (intent.kind === "cycleHalf") {
+    const child = intent.half === 0 ? "sprig-0" : "sprig-1";
+    const target = intent.half === 0 ? "sprig-1" : "sprig-0";
+    const present = (id) => project.elements.some((e) => e.id === id);
+    if (!present(child) || !present(target)) return [];
+    const oldParent = project.elements.find(
+      (e) => (e.references?.[CONTAINMENT_FEATURE] ?? []).includes(child));
+    if (!oldParent || oldParent.id === target) return [];
+    // Refuse the half this actor can already see is a cycle — the other half has reached it by merge. Recording
+    // it would make the cycle a GENERATOR artefact rather than something concurrency composed, and the whole
+    // claim is that neither actor could have known.
+    if (subtreeOf(project, child).has(target)) return [];
+    const newParent = project.elements.find((e) => e.id === target);
+    const oldIndex = (oldParent.references[CONTAINMENT_FEATURE] ?? []).indexOf(child);
+    const newIndex = (newParent.references?.[CONTAINMENT_FEATURE] ?? []).length;
+    return [{ op: "reparent", child, oldParent: oldParent.id, oldFeature: CONTAINMENT_FEATURE, oldIndex,
+              newParent: target, newFeature: CONTAINMENT_FEATURE, newIndex }];
   }
   if (intent.kind === "containedCreate") {
     if (project.elements.some((e) => e.id === intent.id)) return []; // already created (a replayed step)
@@ -1031,6 +1058,21 @@ function referenceUniqueness(project) {
  * `ConcurrentReparentIsNotGradedTest` records on the Java side. The state is what tells you, so the state is what
  * is asked.
  */
+/**
+ * What the containment invariants SAW, across the whole run.
+ *
+ * <p>`containment-acyclic` is not a failure here, and that is a decision rather than an omission: server-side it
+ * is a SOFT conflict — advisory, computed after the fact by `SoftConflictService` and reported to an operator —
+ * and `APublishedContainmentPolicyIsWhatTheServerChecksTest` deliberately builds a two-actor cycle and asserts
+ * the check finds it AT A HEAD. A head holding a cycle is a state the system expects to be able to hold. A soak
+ * that failed on one would be asserting something the design does not claim.
+ *
+ * <p>So the cycle is counted instead, and the count carries the floor: a run that observes none has either
+ * stopped producing the shape or stopped detecting it, and those are the two ways this check becomes a
+ * decoration.
+ */
+const CONTAINMENT_OBSERVED = { cyclicHeads: 0, containmentScenarios: 0 };
+
 function singleContainer(project) {
   const containersOf = new Map();
   for (const edge of project.elements.flatMap(containmentEdgesOf)) {
@@ -1375,8 +1417,12 @@ async function runScenario(bundle, spec, stepsOverride) {
     // somewhere unexpected is checked rather than exempted.
     const sc = singleContainer(head);
     if (sc) problems.push(`single-container: ${sc}`);
+    // Observed, not asserted — see CONTAINMENT_OBSERVED. `single-container` above IS still a failure: the
+    // move-vs-move grading exists to stop two actors giving one child two parents, so a head with two is a
+    // defect in the thing that grading is for, not an advisory finding.
+    if (spec.containment) CONTAINMENT_OBSERVED.containmentScenarios++;
     const ca = containmentAcyclic(head);
-    if (ca) problems.push(`containment-acyclic: ${ca}`);
+    if (ca) CONTAINMENT_OBSERVED.cyclicHeads++;
 
     // The extra oracle layers, on the real ops the run produced (driving the transpiled engine's algebra + detector).
     const genesisJson = JSON.stringify(seedModel);
@@ -1569,30 +1615,34 @@ async function commitCrashTokenScenario(bundle) {
  * It was true when written and became false when the grading landed, which nothing here could notice, because a
  * workload that cannot produce the shape also cannot notice the shape changing.
  *
- * <p><b>Sprigs can now contain sprigs</b>, so the destination of a generated move is any grove or any sprig
- * outside the child's own subtree — measured at 54 sprig-into-sprig moves across the 79 scenarios. That removes
- * the structural reason a loop was impossible, and it is NOT enough: the invariants still report nothing on
- * every head, and the cause is no longer the fixture's shape.
+ * <p><b>The cycle is now produced, and it is no longer a failure.</b> Two changes, and the second is the one
+ * that mattered. Sprigs can contain sprigs, so a generated move may target any grove or any sprig outside the
+ * child's own subtree — 54 sprig-into-sprig moves across the 79 scenarios. That removed the structural reason a
+ * loop was impossible and produced no loops at all, which was established by experiment rather than argued:
+ * `ReservationContributors.containers` was injected to stop reserving a container for a reparent — the grading
+ * that makes move-vs-move a conflict — the bundle rebuilt, and the soak stayed **79 of 79 green**.
  *
- * <p>The experiment, because the previous version of this note reasoned about reachability and was wrong:
- * `ReservationContributors.containers` was injected to stop reserving a container for a reparent at all — the
- * grading that makes move-vs-move a conflict — the bundle rebuilt, and the soak run. It stayed **79 of 79
- * green**. So no cycle composes even with the grading removed, and the remaining obstacle is that the
- * complementary pair (one actor moving `sprig-0` under `sprig-1` while another moves `sprig-1` under `sprig-0`)
- * is never *forced*, only left possible. Move-vs-move is producible because every sprig starts in `grove-0` on
- * purpose; a cycle needs the same kind of deliberate construction, keyed on the actor.
+ * <p>So the pair is now **forced** rather than left possible, keyed on the actor: even actors move `sprig-0`
+ * under `sprig-1`, odd actors move `sprig-1` under `sprig-0`, each half legal in the state that records it and
+ * only the merge putting them together. That is the same deliberate construction that makes move-vs-move
+ * producible — every sprig starts in `grove-0` on purpose — applied to the shape above it. **2 of 20
+ * containment scenarios now end on a cyclic head.**
  *
- * <p><b>Why that construction has not been added here.</b> It would probably turn this soak red, and on
- * behaviour the system appears to intend: server-side, `containment-acyclic` is a SOFT conflict — advisory,
- * reported by `SoftConflictService` after the fact — and a test in `repository-server` deliberately builds a
- * two-actor cycle and asserts the check finds it at a head. A head holding a cycle is therefore a state the
- * server expects to exist. This harness asserts the merged head is acyclic. Those two cannot both be right, and
- * deciding which is a change to what a check asserts rather than a fix to apply.
+ * <p><b>And a cyclic head does not fail this soak</b>, because the system does not claim it cannot happen.
+ * Server-side `containment-acyclic` is a SOFT conflict — advisory, computed after the fact by
+ * `SoftConflictService` — and `APublishedContainmentPolicyIsWhatTheServerChecksTest` deliberately builds a
+ * two-actor cycle and asserts the check finds it AT A HEAD. Asserting acyclicity here was asserting something
+ * stronger than the design, and it went unnoticed only because the workload could not produce a counterexample.
  *
- * <p>Until that is settled, the honest statement of this file's own standard: `singleContainer` could
- * `return null` unconditionally and 79 of 79 would stay green, exactly as the blind map-key clause in
- * {@link referentialIntegrity} survived for its whole life. The difference between a guard and a decoration is
- * whether anything can tell them apart, and here nothing yet can.
+ * <p>What replaces the assertion is a count with a floor: a `--soak` run in which no head held a cycle fails.
+ * That covers both ways this decays — the generator stopping, or the check stopping — and it is falsifiable in
+ * the way the old arrangement was not. `containmentAcyclic` returning `null` unconditionally now turns the run
+ * red on the floor AND on the hand-built states below; before this change, the identical injection left 79 of 79
+ * green, exactly as the blind map-key clause in {@link referentialIntegrity} survived for its whole life.
+ *
+ * <p>`singleContainer` is still a hard failure, and deliberately: the move-vs-move grading exists to stop two
+ * actors giving one child two parents, so a head with two is a defect in the thing that grading is for rather
+ * than an advisory finding. The two constraints are not the same kind of claim and are no longer treated as one.
  *
  * <h2>What this asserts instead</h2>
  * Hand-built states, no engine and no actors: a clean tree is accepted, a child in two parents is reported, a
@@ -1913,6 +1963,32 @@ for (const spec of specs) {
  * defect corrupts and moves down with it, which is how the equivalent guard in the browser-storage tier failed its first
  * falsification. Compare what was asked for against what was built.
  */
+/**
+ * Anti-vacuity floor on the containment cycle, which is the whole reason the acyclicity check stopped being an
+ * assertion. A cycle at a head is legal (soft conflict), so nothing fails when one appears — and a check that
+ * can never fail needs something else to make it observable.
+ *
+ * <p>This is that something. It fails when NO head in the run held a cycle, which covers both ways the check
+ * decays: the generator stops composing the pair, or `containmentAcyclic` stops recognising one.
+ * `containmentAcyclic` could `return null` unconditionally and this is what notices.
+ *
+ * <p>Only on a `--soak` run: the base specs are a smaller, differently-seeded set and forcing a distribution
+ * claim onto them would make this a flake rather than a floor.
+ */
+if (process.argv.includes("--soak")) {
+  if (CONTAINMENT_OBSERVED.cyclicHeads === 0) {
+    console.log("FAIL  no head in the run held a containment cycle, across "
+      + `${CONTAINMENT_OBSERVED.containmentScenarios} containment scenario(s). Either the generator stopped `
+      + "composing the two halves or containmentAcyclic stopped reporting one — and since a cycle is a soft "
+      + "conflict that fails nothing, this floor is the only thing that can tell those apart from working.");
+    failures++;
+  } else {
+    console.log(`PASS  containment cycles composed by concurrency and reported: `
+      + `${CONTAINMENT_OBSERVED.cyclicHeads} of ${CONTAINMENT_OBSERVED.containmentScenarios} containment `
+      + "scenario(s) ended on a cyclic head (a soft conflict, not a failure)");
+  }
+}
+
 {
   const minimum = process.argv.includes("--soak") ? 79 : 29;
   if (specs.length < minimum) {
@@ -1935,7 +2011,8 @@ if (failures === 0) {
       "delete-vs-reference / double-delete, mid-edit crash + durable recovery, mid-commit (ack-lost) idempotent\n" +
       "recovery, and containment forests built and cascade-deleted under concurrency — drained to a single head, every\n" +
       "replica equal (semantic value equality) to the serial-replay head, referentially consistent, references unique,\n" +
-      "singly-contained and containment-acyclic,\n" +
+      "singly-contained, with containment cycles counted and reported rather than forbidden (they are a SOFT\n" +
+      "conflict server-side, so a cyclic head is legal; a run producing none fails the floor instead),\n" +
       "and the accepted history serial-replay- / reverse-cancellation- / INV-1- / algebra- / detector-sound\n" +
       `over a committed workload spanning ${GENERATED_FAMILIES.length} of the ${ENCODED_FAMILIES} operation families the\n` +
       "engine encodes (asserted, not assumed — `reparent` included since the shared grove fixture made\n" +

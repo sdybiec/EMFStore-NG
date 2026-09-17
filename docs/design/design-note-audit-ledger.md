@@ -14791,3 +14791,49 @@ for a row that would mostly buy reassurance. The row already added guards the wa
 what this adds is the assertion that the subtree is *wired* when replayed, and the two fail together on the
 injection that matters. A second row aimed at the same defect from a second angle is the kind of growth the
 budget entries were written to refuse.
+
+## 2026-09-17, night — the soak was asserting something the design does not claim
+
+The decision came back: the soft conflict is correct, a merged head may hold a containment cycle. So the
+assertion was the defect, not the absence of cycles.
+
+Server-side `containment-acyclic` is advisory — computed after the fact by `SoftConflictService`, reported to an
+operator — and `APublishedContainmentPolicyIsWhatTheServerChecksTest` deliberately builds a two-actor cycle and
+asserts the check finds it **at a head**. The browser soak asserted merged heads are acyclic, which is strictly
+stronger than the system claims. **It went unnoticed for as long as it did because the workload could not
+produce a counterexample** — the assertion and the fixture were wrong in compensating directions, and each made
+the other invisible.
+
+### Forcing the pair, after leaving it possible did nothing
+
+Widening destinations to include sprigs produced 54 sprig-into-sprig moves and **zero** cycles, established by
+injecting away the move-vs-move grading entirely and watching the soak stay 79 of 79 green. Possible is not
+produced. The pair is now keyed on the actor — even actors move `sprig-0` under `sprig-1`, odd actors the
+reverse — each half legal in the state that records it, the merge doing the composing. That is the same
+deliberate construction that makes move-vs-move producible, applied one level up.
+
+**2 of 20 containment scenarios now end on a cyclic head.**
+
+### What replaced the assertion, and why a count is not a weaker check here
+
+A cyclic head fails nothing now, so the check needs something else to make it observable: the run counts cyclic
+heads and **fails when the count is zero**. That covers both ways it decays — the generator stopping, or
+`containmentAcyclic` stopping — where the old arrangement covered neither.
+
+Falsified: `containmentAcyclic` made to `return null` unconditionally now turns the run red on the floor *and*
+on the hand-built states. Before this change the identical injection left 79 of 79 green. That is the whole
+distance travelled, and it is worth stating as the before/after of one injection rather than as an improvement
+in the abstract.
+
+### `singleContainer` was deliberately left alone
+
+It is still a hard failure. The move-vs-move grading exists precisely to stop two actors giving one child two
+parents, so a head with two is a defect in the thing that grading is for, not an advisory finding. The two
+constraints come from the same checker and are not the same kind of claim; treating them as one is what produced
+the original error.
+
+### The margin, said plainly
+
+2 of 20 is thin. The seeds are fixed so the number is deterministic rather than flaky, but the floor is "at
+least one" and the run clears it by two. A future change that makes cycles rarer would pass the floor while
+degrading the property it stands for, and nothing here would say so.
