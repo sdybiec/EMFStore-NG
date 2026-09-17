@@ -10,6 +10,8 @@ import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -199,6 +201,108 @@ class RenamingOverAHeldPendingLogIsRefusedTest {
         } finally {
             first.close();
             second.close();
+        }
+    }
+
+    // ---- two holders, one file, different spellings: the half a green build cannot settle by passing ----
+
+    /**
+     * A holder that reached the log through a <b>redundant path segment</b> is still the same entry.
+     *
+     * <h2>Why this is the case that was missing</h2>
+     * Every other test here opens both holders from one {@code Path} object, so they agree on the key by
+     * construction and say nothing about whether {@code OpenPendingLogs.key} does any work. The defect this
+     * guard exists for had two holders that reached one file by <em>different routes</em> — one from
+     * {@code ProjectSpaceView.open}, one rebuilt from persisted workspace state — and a registry keyed on the
+     * spelling would file those separately, find nothing, and let the rename through. That failure is
+     * <b>silent</b>: a guard that never matches looks exactly like a guard with nothing to report.
+     */
+    @Test
+    void aHolderThatReachedTheLogByARedundantPathIsStillFound(@TempDir Path dir) throws IOException {
+        Path detour = Files.createDirectories(dir.resolve("nested")).resolve("..");
+
+        FilePendingLog direct = new FilePendingLog(dir, true);
+        FilePendingLog roundabout = new FilePendingLog(detour, true);
+        try {
+            assertThrows(PendingLogHeldElsewhereException.class,
+                    () -> roundabout.rebase(batch("merged"), P, V1, null),
+                    "`" + detour + "` and `" + dir + "` are the same directory. A key that kept the spelling "
+                            + "would file these as two files and let the rename proceed over a held handle");
+        } finally {
+            direct.close();
+            roundabout.close();
+        }
+    }
+
+    /**
+     * ...and one that reached it through a <b>symlink</b>, which no amount of {@code normalize()} collapses.
+     *
+     * <p>This is the case that pins {@code toRealPath} specifically rather than path normalisation: a redundant
+     * {@code ..} is removed by either, a symlink only by the filesystem. Skipped — by <b>probe</b>, attempting
+     * the link rather than reading an OS name — where links cannot be created, which on Windows is most
+     * accounts without the privilege.
+     */
+    @Test
+    void aHolderThatReachedTheLogThroughASymlinkIsStillFound(@TempDir Path dir) throws IOException {
+        Path real = Files.createDirectories(dir.resolve("real"));
+        Path link = dir.resolve("link");
+        try {
+            Files.createSymbolicLink(link, real);
+        } catch (IOException | UnsupportedOperationException noLinksHere) {
+            org.junit.jupiter.api.Assumptions.abort("this filesystem/account cannot create symlinks: "
+                    + noLinksHere.getMessage());
+            return;
+        }
+
+        FilePendingLog viaReal = new FilePendingLog(real, true);
+        FilePendingLog viaLink = new FilePendingLog(link, true);
+        try {
+            assertThrows(PendingLogHeldElsewhereException.class,
+                    () -> viaLink.rebase(batch("merged"), P, V1, null),
+                    "a symlinked route reaches the same inode and the same NAME for a rename; only resolving the "
+                            + "real path files them together, which is why the key is toRealPath and not normalize");
+        } finally {
+            viaReal.close();
+            viaLink.close();
+        }
+    }
+
+    /**
+     * ...and one that spelled the directory in a <b>different case</b> — the Windows-only shape.
+     *
+     * <h2>Why this test is here and mostly does not run</h2>
+     * On Linux two cases are two different files, so there is nothing to conflate and this aborts. On Windows
+     * they are one file, and a key that preserved the caller's spelling would file
+     * {@code C:\Foo\pending.log} and {@code C:\foo\pending.log} apart — the guard goes quiet and the rename
+     * proceeds over a held handle, which is the Windows-only defect this whole class exists for, arriving
+     * through the guard meant to catch it.
+     *
+     * <p>Gated on a <b>probe</b>: the variant is built, and the test runs only if the filesystem says it is the
+     * same file. That is a fact about this machine rather than an inference from its name, which is the standing
+     * rule here — and it means the case is dormant on every Linux run and live on every Windows one, with no
+     * flag to get wrong.
+     */
+    @Test
+    void aHolderSpellingTheDirectoryInADifferentCaseIsStillFound(@TempDir Path dir) throws IOException {
+        Path lower = Files.createDirectories(dir.resolve("case"));
+        Path variant = dir.resolve("CASE");
+        if (!Files.exists(variant) || !Files.isSameFile(lower, variant)) {
+            org.junit.jupiter.api.Assumptions.abort(
+                    "this filesystem is case-sensitive, so the two spellings are two directories and there is "
+                            + "nothing here to conflate (expected on Linux; on Windows this case runs)");
+            return;
+        }
+
+        FilePendingLog asWritten = new FilePendingLog(lower, true);
+        FilePendingLog asShouted = new FilePendingLog(variant, true);
+        try {
+            assertThrows(PendingLogHeldElsewhereException.class,
+                    () -> asShouted.rebase(batch("merged"), P, V1, null),
+                    "on a case-insensitive filesystem these are one file, and a rename over it is refused by the "
+                            + "OS regardless of how the other holder spelled it — so the registry has to agree");
+        } finally {
+            asWritten.close();
+            asShouted.close();
         }
     }
 

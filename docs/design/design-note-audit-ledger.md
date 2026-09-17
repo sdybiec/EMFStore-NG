@@ -14855,3 +14855,50 @@ Recorded because the natural reading of "green at a newer head" is that it subsu
 and here it does not: the caveat is about a code path no green run can reach, so every future green leaves it
 open in the same way. Closing it is one test — delete the `space.close()` from
 `PendingDeleteCommitRegressionTest` and run that one test on Windows — not a build.
+
+## 2026-09-17, night — the Windows falsification was already run, and I had said it was not
+
+Asked to do the one-test Windows falsification, the first step was to check what the existing tests already
+cover on that platform. They cover two of the three things the entry above calls unobserved, and that entry is
+wrong to that extent.
+
+`RenamingOverAHeldPendingLogIsRefusedTest` lives in `repository-client/src/test`, so it runs in a workstation
+`mvn clean install` and it ran, green, at `6140ed9`:
+
+- **The guard pre-empts `AccessDeniedException` rather than racing it.** `assertThrows(
+  PendingLogHeldElsewhereException.class, ...)` passed on Windows. Had the registry missed the other holder,
+  `Files.move` would have thrown `AccessDeniedException` and the assertion would have failed naming the wrong
+  type. The discriminator was already in the suite.
+- **The reopen-after-refusal works there**, by
+  `aRefusedRebaseLeavesTheSpaceUsableRatherThanHoldingAClosedChannel`.
+
+The error was reasoning about what a green run *cannot* say without checking what the run actually contained.
+The general claim was right — a green build cannot exercise a path nothing reaches — and it was applied to two
+paths the suite does reach on purpose.
+
+### What was genuinely open is narrower, and is now a test rather than a question
+
+Every holder in those tests comes from **one `Path` object**, so they prove nothing about two holders that spell
+the same file differently — which is precisely what the original defect had, one from `ProjectSpaceView.open`
+and one rebuilt from persisted workspace state. Three cases now cover it, and the point of writing them instead
+of hand-injecting once is that a hand-injection answers today while a test answers every future build:
+
+| case | pins | runs |
+| --- | --- | --- |
+| redundant `..` segment | the key is not the caller's spelling | everywhere |
+| symlinked route | the key is `toRealPath`, not `normalize` | where links can be created (probe) |
+| different case | the Windows-only conflation | where the filesystem says the two are one file (probe) |
+
+Both skips are **probes** — attempt the link, ask `Files.isSameFile` — not readings of an OS name, so the case
+variant is dormant on Linux and live on Windows with no flag to get wrong.
+
+Falsified by keying on `toAbsolutePath().normalize()` instead: **only the symlink case fails.** The `..` case
+passes under both, because normalize collapses a redundant segment and cannot resolve a link. That is the two
+tests pinning two different properties, visible in which one goes red.
+
+### What is still unobserved, stated without the two things that were not
+
+Whether Windows resolves two *differently spelled* routes to one key. The case-variant test is the instrument
+and it has not run yet — it aborts here. The next workstation build answers it with no injection, no dispatch
+and nothing to remember: a green run means the spellings agreed, a red one names the two holders it failed to
+file together.
