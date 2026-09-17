@@ -221,7 +221,7 @@ class HessianQuotaEnforcementTest {
     private static VersionId share(VellumHessianClient vellum) {
         InMemoryProject p = new InMemoryProject();
         p.addElement(ModelElement.create(BOOK, "Book"));
-        return vellum.projects().share("proj", p, LOG, null, null).id();
+        return vellum.projects().share("proj", p, LOG, null, null, null).id();
     }
 
     /** {@code count} edits to one attribute — the shape the JSON quota suites commit. */

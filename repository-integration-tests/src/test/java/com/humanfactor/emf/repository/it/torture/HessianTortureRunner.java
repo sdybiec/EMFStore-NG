@@ -118,7 +118,7 @@ final class HessianTortureRunner {
             // session would hide anything the server keys on the session rather than on the principal.
             TortureHarness.Bootstrap boot = TortureHarness.bootstrap(spec, durabilityRoot, backing,
                     p -> clients.get(0).projects()
-                            .share(TortureHarness.PROJECT_ID, p, TortureHarness.SEED_LOG, null, null).id(),
+                            .share(TortureHarness.PROJECT_ID, p, TortureHarness.SEED_LOG, null, null, null).id(),
                     i -> Backend.forHessian(clients.get(i)));
             return new Run(TortureHarness.runScheduled(spec, boot), portCalls.get());
         } finally {

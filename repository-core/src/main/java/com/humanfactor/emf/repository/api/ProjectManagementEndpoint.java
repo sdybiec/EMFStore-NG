@@ -41,10 +41,20 @@ public interface ProjectManagementEndpoint {
 
     /**
      * Creates a project from an initial model and grants its creator ownership;
-     * {@code metamodelId} / {@code contentType} may be null. The whole initial model travels in one message, so
-     * a large seed belongs on the streaming routes instead.
+     * {@code metamodelId}, {@code contentType} and {@code containmentFeatures} may be null. The whole initial
+     * model travels in one message, so a large seed belongs on the streaming routes instead.
+     *
+     * <p>{@code containmentFeatures} publishes the project's containment policy (spec §8.5) — the feature names
+     * holding parent→child edges, comma-separated — so the server's soft-conflict checks can walk real edges
+     * without parsing a metamodel it deliberately stores as opaque bytes.
+     *
+     * <p><b>Widened rather than overloaded</b>, per this interface's contract above: an overload is not
+     * dispatched by name, and the JSON transport's equivalent addition is an optional key on a map, which has
+     * no analogue here. A caller with no metamodel passes {@code null} and the node falls back to its configured
+     * set, exactly as before.
      */
-    Version share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType);
+    Version share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
+                  String containmentFeatures);
 
     /** The projects the caller may see. */
     List<String> listProjects();

@@ -310,7 +310,7 @@ class HessianPortCompressionTest {
         for (int i = 0; i < n; i++) {
             project.addElement(ModelElement.create(ModelElementId.fromString("e" + i), "Book " + i));
         }
-        return c.projects().share(projectId, project, LOG, null, null).id();
+        return c.projects().share(projectId, project, LOG, null, null, null).id();
     }
 
     private static ChangePackage renames(String projectId, int n) {

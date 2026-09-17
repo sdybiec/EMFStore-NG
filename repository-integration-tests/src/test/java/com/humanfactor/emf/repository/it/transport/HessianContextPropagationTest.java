@@ -109,7 +109,7 @@ class HessianContextPropagationTest {
                 .useSession(sessions.login(new Credentials("alice", "pw")).id().value());
         InMemoryProject seed = new InMemoryProject();
         seed.addElement(ModelElement.create(BOOK, "Book"));
-        base = vellum.projects().share("proj", seed, LOG, null, null).id();
+        base = vellum.projects().share("proj", seed, LOG, null, null, null).id();
     }
 
     @AfterEach

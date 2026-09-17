@@ -134,8 +134,9 @@ public final class SessionScopedRepository
 
     @Override
     public Version share(String projectId, Project initial, LogMessage log, String metamodelId,
-                         String contentType) {
-        return secured.share(session, projectId, initial, log, metamodelId, contentType);
+                         String contentType, String containmentFeatures) {
+        return secured.share(session, projectId, initial, log, metamodelId, contentType,
+                containmentFeatures);
     }
 
     @Override

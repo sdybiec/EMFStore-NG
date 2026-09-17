@@ -34,7 +34,7 @@ class HessianRepositoryGatewayConformanceTest extends RepositoryGatewayContract 
         project.addElement(ModelElement.create(ModelElementId.fromString("x"), "Thing"));
         harness.client().projects().share(projectId, project,
                 new LogMessage(HessianConformanceHarness.USER, Instant.ofEpochSecond(1_000), "share"),
-                null, contentType);
+                null, contentType, null);
     }
 
     @AfterEach

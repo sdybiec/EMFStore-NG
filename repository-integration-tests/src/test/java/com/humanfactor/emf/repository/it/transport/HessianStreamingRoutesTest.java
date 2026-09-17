@@ -481,7 +481,7 @@ class HessianStreamingRoutesTest {
     private static VersionId seed(VellumHessianClient c, String projectId) {
         InMemoryProject project = new InMemoryProject();
         project.addElement(ModelElement.create(BOOK, "Book"));
-        return c.projects().share(projectId, project, LOG, null, null).id();
+        return c.projects().share(projectId, project, LOG, null, null, null).id();
     }
 
     /** {@code n} attribute operations, each distinguishable, so order can be asserted rather than only size. */

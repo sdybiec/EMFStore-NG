@@ -41,7 +41,7 @@ class HessianHistoryGatewayConformanceTest extends HistoryGatewayContract {
         harness = new HessianConformanceHarness();
         InMemoryProject project = new InMemoryProject();
         project.addElement(ModelElement.create(X, "Thing"));
-        VersionId root = harness.client().projects().share("P", project, LOG, null, null).id();
+        VersionId root = harness.client().projects().share("P", project, LOG, null, null, null).id();
 
         List<AbstractOperation> edit = List.of(new AttributeOperation(X, "name", null, "n1"));
         VersionId head = harness.client().sync()

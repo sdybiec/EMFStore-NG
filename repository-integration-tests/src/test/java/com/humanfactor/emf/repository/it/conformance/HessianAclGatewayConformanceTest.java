@@ -31,7 +31,7 @@ class HessianAclGatewayConformanceTest extends AclGatewayContract {
         InMemoryProject project = new InMemoryProject();
         project.addElement(ModelElement.create(ModelElementId.fromString("x"), "Thing"));
         harness.client().projects().share("P", project,
-                new LogMessage(HessianConformanceHarness.USER, Instant.ofEpochSecond(1_000), "share"), null, null);
+                new LogMessage(HessianConformanceHarness.USER, Instant.ofEpochSecond(1_000), "share"), null, null, null);
         gateway = HessianGateways.acl(harness.client());
     }
 

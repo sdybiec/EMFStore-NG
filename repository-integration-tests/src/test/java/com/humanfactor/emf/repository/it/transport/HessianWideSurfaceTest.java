@@ -16,6 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.operation.MultiReferenceOperation;
+import com.humanfactor.emf.repository.security.SessionId;
 import org.junit.jupiter.api.Test;
 
 import com.humanfactor.emf.repository.api.CheckoutResult;
@@ -52,6 +55,8 @@ import com.humanfactor.emf.repository.version.VersionId;
 class HessianWideSurfaceTest {
 
     private static final LogMessage LOG = new LogMessage("admin", Instant.EPOCH, "seed");
+    private static final ModelElementId WRITER_A = ModelElementId.fromString("w1");
+    private static final ModelElementId WRITER_B = ModelElementId.fromString("w2");
     private static final byte[] ECORE = "<ecore:EPackage nsURI='http://vellum/lib'/>".getBytes(StandardCharsets.UTF_8);
 
     /** The whole project lifecycle, over Hessian, with the JSON port used only to authenticate. */
@@ -61,7 +66,7 @@ class HessianWideSurfaceTest {
             VellumHessianClient vellum = client(node).useSession(login(node, "admin", "admin"));
 
             // Create it — the initial model travels as a graph, not a stream.
-            Version root = vellum.projects().share("lib", library(), LOG, null, null);
+            Version root = vellum.projects().share("lib", library(), LOG, null, null, null);
             assertEquals(List.of("lib"), vellum.projects().listProjects());
 
             // Branch and tag it.
@@ -106,7 +111,7 @@ class HessianWideSurfaceTest {
     void grantsMadeOverHessianAreTheGrantsTheGuardEnforces() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
             VellumHessianClient owner = client(node).useSession(login(node, "admin", "admin"));
-            Version root = owner.projects().share("lib", library(), LOG, null, null);
+            Version root = owner.projects().share("lib", library(), LOG, null, null, null);
 
             VellumHessianClient mallory = client(node).useSession(login(node, "mallory", "pw"));
             assertThrows(AccessDeniedException.class, () -> mallory.sync().headOf("lib", Branch.DEFAULT),
@@ -135,7 +140,7 @@ class HessianWideSurfaceTest {
     void metamodelsAndTheCatalogRoundTripIncludingTheAbsentCases() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
             VellumHessianClient vellum = client(node).useSession(login(node, "admin", "admin"));
-            vellum.projects().share("lib", library(), LOG, null, null);
+            vellum.projects().share("lib", library(), LOG, null, null, null);
 
             assertNull(vellum.metamodels().metamodelOf("lib"), "a project that records none answers null");
             assertNull(vellum.metamodels().downloadMetamodel("lib"));
@@ -146,7 +151,7 @@ class HessianWideSurfaceTest {
                     "content and id are separate facts: uploading Ecore does not declare a metamodel id");
 
             // The id is declared when the project is shared — the other half of the same distinction.
-            vellum.projects().share("atlas", library(), LOG, "http://vellum/lib", "application/xmi");
+            vellum.projects().share("atlas", library(), LOG, "http://vellum/lib", "application/xmi", null);
             assertEquals("http://vellum/lib", vellum.metamodels().metamodelOf("atlas"));
             assertEquals("application/xmi", vellum.metamodels().contentTypeOf("atlas"));
             assertNull(vellum.metamodels().downloadMetamodel("atlas"), "...and it uploads no content");
@@ -218,7 +223,7 @@ class HessianWideSurfaceTest {
     void aProjectsHistoryExportsAndReimportsOverHessian() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
             VellumHessianClient vellum = client(node).useSession(login(node, "admin", "admin"));
-            VersionId v0 = vellum.projects().share("lib", library(), LOG, null, null).id();
+            VersionId v0 = vellum.projects().share("lib", library(), LOG, null, null, null).id();
             Version v1 = vellum.sync().commit("lib", Branch.DEFAULT, v0, changes("title", "Dune"), LOG, "admin");
 
             byte[] bundle = vellum.projects().exportHistory("lib");
@@ -245,7 +250,7 @@ class HessianWideSurfaceTest {
     void exportingAHistoryNeedsMoreThanAReadGrant() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
             VellumHessianClient owner = client(node).useSession(login(node, "admin", "admin"));
-            owner.projects().share("lib", library(), LOG, null, null);
+            owner.projects().share("lib", library(), LOG, null, null, null);
             owner.projects().grantRole("lib", "mallory", Role.READER);
 
             VellumHessianClient mallory = client(node).useSession(login(node, "mallory", "pw"));
@@ -263,7 +268,7 @@ class HessianWideSurfaceTest {
     void theWiderRoutesRefuseAnUnauthenticatedCaller() {
         try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
             VellumHessianClient owner = client(node).useSession(login(node, "admin", "admin"));
-            owner.projects().share("lib", library(), LOG, null, null);
+            owner.projects().share("lib", library(), LOG, null, null, null);
 
             VellumHessianClient anonymous = client(node); // never told a session
             assertThrows(AuthenticationException.class, () -> anonymous.projects().listProjects());
@@ -280,6 +285,68 @@ class HessianWideSurfaceTest {
     }
 
     // ---- helpers ---------------------------------------------------------------
+
+    /**
+     * The containment policy crosses the <b>binary</b> wire too, and the server then checks against it.
+     *
+     * <h2>Why this is asserted over Hessian rather than inferred from the JSON test</h2>
+     * The two transports add the field by different mechanisms, so one passing says nothing about the other.
+     * JSON carries an optional key on a map, which an older peer simply ignores. Hessian dispatches by method
+     * name over a typed interface, where an overload is silently <em>not</em> dispatched — the failure that once
+     * dropped the sync contract's idempotency token on this very wire — so the single signature was widened
+     * instead. A widened signature compiles on both sides whether or not the value survives the round trip,
+     * which is exactly what a compile cannot check and this can.
+     *
+     * <h2>Why it asserts a found cycle rather than a stored string</h2>
+     * The stored string is a means; the point is that the server can now SEE something it could not see before.
+     * Nothing is configured on this node, so the two-actor cycle is findable only if the policy the client
+     * published over Hessian is what the checks are running against. Reading the value back would pass just as
+     * happily against a server that stored it and never used it.
+     */
+    @Test
+    void aContainmentPolicyPublishedOverHessianIsWhatTheServerChecksAgainst() {
+        try (ServerLauncher.Node node = ServerLauncher.launch(node())) {
+            String session = login(node, "admin", "admin");
+            VellumHessianClient vellum = client(node).useSession(session);
+
+            // Shared over the binary wire, publishing the policy; the node itself declares nothing.
+            vellum.projects().share("declared", library(), LOG, null, null, "owns");
+            vellum.projects().share("silent", library(), LOG, null, null, null);
+
+            for (String project : List.of("declared", "silent")) {
+                seedTwoNodes(vellum, project);
+                commitCycleHalf(vellum, project, WRITER_A, WRITER_B);
+                commitCycleHalf(vellum, project, WRITER_B, WRITER_A);
+            }
+
+            SessionId sid = new SessionId(session);
+            assertFalse(node.admin().softConflicts(sid, "declared").isEmpty(),
+                    "the policy published over Hessian is what lets the containment checks walk edges at all; "
+                            + "nothing is configured on this node, so an empty result means the value did not "
+                            + "survive the binary wire");
+            assertTrue(node.admin().softConflicts(sid, "silent").isEmpty(),
+                    "and the project that published nothing stays unchecked, or this would pass against a "
+                            + "server that ignored the published value and checked everything the same way");
+        }
+    }
+
+    /** The two elements the cycle is built from; the shared seed holds only {@code b0}. */
+    private static void seedTwoNodes(VellumHessianClient vellum, String project) {
+        VersionId base = vellum.projects().branches(project).get(0).head();
+        vellum.sync().commit(project, Branch.DEFAULT, base,
+                new ChangePackage(List.of(new CreateDeleteOperation(
+                        List.of(ModelElement.create(WRITER_A, "Writer"), ModelElement.create(WRITER_B, "Writer")),
+                        false)), LOG), LOG, null);
+    }
+
+    /** One half of a containment cycle: {@code owner} takes {@code child} into its {@code owns} feature. */
+    private static void commitCycleHalf(VellumHessianClient vellum, String project,
+                                        ModelElementId owner, ModelElementId child) {
+        VersionId base = vellum.projects().branches(project).get(0).head();
+        vellum.sync().commit(project, Branch.DEFAULT, base,
+                new ChangePackage(List.of(
+                        new MultiReferenceOperation(owner, "owns", true, 0, List.of(child))), LOG), LOG, null);
+    }
 
     private static ServerLauncher.Config node() {
         return new ServerLauncher.Config(0, 0, 0, null, null, null,

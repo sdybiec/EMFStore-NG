@@ -54,7 +54,7 @@ class HessianSyncGatewayConformanceTest extends SyncGatewayContract {
         ModelElement element = ModelElement.create(X, "Thing");
         element.setAttribute("title", "orig");
         initial.addElement(element);
-        harness.client().projects().share("P", initial, LOG, null, null);
+        harness.client().projects().share("P", initial, LOG, null, null, null);
     }
 
     @AfterEach

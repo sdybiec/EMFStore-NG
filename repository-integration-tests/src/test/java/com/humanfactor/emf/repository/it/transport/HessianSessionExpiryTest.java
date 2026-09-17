@@ -80,7 +80,7 @@ class HessianSessionExpiryTest {
         vellum = new VellumHessianClient(URI.create("http://localhost:" + server.port())).useSession(login());
         InMemoryProject seed = new InMemoryProject();
         seed.addElement(ModelElement.create(BOOK, "Book"));
-        base = vellum.projects().share("proj", seed, LOG, null, null).id();
+        base = vellum.projects().share("proj", seed, LOG, null, null, null).id();
     }
 
     @AfterEach

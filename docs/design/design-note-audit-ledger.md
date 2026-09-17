@@ -14332,3 +14332,41 @@ guard written for an earlier instance of a class caught a new one.
 The **Hessian** share path does not carry the key yet, so a client sharing over that transport publishes
 nothing and falls back to the configured set. Recorded rather than implied, because "the client publishes its
 policy" is now true of one transport and not the other.
+
+## 2026-09-17 — the Hessian gap: closing it meant widening a signature, not adding one
+
+The previous entry's *Not done* was that a client sharing over Hessian published no containment policy and
+silently fell back to the node's configured set. That is now closed, and the interesting part is why it could
+not be closed the way the JSON transport's was.
+
+On HTTP the addition was an optional key on a map: absent means absent, and no old caller notices. The binary
+transport has no map — the payload *is* the signature. And `ProjectManagementEndpoint` carries its own rule:
+
+> No overloads and no `default` methods. RPC dispatch is by method name, and a skeleton serves only an
+> interface's **declared** methods — a default is silently not dispatched.
+
+So the two shapes that look cheapest are the two that are wrong here. An overload gives the skeleton two
+`share` methods to pick between by name, which is the ambiguity the rule exists to forbid; a `default`
+five-arg bridge is not dispatched at all, and that is not a compile error — it is a method that appears to
+exist and is never called, which is how this same interface once dropped the sync contract's idempotency
+token on this wire. `share` was therefore **widened in place** to its one widest signature, `null` for what a
+caller does not care about, matching every other operation on the interface. Seventeen call sites gained a
+third `null`, which is the honest cost of the rule and cheaper than the failure it prevents.
+
+### The test asserts a found cycle, not a stored string
+
+`HessianWideSurfaceTest` shares two projects over the binary wire — one publishing `owns`, one publishing
+nothing — builds the same two-actor cycle in both, and asks the server's admin surface for soft conflicts.
+The declared project reports the cycle; the silent one reports nothing. Round-tripping the string would have
+proved only that Hessian can serialize a `String`, which was never in doubt; what was in doubt is whether a
+policy that crossed *this* wire reaches the per-project checker, and the only evidence for that is a
+violation the server could not have found without it.
+
+The silent half is the control, and it doubles as the fallback's evidence on this transport: a node with
+nothing configured and a client that published nothing still shares successfully and still reports clean.
+
+### What this does not say
+
+Nothing here measures the client's *derivation* of the set over Hessian — `EcoreContainmentPolicy.published`
+is exercised in `repository-clientkit-emf`, and the test above hands the wire a literal. The claim proven is
+transport-to-checker, not metamodel-to-transport.

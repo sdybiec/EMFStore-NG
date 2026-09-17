@@ -222,7 +222,7 @@ class HessianRpcDialectTest {
         project.addElement(ModelElement.create(BOOK, "Book"));
         return new VellumHessianClient(URI.create("http://localhost:" + node.hessianPort()),
                 HttpClient.newHttpClient()).useSession(session)
-                .projects().share(projectId, project, LOG, null, null).id();
+                .projects().share(projectId, project, LOG, null, null, null).id();
     }
 
     private static ChangePackage retitle(String title) {
