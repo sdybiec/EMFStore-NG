@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.model.FeatureMapEntry;
 import com.humanfactor.emf.repository.model.MapValue;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.AttributeOperation;
@@ -24,6 +25,7 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.FeatureMap;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -155,7 +157,7 @@ final class NotificationTranslator {
         FeatureMapEntry entry = EmfFeatureMaps.entryOf(raw, ids::of);
         // A contained member's value element is created before the entry op that references it by id.
         if (entry.isReference() && EmfFeatureMaps.isContainmentMember(member) && raw.getValue() instanceof EObject value) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), false));
+            sink.accept(new CreateDeleteOperation(subtreeOf(value), false));
         }
         sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), true, index, entry));
     }
@@ -167,7 +169,7 @@ final class NotificationTranslator {
         sink.accept(new FeatureMapOperation(ids.of(owner), fmFeature.getName(), false, index, entry));
         // A contained member's value element is deleted after the entry op that released it.
         if (entry.isReference() && EmfFeatureMaps.isContainmentMember(member) && raw.getValue() instanceof EObject value) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), true));
+            sink.accept(new CreateDeleteOperation(subtreeOf(value), true));
         }
     }
 
@@ -200,10 +202,10 @@ final class NotificationTranslator {
         MapValue cell = EmfMaps.cellOf(mapRef, rawValue, ids::of);
         // A contained key or value element is created before the entry op that references it by id.
         if (EmfMaps.hasContainmentKey(mapRef) && rawKey instanceof EObject keyElement) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(keyElement, ids::of), false));
+            sink.accept(new CreateDeleteOperation(subtreeOf(keyElement), false));
         }
         if (cell.isReference() && EmfMaps.hasContainmentValue(mapRef) && rawValue instanceof EObject value) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), false));
+            sink.accept(new CreateDeleteOperation(subtreeOf(value), false));
         }
         sink.accept(new MapOperation(ids.of(owner), mapRef.getName(), key, null, cell));
     }
@@ -216,10 +218,10 @@ final class NotificationTranslator {
         sink.accept(new MapOperation(ids.of(owner), mapRef.getName(), key, cell, null));
         // A contained key or value element is deleted after the entry op that released it.
         if (cell.isReference() && EmfMaps.hasContainmentValue(mapRef) && rawValue instanceof EObject value) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(value, ids::of), true));
+            sink.accept(new CreateDeleteOperation(subtreeOf(value), true));
         }
         if (EmfMaps.hasContainmentKey(mapRef) && rawKey instanceof EObject keyElement) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(keyElement, ids::of), true));
+            sink.accept(new CreateDeleteOperation(subtreeOf(keyElement), true));
         }
     }
 
@@ -287,9 +289,7 @@ final class NotificationTranslator {
         String feature = reference.getName();
         String opposite = EmfModelMapper.oppositeFeatureName(reference);
         switch (n.getEventType()) {
-            case Notification.SET, Notification.UNSET -> sink.accept(new SingleReferenceOperation(
-                    ids.of(owner), feature, opposite != null, opposite,
-                    refId(n.getOldValue()), refId(n.getNewValue())));
+            case Notification.SET, Notification.UNSET -> set(owner, reference, feature, opposite, n, sink);
             case Notification.ADD -> add(owner, reference, feature, (EObject) n.getNewValue(), position(n), sink);
             case Notification.ADD_MANY -> {
                 int pos = position(n);
@@ -316,17 +316,108 @@ final class NotificationTranslator {
         }
         switch (n.getEventType()) {
             case Notification.ADD -> sink.accept(new CreateDeleteOperation(
-                    EmfModelMapper.toModelElement((EObject) n.getNewValue(), ids::of), false));
+                    subtreeOf((EObject) n.getNewValue()), false));
             case Notification.REMOVE -> sink.accept(new CreateDeleteOperation(
-                    EmfModelMapper.toModelElement((EObject) n.getOldValue(), ids::of), true));
+                    subtreeOf((EObject) n.getOldValue()), true));
             default -> { /* ignore */ }
         }
     }
 
-    /** Whether {@code n} is an add on a containment reference — the only shape a reparent marker can match. */
+    /**
+     * Whether {@code n} attaches something to a containment reference — the only shape a reparent marker can match.
+     *
+     * <p>A single-valued containment attaches by {@code SET}, not by {@code ADD}, so a marker left by the reparent's
+     * first half would be cleared before its second half arrived and the child would be created a second time under
+     * its new parent. Both shapes count, and only when something is actually being attached: a {@code SET} to
+     * {@code null} attaches nothing.
+     */
     private static boolean isContainmentAdd(Notification n) {
-        return (n.getEventType() == Notification.ADD || n.getEventType() == Notification.ADD_MANY)
-                && n.getFeature() instanceof EReference r && r.isContainment();
+        if (!(n.getFeature() instanceof EReference r) || !r.isContainment()) {
+            return false;
+        }
+        return switch (n.getEventType()) {
+            case Notification.ADD, Notification.ADD_MANY -> true;
+            case Notification.SET, Notification.UNSET -> n.getNewValue() instanceof EObject;
+            default -> false;
+        };
+    }
+
+    /**
+     * The element and everything it contains, root first.
+     *
+     * <p>{@link CreateDeleteOperation}'s contract has always been the element "together with its contents", and it
+     * takes a list to carry them; every caller here passed one element. So a subtree attached in one go — the shape
+     * a builder produces, where the children are added while the parent is still detached and no notification is
+     * fired for them — was created on the server as its root alone, with the root's own containment links pointing
+     * at elements that did not exist.
+     *
+     * <p>The links themselves were never the problem: {@link EmfModelMapper#toModelElement} already writes a
+     * containment reference as the child's id, so once the child element exists the edge is there. What was missing
+     * was the child.
+     *
+     * <p>Map entries are skipped and not pruned: an {@code EMap} entry is folded into its owner's map cell rather
+     * than being an element of its own, but a containment key or value <em>under</em> that entry is an element, and
+     * the walk has to reach it.
+     */
+    private List<ModelElement> subtreeOf(EObject root) {
+        List<ModelElement> elements = new ArrayList<>();
+        elements.add(EmfModelMapper.toModelElement(root, ids::of));
+        for (var contents = root.eAllContents(); contents.hasNext(); ) {
+            EObject child = contents.next();
+            if (!EmfMaps.isMapEntry(child)) {
+                elements.add(EmfModelMapper.toModelElement(child, ids::of));
+            }
+        }
+        return elements;
+    }
+
+    /**
+     * A SET on a containment reference creates what it links and deletes what it displaces; on a cross-reference
+     * it only re-points the link.
+     *
+     * <h2>What it did before, and what that cost</h2>
+     * It emitted the {@link SingleReferenceOperation} alone, whatever the reference was. A {@code SET} is the only
+     * shape a single-valued reference ever takes, so a child put into a single-valued containment was <b>linked on
+     * the server and never created there</b>, and one cleared out of it was unlinked and left behind as an orphan.
+     * The many-valued path had emitted the create and the delete since the beginning; this one had never been given
+     * them, and nothing paired the two paths to notice.
+     *
+     * <p>Not a corner. A downstream model found it on {@code AudioFile.binding} — a single-valued containment
+     * holding the path a file lives at — where every file one client imported reached every other client with no
+     * binding at all, and a fresh checkout agreed, because the element had never existed. What a project is shared
+     * with survived, because sharing sends a whole model rather than a change; it was everything created afterwards
+     * that was lost.
+     *
+     * <h2>The order is create, link, delete</h2>
+     * The create comes first because the link names the child by id and an operation stream is replayed in order.
+     * The delete comes last for the same reason from the other side: the displaced child is still referenced by the
+     * owner until the link moves off it.
+     *
+     * <p>The displaced child may have gone to another parent rather than out of the tree, which is a reparent and
+     * not a delete — the same question {@link #remove} asks, asked the same way and answered from the same state.
+     */
+    private void set(EObject owner, EReference reference, String feature, String opposite, Notification n,
+                     Consumer<AbstractOperation> sink) {
+        EObject added = n.getNewValue() instanceof EObject eo ? eo : null;
+        EObject removed = n.getOldValue() instanceof EObject eo ? eo : null;
+
+        ReparentOperation move = null;
+        if (reference.isContainment() && removed != null) {
+            move = reparentOf(owner, reference, feature, removed, position(n));
+            if (move != null) {
+                justReparented.put(move.child(), new Destination(move.newParent(), move.newFeature()));
+                sink.accept(move);
+            }
+        }
+        if (reference.isContainment() && added != null
+                && !new Destination(ids.of(owner), feature).equals(justReparented.remove(ids.of(added)))) {
+            sink.accept(new CreateDeleteOperation(subtreeOf(added), false));
+        }
+        sink.accept(new SingleReferenceOperation(
+                ids.of(owner), feature, opposite != null, opposite, refId(removed), refId(added)));
+        if (reference.isContainment() && removed != null && move == null) {
+            sink.accept(new CreateDeleteOperation(subtreeOf(removed), true));
+        }
     }
 
     /**
@@ -343,7 +434,7 @@ final class NotificationTranslator {
             return; // already recorded, as one operation, by the remove that started the move
         }
         if (reference.isContainment()) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(added, ids::of), false));
+            sink.accept(new CreateDeleteOperation(subtreeOf(added), false));
         }
         String opposite = EmfModelMapper.oppositeFeatureName(reference);
         sink.accept(new MultiReferenceOperation(
@@ -370,7 +461,7 @@ final class NotificationTranslator {
         sink.accept(new MultiReferenceOperation(
                 ids.of(owner), feature, opposite != null, opposite, false, index, List.of(ids.of(removed))));
         if (reference.isContainment()) {
-            sink.accept(new CreateDeleteOperation(EmfModelMapper.toModelElement(removed, ids::of), true));
+            sink.accept(new CreateDeleteOperation(subtreeOf(removed), true));
         }
     }
 

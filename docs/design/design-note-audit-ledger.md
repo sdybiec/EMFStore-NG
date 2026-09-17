@@ -14694,3 +14694,60 @@ is a decision to raise rather than a fix to take.
 
 So the vacuity is recorded, not closed: `singleContainer` could still `return null` unconditionally and 79 of 79
 would stay green.
+
+## 2026-09-18 — a containment edit recorded the link and not the element, in two different ways
+
+Found from outside, which is the part worth keeping. A downstream EMF model shares a library between clients
+and holds a file's location in `AudioFile.binding`, a **single-valued containment**. Every file one client
+imported reached every other client with the binding `null`, and a fresh checkout agreed — so the element had
+not merely failed to sync, it had never been created on the server. Their own structural validation would have
+rejected that model had it arrived through a command; it arrived through an update, where nothing validates.
+
+Two holes, one shape, neither of them new.
+
+**A `SET` on a containment created nothing.** `translateReference` emitted a `SingleReferenceOperation` for
+`SET`/`UNSET` whatever the reference was. `SET` is the only shape a single-valued reference ever takes, so a
+child put into a single-valued containment was linked and never created, and one cleared out of it was
+unlinked and left behind as an orphan. The many-valued path has emitted the create and the delete since the
+beginning. Nothing paired the two paths, so nothing noticed that only one of them had ever been given them.
+
+**A subtree created only its root.** `CreateDeleteOperation` has been documented since it was written as the
+element "together with its contents", takes a `List<ModelElement>` to carry them, and even prints
+`+N contained` in its `toString`. Every one of the eight call sites passed a single element. The ordinary
+builder shape — fill a child, then attach it — fires no notification for anything inside the child, because
+nothing is observing it yet; so the attach recorded a root whose own containment links pointed at elements
+that did not exist. The links were never the problem. `EmfModelMapper.toModelElement` already writes a
+containment reference as the child's id, so the edge was always there; what was missing was the child.
+
+`subtreeOf` now walks `eAllContents()` for every create and delete — resource contents, many-valued add and
+remove, the new single-valued path, feature-map members, map keys and values. Map entries are skipped and
+deliberately **not pruned**: an `EMap` entry is folded into its owner's cell rather than being an element, but
+a containment key or value *under* that entry is an element and the walk has to reach it.
+
+**The reparent marker had to widen with it.** A move is one `ReparentOperation`, and the marker the remove
+leaves is matched by the attach that completes it — but `isContainmentAdd` tested for `ADD`/`ADD_MANY`, and a
+single-valued containment attaches by `SET`. Without widening it the marker would have been cleared between a
+reparent's two halves and the child created a second time under its new parent, which is a reparent recorded
+as a move and then a creation of the thing it had just moved. Both directions are now covered — into a
+single-valued containment and out of one — and the assertion in each is that **no** `CreateDeleteOperation`
+appears at all.
+
+### What this changes about existing history
+
+Nothing, and that is worth being explicit about. Operation streams already recorded keep their shape and
+replay exactly as before; a project whose head is missing an element stays missing it until something edits
+that element again. The fix is about what is recorded from here, not about repairing what was not.
+
+### One manifest row, on the walk rather than on the `SET`
+
+`containment-create-carries-the-subtree`, replayed red against
+`attachingASubtreeCreatesTheWholeSubtree`. The choice between the two candidates is this file's own criterion
+applied literally. The single-valued create is a distinct named block whose test names the defect directly,
+over a subject nothing is moving — it decays slowly and a row on it would mostly buy reassurance. `subtreeOf`
+is a seam **eight callers reach by different routes**, which is the shape this manifest's one real decay had;
+rewire any one of those callers back to `toModelElement` and the single-valued test still passes while the
+feature-map path goes quietly wrong. That is the row worth fifteen seconds.
+
+It is the 349th row against the 351 the 88-minute ceiling admits, so it fits inside the rounding artefact that
+entry named rather than inside headroom anyone bought. The entry's rule stands: the next two argue, and the
+one after that raises the ceiling.
