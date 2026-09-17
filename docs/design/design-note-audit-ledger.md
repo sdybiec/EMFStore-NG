@@ -14837,3 +14837,21 @@ the original error.
 2 of 20 is thin. The seeds are fixed so the number is deterministic rather than flaky, but the floor is "at
 least one" and the run clears it by two. A future change that makes cycles rarer would pass the floor while
 degrading the property it stands for, and nothing here would say so.
+
+### The Windows build at `6140ed9`, and what a newer green does not carry forward
+
+Green on the workstation at the current head. What it adds over the run at `94f757a` is the three defect fixes:
+`EmfProject.addElement`'s pending-link map and both `NotificationTranslator` holes are production Java that had
+never run on the platform. The soak change in the same range is JavaScript and is not in that build at all.
+
+**The rename guard's open question is exactly where it was.** No test has a mid-test overlap — the sweep closed
+all nine sites — so `PendingLogHeldElsewhereException` is still compiled-and-not-thrown on Windows, and both
+things that ride on that path (whether the guard pre-empts `AccessDeniedException` or races it, and whether the
+reopen-after-refusal works there) remain unobserved. The `toRealPath` key question is still the one that fails
+*silently*: two holders Windows resolves to different keys would land in different map entries and the rename
+would proceed.
+
+Recorded because the natural reading of "green at a newer head" is that it subsumes the older green's caveats,
+and here it does not: the caveat is about a code path no green run can reach, so every future green leaves it
+open in the same way. Closing it is one test — delete the `space.close()` from
+`PendingDeleteCommitRegressionTest` and run that one test on Windows — not a build.
