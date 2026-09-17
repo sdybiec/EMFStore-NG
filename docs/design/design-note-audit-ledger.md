@@ -14514,3 +14514,52 @@ do it, since no incremental replay can notice a row whose subject did not change
 `theReadinessChecklistQuotesTheRealRowCount` refused the change until the checklist said 348. That is the fourth
 guard in two days to catch a stale claim on the way in rather than after it shipped, and it is the cheap kind:
 the number is in a document nobody would have thought to reread.
+
+## 2026-09-17, evening — the replay was invalidating three freshness guards by restoring a file it had not changed
+
+The sweep over `28f54cc` came back **23 of 50 red**, nearly all sub-second, every one naming
+`repository-client/.../FilePendingLog.java` as newer than a build product:
+
+```
+Error: STALE: the transpiled engine bundle is older than its sources
+       newer: repository-client/src/main/java/.../FilePendingLog.java
+```
+
+Nothing had changed it. The commit before the sweep touched a test file and four documents, and `git status` was
+clean. What had touched it was **this session's own replay** of `rename-refuses-a-held-log`: the tool injects by
+rewriting the subject and reverts by writing the original text back, and that restore bumps the mtime of a file
+whose contents are identical to what the guards were built from.
+
+Three guards read that mtime — the transpiled engine bundle, the installed jar the RCP bundles resolve, and
+`repository-dist` — so one replay of one row cost a bundle rebuild, a reactor install and a `repository-dist`
+package, and made 23 tiers refuse a tree that had not moved.
+
+### Why this is a fix and not a note
+
+It changes no check's subject and no check's assertion. It stops three guards being tripped by a no-op, which is
+the definition of the infrastructure defect this repository says to fix in passing rather than file. The
+temptation it removes is the sharper argument: the message a refusing tier prints names `VELLUM_SKIP_FRESHNESS=1`,
+and a developer who has just watched two dozen tiers refuse a clean tree is being pointed straight at the one
+flag that must never be set.
+
+`restore` now puts contents **and** timestamps back, and is a named function rather than two lines inside
+`replay`, so the self-test can drive the real thing instead of a copy of it.
+
+### The direction the failure mode points
+
+A crash between injection and restore leaves the injected text with a **new** mtime, so the guards still refuse.
+What is preserved is the over-refusing side, never the side that runs a harness against code the tree does not
+contain — which is the same asymmetry the guards themselves are built on, and the reason `os.utime` sits after
+the write rather than in its own `finally`.
+
+### Two guards fired on the way in, and the second cost 88 minutes
+
+`classification_is_complete` refused both new functions until they were classified. `restore` is verdict engine
+— the header has always said the engine covers "how the injection is applied **and restored**" — and the
+self-test helper is not an instrument.
+
+That classification has a price, and it is the honest one: **changing the verdict engine invalidates every stored
+verdict**, so this commit owes a full replay of all 348 rows rather than an incremental one. It would owe it
+either way, since `replay`'s own source changed, and it *should*: mtime governs incremental compilation, so a
+change to restore semantics can in principle change whether an injected class was the one compiled. A fingerprint
+that ignored that would be the cheap check standing in for the expensive one again.

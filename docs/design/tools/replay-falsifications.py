@@ -173,6 +173,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 MANIFEST = os.path.join(ROOT, "docs/design/falsification-manifest.tsv")
@@ -208,12 +210,12 @@ CLASS_PREFIX = "com.humanfactor.emf."
 # Membership is checked, not trusted: `--self-test` fails if a module-level function is in none of these lists or
 # in more than one, so adding a function forces the classification rather than defaulting to "harmless".
 VERDICT_ENGINE = ["rows", "row_fingerprint", "mvn", "git", "tool", "remove_tree", "head_commit", "read_state",
-                  "install", "injected_output", "replay", "grouped", "run"]
+                  "install", "injected_output", "replay", "restore", "grouped", "run"]
 SKIP_RULE = ["changed_paths_since", "patched_modules", "subject_source", "names_referenced_by",
              "invalidating_change", "skippable", "read_coverage", "class_of", "existed_at", "coverage_for"]
 NOT_AN_INSTRUMENT = ["write_state", "engine_fingerprint", "module_functions", "classification_is_complete",
                      "isolated", "link_tree", "collect_coverage", "coverage_cases", "anchors", "historical_case",
-                     "self_test", "main"]
+                     "restore_preserves_timestamps", "self_test", "main"]
 
 
 def engine_fingerprint():
@@ -616,6 +618,50 @@ def injected_output(rel):
     return None
 
 
+def restore(path, original, stamps):
+    """Put a subject back exactly as it was found — contents and timestamps both.
+
+    Write with newline="\\n" so the restore cannot rewrite the file to the platform's endings: without it, a
+    replay on Windows would restore every subject it touched as CRLF, leaving the tree dirty against
+    .gitattributes' `text=auto eol=lf` and reporting no failure while doing it.
+
+    The timestamps matter for a reason outside this tool. Three freshness guards — the transpiled engine bundle,
+    the installed jar the RCP bundles resolve, and repository-dist — decide by comparing a source's mtime against
+    a build product, and a restored file is byte-identical to the one they were built from. Bumping its mtime is
+    a claim that something changed when nothing did, and it costs a full rebuild of all three.
+    """
+    open(path, "w", encoding="utf-8", newline="\n").write(original)
+    os.utime(path, (stamps.st_atime, stamps.st_mtime))
+
+
+def restore_preserves_timestamps():
+    """{@code restore} really puts both halves back — checked, because half of it is invisible.
+
+    A regression here is silent in the worst way: the replay still passes, the tree is still clean, and the
+    damage lands on a later sweep as two dozen freshness refusals naming a file nobody edited. The tempting
+    response to that is the one flag this repository forbids, so the guard is cheaper than the failure.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "Subject.java")
+        open(path, "w", encoding="utf-8", newline="\n").write("original\n")
+        yesterday = time.time() - 86400
+        os.utime(path, (yesterday, yesterday))
+        stamps = os.stat(path)
+
+        open(path, "w", encoding="utf-8", newline="\n").write("injected\n")
+        assert os.stat(path).st_mtime != stamps.st_mtime, "the fixture did not move the mtime"
+        restore(path, "original\n", stamps)
+
+        failures = 0
+        for label, ok in (("restore puts the contents back",
+                           open(path, encoding="utf-8").read() == "original\n"),
+                          ("restore puts the mtime back",
+                           os.stat(path).st_mtime == stamps.st_mtime)):
+            failures += not ok
+            print("  %-42s %-8s %s" % (label, "ok" if ok else "WRONG", "" if ok else "the guards will refuse"))
+        return failures
+
+
 def replay(row):
     """Inject, run the one test, restore the source. The install is NOT restored here — see `dirty` in main."""
     path = os.path.join(ROOT, row["file"])
@@ -628,6 +674,17 @@ def replay(row):
     if occurrences != 1:
         return "STALE", "anchor occurs %d time(s) in %s" % (occurrences, row["file"])
 
+    # The subject's timestamps, put back with its contents below. A replay ends with the file byte-identical to
+    # how it started, so a bumped mtime is a claim that something changed when nothing did -- and three freshness
+    # guards read exactly that claim. One replay of a repository-client row left the transpiled engine bundle, the
+    # installed jar the RCP bundles resolve, and repository-dist all refusing a sweep over an unmodified tree:
+    # 23 of 50 tiers, every one of them naming the file this tool had restored.
+    #
+    # Restoring the timestamp is safe in the direction that matters. A crash that never reaches the restore leaves
+    # the injected text with a NEW mtime, so the guards still refuse -- the failure mode preserved here is the one
+    # that over-refuses, never the one that runs a harness against code the tree does not contain.
+    stamps = os.stat(path)
+
     stale = injected_output(row["file"])
     try:
         open(path, "w", encoding="utf-8", newline="\n").write(
@@ -639,7 +696,10 @@ def replay(row):
         run = mvn(["-pl", row["module"], "-Dtest=" + row["subject"],
                    "-Dsurefire.failIfNoSpecifiedTests=false", "test"])
     finally:
-        open(path, "w", encoding="utf-8", newline="\n").write(original)
+        # Contents and timestamps both; see restore(). An exception inside it leaves the new mtime to refuse the
+        # freshness guards, which is the right way round -- the preserved failure mode over-refuses, and never
+        # runs a harness against code the tree does not contain.
+        restore(path, original, stamps)
         # After: the same tree again, so no injected class outlives the row that made it. This is the half that
         # lets every OTHER row skip the wipe — the guarantee is made by the row that injected, not by each later
         # row clearing up after a predecessor it cannot see. The matching install is deferred to the group flush;
@@ -1098,6 +1158,7 @@ def self_test():
     failures += classification_is_complete()
     failures += historical_case()
     failures += coverage_cases()
+    failures += restore_preserves_timestamps()
     for label, changed, expected in cases:
         if None in changed:
             print("  %-42s SKIPPED (no fixture available)" % label)
