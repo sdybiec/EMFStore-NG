@@ -14582,3 +14582,49 @@ ceiling look 35 minutes loose. The whole-run figure is 14.85. Rows are batched p
 is a fact about which modules sort early, not about the run — the same "compare ratios inside one run" rule,
 biting inside a single run this time rather than across two. Recorded because the wrong number was said out
 loud before the right one existed, and the caution attached to it was the only thing that made it harmless.
+
+## 2026-09-17, night — the Windows build covers the whole day, and settles less than "green" sounds
+
+The developer's workstation build covers `94f757a`, so every commit of this day is in it: the handle sweep, the
+containment policy published at share, the Hessian widening, and the rename guard. Recorded with its scope,
+because the temptation with a green build is to let it answer questions it never asked.
+
+### What it settles
+
+**No false positives, across the whole suite.** The registry, the `toRealPath` key and an extra syscall per log
+open all run on Windows without the guard firing once. Had deregistration failed there, or had a single holder's
+own key differed between open and check, every commit confirmation would have thrown. That is the ordinary path,
+and it is sound on the platform it was written for.
+
+### What it does not settle, which is the half that matters
+
+**The guard never fired.** No test has a mid-test overlap any more — the sweep closed all nine sites — so on
+Windows the throwing path is code that was compiled and not taken. Two things ride on that path and neither is
+in evidence:
+
+- **Whether the guard pre-empts `AccessDeniedException` or races it.** The claim that it fires before the OS
+  refuses has only ever been observed on Linux, where there is no OS refusal to pre-empt.
+- **Whether the reopen-after-refusal works there.** It reopens a channel on a file another handle still holds,
+  which is exactly the operation Windows is strict about.
+
+**And the `toRealPath` question is worse than untested — it fails silently.** `assertNotHeldElsewhere` recomputes
+the key and looks it up; two holders reaching one file by different routes (a checkout path and one rebuilt from
+persisted state) that Windows resolves to different keys would land in different map entries, the lookup would
+return nothing, and the rename would proceed. That is a **false negative**, and a green suite is precisely what
+it looks like. This was stated the wrong way round when the guard was pushed — as something a green build would
+confirm — and it is the opposite: green is the one outcome that cannot distinguish a working guard from an
+absent one.
+
+### The experiment that would close it, at the cost of one test
+
+Delete the `space.close()` from `PendingDeleteCommitRegressionTest` and run that single test on Windows. All
+three outcomes are informative, which is what makes it worth doing rather than reasoning about:
+
+| outcome | what it means |
+| --- | --- |
+| `PendingLogHeldElsewhereException` | the guard fires and pre-empts the OS — the claim, observed on the platform it is about |
+| `AccessDeniedException` | the guard missed it and the OS caught it: a key mismatch, a real defect, found for one test run |
+| green | neither objected, so the overlap does not exist there at all, and the Linux falsification is testing something Windows does not have |
+
+Until one of those is on the record, "the rename guard works" is a claim about Linux with a compiled-but-unrun
+counterpart on Windows.
