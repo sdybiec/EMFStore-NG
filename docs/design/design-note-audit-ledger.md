@@ -14751,3 +14751,43 @@ feature-map path goes quietly wrong. That is the row worth fifteen seconds.
 It is the 349th row against the 351 the 88-minute ceiling admits, so it fits inside the rounding artefact that
 entry named rather than inside headroom anyone bought. The entry's rule stands: the next two argue, and the
 one after that raises the ceiling.
+
+## 2026-09-18, later — the third hole was in the other Project implementation, and the first test could not see it
+
+The entry above fixed the recording and said so. Then the downstream model ran its own reduction against the
+fixed SDK and the binding was **still null on the second client**. The operations were right — `Create(file +1
+contained)`, the subtree in it — and the model built from them was still missing the edge.
+
+`EmfProject.addElement` writes an element's own references as it adds it, resolving each id to a live `EObject`
+at that moment, and **dropped any whose target had not arrived yet**. Silently. A `CreateDeleteOperation`
+carrying a subtree adds the parent first, so that was every containment edge inside one: the child arrived a
+moment later as a resource root with nothing pointing at it.
+
+Only this implementation had it. `InMemoryProject` stores reference ids verbatim and does not care what order
+elements arrive in. Two `Project` implementations, two different failure modes, and the one the operations are
+*replayed into by a real client* is the one that loses data.
+
+`waitingFor` now holds the links whose target has not come yet, keyed by the id each waits for, and
+`addElement` flushes them when it arrives — after writing the new element's own references, because a subtree
+added parent-first makes an element both the thing waited for and the thing waiting. `removeElement` drops the
+waits for an id it removes, so a removed-and-re-added id does not wire links the operations in between undid.
+
+### What let it hide, which is the part worth carrying
+
+**The new test replayed into `InMemoryProject`.** It asserted the operations were right — which they were, after
+the first fix — and said nothing about the model a second client ends up looking at. The assertion was one
+implementation away from the defect and read as though it covered it.
+
+The class now replays into **both**, and `replayedIntoEmf` says why in the place someone would need it. Watched
+fail: reverting `EmfProject` alone turns two of the ten red — the two whose containment edge travels *inside* a
+create. The single-valued `SET` case stays green there, and correctly: its link is a separate operation applied
+after the child exists, so it never had a pending target. The defect is precisely "a reference carried inside a
+create", and the tests now say so by which of them fail.
+
+### No manifest row for this one
+
+The fix is one method with one named test over a subject nothing is moving, which is this file's own criterion
+for a row that would mostly buy reassurance. The row already added guards the walk that produces the subtree;
+what this adds is the assertion that the subtree is *wired* when replayed, and the two fail together on the
+injection that matters. A second row aimed at the same defect from a second angle is the kind of growth the
+budget entries were written to refuse.

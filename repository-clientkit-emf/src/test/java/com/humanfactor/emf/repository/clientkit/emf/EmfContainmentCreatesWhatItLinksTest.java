@@ -7,6 +7,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.operation.SingleReferenceOperation;
+import com.humanfactor.emf.repository.model.Project;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
@@ -122,6 +123,32 @@ class EmfContainmentCreatesWhatItLinksTest {
         return project;
     }
 
+    /**
+     * The same replay into a live EMF model, which is what a real client applies an incoming span to.
+     *
+     * <p>Both, and not one: they are different {@link Project} implementations with different failure modes, and
+     * that difference is not hypothetical. {@link InMemoryProject} stores reference ids verbatim and does not care
+     * what order elements arrive in; {@link EmfProject} resolves each id to a live {@code EObject} at the moment
+     * it is written, so for it arrival order is everything — and it silently dropped a link to an element that
+     * had not arrived yet. A subtree is added parent-first, so that was every containment edge inside one. An
+     * assertion against the in-memory replica alone said the operations were right and proved nothing about the
+     * model a second client ends up looking at.
+     */
+    private EmfProject replayedIntoEmf() {
+        XMIResource target = (XMIResource) new EmfModelMapper().newResourceSet(node.getEPackage())
+                .createResource(URI.createURI("replayed.xmi"));
+        EmfProject project = new EmfProject(target, node.getEPackage());
+        for (AbstractOperation op : ps.pendingOperations()) {
+            op.apply(project);
+        }
+        return project;
+    }
+
+    /** What {@code owner} holds in {@code feature} in the replayed EMF model, as ids. */
+    private List<ModelElementId> emfLinks(EmfProject replayed, EObject owner, String feature) {
+        return List.copyOf(replayed.element(ids.of(owner)).references(feature));
+    }
+
     // ---- the single-valued hole --------------------------------------------------------------------------
 
     @Test
@@ -143,6 +170,8 @@ class EmfContainmentCreatesWhatItLinksTest {
 
         assertTrue(replayed().contains(ids.of(child)),
                 "a second client replaying this commit has the child, not a link to nothing");
+        assertEquals(List.of(ids.of(child)), emfLinks(replayedIntoEmf(), parent, "only"),
+                "and the live EMF model it is looking at has the child attached, not parked as a root");
     }
 
     @Test
@@ -217,6 +246,14 @@ class EmfContainmentCreatesWhatItLinksTest {
         }
         assertEquals(List.of(ids.of(deeper)), replayed.element(ids.of(inSingle)).references("only"),
                 "the links inside the subtree were always recorded; it was the elements that were missing");
+
+        // And the same subtree in a live EMF model, where a parent is added before the children it names.
+        EmfProject emf = replayedIntoEmf();
+        assertEquals(List.of(ids.of(child)), emfLinks(emf, root, "parts"));
+        assertEquals(List.of(ids.of(inMany)), emfLinks(emf, child, "parts"));
+        assertEquals(List.of(ids.of(inSingle)), emfLinks(emf, child, "only"));
+        assertEquals(List.of(ids.of(deeper)), emfLinks(emf, inSingle, "only"),
+                "however deep, and whichever shape of containment holds it");
     }
 
     @Test
@@ -232,6 +269,7 @@ class EmfContainmentCreatesWhatItLinksTest {
         assertEquals(1, ops.size(), ops.toString());
         assertEquals(2, assertInstanceOf(CreateDeleteOperation.class, ops.get(0)).elements().size());
         assertTrue(replayed().contains(ids.of(child)));
+        assertEquals(List.of(ids.of(child)), emfLinks(replayedIntoEmf(), root, "parts"));
     }
 
     @Test
@@ -322,6 +360,7 @@ class EmfContainmentCreatesWhatItLinksTest {
         assertTrue(replayed.contains(childId), "the child survives the move");
         assertEquals(List.of(), replayed.element(ids.of(oldParent)).references("parts"));
         assertEquals(List.of(childId), replayed.element(ids.of(newParent)).references("only"));
+        assertEquals(List.of(childId), emfLinks(replayedIntoEmf(), newParent, "only"));
     }
 
     @Test

@@ -35,9 +35,27 @@ public final class EmfProject implements Project {
     private final EPackage metamodel;
     private final EmfElementIds ids;
     private final Map<ModelElementId, EObject> byId = new LinkedHashMap<>();
+    /**
+     * Links whose target had not arrived yet, keyed by the id each is waiting for.
+     *
+     * <p>{@link #addElement} writes an element's own references as it adds it, and a reference can name an
+     * element this project does not hold yet — inside one {@code CreateDeleteOperation} carrying a subtree, the
+     * parent is added before the children it contains. That link used to be DROPPED, silently: the child arrived
+     * a moment later as a resource root with nothing pointing at it, and the model was quietly missing an edge
+     * that the operation had recorded correctly.
+     *
+     * <p>Only this implementation had the problem, which is why it went unseen. {@link InMemoryProject} stores
+     * reference ids verbatim and does not care what order elements arrive in; this one resolves each id to a live
+     * {@link EObject} at the moment it is written, so for this one arrival order is everything.
+     */
+    private final Map<ModelElementId, List<PendingLink>> waitingFor = new LinkedHashMap<>();
     // Bumped only when byId's key set changes (see Project.structuralVersion). elementIds() derives from byId,
     // so this tracks exactly the mutations that would change a consumer's index of the id set.
     private long structuralVersion;
+
+    /** A link recorded on {@code owner}'s {@code feature} that is waiting for its target to be added. */
+    private record PendingLink(ModelElementId owner, String feature) {
+    }
 
     public EmfProject(XMIResource resource, EPackage metamodel) {
         this.resource = resource;
@@ -83,13 +101,47 @@ public final class EmfProject implements Project {
             for (ModelElementId target : ref.getValue()) {
                 if (byId.containsKey(target)) {
                     live.add(target);
+                } else {
+                    waitingFor.computeIfAbsent(target, waiting -> new ArrayList<>())
+                            .add(new PendingLink(element.id(), ref.getKey()));
                 }
+            }
+        }
+        wireWhatWasWaitingFor(element.id());
+    }
+
+    /**
+     * Writes the links that were waiting for {@code arrived}, now that it is here.
+     *
+     * <p>Last, and after the new element's own references: an element can be both the thing somebody was waiting
+     * for and the thing waiting for something else, and a subtree added parent-first is exactly that case.
+     *
+     * <p>A link is written through the same live view an ordinary one goes through, so a containment link
+     * re-parents the element out of the resource roots it was parked in, and a duplicate — a later operation
+     * having wired the same edge in the meantime — is the no-op it is anywhere else.
+     */
+    private void wireWhatWasWaitingFor(ModelElementId arrived) {
+        List<PendingLink> waiting = waitingFor.remove(arrived);
+        if (waiting == null) {
+            return;
+        }
+        for (PendingLink link : waiting) {
+            EObject owner = byId.get(link.owner());
+            if (owner == null) {
+                continue; // the owner has since been removed; the link went with it
+            }
+            List<ModelElementId> live = new EmfModelElement(owner, this).references(link.feature());
+            if (!live.contains(arrived)) {
+                live.add(arrived);
             }
         }
     }
 
     @Override
     public void removeElement(ModelElementId id) {
+        // Anything still waiting for this id is waiting for something that is not coming. Dropping the wait with
+        // the element keeps a removed-then-re-added id from wiring links the operations between them undid.
+        waitingFor.remove(id);
         EObject eo = byId.remove(id);
         if (eo != null) {
             structuralVersion++;
