@@ -70,6 +70,7 @@ class WorkspaceSdkTest {
         assertEquals(2, sdk.list().size());
         assertEquals("A", titleOf(sdk.use("a")));
         assertEquals("B", titleOf(sdk.use("b")));
+        sdk.close();
     }
 
     @Test void commitUpdateSyncAreRoutedBetweenClients(@TempDir Path rootA, @TempDir Path rootB) {
@@ -98,6 +99,8 @@ class WorkspaceSdkTest {
         // Alice updates and sees Bob's change
         assertEquals(UpdateResult.Status.UPDATED, alice.update("a", new AbortOnHardConflictPolicy()).status());
         assertEquals("C", titleOf(alice.use("a")));
+        alice.close();
+        bob.close();
     }
 
     @Test void reopenRestoresHandlesAndOpensOffline(@TempDir Path root) {
@@ -115,5 +118,6 @@ class WorkspaceSdkTest {
         assertEquals(1, reopened.list().size());
         assertEquals("proj", reopened.list().get(0).projectId());
         assertEquals("B", titleOf(reopened.use("a")));
+        reopened.close();
     }
 }

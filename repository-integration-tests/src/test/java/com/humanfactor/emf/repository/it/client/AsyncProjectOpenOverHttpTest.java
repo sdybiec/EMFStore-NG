@@ -156,6 +156,7 @@ class AsyncProjectOpenOverHttpTest {
         assertEquals("expand:[" + LOADING + "]", renderLog.get(0));
         assertEquals("refresh:[" + MODEL_NAME + "]", renderLog.get(renderLog.size() - 1));
         assertTrue(placeholderMicros < 500_000, "the placeholder frame returned promptly (" + placeholderMicros + "µs)");
+        node.close();
     }
 
     /**

@@ -112,6 +112,7 @@ class RemoteSyncTest {
         assertEquals(UpdateResult.Status.UPDATED, updated.status());
         assertEquals("304", ps.project().element(book).getAttribute("pages"));
         assertEquals("EMF", ps.project().element(book).getAttribute("title")); // local edit retained
+        ps.close();
     }
 
     @Test
@@ -142,5 +143,6 @@ class RemoteSyncTest {
 
         // The sync lock was released — the peer can now take and release it.
         assertDoesNotThrow(() -> peer.releaseLock("proj", peer.acquireLock("proj", "peer")));
+        ps.close();
     }
 }

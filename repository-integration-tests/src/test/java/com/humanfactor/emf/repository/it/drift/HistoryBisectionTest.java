@@ -142,6 +142,7 @@ class HistoryBisectionTest {
         assertNotNull(space.chainAt(VersionId.of("v" + (ProjectSpace.CHAIN_RECORD_LIMIT + 39))));
         assertEquals(VersionId.of("v40"), space.recordedChainVersions().get(0),
                 "eviction must take the oldest, so the surviving window is the newest run of versions");
+        space.close();
     }
 
     // ---- the search ------------------------------------------------------------
@@ -231,6 +232,7 @@ class HistoryBisectionTest {
         assertEquals(VersionId.of("v3"), found.firstDisagreed(),
                 "the narrowest honest answer is the whole span the client applied in one update; reporting a "
                         + "single commit here would be precision the client cannot have");
+        space.close();
     }
 
     /**
@@ -267,6 +269,7 @@ class HistoryBisectionTest {
                         + "than naming the oldest recorded version as the cause");
         assertEquals(VersionId.of("v1"), found.firstDisagreed(), "the oldest retained entry is where it surfaces");
         assertTrue(found.detail().contains("predates the window"), found.detail());
+        space.close();
     }
 
     private static void assertNotEquals(String a, String b) {

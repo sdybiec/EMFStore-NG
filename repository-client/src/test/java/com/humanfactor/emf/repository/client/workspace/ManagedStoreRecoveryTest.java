@@ -50,11 +50,15 @@ class ManagedStoreRecoveryTest {
         edit.apply(base);                                    // local edit (title -> B)
         live.record(edit);                                   // durably logged
 
-        // crash + reopen, no server in sight
+        // crash + reopen, no server in sight. The crashed session is closed first, because a process that
+        // dies releases its handles: leaving it open models a crash no real client can have, and puts a
+        // second handle on the pending.log this reopen is about to read.
+        live.close();
         ProjectSpace reopened = store.open(handle(stateDir));
         assertEquals("B", titleOf(reopened));                // base(A) + replayed pending(A->B)
         assertEquals(1, reopened.pendingOperations().size());
         assertEquals(VersionId.of("v3"), reopened.baseVersion());
+        reopened.close();
     }
 
     @Test void tornTrailingRecordIsDroppedRestIntact(@TempDir Path stateDir) throws Exception {
@@ -69,6 +73,10 @@ class ManagedStoreRecoveryTest {
         AttributeOperation op2 = new AttributeOperation(BOOK, "title", "B", "C");
         op2.apply(base); live.record(op2);
 
+        // The writing session ends before the file is tampered with and reopened — same reason as above:
+        // a crash releases handles, and a live handle here would be a second one on the log under test.
+        live.close();
+
         // simulate a torn write: lop the tail off the last record
         Path log = stateDir.resolve("pending.log");
         byte[] bytes = Files.readAllBytes(log);
@@ -77,6 +85,7 @@ class ManagedStoreRecoveryTest {
         ProjectSpace reopened = store.open(handle(stateDir));
         assertEquals("B", titleOf(reopened), "op2 was torn and must be dropped; op1 survives");
         assertEquals(1, reopened.pendingOperations().size());
+        reopened.close();
     }
 
     @Test void snapshotWriteIsAtomicAndOverwrites(@TempDir Path stateDir) {

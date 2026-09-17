@@ -167,6 +167,7 @@ class WorkbenchGatewaysOverHttpTest {
         assertTrue(result.isCommitted());
         assertEquals(List.of("set the name"), commit.previousMessages());
         assertFalse(commit.canCommit(), "pending cleared after commit");
+        space.close();
     }
 
     private static InMemoryProject withElement() {

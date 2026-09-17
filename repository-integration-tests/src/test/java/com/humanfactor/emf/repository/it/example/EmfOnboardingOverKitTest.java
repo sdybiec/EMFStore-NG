@@ -135,5 +135,7 @@ class EmfOnboardingOverKitTest {
         XMIResource onB2 = mapper.toResource(bSpace.project(), shop, mapper.newResourceSet(shop),
                 URI.createURI("shop-b2.xmi"));
         assertEquals("Hammer", onB2.getEObject("widget-1").eGet(name), "A's EMF edit propagated to B through the kit");
+        bSpace.close();
+        aSpace.close();
     }
 }

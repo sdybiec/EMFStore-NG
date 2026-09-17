@@ -76,6 +76,9 @@ class ConflictSurfaceSdkTest {
         MergePreview preview = bob.previewUpdate("b", new PreferLocalPolicy());
         assertEquals(1, preview.decisions().size());
         assertEquals("B", titleOf(bps), "preview must not apply the merge");
+        alice.close();
+        bob.close();
+        bps.close();
     }
 
     @Test void cliSurfacesConflictsAndPreview(@TempDir Path rootA, @TempDir Path rootB) {
@@ -97,5 +100,8 @@ class ConflictSurfaceSdkTest {
         assertTrue(cli.execute("conflicts b").startsWith("1 conflict(s)"));
         assertTrue(cli.execute("update b --preview").contains("no changes made"));
         assertEquals("B", titleOf(bps), "preview leaves the workspace untouched");
+        alice.close();
+        bob.close();
+        bps.close();
     }
 }

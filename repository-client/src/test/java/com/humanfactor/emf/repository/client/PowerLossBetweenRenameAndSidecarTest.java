@@ -45,6 +45,21 @@ class PowerLossBetweenRenameAndSidecarTest {
         return List.of(new AttributeOperation(BOOK, "title", null, value));
     }
 
+    /**
+     * Reads the header through a log that is closed again immediately.
+     *
+     * <p>Opening one to read a header and leaving it open is the leak {@code NoLeakedPendingLogHandles} exists
+     * for: on Windows the next rebase renames a replacement over the very file this handle is on.
+     */
+    private static PendingLogHeader headerOf(Path dir) {
+        FilePendingLog reader = new FilePendingLog(dir, true);
+        try {
+            return reader.readHeader();
+        } finally {
+            reader.close();
+        }
+    }
+
     /** The bytes of the header sidecar, so a test can put back exactly what a cut would have left. */
     private static byte[] sidecar(Path dir) throws Exception {
         return Files.readAllBytes(dir.resolve("header"));
@@ -70,7 +85,7 @@ class PowerLossBetweenRenameAndSidecarTest {
         log.rebase(batch("second"), "p", VersionId.of("v2"), null);
         restoreSidecar(dir, beforeTheCut);
 
-        PendingLogHeader recovered = new FilePendingLog(dir, true).readHeader();
+        PendingLogHeader recovered = headerOf(dir);
 
         assertEquals(VersionId.of("v2"), recovered.baseVersion(),
                 "the base comes from the stamp inside the swapped file, which is what made this survivable at all");
@@ -78,6 +93,7 @@ class PowerLossBetweenRenameAndSidecarTest {
                 "and so must the token: the sidecar still names the token of a batch that is no longer on disk, "
                         + "and offering it would have the server answer 'already committed' for work that never "
                         + "landed");
+        log.close(); // the test's own handle, released before the temp dir is torn down
     }
 
     /** The token a rebase DOES carry is readable back, or the fix would trade one failure for another. */
@@ -86,10 +102,11 @@ class PowerLossBetweenRenameAndSidecarTest {
         FilePendingLog log = new FilePendingLog(dir, true);
         log.rebase(batch("first"), "p", VersionId.of("v7"), "the-live-token");
 
-        PendingLogHeader recovered = new FilePendingLog(dir, true).readHeader();
+        PendingLogHeader recovered = headerOf(dir);
 
         assertEquals(VersionId.of("v7"), recovered.baseVersion());
         assertEquals("the-live-token", recovered.commitToken(), "a live token must survive its own rebase");
+        log.close(); // the test's own handle, released before the temp dir is torn down
     }
 
     /**
@@ -110,10 +127,11 @@ class PowerLossBetweenRenameAndSidecarTest {
         rebuilt.put(old, consumed, old.length - consumed);
         Files.write(dir.resolve("pending.log"), java.util.Arrays.copyOf(rebuilt.array(), rebuilt.position()));
 
-        PendingLogHeader recovered = new FilePendingLog(dir, true).readHeader();
+        PendingLogHeader recovered = headerOf(dir);
 
         assertEquals(VersionId.of("v3"), recovered.baseVersion(), "the legacy stamp still answers for the base");
         assertEquals("sidecar-token", recovered.commitToken(),
                 "and the token still comes from the sidecar, exactly as it did before the stamp carried one");
+        log.close(); // the test's own handle, released before the temp dir is torn down
     }
 }

@@ -83,15 +83,24 @@ class PowerLossBetweenTokenAndBatchTest {
         ProjectSpace recovered =
                 ProjectSpace.recover(PowerLossLog.overFilesystem(dir, true), seeded());
 
-        if (recovered.pendingOperations().isEmpty()) {
-            return; // the batch went first: nothing left to re-send, so nothing to de-duplicate
+        // try/finally rather than closes at the end, because this method returns early on one branch. An
+        // appended close is skipped on exactly the path that takes the early exit — which is how a leak hides
+        // in a test that looks like it cleans up.
+        try {
+            if (recovered.pendingOperations().isEmpty()) {
+                return; // the batch went first: nothing left to re-send, so nothing to de-duplicate
+            }
+            assertNotNull(recovered.commitToken(),
+                    "the batch survived the cut but its commit token did not, so a retry mints a fresh one and "
+                            + "the server cannot recognise a batch it has already committed — the durable write "
+                            + "sequence for this directory is:\n  " + String.join("\n  ", PowerLossLog.trace(dir)));
+            assertEquals(minted.value(), recovered.commitToken().value(),
+                    "and it must be the SAME token, or the server's de-duplication key does not match");
+        } finally {
+            recovered.close();
+            space.close();
+            log.close();
         }
-        assertNotNull(recovered.commitToken(),
-                "the batch survived the cut but its commit token did not, so a retry mints a fresh one and the "
-                        + "server cannot recognise a batch it has already committed — the durable write sequence "
-                        + "for this directory is:\n  " + String.join("\n  ", PowerLossLog.trace(dir)));
-        assertEquals(minted.value(), recovered.commitToken().value(),
-                "and it must be the SAME token, or the server's de-duplication key does not match");
     }
 
     /**
@@ -112,5 +121,8 @@ class PowerLossBetweenTokenAndBatchTest {
         assertEquals(0, recovered.pendingOperations().size(), "the committed batch is gone");
         assertFalse(recovered.commitToken() != null && !recovered.pendingOperations().isEmpty(),
                 "a token may not sit beside a batch it was not minted for");
+        recovered.close();
+        space.close();
+        log.close(); // handles released before the temp dir is torn down
     }
 }

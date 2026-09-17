@@ -204,6 +204,7 @@ class IncrementalCheckoutTest {
         assertTrue(sync.removed().isEmpty());
         assertEquals("Den lille Havfrue",
                 perModel.read(workspace, sync.layout()).element(id(MERMAID)).getAttribute("title"));
+        space.close();
     }
 
     @Test
@@ -238,6 +239,7 @@ class IncrementalCheckoutTest {
 
         assertEquals("Brothers Grimm",
                 perModel.read(workspace, sync.layout()).element(id(GRIMM)).getAttribute("name"));
+        space.close();
     }
 
     @Test
@@ -275,6 +277,7 @@ class IncrementalCheckoutTest {
         Project onDisk = perModel.read(workspace, sync.layout());
         assertEquals("Household Tales", onDisk.element(id(TALES)).getAttribute("title"));   // local edit persisted
         assertEquals("Den lille Havfrue", onDisk.element(id(MERMAID)).getAttribute("title")); // remote edit persisted
+        space.close();
     }
 
     @Test
@@ -304,6 +307,7 @@ class IncrementalCheckoutTest {
         assertEquals(Set.of(URI.createURI("vellum:/ws/Fiction/Classics/Andersen.xmi")), resolution.sync().rewritten());
         assertEquals("B's Mermaid",
                 perModel.read(workspace, resolution.sync().layout()).element(id(MERMAID)).getAttribute("title"));
+        space.close();
     }
 
     @Test
@@ -333,6 +337,7 @@ class IncrementalCheckoutTest {
         // The split resources on disk still hold the original v0 content — nothing was written.
         assertEquals("The Little Mermaid",
                 perModel.read(workspace, resolution.sync().layout()).element(id(MERMAID)).getAttribute("title"));
+        space.close();
     }
 
     @Test
@@ -377,6 +382,7 @@ class IncrementalCheckoutTest {
         assertEquals(1, export.events().size());
         assertTrue(export.isIntact());
         assertTrue(export.verify(export.digest()));
+        space.close();
     }
 
     @Test
@@ -406,6 +412,7 @@ class IncrementalCheckoutTest {
         assertTrue(event.rewritten().isEmpty());
         assertEquals("ABORT", event.conflicts().get(0).choice());
         assertEquals(shared.id().value(), event.toVersion()); // base unchanged — the merge was aborted
+        space.close();
     }
 
     // ---- flow helpers ----------------------------------------------------------

@@ -304,6 +304,7 @@ class SynchronizationControllerTest {
         assertTrue(sync.commit(log).isCommitted());
         assertEquals(3, server.getHistory(P, "trunk").size(), "the second batch is a new version, not deduped");
         assertEquals("two", server.checkout(P).project().element(book).getAttribute("title"));
+        ps.close();
     }
 
     @Test

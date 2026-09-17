@@ -134,6 +134,7 @@ class SampleLibraryShareOverHttpTest {
         DirectoryFacade freshDirectory = new DirectoryFacade(new ProjectSpace(
                 SampleLibrary.DEFAULT_PROJECT_ID, fresh.project(), fresh.version()));
         assertTrue(freshDirectory.list("").isEmpty(), "the deleted model is gone for a fresh checkout");
+        space.close();
     }
 
     @Test
@@ -171,5 +172,6 @@ class SampleLibraryShareOverHttpTest {
         assertEquals(2, models.size(), "both models are present for a fresh checkout");
         assertTrue(models.stream().anyMatch(n -> n.name().equals("Second Library")),
                 "the newly-created model is visible after a fresh checkout");
+        space.close();
     }
 }

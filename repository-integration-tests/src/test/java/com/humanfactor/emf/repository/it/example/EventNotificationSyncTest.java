@@ -98,6 +98,7 @@ class EventNotificationSyncTest {
         service.commit(PROJECT, Branch.DEFAULT, base, retitle("Grimms' Fairy Tales (annotated)"), log("peer edit"));
         settle(); // the listener's update() runs on the dispatch thread, so wait for it rather than for a clock
         assertEquals("Grimms' Fairy Tales (annotated)", space.project().element(book).getAttribute("title"));
+        space.close();
     }
 
     /**

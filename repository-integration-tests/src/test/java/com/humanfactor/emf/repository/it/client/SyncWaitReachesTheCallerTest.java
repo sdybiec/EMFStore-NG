@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.cli.LocalServer;
 import com.humanfactor.emf.repository.model.InMemoryModelElement;
 import com.humanfactor.emf.repository.model.InMemoryProject;
 import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,10 +50,11 @@ class SyncWaitReachesTheCallerTest {
 
     @Test
     void aClientWaitingOnAHeldLockSaysWhoItIsWaitingFor(@TempDir Path a, @TempDir Path b) {
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            server.openWorkspace(a).shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
-            WorkspaceProject mine = server.openWorkspace(b)
-                    .checkoutProject(LocalServer.SERVER_ID, "notes", "notes");
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk holderWorkspace = server.openWorkspace(a);
+             WorkspaceSdk myWorkspace = server.openWorkspace(b)) {
+            holderWorkspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
+            WorkspaceProject mine = myWorkspace.checkoutProject(LocalServer.SERVER_ID, "notes", "notes");
             mine.edit(rec -> rec.setAttribute(DOC, "title", "my edit"));
 
             List<SyncWait> heard = new CopyOnWriteArrayList<>();
@@ -97,10 +99,11 @@ class SyncWaitReachesTheCallerTest {
      */
     @Test
     void theGiveUpMessageAgreesWithWhatTheWaitsSaid(@TempDir Path a, @TempDir Path b) {
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            server.openWorkspace(a).shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
-            WorkspaceProject mine = server.openWorkspace(b)
-                    .checkoutProject(LocalServer.SERVER_ID, "notes", "notes");
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk holderWorkspace = server.openWorkspace(a);
+             WorkspaceSdk myWorkspace = server.openWorkspace(b)) {
+            holderWorkspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
+            WorkspaceProject mine = myWorkspace.checkoutProject(LocalServer.SERVER_ID, "notes", "notes");
             mine.edit(rec -> rec.setAttribute(DOC, "title", "my edit"));
 
             List<SyncWait> heard = new CopyOnWriteArrayList<>();

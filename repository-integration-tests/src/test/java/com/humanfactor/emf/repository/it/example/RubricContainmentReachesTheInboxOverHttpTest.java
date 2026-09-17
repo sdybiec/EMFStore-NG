@@ -123,6 +123,7 @@ class RubricContainmentReachesTheInboxOverHttpTest {
         assertTrue(inbox.softWarnings().stream().anyMatch(w -> w.contains("is contained 2 times")),
                 "the published rubric said `chapters` is containment, so the inbox must see the chapter now has two "
                         + "containers: " + inbox.softWarnings());
+        space.close();
     }
 
     /**
@@ -139,6 +140,7 @@ class RubricContainmentReachesTheInboxOverHttpTest {
         ConflictInbox inbox = new ControllerSyncGateway(alice, space).conflicts();
         assertFalse(inbox.softWarnings().stream().anyMatch(w -> w.contains("is contained 2 times")),
                 "with no policy installed nothing knows `chapters` is containment: " + inbox.softWarnings());
+        space.close();
     }
 
     /** Publishes the rubric, shares against it, and checks out a workspace sitting at the root version. */

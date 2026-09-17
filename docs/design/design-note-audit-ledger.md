@@ -14228,3 +14228,54 @@ The difference that remains is **not** the platform but the tree. CI checks out 
 the build and not the working directory, which is exactly how a stale `target/test-classes` entry cost a
 green run earlier tonight. So a local Windows build is a sound routine check, and a fresh clone is what makes
 it trustworthy before a release.
+
+## 2026-09-17 — the handle rule is enforced, and the recipes were teaching the leak
+
+`NoLeakedPendingLogHandles` now runs after every test in `repository-client` and
+`repository-integration-tests`, registered by service-loader auto-detection so it needs no annotation and
+cannot be forgotten on a new test. **All 68 leaks are closed: 224 + 1,237 tests, zero failures, zero held
+handles.**
+
+### What the rule asserts, and the two decisions inside it
+
+It snapshots open `pending.log` handles before each test and reports only those the test itself opened.
+Without that baseline one leak fails every test after it — the smear that made the first raw probe read 323
+where there were 95. It watches `pending.log` alone: widening to all descriptors sweeps in sockets, jars and
+JDBC connections, and a guard that fails for reasons other than its name is a guard people switch off.
+
+Falsified both ways, driving the rule's two static entry points rather than stubbing JUnit's
+`ExtensionContext` — a stub large enough to get wrong, in a test whose purpose is being right about the rule.
+
+### The finding that outranks the leak count
+
+**`WorkspaceSdk` had `close()` and did not implement `AutoCloseable`.** That is why the published cookbook
+recipes could not use try-with-resources: they chained straight off
+`server.openWorkspace(root).shareProject(...)`, leaving nothing that *could* be closed. Every reader copying
+a recipe copied a Windows-breaking leak. The interface is implemented now and four recipes bind their
+workspaces — and `CookbookTest.docBlocksMatchTheCompiledRecipes` refused the change until the markdown was
+re-quoted from source, which is the doc pin doing precisely its job.
+
+The same chained-and-unreachable shape accounted for most of the rest: `SyncWaitReachesTheCallerTest`,
+`StoppingAWaitAbandonsItTest`, `WorkspaceCliWaitingSyncTest`, `WorkspaceExchangeTest` and
+`ContendedPushConvergenceTest`, which opened one workspace per writer and could close none of them.
+
+### Three mechanical passes thrown away, and what they cost
+
+The first appended `close()` before `\n    }` and found the end of a **nested class**. The second, made
+brace-aware, still placed closes at the end of the *method* when the local was declared inside a `try`. The
+third put one after a `return`. Each broke compilation — and for one run the harness cheerfully reported
+**"leaking: 0" because nothing compiled**, which is the vacuous-green condition this repository keeps
+re-deriving, arriving this time in my own tooling. The working version finds the block that *declares* the
+local and inserts there.
+
+**Two escape hatches recurred and are worth naming**: an early `return` before an appended close, and a loop
+`break` that leaves before the end of its body. Both were in power-loss tests, where the close now sits at
+the cut rather than at the end.
+
+### What this still does not do
+
+An end-of-test rule cannot see a **mid-test** overlap — two spaces open across one rename, neither open when
+the test finishes. That is the shape that actually failed on Windows in
+`PendingDeleteCommitRegressionTest`, and no version of this extension will catch it; it needs an assertion at
+the rename, in production code, on a platform where the rename is not free. Written into the extension's
+javadoc so the next reader does not mistake the rule's scope for the defect's.

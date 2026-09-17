@@ -7,9 +7,12 @@ import com.humanfactor.emf.repository.client.workspace.ConnectionProvider;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceCli;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -23,9 +26,29 @@ class WorkspaceCliTest {
     private final ConnectionProvider provider =
             (server, session) -> InProcessServerConnection.of(servers.get(server.id()));
 
+    /**
+     * Every SDK this class opens, so {@link #closeWorkspaces()} can release them.
+     *
+     * <p>The CLI wraps its SDK and does not expose it, so a test driving the CLI has nothing to close — which is
+     * why these leaked their pending-log handles until {@code NoLeakedPendingLogHandles} said so. Tracking them
+     * here keeps the tests reading as CLI sessions rather than as handle bookkeeping.
+     */
+    private final List<WorkspaceSdk> opened = new ArrayList<>();
+
+    @AfterEach
+    void closeWorkspaces() {
+        opened.forEach(WorkspaceSdk::close);
+        opened.clear();
+    }
+
     private WorkspaceCli cli(Path root) {
         servers.putIfAbsent("s1", new RepositoryService(new InMemoryPersistenceProvider()));
-        return new WorkspaceCli(WorkspaceSdk.open(root, provider));
+        return new WorkspaceCli(track(WorkspaceSdk.open(root, provider)));
+    }
+
+    private WorkspaceSdk track(WorkspaceSdk sdk) {
+        opened.add(sdk);
+        return sdk;
     }
 
     @Test void scriptedFlowRoutesThroughTheSdk(@TempDir Path root) {
@@ -54,7 +77,7 @@ class WorkspaceCliTest {
 
     @Test void stateIsDurableAcrossARestart(@TempDir Path root) {
         servers.putIfAbsent("s1", new RepositoryService(new InMemoryPersistenceProvider()));
-        WorkspaceSdk firstSdk = WorkspaceSdk.open(root, provider);
+        WorkspaceSdk firstSdk = track(WorkspaceSdk.open(root, provider));
         WorkspaceCli first = new WorkspaceCli(firstSdk);
         first.execute("remote add s1 host 8443 main");
         first.execute("share s1 proj a");
@@ -65,7 +88,7 @@ class WorkspaceCliTest {
 
         // a fresh CLI over the same root: registry restored, project opens offline
         firstSdk.close(); // the restarted CLI is a new process; the old one does not still hold pending.log
-        WorkspaceCli restarted = new WorkspaceCli(WorkspaceSdk.open(root, provider));
+        WorkspaceCli restarted = new WorkspaceCli(track(WorkspaceSdk.open(root, provider)));
         assertEquals("a -> proj @v1", restarted.execute("projects"));
         assertEquals("using a", restarted.execute("use a"));
         assertEquals("Grimm", restarted.execute("ls Fiction"));

@@ -112,6 +112,8 @@ class AutoUpdateOverSseTest {
             assertEquals("n1", bSpace.project().element(X).getAttribute("name"), "A's edit is now in B's space");
             assertTrue(!v0.equals(v1));
         }
+        aSpace.close();
+        bSpace.close();
     }
 
     @Test
@@ -138,5 +140,6 @@ class AutoUpdateOverSseTest {
             assertEquals(Branch.DEFAULT, event.branch());
             assertEquals(v1, event.version());
         }
+        aSpace.close();
     }
 }

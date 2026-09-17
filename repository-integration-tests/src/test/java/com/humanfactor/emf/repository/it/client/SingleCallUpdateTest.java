@@ -152,6 +152,7 @@ class SingleCallUpdateTest {
                 "an update must be one endpoint call: " + endpoint.calls + ". Two entries means the controller is "
                         + "still composing headOf + getChanges, or is reaching a transport that has not implemented "
                         + "the route and is falling through to the interface default");
+        space.close();
     }
 
     /**

@@ -155,6 +155,9 @@ class ShareThenEditThenCommitOverHttpTest {
         long writersOnServer = countWriters(fresh.project());
         say("fresh checkout sees " + writersOnServer + " writers on the server");
         assertTrue(writersOnServer == WRITERS + 1, "the writer added in the editor after Share is on the server");
+        editorSpace.close();
+        local.close();
+        shared.close();
     }
 
     private static long countWriters(Project project) {

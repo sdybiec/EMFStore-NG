@@ -97,6 +97,7 @@ class SessionExpiryReauthOverHttpTest {
 
         assertTrue(committed.isCommitted(), "the commit recovered from the expired session and landed");
         assertNotEquals(v0, committed.newVersion(), "it advanced the version past the shared root");
+        space.close();
     }
 
     @Test
@@ -164,6 +165,7 @@ class SessionExpiryReauthOverHttpTest {
 
         assertEquals(java.util.List.of("reauthenticating", "reauthenticated:true"), events,
                 "the state machine saw the reconnect begin and succeed");
+        space.close();
     }
 
     @Test
@@ -182,6 +184,7 @@ class SessionExpiryReauthOverHttpTest {
         assertThrows(AuthenticationException.class,
                 () -> new ControllerSyncGateway(client, space).commit(LOG),
                 "with no recovery the stale session surfaces as an authentication failure");
+        space.close();
     }
 
     private static ProjectSpace space(RepositoryHttpClient client) {

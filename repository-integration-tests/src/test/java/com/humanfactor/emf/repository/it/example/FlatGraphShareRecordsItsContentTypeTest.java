@@ -126,6 +126,7 @@ class FlatGraphShareRecordsItsContentTypeTest {
         assertTrue(resolved.validator().isPresent(),
                 "and it is the Rubric family's binding, not whichever family will take a bare id: only Rubric "
                         + "carries a validator, so this is what distinguishes the right answer from the old one");
+        node.close();
     }
 
     /**
@@ -150,6 +151,7 @@ class FlatGraphShareRecordsItsContentTypeTest {
         assertNull(alice.metamodelOf("bare"));
         assertFalse(WorkspaceActions.bindingFor(alice, "bare").isPresent(),
                 "so there is no id to fetch a definition by, and the binding path cannot start");
+        node.close();
     }
 
     /** A flat graph: nodes with no reserved-structure model node to stamp — the shape the whole case is about. */

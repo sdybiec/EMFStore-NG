@@ -158,6 +158,7 @@ class OpenModelProgressOverHttpTest {
         }
         assertTrue(node.isOpen(), "the project space stayed open for the editor to edit");
         say("adopted on the caller thread — tree roots at the library; Open Model complete");
+        node.close();
     }
 
     // ---- fixtures ----

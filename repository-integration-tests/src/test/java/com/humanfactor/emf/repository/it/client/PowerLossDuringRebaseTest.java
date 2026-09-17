@@ -112,6 +112,9 @@ class PowerLossDuringRebaseTest {
             } catch (PowerLossLog.PowerLoss expected) {
                 // the point of the run
             }
+            // Closed at the cut, not at the end of the loop body: the `break` below leaves by another door, and
+            // a close placed after it is skipped on exactly that path.
+            space.close();
             if (!powerLoss.lost()) {
                 assertTrue(crashAt > 1, "a rebase must make at least one durable write");
                 break; // past the end of the sequence; every reachable crash point has been covered
@@ -152,6 +155,7 @@ class PowerLossDuringRebaseTest {
         assertTrue(powerLoss.lost(),
                 "the rebase made no durable write at all, so every crash point above is unreachable and the test "
                         + "above is vacuous");
+        space.close();
     }
 
     /**
@@ -169,6 +173,7 @@ class PowerLossDuringRebaseTest {
         recorder.setAttribute(shelf, "label", value);
         assertTrue(new SynchronizationController(server, other, "trunk",
                 new AlwaysConflictDetection(), "other").commit(log).isCommitted());
+        other.close();
     }
 
     /** The base version recorded in the durable header — what a real recovery would fetch a snapshot for. */

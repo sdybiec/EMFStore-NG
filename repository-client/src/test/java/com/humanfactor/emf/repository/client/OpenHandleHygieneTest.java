@@ -114,6 +114,47 @@ class OpenHandleHygieneTest {
     }
 
     /**
+     * <b>The universal rule itself is falsifiable.</b> {@link NoLeakedPendingLogHandles} runs after every test in
+     * this module and in the integration tests, so its failure mode has to be provable on demand rather than
+     * observed only when somebody writes a leak by accident.
+     *
+     * <p>Driven directly rather than by leaking inside a real test, because a test that leaked to prove the point
+     * would be failed by the very extension it is demonstrating — and the assertion would then be about which of
+     * the two fired first.
+     */
+    @Test
+    void theUniversalRuleReportsAHandleOpenedDuringATest(@TempDir Path dir) throws Exception {
+        java.util.Set<String> before = NoLeakedPendingLogHandles.snapshot();
+        ProjectSpace leaked = durableSpace(dir); // opens pending.log and never closes it
+
+        AssertionError reported = assertThrows(AssertionError.class,
+                () -> NoLeakedPendingLogHandles.assertNothingOpenedSince(before, "a test that leaks"),
+                "the rule did not report a handle opened during the test, so it cannot catch the defect it "
+                        + "exists for and every green it produces is vacuous");
+        assertTrue(reported.getMessage().contains("pending.log"),
+                "the report must name the file being held: " + reported.getMessage());
+        assertTrue(reported.getMessage().contains("AccessDeniedException"),
+                "and why it matters, or the next reader deletes the rule as pedantry: " + reported.getMessage());
+
+        leaked.close();
+    }
+
+    /**
+     * ...and stays quiet for a handle that was already open when the test began. Without this the rule would be
+     * satisfied by reporting everything, and one leak would fail every test that ran after it.
+     */
+    @Test
+    void theUniversalRuleIgnoresAHandleItDidNotSeeOpen(@TempDir Path dir) throws Exception {
+        ProjectSpace opened = durableSpace(dir); // already held before the "test" starts
+        java.util.Set<String> before = NoLeakedPendingLogHandles.snapshot();
+
+        // Must not throw: this "test" opened nothing, and the inherited handle is in the baseline.
+        NoLeakedPendingLogHandles.assertNothingOpenedSince(before, "a test that inherits someone else's leak");
+
+        opened.close();
+    }
+
+    /**
      * The detector reports a leak rather than shrugging. Without this, {@link OpenHandles#assertNoneUnder} could
      * be a no-op and every use of it above would still pass.
      */

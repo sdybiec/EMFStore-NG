@@ -122,6 +122,8 @@ class WorkbenchAttachmentsOverHttpTest {
 
         // Open fetches the bytes on demand — identical to what A attached.
         assertArrayEquals(logo, bFiles.open(onB), "Open downloads the exact bytes");
+        aSpace.close();
+        bSpace.close();
     }
 
     @Test
@@ -144,6 +146,7 @@ class WorkbenchAttachmentsOverHttpTest {
         BlobRef second = a.putBlob(content);
         assertEquals(first, second, "identical content → identical BlobRef (server-side dedup)");
         assertEquals(BlobService.sha256(content), first.hash(), "the reference is the client-computed content hash");
+        space.close();
     }
 
     @Test
@@ -160,5 +163,6 @@ class WorkbenchAttachmentsOverHttpTest {
 
         BlobUnavailableException ex = assertThrows(BlobUnavailableException.class, () -> files.open(ghost));
         assertEquals(ghost.blobHash(), ex.hash());
+        space.close();
     }
 }

@@ -117,6 +117,7 @@ class MakeLocalRecoveryOverHttpTest {
         } finally {
             s1.http().stop();
         }
+        node.close();
     }
 
     /** Try to commit; report whether the server refused it (an over-the-wire error, or a non-committed result). */

@@ -117,6 +117,7 @@ class SyncLeaseExpiryIsNamedTest {
                 "the server head moved, so this was not the lost-lease case at all");
         assertTrue(space.hasPendingOperations(),
                 "the slow client's edits must survive a refused sync — they are the only copy");
+        space.close();
     }
 
     /**
@@ -181,6 +182,7 @@ class SyncLeaseExpiryIsNamedTest {
         assertNotEquals(co.version(), service.headOf(P, Branch.DEFAULT),
                 "the head did not move, so the sync reported success without committing");
         assertFalse(space.hasPendingOperations(), "a committed sync must clear what it sent");
+        space.close();
     }
 
     private static void sleep(long millis) {
@@ -276,5 +278,6 @@ class SyncLeaseExpiryIsNamedTest {
                         + "caller to widen a lease when what it needs is to fix the model. Was: " + failure);
         assertTrue(failure.getMessage().contains("TITLE_TOO_LONG"),
                 "the refusal must carry what to fix: " + failure.getMessage());
+        space.close();
     }
 }

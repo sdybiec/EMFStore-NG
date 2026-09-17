@@ -35,7 +35,7 @@ import java.util.Map;
  * mutation. The full lifecycle is wired: add/remove servers, login/logout, share/checkout,
  * edit/commit/update/resolve, version checkout, and self-contained bundle export/import.
  */
-public final class WorkspaceSdk {
+public final class WorkspaceSdk implements AutoCloseable {
 
     private final WorkspaceLocator locator;
     private final Workspace workspace;
@@ -334,7 +334,16 @@ public final class WorkspaceSdk {
 
     // --- lifecycle, removal & version checkout ---
 
-    /** Releases open project spaces (their durable pending-log handles); the registry is persisted on every mutation. */
+    /**
+     * Releases open project spaces (their durable pending-log handles); the registry is persisted on every mutation.
+     *
+     * <p>{@link AutoCloseable} so callers can write {@code try (WorkspaceSdk sdk = ...)}, which is the form the
+     * cookbook recipes now show. The method predates the interface, and every recipe and most tests reached it by
+     * remembering to call it — which is to say, mostly did not. A held pending-log handle costs nothing on Linux
+     * and refuses the next rebase's rename on Windows, so "remember to close it" was documentation where a
+     * language feature was available.
+     */
+    @Override
     public void close() {
         openSpaces.values().forEach(ProjectSpace::close);
         openSpaces.clear();

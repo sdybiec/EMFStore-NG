@@ -166,6 +166,7 @@ class OpportunisticDriftTriggerTest {
                 "the corrupted replica updated and nothing reported drift, so the opportunistic check is not "
                         + "running at all — a conditional check that never fires is indistinguishable from one "
                         + "that always passes");
+        space.close();
     }
 
     /**
@@ -249,6 +250,7 @@ class OpportunisticDriftTriggerTest {
         assertFalse(reports.isEmpty(),
                 "the merge overload applied a span to a corrupted replica and checked nothing — the drift check "
                         + "is still tied to which update method the caller happened to call");
+        space.close();
     }
 
     /**
@@ -285,6 +287,7 @@ class OpportunisticDriftTriggerTest {
         assertTrue(reports.isEmpty(),
                 "a successful merge was reported as model drift: " + reports + " — the working copy is head plus "
                         + "the merged local edits and is meant to differ, so this fires on every happy-path merge");
+        space.close();
     }
 
     /**
@@ -310,6 +313,7 @@ class OpportunisticDriftTriggerTest {
         assertFalse(reports.isEmpty(),
                 "resolve() reconciled a corrupted replica and checked nothing — the drift check is still tied to "
                         + "which method the caller happened to call");
+        space.close();
     }
 
     /**
@@ -361,6 +365,7 @@ class OpportunisticDriftTriggerTest {
         assertTrue(reports.isEmpty(),
                 "an aborted merge reported drift: " + reports + " — the workspace sat on its old base and was "
                         + "compared against the head's digest, so every client that is merely behind is corrupt");
+        space.close();
     }
 
     /**
@@ -389,5 +394,6 @@ class OpportunisticDriftTriggerTest {
         assertFalse(reports.isEmpty(),
                 "an idle client on an unchanged project reported no drift while holding a corrupted model — the "
                         + "up-to-date early return is skipping the check again");
+        space.close();
     }
 }

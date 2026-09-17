@@ -66,6 +66,8 @@ class TheWriteSequenceIsReadableTest {
                 "an appended operation must appear by name: " + trace);
         assertTrue(trace.get(0).startsWith("1. "),
                 "the sequence must be numbered so a cut can be located in it: " + trace);
+        space.close();
+        log.close(); // handles released before the temp dir is torn down
     }
 
     /**
@@ -89,6 +91,8 @@ class TheWriteSequenceIsReadableTest {
                 "a header written with no token must say so: " + headers);
         assertTrue(headers.stream().anyMatch(l -> !l.contains("token=none")),
                 "and one written with a token must show it: " + headers);
+        space.close();
+        log.close(); // handles released before the temp dir is torn down
     }
 
     /** The cut itself is a line in the sequence, so the window is read off rather than inferred. */
@@ -108,6 +112,8 @@ class TheWriteSequenceIsReadableTest {
                 "the exception must carry the sequence, not just a count: " + cut.getMessage());
         assertTrue(PowerLossLog.trace(dir).stream().anyMatch(l -> l.startsWith("== POWER LOSS")),
                 "the cut must appear in the trace: " + PowerLossLog.trace(dir));
+        space.close();
+        log.close(); // handles released before the temp dir is torn down
     }
 
     /**
@@ -139,6 +145,10 @@ class TheWriteSequenceIsReadableTest {
                 "writes after the restart must extend the same sequence, not start a new one: " + trace);
         assertTrue(trace.stream().anyMatch(l -> l.startsWith("== POWER LOSS")),
                 "and the cut must still be visible in the middle of it: " + trace);
+        recovered.close();
+        second.close();
+        space.close();
+        first.close(); // handles released before the temp dir is torn down
     }
 
     /** A soak reuses directories, so a stale trace would answer for the previous scenario. */
@@ -152,5 +162,7 @@ class TheWriteSequenceIsReadableTest {
 
         PowerLossLog.clearTrace(dir);
         assertEquals(List.of(), PowerLossLog.trace(dir));
+        space.close();
+        log.close(); // handles released before the temp dir is torn down
     }
 }

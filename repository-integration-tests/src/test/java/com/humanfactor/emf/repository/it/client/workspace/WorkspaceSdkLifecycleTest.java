@@ -92,6 +92,7 @@ class WorkspaceSdkLifecycleTest {
 
         assertEquals("Z", titleOf(sdk.use("a")));               // mutated the live model
         assertEquals(CommitResult.Status.COMMITTED, sdk.commit("a", "edit").status()); // recorded → committed
+        sdk.close();
     }
 
     @Test void resolveMergesIncomingWithLocalPending(@TempDir Path rootA, @TempDir Path rootB) {
@@ -114,6 +115,8 @@ class WorkspaceSdkLifecycleTest {
         assertEquals("B", titleOf(bob.use("b")));               // incoming applied
         assertEquals("y", authorOf(bob.use("b")));              // local kept
         assertEquals(CommitResult.Status.COMMITTED, bob.commit("b", "author").status()); // rebased pending commits
+        alice.close();
+        bob.close();
     }
 
     @Test void checkoutVersionResetsToAHistoricalVersion(@TempDir Path root) {
@@ -130,6 +133,8 @@ class WorkspaceSdkLifecycleTest {
         ProjectSpace reverted = sdk.checkoutVersion("a", root0);
         assertEquals("A", titleOf(reverted));
         assertEquals("A", titleOf(sdk.use("a")));               // working copy reset under the same name
+        sdk.close();
+        reverted.close();
     }
 
     @Test void forgetDropsTheHandleAndOptionallyPurgesState(@TempDir Path root) {
@@ -153,6 +158,7 @@ class WorkspaceSdkLifecycleTest {
         assertEquals("projB", sdk.list().get(0).projectId());
         assertFalse(Files.exists(slotA), "purged state removed");
         assertTrue(Files.exists(slotB), "the other replica is untouched");
+        sdk.close();
     }
 
     @Test void removeServerRejectsWhileHandlesRemainThenSucceeds(@TempDir Path root) {
@@ -167,6 +173,7 @@ class WorkspaceSdkLifecycleTest {
         sdk.removeServer("s2");                                  // unused → removed
         assertEquals(1, sdk.servers().size());
         assertEquals("s1", sdk.servers().get(0).id());
+        sdk.close();
     }
 
     @Test void logoutClearsSessionsButKeepsTheServer(@TempDir Path root) {
@@ -181,6 +188,7 @@ class WorkspaceSdkLifecycleTest {
         sdk.logout("s1");
         assertEquals(0, ws.sessions().size());
         assertEquals(1, sdk.servers().size());                  // server registration kept
+        sdk.close();
     }
 
     @Test void importBundleReconstitutesAWorkspace(@TempDir Path source, @TempDir Path dest) {
@@ -194,5 +202,7 @@ class WorkspaceSdkLifecycleTest {
         WorkspaceSdk imported = WorkspaceSdk.importBundle(bundle, dest, null, provider);
         assertEquals(1, imported.list().size());
         assertEquals("A", titleOf(imported.use("a")));
+        src.close();
+        imported.close();
     }
 }

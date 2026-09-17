@@ -120,6 +120,8 @@ class AutoUpdateOverHttpTest {
             assertEquals("n1", bSpace.project().element(X).getAttribute("name"), "A's edit is now in B's space");
             assertTrue(!v0.equals(v1));
         }
+        aSpace.close();
+        bSpace.close();
     }
 
     /** A {@link NotificationTransport} that delivers asynchronously, so the server's commit thread never blocks. */

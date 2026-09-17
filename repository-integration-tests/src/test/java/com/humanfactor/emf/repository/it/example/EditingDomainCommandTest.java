@@ -67,5 +67,6 @@ class EditingDomainCommandTest {
         stack.redo();
         assertEquals("The Annotated Fairy Tales", book.eGet(title));
         assertEquals(1, space.pendingOperations().size());
+        space.close();
     }
 }

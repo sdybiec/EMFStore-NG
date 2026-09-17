@@ -96,6 +96,8 @@ class PendingDeleteCommitRegressionTest {
             CheckoutResult after = login(baseUri, "alice").checkout(PROJECT, Branch.DEFAULT);
             assertFalse(after.project().contains(W1) || after.project().contains(W2),
                     "both writers are deleted on the server after the commit");
+            node.close();
+            restored.close();
         } finally {
             server.stop();
         }
@@ -134,6 +136,7 @@ class PendingDeleteCommitRegressionTest {
 
             CheckoutResult after = login(baseUri, "alice").checkout(PROJECT, Branch.DEFAULT);
             assertFalse(after.project().contains(W1), "writer-1 is deleted on the server");
+            node.close();
         } finally {
             server.stop();
         }

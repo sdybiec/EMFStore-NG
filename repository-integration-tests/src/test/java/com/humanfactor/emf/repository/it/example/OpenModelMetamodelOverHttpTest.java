@@ -152,6 +152,7 @@ class OpenModelMetamodelOverHttpTest {
         } finally {
             adapterFactory.dispose();
         }
+        node.close();
     }
 
     @Test

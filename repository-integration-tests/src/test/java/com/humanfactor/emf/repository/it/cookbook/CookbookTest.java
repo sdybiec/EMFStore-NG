@@ -8,6 +8,8 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
+import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -61,10 +63,12 @@ class CookbookTest {
      * with every branch of the recipe collapsed into one, which is exactly the conflation the reason exists to end.
      */
     @Test void diagnoseARefusedCommit(@TempDir Path a, @TempDir Path b) {
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            WorkspaceProject holder = server.openWorkspace(a)
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk holderWorkspace = server.openWorkspace(a);
+             WorkspaceSdk myWorkspace = server.openWorkspace(b)) {
+            WorkspaceProject holder = holderWorkspace
                     .shareProject(LocalServer.SERVER_ID, "notes", "notes", Cookbook.seed("draft"));
-            WorkspaceProject mine = server.openWorkspace(b)
+            WorkspaceProject mine = myWorkspace
                     .checkoutProject(LocalServer.SERVER_ID, "notes", "notes");
 
             // A moved head: the holder finished and released, so all that is left is that I am behind.

@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 
+import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -114,13 +115,19 @@ class ContendedPushConvergenceTest {
         });
         Files.createDirectories(root);
         try (LocalServer server = LocalServer.inMemory().start()) {
-            server.openWorkspace(Files.createDirectories(root.resolve("owner")))
-                    .shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
+            // Every workspace is bound and closed at the end of the run. Chained off `openWorkspace(...)` they
+            // were unreachable, so each writer left a pending-log handle open — WRITERS of them per test.
+            List<WorkspaceSdk> workspaces = new ArrayList<>();
+            WorkspaceSdk ownerWorkspace = server.openWorkspace(Files.createDirectories(root.resolve("owner")));
+            workspaces.add(ownerWorkspace);
+            ownerWorkspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
 
             List<WorkspaceProject> writers = new ArrayList<>(WRITERS);
             for (int i = 0; i < WRITERS; i++) {
-                writers.add(server.openWorkspace(Files.createDirectories(root.resolve("w" + i)))
-                        .checkoutProject(LocalServer.SERVER_ID, "notes", "notes"));
+                WorkspaceSdk writerWorkspace =
+                        server.openWorkspace(Files.createDirectories(root.resolve("w" + i)));
+                workspaces.add(writerWorkspace);
+                writers.add(writerWorkspace.checkoutProject(LocalServer.SERVER_ID, "notes", "notes"));
             }
 
             AtomicInteger landed = new AtomicInteger();
@@ -157,6 +164,7 @@ class ContendedPushConvergenceTest {
             } finally {
                 pool.shutdownNow();
             }
+            workspaces.forEach(WorkspaceSdk::close);
             return new Outcome(landed.get(), gaveUp.get(), waits.get());
         }
     }

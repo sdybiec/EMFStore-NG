@@ -107,6 +107,7 @@ class PowerLossDuringRewriteTest {
                         + "The user's three offline edits were recorded and acknowledged; recovery must still "
                         + "find them. A rewrite that empties the durable log before writing its replacement has "
                         + "a window in which the only copy of that work is in memory.");
+        space.close(); // the crashed space's handle, as a dead process's would be
     }
 
     /**
@@ -127,6 +128,7 @@ class PowerLossDuringRewriteTest {
                 "power was lost inside dropLastRecorded's log rewrite. The undo itself may or may not have "
                         + "survived — that is the user's own action and losing it is merely annoying — but the "
                         + "edits underneath it were never in question, and recovery must still find them.");
+        space.close(); // the crashed space's handle, as a dead process's would be
     }
 
     /**
@@ -150,6 +152,7 @@ class PowerLossDuringRewriteTest {
                 "power was lost inside clearCommitted's log rewrite, which is the window where the operations "
                         + "still being written are precisely the ones the server has not accepted. Everything "
                         + "dropped here is unrecoverable from anywhere.");
+        space.close(); // the crashed space's handle, as a dead process's would be
     }
 
     /**
@@ -172,6 +175,7 @@ class PowerLossDuringRewriteTest {
         assertEquals("EMF, 2nd ed", recoveredTitle(dir),
                 "the reshape never reached the disk, so recovery must find exactly what was there before it — "
                         + "the un-canonized batch, whose model is identical");
+        space.close(); // the crashed space's handle, as a dead process's would be
     }
 
     /**
@@ -193,6 +197,7 @@ class PowerLossDuringRewriteTest {
         assertEquals("EMF, 2nd ed", recoveredTitle(dir), "and a later rewrite succeeds over the leftover");
         assertTrue(java.nio.file.Files.notExists(dir.resolve("pending.log.rewriting")),
                 "the staged file must not survive a completed rewrite");
+        space.close(); // the crashed space's handle, as a dead process's would be
     }
 
     /**
@@ -274,5 +279,6 @@ class PowerLossDuringRewriteTest {
         space.canonizePending();
         assertEquals("EMF, 2nd ed", recoveredTitle(dir), "canonization with no fault must preserve the model");
         assertTrue(log[0].writes() > 1, "the rewrite must actually have written; got " + log[0].writes());
+        space.close(); // the crashed space's handle, as a dead process's would be
     }
 }

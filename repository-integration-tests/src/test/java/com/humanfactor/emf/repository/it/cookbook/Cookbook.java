@@ -69,8 +69,8 @@ final class Cookbook {
 
     static VersionId singleUserEdit(Path root) {
         // #region single-user-edit
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            WorkspaceSdk sdk = server.openWorkspace(root);
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk sdk = server.openWorkspace(root)) {
             WorkspaceProject notes = sdk.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed("draft"));
             notes.edit(rec -> rec.setAttribute(DOC, "title", "hello, vellum"));
             return notes.push("first note");            // the committed version id
@@ -82,12 +82,13 @@ final class Cookbook {
 
     static String twoUserCollaboration(Path rootA, Path rootB) {
         // #region two-user-collaboration
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            WorkspaceProject ada = server.openWorkspace(rootA)
-                    .shareProject(LocalServer.SERVER_ID, "book", "book", seed("Untitled"));
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk adaWorkspace = server.openWorkspace(rootA);
+             WorkspaceSdk bobWorkspace = server.openWorkspace(rootB)) {
+            WorkspaceProject ada =
+                    adaWorkspace.shareProject(LocalServer.SERVER_ID, "book", "book", seed("Untitled"));
 
-            WorkspaceProject bob = server.openWorkspace(rootB)
-                    .checkoutProject(LocalServer.SERVER_ID, "book", "book");
+            WorkspaceProject bob = bobWorkspace.checkoutProject(LocalServer.SERVER_ID, "book", "book");
 
             // Ada retitles and pushes; Bob adds a subtitle offline and pushes — disjoint edits, no conflict.
             ada.edit(rec -> rec.setAttribute(DOC, "title", "The Odyssey"));
@@ -113,9 +114,10 @@ final class Cookbook {
      */
     static VersionId saveAContendedProject(Path root) {
         // #region contended-save
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            WorkspaceProject notes = server.openWorkspace(root)
-                    .shareProject(LocalServer.SERVER_ID, "notes", "notes", seed("draft"));
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk workspace = server.openWorkspace(root)) {
+            WorkspaceProject notes =
+                    workspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed("draft"));
             notes.edit(rec -> rec.setAttribute(DOC, "title", "hello, vellum"));
 
             try {
@@ -186,10 +188,12 @@ final class Cookbook {
 
     static String resolveAConflict(Path rootA, Path rootB) {
         // #region resolve-a-conflict
-        try (LocalServer server = LocalServer.inMemory().start()) {
-            WorkspaceProject ada = server.openWorkspace(rootA)
-                    .shareProject(LocalServer.SERVER_ID, "book", "book", seed("Untitled"));
-            WorkspaceProject bob = server.openWorkspace(rootB)
+        try (LocalServer server = LocalServer.inMemory().start();
+             WorkspaceSdk adaWorkspace = server.openWorkspace(rootA);
+             WorkspaceSdk bobWorkspace = server.openWorkspace(rootB)) {
+            WorkspaceProject ada =
+                    adaWorkspace.shareProject(LocalServer.SERVER_ID, "book", "book", seed("Untitled"));
+            WorkspaceProject bob = bobWorkspace
                     .checkoutProject(LocalServer.SERVER_ID, "book", "book");
 
             // Both edit the SAME feature offline — a real collision.

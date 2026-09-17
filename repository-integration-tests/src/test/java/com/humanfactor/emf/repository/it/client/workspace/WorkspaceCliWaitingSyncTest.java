@@ -56,7 +56,8 @@ class WorkspaceCliWaitingSyncTest {
     @Test
     void withoutTheFlagASyncRefusesImmediatelyAndWithItTheSyncWaitsAndLands(@TempDir Path a, @TempDir Path b) {
         try (LocalServer server = LocalServer.inMemory().start()) {
-            server.openWorkspace(a).shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
+            WorkspaceSdk holderWorkspace = server.openWorkspace(a);
+            holderWorkspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
             WorkspaceSdk sdk = server.openWorkspace(b);
             sdk.checkoutProject(LocalServer.SERVER_ID, "notes", "notes")
                     .edit(rec -> rec.setAttribute(DOC, "title", "my edit"));
@@ -88,6 +89,8 @@ class WorkspaceCliWaitingSyncTest {
             assertFalse(said.isEmpty(), "a CLI that waited silently is the defect the wait report exists for");
             assertTrue(said.get(0).contains("waiting for holder"),
                     "and it named who it was waiting for: " + said.get(0));
+            sdk.close();
+            holderWorkspace.close();
         }
     }
 
@@ -101,7 +104,8 @@ class WorkspaceCliWaitingSyncTest {
     @Test
     void interruptingTheWaitIsReportedAsAStopAndLeavesTheEditPending(@TempDir Path a, @TempDir Path b) {
         try (LocalServer server = LocalServer.inMemory().start()) {
-            server.openWorkspace(a).shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
+            WorkspaceSdk holderWorkspace = server.openWorkspace(a);
+            holderWorkspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
             WorkspaceSdk sdk = server.openWorkspace(b);
             sdk.checkoutProject(LocalServer.SERVER_ID, "notes", "notes")
                     .edit(rec -> rec.setAttribute(DOC, "title", "my edit"));
@@ -126,6 +130,8 @@ class WorkspaceCliWaitingSyncTest {
 
             // The sentence above, checked rather than trusted: the same edit lands as soon as the lock is free.
             assertEquals("sync notes: SYNCED", cli.execute("sync notes my edit"));
+            sdk.close();
+            holderWorkspace.close();
         }
     }
 
@@ -133,7 +139,8 @@ class WorkspaceCliWaitingSyncTest {
     @Test
     void theWaitFlagsDoNotLeakIntoTheCommitMessage(@TempDir Path a, @TempDir Path b) {
         try (LocalServer server = LocalServer.inMemory().start()) {
-            server.openWorkspace(a).shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
+            WorkspaceSdk holderWorkspace = server.openWorkspace(a);
+            holderWorkspace.shareProject(LocalServer.SERVER_ID, "notes", "notes", seed());
             WorkspaceSdk sdk = server.openWorkspace(b);
             sdk.checkoutProject(LocalServer.SERVER_ID, "notes", "notes")
                     .edit(rec -> rec.setAttribute(DOC, "title", "my edit"));
@@ -147,6 +154,8 @@ class WorkspaceCliWaitingSyncTest {
             assertTrue(history.contains("tidy up"), "the message is there: " + history);
             assertFalse(history.contains("--wait") || history.contains("--deadline") || history.contains(" 5"),
                     "and the flags are not, nor the deadline's value: " + history);
+            sdk.close();
+            holderWorkspace.close();
         }
     }
 }

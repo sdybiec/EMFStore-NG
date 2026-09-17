@@ -72,6 +72,9 @@ class PowerLossBetweenHeaderAndLogTest {
             } catch (PowerLossLog.PowerLoss expected) {
                 // the point of the run
             }
+            // The crashed client's handle, released here rather than at the end of the loop body: the `break`
+            // below leaves by another door, and a close placed after it is skipped on exactly that path.
+            space.close();
             if (!log.lost()) {
                 assertTrue(crashAt > 1, "the transition must make at least one durable write");
                 break; // past the end of the sequence; every reachable crash point has been covered
@@ -92,6 +95,7 @@ class PowerLossBetweenHeaderAndLogTest {
                             + "already contains the batch while the log still holds the operations that produced "
                             + "it, and recovery replays them onto that snapshot — so the edit lands twice and "
                             + "survives to the next full checkout.");
+            recovered.close();
         }
     }
 
@@ -131,6 +135,9 @@ class PowerLossBetweenHeaderAndLogTest {
             } catch (PowerLossLog.PowerLoss expected) {
                 // the point of the run
             }
+            // The crashed client's handle, released here rather than at the end of the loop body: the `break`
+            // below leaves by another door, and a close placed after it is skipped on exactly that path.
+            space.close();
             if (!log.lost()) {
                 break; // past the end of the client's durable writes for a commit
             }

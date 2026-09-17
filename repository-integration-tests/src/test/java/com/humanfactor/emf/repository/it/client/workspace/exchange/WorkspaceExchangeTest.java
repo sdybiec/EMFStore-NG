@@ -45,13 +45,17 @@ class WorkspaceExchangeTest {
     /** Seed a workspace with one committed project holding a Fiction/Grimm structure. */
     private void seed(Path root) {
         servers.putIfAbsent("s1", new RepositoryService(new InMemoryPersistenceProvider()));
-        WorkspaceCli cli = new WorkspaceCli(WorkspaceSdk.open(root, provider));
+        // try-with-resources, so the seeding session's pending-log handle does not outlive the seed. Unbound,
+        // `new WorkspaceCli(WorkspaceSdk.open(...))` leaves nothing that CAN be closed.
+        try (WorkspaceSdk sdk = WorkspaceSdk.open(root, provider)) {
+        WorkspaceCli cli = new WorkspaceCli(sdk);
         cli.execute("remote add s1 host 8443 main");
         cli.execute("share s1 proj a");
         cli.execute("use a");
         cli.execute("mkdir Fiction");
         cli.execute("newmodel Fiction/Grimm");
         cli.execute("commit a init");
+        }
     }
 
     private static byte[] bundleOf(Path root) {
@@ -63,10 +67,12 @@ class WorkspaceExchangeTest {
         seed(root1);
         new WorkspaceImporter().importInto(bundleOf(root1), root2, null);
 
-        WorkspaceCli restored = new WorkspaceCli(WorkspaceSdk.open(root2, provider));
-        assertEquals("a -> proj @v1", restored.execute("projects"));
-        assertEquals("using a", restored.execute("use a"));
-        assertEquals("Grimm", restored.execute("ls Fiction"));
+        try (WorkspaceSdk sdk = WorkspaceSdk.open(root2, provider)) {
+            WorkspaceCli restored = new WorkspaceCli(sdk);
+            assertEquals("a -> proj @v1", restored.execute("projects"));
+            assertEquals("using a", restored.execute("use a"));
+            assertEquals("Grimm", restored.execute("ls Fiction"));
+        }
     }
 
     @Test void exportIsDeterministic(@TempDir Path root) {

@@ -149,6 +149,7 @@ class ModelEditCommitOverHttpTest {
         assertEquals(1, freshBooks.stream()
                 .filter(b -> "New".equals(((EObject) b).eGet(((EObject) b).eClass().getEStructuralFeature("title"))))
                 .count(), "the renamed book round-tripped through the server");
+        space.close();
     }
 
     // ---- fixture ---------------------------------------------------------------

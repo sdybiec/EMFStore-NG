@@ -143,6 +143,7 @@ class HistoryChainTest {
         assertTrue(reports.isEmpty(), "an honest client reported a history mismatch: " + reports);
         assertEquals(server.historyChain("P", server.headOf("P", Branch.DEFAULT)), space.historyChain(),
                 "the client's folded chain is not the server's, so 'no report' above is about the wrong thing");
+        space.close();
     }
 
     /**
@@ -172,6 +173,7 @@ class HistoryChainTest {
                 "an update that delivered fewer operations than were committed reported nothing — the chain is "
                         + "not being folded, or not being compared");
         assertEquals(server.headOf("P", Branch.DEFAULT), reports.get(0).version());
+        space.close();
     }
 
     /** <b>A reordered span in transit is caught</b>, with no operation lost — only the order changed. */
@@ -192,6 +194,7 @@ class HistoryChainTest {
         assertFalse(reports.isEmpty(),
                 "a span delivered in the wrong order reported nothing, which is the one failure this mechanism "
                         + "exists for and the one no other check in the system covers");
+        space.close();
     }
 
     /**
@@ -234,6 +237,7 @@ class HistoryChainTest {
         assertNotEquals(ProjectDigest.of(server.checkout("P").project()), ProjectDigest.of(space.project()),
                 "this fixture was supposed to leave the models different; if they agree, the test above proves "
                         + "nothing because there was no divergence to miss");
+        space.close();
     }
 
     // ---- transports that corrupt a span in flight ------------------------------

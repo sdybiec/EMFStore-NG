@@ -140,6 +140,7 @@ class SharedNamespaceMetamodelDriftOverHttpTest {
 
         ProjectSpaceView node = workspace.createLocal(projectId, projectId, stamped());
         WorkspaceActions.shareLocal(client, connection, workspace, node, projectId, "share " + projectId);
+        node.close();
     }
 
     /** The metamodel a client with an empty registry ends up with after checking {@code projectId} out. */

@@ -136,6 +136,7 @@ class RubricPreCommitGateOverHttpTest {
         assertEquals(CommitResult.Status.COMMITTED, landed.status(),
                 "a conforming workspace must still commit — a gate that refuses everything proves nothing above");
         assertEquals(landed.newVersion(), alice.headOf("books", Branch.DEFAULT));
+        space.close();
     }
 
     /**

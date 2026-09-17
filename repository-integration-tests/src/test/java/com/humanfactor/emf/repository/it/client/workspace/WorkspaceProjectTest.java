@@ -78,6 +78,7 @@ class WorkspaceProjectTest {
 
         retitle(p, "A", "B");
         assertTrue(p.dirty());
+        sdk.close();
     }
 
     @Test void pushConvergesTwoDivergentLibrarians(@TempDir Path rootA, @TempDir Path rootB) {
@@ -109,6 +110,8 @@ class WorkspaceProjectTest {
         assertEquals(UpdateResult.Status.UPDATED, alice.update().status());
         assertEquals("Bob", titleOf(alice.model()));
         assertEquals(bob.baseVersion(), alice.baseVersion());
+        aliceSdk.close();
+        bobSdk.close();
     }
 
     @Test void pushOnNothingPendingReturnsBaseVersion(@TempDir Path root) {
@@ -118,6 +121,7 @@ class WorkspaceProjectTest {
         WorkspaceProject p = sdk.shareProject("s1", "proj", "a", project("A"));
 
         assertEquals(p.baseVersion(), p.push("nothing to commit"));
+        sdk.close();
     }
 
     @Test void pushThrowsPushConflictUnderTheAbortingDefault(@TempDir Path rootA, @TempDir Path rootB) {
@@ -140,5 +144,7 @@ class WorkspaceProjectTest {
         PushConflictException ex = assertThrows(PushConflictException.class, () -> bob.push("bob retitles"));
         assertNotNull(ex.inbox());
         assertTrue(bob.dirty());   // aborted: Bob's pending is untouched, ready for an explicit resolve
+        aliceSdk.close();
+        bobSdk.close();
     }
 }
