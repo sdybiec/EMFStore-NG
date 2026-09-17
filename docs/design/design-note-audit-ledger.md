@@ -14370,3 +14370,32 @@ nothing configured and a client that published nothing still shares successfully
 Nothing here measures the client's *derivation* of the set over Hessian — `EcoreContainmentPolicy.published`
 is exercised in `repository-clientkit-emf`, and the test above hands the wire a literal. The claim proven is
 transport-to-checker, not metamodel-to-transport.
+
+## 2026-09-17, later — the handle-lifetime class is green on Windows, and what that run does not say
+
+The developer's `mvn clean install` on their Windows workstation passes. That is the first green Windows build
+since the class was opened, and it settles the three rounds above: the nine restart sites, the 68 unclosed
+durable logs, and `WorkspaceSdk` finally implementing `AutoCloseable` are verified on the only platform where
+renaming over a held handle is an error rather than a no-op. Every previous round's evidence was a Linux run,
+on which the defect is invisible by construction.
+
+It also retires the last reason to spend on `windows-build`: the workstation reproduced the failing run exactly
+on 2026-09-16 (`1237 / 0 / 4 / 51`, the same four tests), and now reproduces the fixed one. A workflow billing
+2x on `windows-latest` has nothing left to add that the workstation has not already said, twice.
+
+### What it does not say
+
+**It is not a fresh clone.** `clean` removes `target/`, not the working directory, so the run is a statement
+about the developer's tree rather than about a commit. That distinction has already cost one misleading run
+here, and a fresh clone remains what makes a local Windows build trustworthy before a release.
+
+**It does not prevent round four.** The end-of-test rule cannot see the mid-test overlap that actually failed
+in `PendingDeleteCommitRegressionTest` — two spaces open across one rename, neither open at the end. Those
+sites are fixed by hand, not guarded. A newly written test with the same shape would be green on Linux, green
+under the rule, and red on Windows, which is precisely how rounds two and three arrived. The assertion that
+would close it belongs at the rename, in production code.
+
+**It says nothing about `2ba06b1` unless that commit is in the tree that was built.** The Hessian widening
+lands in a transport signature and its call sites and touches no file handle, no path construction and no
+process lifetime, so it carries no exposure to this class either way — but "green on Windows" and "green on
+Windows at this head" are different claims and only the weaker one is in evidence.
