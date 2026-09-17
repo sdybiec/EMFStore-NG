@@ -442,7 +442,32 @@ class FalsificationManifestTest {
                             + "WHAT WOULD MAKE THIS THE WRONG MOVE: 87 unattended minutes are no harder to "
                             + "schedule around than 71, and that is the only reason it is defensible. If this "
                             + "audit ever has to be watched, the case for growth collapses and the move is "
-                            + "retirement on the silent-failure criterion below, not another minute here."));
+                            + "retirement on the silent-failure criterion below, not another minute here."),
+            new Budget(88, "2026-09-17",
+                    "the entry above promised the next row would fail this guard on the commit that adds it, and "
+                            + "it did. What the minute buys is rename-refuses-a-held-log: the production "
+                            + "assertion that refuses to rename a replacement over a pending log another handle "
+                            + "in this process still holds. It is bought on the silent-failure criterion, and it "
+                            + "is close to the purest case of it in this manifest. Renaming over a held file is "
+                            + "refused on Windows and PERFORMED on POSIX, and the POSIX success is the damage: "
+                            + "the outgoing file is unlinked with the other holder's descriptor still on it, so "
+                            + "that holder goes on appending into a file nothing will read again and reading back "
+                            + "the batch from before the swap. The edit is acknowledged to its caller and gone at "
+                            + "the next restart, with nothing logged -- work lost with a self-consistent model "
+                            + "left behind, which is the phrase the ten minutes of 2026-09-08 were bought under. "
+                            + "WHY A ROW AND NOT ITS OWN TEST. The guard is already covered by "
+                            + "RenamingOverAHeldPendingLogIsRefusedTest in both directions, so this row is not "
+                            + "buying first coverage; it is buying coverage against DECAY. The subject is a seam "
+                            + "several callers reach by different routes -- rewrite and rebase, and every commit "
+                            + "confirmation through the second -- which is exactly the shape this file's own "
+                            + "history says decays quickly: clientkit-validator-join stopped reaching its code "
+                            + "when a subject was rewired, and nothing said so. This class has been rediagnosed "
+                            + "three times already and a fourth would be a check that had quietly stopped "
+                            + "checking. "
+                            + "THE HEADROOM IS AN ARTEFACT, NOT A PURCHASE. At 15.01 s a row this admits 351 "
+                            + "rows against a manifest of 348. No integer ceiling gives exactly 348 -- that "
+                            + "needs 87.06 minutes -- so the three spare rows are what rounding leaves, not "
+                            + "pre-payment, and the entry above's rule stands: the fourth row added argues here."));
 
     /**
      * A full replay stays inside the budget.

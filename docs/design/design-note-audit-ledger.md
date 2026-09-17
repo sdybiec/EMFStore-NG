@@ -14477,3 +14477,40 @@ This guard is **not in the falsification manifest**. The manifest holds 347 rows
 falsification above is real but lives in a scratch experiment; what is committed is
 `RenamingOverAHeldPendingLogIsRefusedTest`, which drives the same production path in both directions — refused
 while a second space is open, permitted once it is closed — per the rule for injections that cannot be rows.
+
+## 2026-09-17, evening — the ceiling was raised to 88, and the entry it replaces had predicted exactly this
+
+Yesterday's budget entry ended by saying the next row added would fail the guard on the commit that added it,
+because 87 minutes admits exactly 347 rows and the manifest held 347. It did, this morning, on the first row
+anyone tried to add. The prediction holding is the argument that the mechanism works; paying it is the argument
+that had to be made anyway.
+
+**88, and the fourth row argues here again.** At 15.01 s a row that admits 351 against a manifest of 348. The
+three spare are what integer rounding leaves — 348 rows want 87.06 minutes and a ceiling is in whole minutes —
+so they are an artefact rather than pre-payment, and yesterday's refusal to pre-buy headroom stands.
+
+### Why the row was bought, given its guard was already covered
+
+`RenamingOverAHeldPendingLogIsRefusedTest` already drives the assertion in both directions, so the row buys no
+first coverage. **It buys coverage against decay**, which is a different thing and the one this file exists for.
+The subject is a seam several callers reach by different routes — `rewrite`, `rebase`, and every commit
+confirmation through the second — and that is precisely the shape this manifest's own history says decays
+fastest: `clientkit-validator-join` stopped reaching the code it was aimed at when a subject was rewired onto a
+different path, and nothing said so. A class already rediagnosed three times does not need a fourth round that
+turns out to be a check which had quietly stopped checking.
+
+The silent-failure criterion is met about as plainly as it can be: renaming over a held log is refused on
+Windows and *performed* on POSIX, and the POSIX success strands the other holder on an unlinked file where its
+appends are lost and its reads answer from before the swap. Work lost with a self-consistent model left
+behind — the phrase the ten minutes of 2026-09-08 were bought under.
+
+### Both rows were replayed, not assumed
+
+`rename-refuses-a-held-log` reproduces: red, naming the injected defect. So does `replay-budget-binds`, whose
+anchor had to move to the new entry in force — the same maintenance step that was missed on 2026-09-08 and left
+that row injecting nothing for five days. Doing it in the same commit as the entry is the only reliable time to
+do it, since no incremental replay can notice a row whose subject did not change.
+
+`theReadinessChecklistQuotesTheRealRowCount` refused the change until the checklist said 348. That is the fourth
+guard in two days to catch a stale claim on the way in rather than after it shipped, and it is the cheap kind:
+the number is in a document nobody would have thought to reread.
