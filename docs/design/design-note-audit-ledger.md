@@ -14399,3 +14399,81 @@ would close it belongs at the rename, in production code.
 lands in a transport signature and its call sites and touches no file handle, no path construction and no
 process lifetime, so it carries no exposure to this class either way — but "green on Windows" and "green on
 Windows at this head" are different claims and only the weaker one is in evidence.
+
+## 2026-09-17, later still — the assertion at the rename, which is the one the other two guards kept pointing at
+
+Three entries above end with the same sentence: seeing a mid-test overlap needs an assertion at the rename, in
+production code, on a platform where the rename is not free. It exists now, and it is not on a platform — it is
+on every platform, because it does not ask the OS anything.
+
+`FilePendingLog.swapIn` releases its own handle, asks `OpenPendingLogs` whether anything else still holds the
+outgoing file, and refuses the rename if so. `DurablePendingLog` registers each descriptor it opens and releases
+the entry when it closes. Since the log's own handle is dropped one line before the check, whatever remains
+belongs to somebody else **by construction**, which is what lets the check need no notion of ownership.
+
+### It reproduces the Windows failure on Linux, in a second
+
+Falsified by putting the defect back: delete the `space.close()` added to `PendingDeleteCommitRegressionTest`
+this morning and run it here.
+
+```
+PendingLogHeldElsewhereException: cannot rebase .../gutenberg-library/pending.log:
+    1 other live handle(s) in this process still hold that file.
+  at FilePendingLog.swapIn ... ProjectSpace.confirmCommitted
+      ... PendingDeleteCommitRegressionTest:92
+Caused by: java.lang.Throwable: the pending log below was opened here and not closed
+  at DurablePendingLog.<init> ... ProjectSpace.recover ... ProjectSpaceView.open
+      ... PendingDeleteCommitRegressionTest:72
+```
+
+Two stacks, and the **second** is the point. Line 92 is the rename, which every previous round already knew;
+line 72 is where the surviving handle was opened, which is what three rounds of diagnosis were actually spent
+finding. A `grep` missed that site entirely — it leaks through `WorkspaceView` and names neither
+`enableDurability` nor `recover` — and the probe that did find it needed `/proc/self/fd` and a whole survey.
+
+### Why it throws, argued from a measurement rather than from taste
+
+This turns a sequence that **succeeds** on Linux into a hard failure, which needs more than an assertion that
+it is untidy. `SilentDivergenceAfterARenameTest` drives the raw log under the guard: hold a descriptor across
+the rename and the holder goes on appending and reading back its own writes with no error, while the file that
+carries the project's name holds only what the rename put there. The edit acknowledged to that caller is gone
+at the next restart and nothing anywhere says so.
+
+So the check does not break a working program. It makes an already-broken one say so, on the platform where the
+breakage is invisible, at the instant it happens instead of on someone's Windows machine days later — and the
+thing it replaces is silent data loss, not success.
+
+### Deliberately stricter than Windows, and deterministic because of it
+
+The invariant is "every log opened was explicitly closed", not "the OS would refuse this rename". They differ
+for a handle dropped without closing: the JDK's channel cleaner eventually closes that descriptor, so Windows
+would refuse the rename before the cleaner runs and allow it after. Mirroring the platform exactly would make
+the guard depend on when a collection happened. An unclosed log is a defect under either reading, so the
+deterministic reading is the one worth having — and this is the second guard today whose value came from
+choosing what it can *say* over what it could *detect*.
+
+### A refusal leaves the space usable
+
+The handle is released a line before the check only to make the rename possible. On the refusal path the log is
+reopened before the exception is thrown, or the next append would fail with a `ClosedChannelException` naming
+nothing and bury the diagnosis this exception exists to carry. The staged replacement stays on disk and the
+next rewrite deletes it, which is already what it does for one left by an interrupted rewrite.
+
+### What the run says, and what it does not
+
+1,238 integration tests, 234 client tests, zero failures — **no existing test has a mid-test overlap**. That is
+a real negative result rather than an absence of evidence: the same assertion fires in under a second on the
+one tree where the defect is present, so a green suite here means the morning's sweep did close all of them.
+
+`BrowserSourceClosureTest` caught the new exception in the transpile closure for importing `java.nio.file.Path`.
+Marking it `@GwtIncompatible` is the right classification and not a concession: the condition is a rename over
+an open descriptor, and a browser store swaps an IndexedDB record with neither. **Third time today** a guard
+written for an earlier instance of a class caught a new one on the way in.
+
+### Not done, and it is a budget decision rather than an oversight
+
+This guard is **not in the falsification manifest**. The manifest holds 347 rows and 87 minutes admits exactly
+347, so a row costs a ceiling raise, which is the kind of decision this file says to raise rather than take. The
+falsification above is real but lives in a scratch experiment; what is committed is
+`RenamingOverAHeldPendingLogIsRefusedTest`, which drives the same production path in both directions — refused
+while a second space is open, permitted once it is closed — per the rule for injections that cannot be rows.

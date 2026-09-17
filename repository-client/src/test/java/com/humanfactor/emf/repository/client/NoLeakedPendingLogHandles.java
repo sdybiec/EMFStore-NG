@@ -44,10 +44,15 @@ import java.util.stream.Stream;
  * A handle closed before the test ends but held <em>across</em> an intervening rename is invisible here, and that
  * is the shape which actually failed in {@code PendingDeleteCommitRegressionTest}: both spaces were open across
  * the commit and neither was open at the end. This rule catches that case only because the same test also ended
- * holding one. <b>An end-of-test rule cannot see a mid-test overlap</b>, and no version of this extension will;
- * seeing that needs an assertion at the rename itself, in production code, on a platform where it is not free.
+ * holding one. <b>An end-of-test rule cannot see a mid-test overlap</b>, and no version of this extension will.
  * Recorded because the stronger-sounding guard — "never two handles on one file" — was proposed first and would
  * have caught neither of the two failures that prompted all this.
+ *
+ * <p>That gap is now closed elsewhere and this rule is unchanged by it: {@code FilePendingLog} asserts at the
+ * rename itself, in production code, so the overlap is refused when it happens rather than looked for afterwards
+ * (see {@code OpenPendingLogs} and {@code RenamingOverAHeldPendingLogIsRefusedTest}). The two are worth keeping
+ * apart — that one fires only on a directory something renames into, while this one holds for every test,
+ * including the ones that do not commit today and would start failing the day someone adds a commit to them.
  *
  * <p>Inert off Linux, where {@code /proc/self/fd} does not exist: there a leaked handle is not something to
  * detect, it is something that has already thrown.

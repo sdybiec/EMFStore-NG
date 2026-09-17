@@ -42,6 +42,12 @@ final class DurablePendingLog implements Closeable {
     private final boolean syncEachRecord;
     private boolean unsynced; // group-commit: writes appended since the last flush
 
+    /**
+     * This descriptor's entry in the process-wide registry, so a rename can refuse to replace a file another
+     * holder is still on. Registered after the channel opens and released in {@link #close()}.
+     */
+    private final OpenPendingLogs.Holder registration;
+
     DurablePendingLog(Path file) throws IOException {
         this(file, true); // default: strict per-record fsync
     }
@@ -50,6 +56,7 @@ final class DurablePendingLog implements Closeable {
         this.channel = FileChannel.open(file,
                 StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
         this.syncEachRecord = syncEachRecord;
+        this.registration = OpenPendingLogs.opened(file);
     }
 
     /**
@@ -254,9 +261,20 @@ final class DurablePendingLog implements Closeable {
         }
     }
 
+    /**
+     * Closes the channel and releases the registration.
+     *
+     * <p>The deregistration is in a {@code finally} on purpose: a close that fails still leaves the descriptor
+     * unusable, and an entry kept for it would refuse every later rename with a stack pointing at a handle nobody
+     * can close — a guard that cannot be satisfied is worse than no guard.
+     */
     @Override
     public void close() throws IOException {
-        channel.close();
+        try {
+            channel.close();
+        } finally {
+            OpenPendingLogs.closed(registration);
+        }
     }
 
     private void readFully(ByteBuffer buf, long position) throws IOException {

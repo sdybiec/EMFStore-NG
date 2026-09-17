@@ -74,12 +74,46 @@ final class FilePendingLog implements PendingLog {
             } finally {
                 staged.close();
             }
-            log.close(); // release the handle on the outgoing file so the rename can take effect for readers
-            Files.move(replacement, dir.resolve(LOG), StandardCopyOption.ATOMIC_MOVE);
-            log = new DurablePendingLog(dir.resolve(LOG), syncEachRecord);
+            swapIn(replacement, "rewrite");
         } catch (IOException e) {
             throw new UncheckedIOException("cannot rewrite pending log at " + dir, e);
         }
+    }
+
+    /**
+     * The atomic changeover both {@link #rewrite} and {@link #rebase} end with: release this log's own handle,
+     * <b>check that nobody else still holds the outgoing file</b>, rename the staged replacement over it, reopen.
+     *
+     * <h2>The check, and why it is here rather than in a test</h2>
+     * Renaming over a file another handle holds is refused on Windows and free on POSIX, and the POSIX success is
+     * the damaging one: the outgoing file is unlinked with the other holder's descriptor still on it, so that
+     * holder appends into a file nothing will read again and reads back the batch from before the swap. The class
+     * has been diagnosed three times and each round found only the holders that happened to be followed by a
+     * rename — which is the argument for asserting at the rename, where every holder is followed by one.
+     *
+     * <p>{@code NoLeakedPendingLogHandles} cannot cover this: it is an end-of-test rule and the overlap that
+     * actually failed was transient, both spaces open across one commit and neither open at the end. This check
+     * sees exactly that window, and it sees it in the field rather than only under JUnit.
+     *
+     * <p>The order matters. This log's own handle is released <em>first</em>, so whatever the registry still holds
+     * afterwards belongs to somebody else by construction and the check needs no notion of ownership.
+     */
+    private void swapIn(Path replacement, String operation) throws IOException {
+        Path live = dir.resolve(LOG);
+        log.close(); // release the handle on the outgoing file so the rename can take effect for readers
+        try {
+            OpenPendingLogs.assertNotHeldElsewhere(live, operation);
+        } catch (PendingLogHeldElsewhereException held) {
+            // Put this log back as it was found. The handle was released a line ago only to make the rename
+            // possible, and the rename is not happening; a space left holding a closed channel would fail its next
+            // append with a ClosedChannelException naming nothing, burying the diagnosis this exception carries.
+            // The staged replacement stays on disk and the next rewrite deletes it, which is what it already does
+            // for one left by an interrupted rewrite.
+            log = new DurablePendingLog(live, syncEachRecord);
+            throw held;
+        }
+        Files.move(replacement, live, StandardCopyOption.ATOMIC_MOVE);
+        log = new DurablePendingLog(live, syncEachRecord);
     }
 
     @Override public void append(AbstractOperation operation) {
@@ -131,9 +165,7 @@ final class FilePendingLog implements PendingLog {
             } finally {
                 staged.close();
             }
-            log.close();
-            Files.move(replacement, dir.resolve(LOG), StandardCopyOption.ATOMIC_MOVE);
-            log = new DurablePendingLog(dir.resolve(LOG), syncEachRecord);
+            swapIn(replacement, "rebase");
             Header.write(dir.resolve(HEADER), projectId, baseVersion, commitToken);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot rebase pending log at " + dir, e);
