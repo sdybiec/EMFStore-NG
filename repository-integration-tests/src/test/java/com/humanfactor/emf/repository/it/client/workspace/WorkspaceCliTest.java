@@ -53,7 +53,9 @@ class WorkspaceCliTest {
     }
 
     @Test void stateIsDurableAcrossARestart(@TempDir Path root) {
-        WorkspaceCli first = cli(root);
+        servers.putIfAbsent("s1", new RepositoryService(new InMemoryPersistenceProvider()));
+        WorkspaceSdk firstSdk = WorkspaceSdk.open(root, provider);
+        WorkspaceCli first = new WorkspaceCli(firstSdk);
         first.execute("remote add s1 host 8443 main");
         first.execute("share s1 proj a");
         first.execute("use a");
@@ -62,6 +64,7 @@ class WorkspaceCliTest {
         assertEquals("commit a: COMMITTED", first.execute("commit a init"));
 
         // a fresh CLI over the same root: registry restored, project opens offline
+        firstSdk.close(); // the restarted CLI is a new process; the old one does not still hold pending.log
         WorkspaceCli restarted = new WorkspaceCli(WorkspaceSdk.open(root, provider));
         assertEquals("a -> proj @v1", restarted.execute("projects"));
         assertEquals("using a", restarted.execute("use a"));

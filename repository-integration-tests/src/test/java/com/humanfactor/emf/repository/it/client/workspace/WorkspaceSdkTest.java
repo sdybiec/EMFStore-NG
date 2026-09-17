@@ -109,6 +109,8 @@ class WorkspaceSdkTest {
         sdk.commit("a", "A->B");
 
         // a fresh SDK over the same root restores the registry and opens the space offline
+        sdk.close(); // a restart means the first session is gone; leaving it open puts two handles on one
+                     // pending.log, which is legal on Linux and refuses the next rename on Windows
         WorkspaceSdk reopened = WorkspaceSdk.open(root, provider);
         assertEquals(1, reopened.list().size());
         assertEquals("proj", reopened.list().get(0).projectId());

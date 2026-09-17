@@ -74,6 +74,12 @@ class PendingDeleteCommitRegressionTest {
             space.record(new CreateDeleteOperation(space.project().element(W2), true));
 
             // Restart: recover from the durable store; the deletes replay onto the base.
+            //
+            // The pre-restart session is closed first, because that is what a restart IS. Left open, two spaces
+            // hold the same pending.log and the commit below renames over a file the first one still has — legal
+            // on Linux, AccessDeniedException on Windows, and the reason this test was red on windows-build.
+            space.close();
+
             WorkspaceView restarted = WorkspaceView.atRoot(root);
             restarted.restore();
             ProjectSpace restored = restarted.project(PROJECT).orElseThrow().open();

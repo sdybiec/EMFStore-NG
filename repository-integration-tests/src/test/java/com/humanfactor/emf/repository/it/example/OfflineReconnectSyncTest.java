@@ -85,6 +85,14 @@ class OfflineReconnectSyncTest {
 
         // ---- crash: the roamer process is gone; only the durability directory survives. The in-memory
         //      `roamer` client is now abandoned (we never sync it). ----
+        //
+        // Closing it is part of MODELLING the crash, not a departure from it. A process that dies has its file
+        // handles released by the OS; leaving this one open models a crash in which the dead process somehow
+        // still holds the log, which is not a state any real client can be in. On Linux the difference is
+        // invisible, because renaming over a file someone holds open is legal. On Windows it is an
+        // AccessDeniedException out of FilePendingLog.rebase — which is exactly what this test did on
+        // windows-build once confirmCommitted began routing every commit through that rename.
+        offline.close();
 
         // Meanwhile a connected colleague commits a non-overlapping change.
         Client office = checkout("office");

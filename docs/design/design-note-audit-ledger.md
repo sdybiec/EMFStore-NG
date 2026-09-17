@@ -14143,3 +14143,60 @@ The browser soak's containment invariants remain inert. A cycle needs two actors
 the other, and sprigs contain nothing, so this fixture cannot compose a loop. `singleContainer` could still
 `return null` unconditionally and 79 of 79 would stay green. That is the file's own unfalsifiable-code condition
 and it is **not** closed by this change — recorded here so the added `reparent=19` is not read as covering it.
+
+## 2026-09-17 — the handle-lifetime class, surveyed by probe instead of by grep
+
+A dispatched `windows-build` went red at `2bc3865` with
+
+```
+java.nio.file.AccessDeniedException: ...\pending.log.rewriting -> ...\pending.log
+    at FilePendingLog.rebase(FilePendingLog.java:139)
+    at ProjectSpace.confirmCommitted(ProjectSpace.java:514)
+```
+
+**Third instance of the class `OpenHandleHygieneTest` was written for**, and its diagnosis applies unchanged: this
+is not a path bug. Renaming over a file another handle holds is legal on POSIX and refused on Windows. What was
+new is the *reach*: this morning's `confirmCommitted` fix collapsed three durable writes into one `rebase`, which
+routed **every commit confirmation** through that rename. A leak that was previously only reachable on the rare
+merge-rebase path now fires on the commonest path there is.
+
+### Why grep was the wrong instrument
+
+`grep` for `enableDurability(` and `ProjectSpace.recover(` finds 17 files — and misses
+`PendingDeleteCommitRegressionTest`, which leaked through `WorkspaceView` and never names either. So the survey
+was taken by **probe**: a temporary JUnit `AfterEachCallback` reading `/proc/self/fd` after every test, the same
+mechanism `OpenHandles` already uses.
+
+**323 raw reports collapse to 95 real leaks across 21 classes.** The difference is smear: a leaked handle is
+re-reported by every later test until the file is unlinked, when it shows as `(deleted)`. Counting raw reports
+would have put the problem at three times its size and blamed mostly innocent tests.
+
+| | |
+| --- | --- |
+| raw reports | 323 |
+| live handles never released | 95, across 21 classes |
+| tests holding **two live handles on one file** | 2 |
+
+### Four fixed, and they are all one shape
+
+`OfflineReconnectSyncTest`, `PendingDeleteCommitRegressionTest`, `WorkspaceCliTest#stateIsDurableAcrossARestart`,
+`WorkspaceSdkTest#reopenRestoresHandlesAndOpensOffline` — every one is a **restart that never ends the session it
+restarts from**. Closing the first session is not a concession to Windows; it is what a restart *is*. A process
+that dies has its handles released by the OS, so the leak modelled a crash in which the dead process still holds
+the log — a state no real client can be in.
+
+### A correction to my own proposal, made before it was acted on
+
+I proposed a permanent guard that fails when a test **ends** holding two handles on one file. That guard would
+**not** have caught either Windows failure. In `PendingDeleteCommitRegressionTest` the overlap is transient: both
+spaces are open across the commit and not by the time the test ends. An end-of-test check cannot see a
+mid-test overlap, and the two tests it *did* catch were the two that were not failing.
+
+The enforceable invariant is the stronger one `OpenHandleHygieneTest` already applies to its own cases: **no live
+handle under the directory when the test finishes**, which subsumes the overlap shape without needing to observe
+it. Making that universal means fixing the other 17 classes (~91 handles) so it can be green — raised rather than
+taken, because it changes what every test asserts.
+
+> Twice today the cheap check nearly stood in for the expensive one: a full-replay figure attributed to a change
+> it could not measure, and now an end-of-test guard proposed for a mid-test property. Both were caught by asking
+> what the instrument can actually see, and neither was caught by the instrument.
