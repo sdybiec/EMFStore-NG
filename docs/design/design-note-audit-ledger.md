@@ -14628,3 +14628,69 @@ three outcomes are informative, which is what makes it worth doing rather than r
 
 Until one of those is on the record, "the rename guard works" is a claim about Linux with a compiled-but-unrun
 counterpart on Windows.
+
+## 2026-09-17, night — two architecture rules, the browser's containment key, and a vacuity that did not close
+
+### The EMF rule found that its own premise was wrong
+
+It was proposed as "only `repository-clientkit-emf` depends on EMF", from a survey of six modules. The first run
+reported **87 violations** in `repository-emf` — the `emf`, `cambium` and `tessera` packages — plus
+`clientkit.samples`. Those are EMF-facing modules by design: structured checkout, metamodel migration and
+fragmentation all take `EPackage`. The claim as stated was false, and the guard is what said so.
+
+What ADR 0008 actually needs is narrower and survives: the **spine** — api, client, server, transport, wire core
+— needs no EMF, which is what lets the server store metamodels as opaque bytes and makes the containment policy
+something a client publishes. The rule is now a **whitelist**: a class that depends on EMF must live in a named
+EMF-facing package. A whitelist fails when a *new* package starts using EMF, which is the event worth catching;
+the obvious alternative, listing the tiers that must stay EMF-free, passes silently for any tier nobody
+remembered to list — and a tier nobody remembered is exactly where this goes wrong.
+
+Falsified by removing one package from the whitelist: the rule names the classes in it. The control is that
+`clientkit-emf` must itself depend on EMF, so the pattern is known to match something rather than being a
+spelling nothing tests.
+
+### The endpoint rule enforces three constraints, not the one that was asked for
+
+`ProjectManagementEndpoint`'s javadoc lists three wire constraints measured against the Hessian dialect — no
+`Optional`, no `Set`, no overloads or `default` methods — and all three are mechanically checkable. Falsified by
+injecting a `default` convenience overload of `share`, the exact shape the contract forbids and the exact shape
+I obeyed by hand this morning: both clauses fire, each naming the fix.
+
+**Deliberately not widened to the endpoint family.** `RepositoryEndpoint` carries eight `default` methods, every
+one throwing for in-test doubles. Widening would fail on that immediately, and narrowing the interfaces to suit
+the guard would be changing the system to fit the check. The rule says what the contract says, about the
+interface the contract is on.
+
+Neither rule is a manifest row. An ArchUnit rule does not decay by its injection drifting off the code; it
+decays by its `should()` target leaving the scan and passing trivially — which `ModuleBoundaryTest`'s existing
+floor already guards. The endpoint rule cannot go vacuous at all: `JavaClasses.get` throws when its subject is
+absent, so a lost subject fails loudly rather than reporting a clean interface that is not there.
+
+### The browser now publishes its containment policy, which makes the claim true of three transports
+
+`ShareOptions.containment` joins `metamodel` and `contentType` on the web share, omitted rather than sent as
+null so that "published nothing" stays distinguishable from "published an empty policy". The browser cannot
+*derive* the set — there is no `EReference.isContainment()` here — so a web app declares it, in the syntax the
+config key already uses.
+
+### The soak vacuity did not close, and the reason is worth more than the attempt
+
+Sprigs can now contain sprigs: **54 sprig-into-sprig moves across the 79 scenarios**, where before the
+destination was always a grove and a loop was structurally impossible. That is a necessary condition and it is
+not sufficient. The soak still reports nothing on every head.
+
+The experiment, run rather than reasoned about: `ReservationContributors.containers` was injected to stop
+reserving a container for a reparent — the grading that makes move-vs-move a conflict at all — and the soak
+stayed **79 of 79 green**. So no cycle composes even with the grading gone. What is missing is that the
+complementary pair is never *forced*: move-vs-move is producible because every sprig starts in `grove-0` on
+purpose, and a cycle needs the same deliberate construction keyed on the actor.
+
+**Why that was not then added.** It would probably turn the soak red, on behaviour the system appears to intend.
+Server-side, `containment-acyclic` is a *soft* conflict — advisory, reported after the fact — and
+`APublishedContainmentPolicyIsWhatTheServerChecksTest` deliberately builds a two-actor cycle and asserts the
+check finds it **at a head**. A head holding a cycle is a state the server expects to exist. This harness
+asserts merged heads are acyclic. Both cannot be right, and choosing is a change to what a check asserts, which
+is a decision to raise rather than a fix to take.
+
+So the vacuity is recorded, not closed: `singleContainer` could still `return null` unconditionally and 79 of 79
+would stay green.

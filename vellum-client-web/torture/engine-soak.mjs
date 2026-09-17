@@ -147,6 +147,34 @@ const isContainmentFeature = (feature) => feature === CONTAINMENT_FEATURE;
  * counting containers has to see both — that state cannot arise in EMF (adding a contained object again *moves*
  * it) and arrives only from a merge, which is precisely the case this harness produces.
  */
+/**
+ * `child` and everything beneath it, by the same walk every other consumer uses.
+ *
+ * <p>Used to keep a generated reparent legal in the state that records it. Moving an element into its own
+ * subtree is a cycle one actor could see for itself, and a workload that produced those would turn the soak red
+ * on its own generator rather than on the engine. The cycle this fixture exists to reach is the one neither
+ * actor can see: two legal moves that only compose into a loop once merged.
+ *
+ * <p>Guarded against pre-existing cycles rather than assuming there are none — a merged head may already hold
+ * one, and that is the state the invariants are there to report, not a reason for the generator to hang.
+ */
+function subtreeOf(project, rootId) {
+  const seen = new Set([rootId]);
+  const queue = [rootId];
+  while (queue.length) {
+    const current = queue.shift();
+    const element = project.elements.find((e) => e.id === current);
+    if (!element) continue;
+    for (const edge of containmentEdgesOf(element)) {
+      if (!seen.has(edge.child)) {
+        seen.add(edge.child);
+        queue.push(edge.child);
+      }
+    }
+  }
+  return seen;
+}
+
 function containmentEdgesOf(el) {
   const edges = [];
   const add = (feature, child, via) => {
@@ -695,8 +723,18 @@ function realize(host, intent, faultMode) {
     const oldParent = project.elements.find(
       (e) => (e.references?.[CONTAINMENT_FEATURE] ?? []).includes(child));
     if (!oldParent) return [];
-    const destinations = groveIds().filter(
-      (id) => id !== oldParent.id && project.elements.some((e) => e.id === id));
+    // Destinations are groves AND other sprigs. Sprig-into-sprig is what lets a cycle exist at all: two actors
+    // each moving one sprig under the other compose `sprig-0 owns sprig-1 owns sprig-0` at the merge, which is
+    // the only way this workload can reach `containment-acyclic`. While destinations were groves only, both
+    // containment invariants ran on every head and correctly reported nothing every time — `singleContainer`
+    // could have returned null unconditionally and 79 of 79 would still have been green.
+    //
+    // Each move must stay legal in ITS OWN actor's state, or the cycle would come from a generator defect rather
+    // than from concurrency: a destination inside the child's own subtree is excluded, which also excludes the
+    // child itself. That leaves the cycle to be composed by the MERGE, which is the thing under test.
+    const enclosed = subtreeOf(project, child);
+    const destinations = [...groveIds(), ...sprigIds()].filter(
+      (id) => id !== oldParent.id && !enclosed.has(id) && project.elements.some((e) => e.id === id));
     if (!destinations.length) return [];
     const newParent = project.elements.find((e) => e.id
       === destinations[Math.min(destinations.length - 1, Math.floor(intent.pickGrove * destinations.length))]);
@@ -1531,12 +1569,30 @@ async function commitCrashTokenScenario(bundle) {
  * It was true when written and became false when the grading landed, which nothing here could notice, because a
  * workload that cannot produce the shape also cannot notice the shape changing.
  *
- * <p>A cycle still needs two actors to reparent each element into the other, which this fixture cannot produce:
- * sprigs never contain anything, so there is no pair of moves that composes into a loop. So the invariants still
- * run on every head and correctly report nothing, every time. By this file's own standard that remains the
- * unfalsifiable-code condition — `singleContainer` could `return null` unconditionally and 79 of 79 would stay
- * green, exactly as the blind map-key clause in {@link referentialIntegrity} survived for its whole life. The
- * difference between a guard and a decoration is whether anything can tell them apart.
+ * <p><b>Sprigs can now contain sprigs</b>, so the destination of a generated move is any grove or any sprig
+ * outside the child's own subtree — measured at 54 sprig-into-sprig moves across the 79 scenarios. That removes
+ * the structural reason a loop was impossible, and it is NOT enough: the invariants still report nothing on
+ * every head, and the cause is no longer the fixture's shape.
+ *
+ * <p>The experiment, because the previous version of this note reasoned about reachability and was wrong:
+ * `ReservationContributors.containers` was injected to stop reserving a container for a reparent at all — the
+ * grading that makes move-vs-move a conflict — the bundle rebuilt, and the soak run. It stayed **79 of 79
+ * green**. So no cycle composes even with the grading removed, and the remaining obstacle is that the
+ * complementary pair (one actor moving `sprig-0` under `sprig-1` while another moves `sprig-1` under `sprig-0`)
+ * is never *forced*, only left possible. Move-vs-move is producible because every sprig starts in `grove-0` on
+ * purpose; a cycle needs the same kind of deliberate construction, keyed on the actor.
+ *
+ * <p><b>Why that construction has not been added here.</b> It would probably turn this soak red, and on
+ * behaviour the system appears to intend: server-side, `containment-acyclic` is a SOFT conflict — advisory,
+ * reported by `SoftConflictService` after the fact — and a test in `repository-server` deliberately builds a
+ * two-actor cycle and asserts the check finds it at a head. A head holding a cycle is therefore a state the
+ * server expects to exist. This harness asserts the merged head is acyclic. Those two cannot both be right, and
+ * deciding which is a change to what a check asserts rather than a fix to apply.
+ *
+ * <p>Until that is settled, the honest statement of this file's own standard: `singleContainer` could
+ * `return null` unconditionally and 79 of 79 would stay green, exactly as the blind map-key clause in
+ * {@link referentialIntegrity} survived for its whole life. The difference between a guard and a decoration is
+ * whether anything can tell them apart, and here nothing yet can.
  *
  * <h2>What this asserts instead</h2>
  * Hand-built states, no engine and no actors: a clean tree is accepted, a child in two parents is reported, a
