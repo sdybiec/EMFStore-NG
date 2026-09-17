@@ -13,10 +13,12 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -268,41 +270,60 @@ class RenamingOverAHeldPendingLogIsRefusedTest {
     }
 
     /**
-     * ...and one that spelled the directory in a <b>different case</b> — the Windows-only shape.
+     * <b>Every spelling this filesystem calls the same file is filed as one registry entry.</b>
      *
-     * <h2>Why this test is here and mostly does not run</h2>
-     * On Linux two cases are two different files, so there is nothing to conflate and this aborts. On Windows
-     * they are one file, and a key that preserved the caller's spelling would file
-     * {@code C:\Foo\pending.log} and {@code C:\foo\pending.log} apart — the guard goes quiet and the rename
-     * proceeds over a held handle, which is the Windows-only defect this whole class exists for, arriving
-     * through the guard meant to catch it.
+     * <h2>Why this replaced a skipped case-variant test</h2>
+     * The first version of this aborted unless the filesystem was case-insensitive, so it was dormant on Linux
+     * and live on Windows. That made it useless for the thing it existed to answer: a Windows build that
+     * <em>aborted</em> it and one that <em>passed</em> it both report green, and there is no way to tell them
+     * apart from the outside. A guard whose green is ambiguous about whether it ran is the same failure as a
+     * guard that does not run — this file has a whole class of those recorded above it.
      *
-     * <p>Gated on a <b>probe</b>: the variant is built, and the test runs only if the filesystem says it is the
-     * same file. That is a fact about this machine rather than an inference from its name, which is the standing
-     * rule here — and it means the case is dormant on every Linux run and live on every Windows one, with no
-     * flag to get wrong.
+     * <p>So it enumerates instead. Every candidate spelling is offered to {@link Files#isSameFile}, which is the
+     * filesystem's own answer rather than an inference from the OS name, and the ones it accepts are the ones
+     * checked. On Linux that is the {@code ..} route; on Windows it is that <em>and</em> the case variant,
+     * because NTFS says {@code CASE} and {@code case} are one directory. The claim a green run makes is
+     * therefore machine-relative and exact: <b>on this machine, the registry agreed with the filesystem about
+     * file identity for every spelling the filesystem admits.</b>
+     *
+     * <p>The non-empty floor is what keeps that from being vacuous. If the enumeration ever finds nothing — a
+     * candidate stops resolving, a future refactor drops the list — the test fails rather than passing over an
+     * empty loop, which is exactly how the skipped version would have degraded silently.
      */
     @Test
-    void aHolderSpellingTheDirectoryInADifferentCaseIsStillFound(@TempDir Path dir) throws IOException {
-        Path lower = Files.createDirectories(dir.resolve("case"));
-        Path variant = dir.resolve("CASE");
-        if (!Files.exists(variant) || !Files.isSameFile(lower, variant)) {
-            org.junit.jupiter.api.Assumptions.abort(
-                    "this filesystem is case-sensitive, so the two spellings are two directories and there is "
-                            + "nothing here to conflate (expected on Linux; on Windows this case runs)");
-            return;
+    void everySpellingTheFilesystemCallsOneFileIsFiledAsOneEntry(@TempDir Path dir) throws IOException {
+        Path canonical = Files.createDirectories(dir.resolve("case"));
+
+        List<Path> sameFile = new ArrayList<>();
+        for (Path candidate : List.of(dir.resolve("CASE"), canonical.resolve("..").resolve("case"))) {
+            try {
+                if (Files.isSameFile(canonical, candidate)) {
+                    sameFile.add(candidate);
+                }
+            } catch (IOException notThisOne) {
+                // A spelling this filesystem does not resolve at all — on a case-sensitive one, `CASE`. Not a
+                // failure: the list is candidates, and the filesystem decides which are real.
+            }
         }
 
-        FilePendingLog asWritten = new FilePendingLog(lower, true);
-        FilePendingLog asShouted = new FilePendingLog(variant, true);
-        try {
-            assertThrows(PendingLogHeldElsewhereException.class,
-                    () -> asShouted.rebase(batch("merged"), P, V1, null),
-                    "on a case-insensitive filesystem these are one file, and a rename over it is refused by the "
-                            + "OS regardless of how the other holder spelled it — so the registry has to agree");
-        } finally {
-            asWritten.close();
-            asShouted.close();
+        assertFalse(sameFile.isEmpty(),
+                "no candidate spelling resolved to the same directory, so the loop below checks nothing. That is "
+                        + "the vacuous-pass this test was rewritten to make impossible");
+
+        for (Path spelling : sameFile) {
+            FilePendingLog canonicalHolder = new FilePendingLog(canonical, true);
+            FilePendingLog otherSpelling = new FilePendingLog(spelling, true);
+            try {
+                assertThrows(PendingLogHeldElsewhereException.class,
+                        () -> otherSpelling.rebase(batch("merged"), P, V1, null),
+                        "`" + spelling + "` and `" + canonical + "` are ONE file by this filesystem's own answer, "
+                                + "so a rename over it is refused by the OS whichever way the other holder spelled "
+                                + "it. A registry that disagreed would go quiet and let the rename through — the "
+                                + "silent half of this defect, and on Windows the case variant is how it arrives");
+            } finally {
+                canonicalHolder.close();
+                otherSpelling.close();
+            }
         }
     }
 

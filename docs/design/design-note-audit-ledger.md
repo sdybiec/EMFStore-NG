@@ -14902,3 +14902,40 @@ Whether Windows resolves two *differently spelled* routes to one key. The case-v
 and it has not run yet — it aborts here. The next workstation build answers it with no injection, no dispatch
 and nothing to remember: a green run means the spellings agreed, a red one names the two holders it failed to
 file together.
+
+## 2026-09-18 — green at `edd7560` did not settle the case question, because an abort and a pass look alike
+
+The workstation build is green at `edd7560`, which includes the three spelling cases. It does **not** answer the
+one they were written for.
+
+`aHolderSpellingTheDirectoryInADifferentCaseIsStillFound` was gated on
+`Assumptions.abort` — dormant where the filesystem is case-sensitive, live where it is not. From outside the
+run those two outcomes are the same green. A Windows build that exercised the case spelling and one that
+skipped it report identically, so the test could not answer the question it existed for, and reading its green
+as an answer would have been the third time today of inferring from a pass what a pass cannot say.
+
+That is a defect in the instrument, written here the same day it was introduced.
+
+### The rewrite: enumerate instead of skip
+
+`everySpellingTheFilesystemCallsOneFileIsFiledAsOneEntry` always runs. It offers each candidate spelling to
+`Files.isSameFile` — the filesystem's own answer rather than an inference from an OS name — and checks the ones
+it accepts. On Linux that is the `..` route; on Windows it is that **and** the case variant, because NTFS says
+`CASE` and `case` are one directory.
+
+So a green run now makes a claim that is machine-relative and exact: *on this machine, the registry agreed with
+the filesystem about file identity for every spelling the filesystem admits.* No skip, nothing dormant, and
+nothing about the result that depends on knowing which branch was taken.
+
+A non-empty floor keeps that from being the vacuous version of itself: if the enumeration ever finds nothing,
+the test fails rather than passing over an empty loop — which is precisely how the skipped version would have
+degraded without saying so.
+
+### What this test is worth on each platform, stated rather than implied
+
+On Linux it is weak: the `..` route survives `normalize()` as well as `toRealPath`, so injecting the weaker key
+leaves it green. Its discriminating power is on Windows, where the case variant is a spelling only `toRealPath`
+resolves. The symlink case is the one that pins `toRealPath` here, and it is still gated — but nothing
+Windows-specific rests on it, so its abort there costs nothing.
+
+Skips in this class on Linux went from 1 to 0.
