@@ -247,7 +247,7 @@ refusal-classifier-keeps-outages-out	d6066790b24a54552eaefef479423ee3c3f4a872	77
 refused-durable-write-unwinds-the-edit	d6066790b24a54552eaefef479423ee3c3f4a872	b1cd4f22b947b675
 rejection-reason-crosses-the-wire	d6066790b24a54552eaefef479423ee3c3f4a872	beba7f8dccb85532
 rejection-reason-locked-not-stale	d6066790b24a54552eaefef479423ee3c3f4a872	10dd88f9242a9520
-rename-refuses-a-held-log	d6066790b24a54552eaefef479423ee3c3f4a872	9624f9d5d4fb410b
+rename-refuses-a-held-log	e8b88b80d94ec1bd85c0dce49ae257bb17e545d8	9624f9d5d4fb410b
 renewal-continues-a-tenure-never-resurrects-one	d6066790b24a54552eaefef479423ee3c3f4a872	5bac9363e1084e55
 reparent-names-both-parents	d6066790b24a54552eaefef479423ee3c3f4a872	7edb069179398070
 reparent-never-duplicates-the-child	d6066790b24a54552eaefef479423ee3c3f4a872	9f0adedab8fb63a8
