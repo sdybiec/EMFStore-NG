@@ -14563,3 +14563,22 @@ verdict**, so this commit owes a full replay of all 348 rows rather than an incr
 either way, since `replay`'s own source changed, and it *should*: mtime governs incremental compilation, so a
 change to restore semantics can in principle change whether an injected class was the one compiled. A fingerprint
 that ignored that would be the cheap check standing in for the expensive one again.
+
+### The full replay that commit owed: 348 reproduced, 0 not — and the ruler is right
+
+86.1 minutes, 14.85 s a row against the 15.01 the ceiling is computed from. The budget predicted 87.1 and the
+audit took 86.1, so the instrument corrected on 2026-09-16 is now confirmed by the run it was corrected for
+rather than by the argument that corrected it. **1.9 minutes of slack against an 88-minute ceiling**, which is
+the budget binding as tightly as it was meant to.
+
+`SECONDS_PER_ROW` is **not** being moved to 14.85. A 1% difference across a single run is exactly what this
+file's own rule says not to read as a signal, and lowering the ruler would silently widen capacity from 351
+rows to 355 — a change to what the guard admits, dressed as a measurement.
+
+### A mid-run rate was quoted and was wrong by 60%
+
+At 138 rows the run was averaging **9.3 s a row**, which extrapolated to 54 minutes and would have made the
+ceiling look 35 minutes loose. The whole-run figure is 14.85. Rows are batched per module, so a first-half rate
+is a fact about which modules sort early, not about the run — the same "compare ratios inside one run" rule,
+biting inside a single run this time rather than across two. Recorded because the wrong number was said out
+loud before the right one existed, and the caution attached to it was the only thing that made it harmless.
