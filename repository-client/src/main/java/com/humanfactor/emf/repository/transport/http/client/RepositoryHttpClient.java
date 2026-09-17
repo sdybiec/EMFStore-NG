@@ -253,9 +253,23 @@ public final class RepositoryHttpClient implements RepositoryEndpoint {
      * either {@code null} shares without that value.
      */
     public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType) {
+        return share(projectId, initial, log, metamodelId, contentType, null);
+    }
+
+    /**
+     * Shares a project, additionally publishing its <b>containment policy</b> (spec §8.5) — the feature names
+     * holding parent→child edges, comma-separated, as {@code EcoreContainmentPolicy.published} renders them.
+     *
+     * <p>An optional key on the same payload as the metamodel id and the content-type, so an older server
+     * ignores it and a client that has no metamodel simply passes {@code null}. Without it the server's
+     * containment checks are installed and walk no edges, which reports every project as clean.
+     */
+    public VersionId share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
+                           String containmentFeatures) {
         Map<String, Object> resp = post("/projects/" + seg(projectId) + "/share",
                 Json.obj("initial", WireCodec.encodeProject(initial), "log", WireCodec.encodeLog(log),
-                        "metamodel", metamodelId, "contentType", contentType));
+                        "metamodel", metamodelId, "contentType", contentType,
+                        "containment", containmentFeatures));
         return VersionId.of((String) resp.get("version"));
     }
 

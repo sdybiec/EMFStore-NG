@@ -154,6 +154,31 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void setContainment(String projectId, String containmentFeatures) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE projects SET containment = ? WHERE id = ?")) {
+            ps.setString(1, containmentFeatures);
+            ps.setString(2, projectId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw fail("setContainment", e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> containment(String projectId) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT containment FROM projects WHERE id = ?")) {
+            ps.setString(1, projectId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(rs.getString(1)) : java.util.Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw fail("contentType", e);
+        }
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         try (Connection c = dataSource.getConnection()) {
             insertVersion(c, projectId, version);

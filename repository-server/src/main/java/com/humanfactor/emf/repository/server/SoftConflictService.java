@@ -20,17 +20,35 @@ import java.util.Map;
 public final class SoftConflictService {
 
     private final VersioningEngine engine;
-    private final IntegrityChecker checker;
+    private final java.util.function.Function<String, IntegrityChecker> checkerFor;
 
+    /** One checker for every project — the shape a test uses when the policy is not in question. */
     public SoftConflictService(VersioningEngine engine, IntegrityChecker checker) {
+        this(engine, projectId -> checker);
+    }
+
+    /**
+     * A checker built <b>per project</b>, because the containment policy is per project.
+     *
+     * <h2>Why this is not one checker for the node</h2>
+     * {@code single-container} and {@code containment-acyclic} need the feature names that hold parent→child
+     * edges, and those are a fact about the project's metamodel, not about the server. A node serving two
+     * projects with different metamodels has two different right answers, and a single checker would apply one
+     * of them to both — silently, since a policy that does not match simply walks no edges and reports clean.
+     *
+     * <p>The launcher supplies a function that reads each project's <em>published</em> policy (set at share
+     * time) and falls back to the node's configured set for projects shared before publishing existed.
+     */
+    public SoftConflictService(VersioningEngine engine,
+                               java.util.function.Function<String, IntegrityChecker> checkerFor) {
         this.engine = engine;
-        this.checker = checker;
+        this.checkerFor = checkerFor;
     }
 
     /** Integrity violations at a specific version. */
     public List<IntegrityViolation> checkVersion(String projectId, VersionId versionId) {
         Project state = engine.resolve(projectId, versionId);
-        return checker.check(state);
+        return checkerFor.apply(projectId).check(state);
     }
 
     /** Integrity violations across every version on a branch (the async batch job). */

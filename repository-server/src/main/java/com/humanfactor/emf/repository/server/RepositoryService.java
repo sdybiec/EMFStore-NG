@@ -199,6 +199,26 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
      * either {@code null} is left unrecorded. Both are stored opaquely — the server never parses them.
      */
     public Version share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType) {
+        return share(projectId, initial, log, metamodelId, contentType, null);
+    }
+
+    /**
+     * Shares a project, additionally publishing the <b>containment policy</b> the server's soft-conflict checks
+     * need (spec §8.5): the feature names that hold parent→child edges, comma-separated.
+     *
+     * <h2>Why this arrives from the client</h2>
+     * {@code EReference.isContainment()} is the authoritative answer and the server cannot ask it — metamodels
+     * are opaque {@code .ecore} bytes here so that only {@code repository-clientkit-emf} depends on EMF. The
+     * client derives the set anyway to build its own {@code ContainmentPolicy}; publishing the same set at share
+     * time is what lets {@code single-container} and {@code containment-acyclic} walk real edges on the server
+     * instead of being installed and inert.
+     *
+     * <p>{@code null} leaves it unpublished, and the node then falls back to
+     * {@code vellum.soft-conflicts.containment-features} — which is what a project shared before this existed
+     * still relies on. Stored opaquely, exactly like the metamodel id and the content-type.
+     */
+    public Version share(String projectId, Project initial, LogMessage log, String metamodelId, String contentType,
+                         String containmentFeatures) {
         Version root = engine.share(projectId, initial, log);
         if (metamodelId != null) {
             engine.provider().setMetamodel(projectId, metamodelId);
@@ -206,7 +226,15 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         if (contentType != null) {
             engine.provider().setContentType(projectId, contentType);
         }
+        if (containmentFeatures != null) {
+            engine.provider().setContainment(projectId, containmentFeatures);
+        }
         return root;
+    }
+
+    /** The project's published containment features (spec §8.5), or empty when none were published. */
+    public java.util.Optional<String> containment(String projectId) {
+        return engine.provider().containment(projectId);
     }
 
     /** The project's recorded metamodel id (ADR 0008), or empty for a legacy project shared without one. */

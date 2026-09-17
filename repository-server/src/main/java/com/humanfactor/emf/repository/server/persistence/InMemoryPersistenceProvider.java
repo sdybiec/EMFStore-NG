@@ -35,6 +35,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     private final Map<String, Store> projects = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> metamodels = new LinkedHashMap<>(); // projectId → metamodel id (ADR 0008)
     private final Map<String, String> contentTypes = new LinkedHashMap<>(); // projectId → content-type (ADR 0014)
+    private final Map<String, String> containment = new LinkedHashMap<>(); // projectId → published policy (§8.5)
     private final Map<String, byte[]> metamodelContents = new LinkedHashMap<>(); // projectId → .ecore bytes (B(i))
     private final Map<String, byte[]> catalogBlobs = new LinkedHashMap<>(); // content hash → .ecore bytes (B(ii))
     private final Map<String, String> catalogByNsUri = new LinkedHashMap<>(); // nsURI → content hash (B(ii))
@@ -87,6 +88,7 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
         projects.remove(projectId);
         metamodels.remove(projectId);
         contentTypes.remove(projectId);
+        containment.remove(projectId);
         metamodelContents.remove(projectId);
     }
 
@@ -116,6 +118,20 @@ public final class InMemoryPersistenceProvider implements PersistenceProvider {
     @Override
     public java.util.Optional<String> contentType(String projectId) {
         return java.util.Optional.ofNullable(contentTypes.get(projectId));
+    }
+
+    @Override
+    public void setContainment(String projectId, String containmentFeatures) {
+        if (containmentFeatures == null) {
+            containment.remove(projectId);
+        } else {
+            containment.put(projectId, containmentFeatures);
+        }
+    }
+
+    @Override
+    public java.util.Optional<String> containment(String projectId) {
+        return java.util.Optional.ofNullable(containment.get(projectId));
     }
 
     @Override

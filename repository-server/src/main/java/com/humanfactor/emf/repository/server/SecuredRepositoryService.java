@@ -426,9 +426,19 @@ public final class SecuredRepositoryService {
      */
     public Version share(SessionId sid, String projectId, Project initial, LogMessage log, String metamodelId,
                          String contentType) {
+        return share(sid, projectId, initial, log, metamodelId, contentType, null);
+    }
+
+    /**
+     * As above, also publishing the project's containment policy (spec §8.5) — the feature names holding
+     * parent→child edges, comma-separated. Requires nothing beyond an authenticated share: it is a fact about
+     * the metamodel the sharer is already publishing, not a privilege.
+     */
+    public Version share(SessionId sid, String projectId, Project initial, LogMessage log, String metamodelId,
+                         String contentType, String containmentFeatures) {
         Session session = sessions.resolve(sid); // must be authenticated
         refuseWhileDraining();
-        Version root = delegate.share(projectId, initial, log, metamodelId, contentType);
+        Version root = delegate.share(projectId, initial, log, metamodelId, contentType, containmentFeatures);
         authorization.grantOwner(projectId, session.username());
         return root;
     }

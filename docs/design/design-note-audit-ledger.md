@@ -14279,3 +14279,56 @@ the test finishes. That is the shape that actually failed on Windows in
 `PendingDeleteCommitRegressionTest`, and no version of this extension will catch it; it needs an assertion at
 the rename, in production code, on a platform where the rename is not free. Written into the extension's
 javadoc so the next reader does not mistake the rule's scope for the defect's.
+
+## 2026-09-17 — the containment policy is published at share time, and the checker became per project
+
+Wiring `SoftConflictService` made the check run; it did not make it **see** anything. The two containment
+constraints need the feature names holding parent→child edges, the authoritative source is
+`EReference.isContainment()`, and the server cannot read it — metamodels are opaque `.ecore` bytes here so that
+only `repository-clientkit-emf` depends on EMF. So the names came from an operator's
+`vellum.soft-conflicts.containment-features`, and a node that enabled the sweep and declared nothing ran checks
+that walked no edges and reported every project clean.
+
+The client already derives the set to build its own `ContainmentPolicy`. It now publishes the same set at share
+time, as one optional string on the payload that already carries the metamodel id and the content-type. The
+server stores it opaquely and splits it on commas where it builds the policy — **still not parsing a metamodel**.
+
+### The syntax is shared on purpose
+
+The published value uses exactly the format the config key uses, so a published policy and a declared one are
+interchangeable. That is what lets the configured set remain a **fallback** rather than become a second format
+with its own parser and its own drift. A project shared before publishing existed has no policy and nothing to
+migrate it from — the metamodel that would say is opaque — so the fallback is kept, not deprecated.
+
+### The substantive change was making the checker per project
+
+Containment features are a fact about a project's metamodel, not about the server. A node serving two
+metamodels has **two right answers**, and a single node-wide checker applies one of them to both — silently,
+because a policy that does not match simply walks no edges and reports clean. `SoftConflictService` now takes a
+`Function<String, IntegrityChecker>`; the launcher supplies published-then-configured per project.
+
+### What makes the five tests mean anything
+
+The control. Same node, same history, shared without publishing and with nothing configured: the cycle is
+**invisible**. That is the state every project was in before this, and without it "the cycle is found" would
+pass against a checker that was correct for some other reason. Both precedence directions are asserted too — a
+precedence tested in one direction is a coin toss that happened to land right.
+
+### A guard caught this mid-change, and it was exactly the right one
+
+`CachingProviderDelegationTest`:
+
+> CachingPersistenceProvider does not override these PersistenceProvider methods. If a method is `default`, the
+> omission compiles and the decorator silently answers the interface's empty default instead of the store's real
+> value — which is how this class lost the metamodel catalog.
+
+Both new methods are `default` on `PersistenceProvider`, for the compatibility reason every other per-project
+datum uses, and both walked straight into that trap: a **cached** node would have reported every project as
+having no published policy, which is indistinguishable from a project that published none. Second time today a
+guard written for an earlier instance of a class caught a new one.
+
+### Not done
+
+The **Hessian** share path does not carry the key yet, so a client sharing over that transport publishes
+nothing and falls back to the configured set. Recorded rather than implied, because "the client publishes its
+policy" is now true of one transport and not the other.

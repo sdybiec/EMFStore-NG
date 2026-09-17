@@ -148,6 +148,16 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     }
 
     @Override
+    public void setContainment(String projectId, String containmentFeatures) {
+        delegate.setContainment(projectId, containmentFeatures);
+    }
+
+    @Override
+    public java.util.Optional<String> containment(String projectId) {
+        return delegate.containment(projectId);
+    }
+
+    @Override
     public void append(String projectId, Version version) {
         delegate.append(projectId, version);
     }

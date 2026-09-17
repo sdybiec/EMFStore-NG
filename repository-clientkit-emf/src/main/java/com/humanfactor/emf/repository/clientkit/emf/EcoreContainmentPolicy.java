@@ -52,6 +52,24 @@ public final class EcoreContainmentPolicy {
 
     /** The containment feature names declared anywhere in {@code metamodels}. */
     public static ContainmentPolicy of(List<EPackage> metamodels) {
+        return ContainmentPolicy.of(featuresOf(metamodels));
+    }
+
+    /**
+     * The same derivation as {@link #of(List)}, handed back as the <b>set</b> rather than as a predicate — so it
+     * can be published to a server at share time (spec §8.5).
+     *
+     * <h2>Why this does not contradict ContainmentPolicy being a predicate</h2>
+     * {@code ContainmentPolicy} deliberately has no {@code containmentFeatures()}, so that a derived policy is
+     * free to answer without being able to enumerate. That is a constraint on the <em>interface</em>, and this is
+     * not the interface: it is the one derivation that reads {@code EReference.isContainment()} and therefore
+     * does know the whole set. Exposing it here keeps the predicate's contract intact while letting the one
+     * caller that needs an enumeration — the client publishing its policy — have it without re-deriving.
+     *
+     * <p>The server cannot compute this for itself: it stores metamodels as opaque {@code .ecore} bytes so that
+     * only this module depends on EMF.
+     */
+    public static Set<String> featuresOf(List<EPackage> metamodels) {
         Set<String> containment = new LinkedHashSet<>();
         for (EPackage metamodel : metamodels) {
             for (EClassifier classifier : metamodel.getEClassifiers()) {
@@ -65,6 +83,20 @@ public final class EcoreContainmentPolicy {
                 }
             }
         }
-        return ContainmentPolicy.of(containment);
+        return containment;
+    }
+
+    /** {@link #featuresOf(List)} for a single metamodel. */
+    public static Set<String> featuresOf(EPackage... metamodels) {
+        return featuresOf(List.of(metamodels));
+    }
+
+    /**
+     * The published form of {@link #featuresOf}: comma-separated, which is exactly the syntax
+     * {@code vellum.soft-conflicts.containment-features} uses — so a published policy and an operator-declared
+     * one are interchangeable, and the configured set can remain a fallback rather than a second format.
+     */
+    public static String published(EPackage... metamodels) {
+        return String.join(",", featuresOf(metamodels));
     }
 }

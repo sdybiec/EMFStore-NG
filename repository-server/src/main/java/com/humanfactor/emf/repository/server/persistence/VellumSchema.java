@@ -84,7 +84,8 @@ public final class VellumSchema {
         ddl.put("projects", List.of(
                 "CREATE TABLE IF NOT EXISTS projects (id VARCHAR PRIMARY KEY)",
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR",   // ADR 0008
-                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR")); // ADR 0014
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR",  // ADR 0014
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR")); // published policy, §8.5
         ddl.put("versions", List.of(
                 "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BYTEA, "
                         + "PRIMARY KEY (project, id))",
@@ -250,6 +251,7 @@ public final class VellumSchema {
             stmts.addAll(TABLE_DDL.get(table));
         }
         stmts.add("ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR");
+        stmts.add("ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR");
         return stmts.toArray(new String[0]);
     }
 

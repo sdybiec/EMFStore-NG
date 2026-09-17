@@ -1579,7 +1579,8 @@ public final class RepositoryHttpServer {
         Version v = server.share(sid, projectId,
                 WireCodec.decodeProject(body.get("initial")), WireCodec.decodeLog(body.get("log")),
                 (String) body.get("metamodel"), // optional metamodel id (ADR 0008); null for a plain share
-                (String) body.get("contentType")); // optional content-type (ADR 0014); null when not recorded
+                (String) body.get("contentType"), // optional content-type (ADR 0014); null when not recorded
+                (String) body.get("containment")); // optional containment policy (§8.5); null leaves it unpublished
         return Json.obj("version", v.id().value(), "branch", v.branch(), "sequence", (long) v.sequence());
     }
 

@@ -85,6 +85,34 @@ public interface PersistenceProvider {
     default void setContentType(String projectId, String contentType) {
     }
 
+    /**
+     * Records which feature names hold <b>containment</b> for this project, comma-separated — the policy the
+     * server's soft-conflict checks (spec §8.5) need in order to look at anything.
+     *
+     * <h2>Why the client publishes this and the server does not derive it</h2>
+     * The authoritative answer is {@code EReference.isContainment()}, and the server cannot ask: a project's
+     * metamodel is stored as opaque {@code .ecore} bytes (ADR 0008, Option B(i)) precisely so that only
+     * {@code repository-clientkit-emf} depends on EMF. The client already derives the policy to build its own
+     * {@code ContainmentPolicy}, so it publishes the same set at share time and the server stores it — still
+     * without parsing a metamodel.
+     *
+     * <p>Before this, the containment constraints ran only against a set an operator typed into
+     * {@code vellum.soft-conflicts.containment-features}, so a node that enabled the sweep and declared nothing
+     * ran checks that walked no edges and reported clean. <b>The same syntax is used deliberately</b>: a
+     * published value and a configured one are interchangeable, which is what lets the configured set stay a
+     * fallback for projects shared before this existed.
+     *
+     * <p>Stored opaquely, like the metamodel id and the content-type — the server splits it on commas where it
+     * builds the policy and never interprets it otherwise. {@code null} clears it. Default: a no-op.
+     */
+    default void setContainment(String projectId, String containmentFeatures) {
+    }
+
+    /** The project's published containment features, or empty when none were published (legacy projects). */
+    default java.util.Optional<String> containment(String projectId) {
+        return java.util.Optional.empty();
+    }
+
     /** The project's recorded content-type (ADR 0014), or empty when none was recorded (legacy / EMF-only projects). */
     default java.util.Optional<String> contentType(String projectId) {
         return java.util.Optional.empty();

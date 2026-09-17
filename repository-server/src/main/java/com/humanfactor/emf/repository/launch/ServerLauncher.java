@@ -1413,8 +1413,9 @@ public final class ServerLauncher {
         // is reported and never refuses a commit. The family that makes this worth wiring at all is the one no
         // commit and no operation PAIR can see -- two clients each moving one element under the other, each side
         // legal alone, composing into a containment cycle.
-        SoftConflictService softConflicts =
-                new SoftConflictService(engine, softConflictChecker(ops.softConflicts().containmentFeatures()));
+        SoftConflictService softConflicts = new SoftConflictService(engine,
+                projectId -> softConflictChecker(containmentFor(provider, projectId,
+                        ops.softConflicts().containmentFeatures())));
 
         // The operator control surface, wired from the SAME live pieces the commit path uses.
         AdminControlApi adminApi = new AdminControlApi(sessions, config.operators(), audit)
@@ -1798,6 +1799,25 @@ public final class ServerLauncher {
                         projectId, String.valueOf(e.getMessage())));
             }
         }
+    }
+
+    /**
+     * The containment features for one project: what its client <b>published</b> at share time, or the node's
+     * configured set when nothing was published.
+     *
+     * <h2>Why published beats configured, rather than the other way round</h2>
+     * The published set is derived from the project's own metamodel by the only component that can read one.
+     * The configured set is a human's declaration covering every project on the node, which is right only while
+     * they all share a vocabulary. So the specific answer wins where it exists, and the general one remains for
+     * projects shared before publishing existed — which is the whole reason the fallback is kept rather than
+     * removed once this landed.
+     */
+    static List<String> containmentFor(PersistenceProvider provider, String projectId, List<String> configured) {
+        return provider.containment(projectId)
+                .filter(published -> !published.isBlank())
+                .map(published -> java.util.Arrays.stream(published.split(","))
+                        .map(String::trim).filter(f -> !f.isEmpty()).toList())
+                .orElse(configured);
     }
 
     /**
