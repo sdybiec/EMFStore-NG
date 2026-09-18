@@ -40,6 +40,11 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
   genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.
   · [rendered one-page version](rendered/tier-b-buildout.html) · [live ↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d)
+- **[emfcloud-modelserver-api.md](emfcloud-modelserver-api.md)** — *Adapting the EMF.cloud Model Server REST
+  API.* **An assessment, nothing built.** Their API against ours: the three organising ideas that collide with
+  decisions already enforced here (`modeluri` has nowhere to put a version, `save`/`undo` are a different
+  persistence model, and the schema endpoints would need server-side EMF), what maps cleanly, and three options
+  with the reason to prefer the narrow one.
 - **[tier-b-diagram.md](tier-b-diagram.md)** — *Diagram editing over the Tier B view protocol.* **A design, not
   built.** What a canvas needs beyond the tree-editing protocol that exists: where notation lives (and why the
   split is recommended on *this* codebase's conflict semantics rather than on precedent), an ephemeral channel

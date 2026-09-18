@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 97 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 94 design notes that leaves, **all 94 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
+what is still owed · **Coverage:** `docs/design/` holds 98 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 95 design notes that leaves, **all 95 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it, and this sweep's 3 own-turn notes), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
@@ -15074,3 +15074,38 @@ direction, which is the point — the only way to add a note is to say something
 rendering defeats the guard, and it is right: the lock is a claim that a human compared the two. The HTML card
 was added first, and the new note has no rendered twin of its own — those are hand-authored adaptations with
 bespoke diagrams, and manufacturing one to satisfy a lock would be the claim the guard exists to prevent.
+
+## 2026-09-18 — `emfcloud-modelserver-api.md`, and an asymmetry worth naming
+
+An assessment of the [EMF.cloud Model Server](https://github.com/eclipse-emfcloud/emfcloud-modelserver) REST API
+against Vellum's, written on request. Audited on the way in: every claim about *our* side was read from
+`deploy/api/openapi.yaml`, `ViewCommand`, `SoftConflictService`, `ReservationConflictDetector` and the two route
+guards before the note said it.
+
+**The finding is one disagreement showing up three times.** The two APIs differ about what a model *is* — a file
+you save, or a project with a version graph — and each collision is that, surfacing in a different endpoint:
+`modeluri` has nowhere to put a version; `save`/`undo` are a different persistence model *and* mutating GETs;
+and `typeschema`/`uischema` would need the server to parse metamodels, which `ModuleBoundaryTest`'s EMF
+whitelist now fails the build for.
+
+The third has a way out this codebase has already used twice — derive on the client, publish at share time,
+leave the server storing bytes. That is the containment policy's answer and the metamodel id's, applied to a
+schema.
+
+**What maps cleanly is more than expected.** `/validation` is close to `SoftConflictService.checkProjectHeads`;
+the v2 transaction endpoints are `beginGroup`/`endGroup` with `TransactionalChangeRecorder` behind them; the
+subscription differs in philosophy (they push content, we push hints) rather than in shape. The one detail worth
+keeping is addressing: their JSON Pointer paths break under concurrency — `/workflows/0` names a different
+element after an insert — and every conflict mechanism here is keyed on element ids. Their EMF-fragment format
+is the compatible one.
+
+### The asymmetry, which is why this is an assessment and not a plan
+
+**Their surface was read from their documentation; ours from this tree.** Endpoint names, the v1/v2 split and
+the three patch formats are reported as documented, not exercised against a running server and not read from
+their source. Nothing in this repository can hold that half of the note to account — no guard here will notice
+if their API moves — so the note says so in its own last section rather than leaving a reader to assume both
+halves were checked the same way.
+
+That is the same class as a `Status: built` line that outlives the build, and the ledger has caught enough of
+those to write this one down before it becomes one.
