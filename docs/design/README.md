@@ -50,6 +50,11 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   split is recommended on *this* codebase's conflict semantics rather than on precedent), an ephemeral channel
   that does not record, delta render, and the two gestures that are not what they look like — container drop is
   a reparent, palette create is two facts in one bracket.
+- **[dangling-references.md](dangling-references.md)** — *Configurable behaviour for dangling references.* **An
+  assessment, nothing built.** EMF's `THROW`/`DISCARD`/`RECORD` switch sits at one moment; Vellum has five, and
+  already implements all three behaviours without any of them being a choice. The one boundary where a switch
+  would be coherent, the unchecked reference targets that make it a real question, and why a policy that changes
+  the operation log is project state rather than client preference.
 
 The Markdown notes are the source of record; the "rendered one-page version" links point at the self-contained
 HTML pages committed under [`rendered/`](rendered/) (open them in a browser — laid-out, diagrams, light/dark).

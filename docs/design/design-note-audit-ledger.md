@@ -1,8 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 98 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 95 design notes that leaves, **all 95 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
-the 6 RCP milestone specs reconciled in the section after it, and this sweep's 3 own-turn notes), **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 99 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 96 design notes that leaves, **all 96 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -15227,3 +15226,52 @@ directly, not just the merits of its own rows.
 the guard caught it both times in under a minute. It is a hand-copied number under a machine-checked assertion,
 which is the arrangement working — but it is the second time today, and if there is a third it is worth deriving
 the number into the document rather than checking that someone retyped it.
+
+## 2026-09-18 — `dangling-references.md`, and a gap found by asking what EMF's switch would even mean here
+
+Written on request: EMF offers `THROW` / `DISCARD` / `RECORD` when a reference names an object no resource being
+saved holds, and the question was what a configurable equivalent would be in Vellum. Audited on the way in —
+every claim about this side was read from `ReferentialIntegrityConstraint`, `CommitValidator`, `Merger`,
+`ApiChangeRecorder`, `ConflictSurface`, `SoftConflictService` and `ServerLauncher`'s soft-conflict checker before
+the note said it.
+
+**The finding is that the question has five answers already.** EMF's switch sits at one moment, `Resource.save()`.
+The server here has no save — it stores operations and resolved states, and metamodels as opaque bytes — so the
+same word covers five different moments, and four of them are decided: the client's delete scrubs inbound edges
+into a reversible composite; the trust boundary rejects an operation naming an absent element; the merge scrubs
+and **returns the scrubs so the commit carries them**; and the state check reports what is left, advisory and
+asynchronous. Those are `DISCARD`, `THROW`, `DISCARD` and `RECORD`. All three EMF behaviours are implemented here
+already; none is a choice.
+
+The distinction worth keeping out of any future design is that **Vellum's `DISCARD` is not EMF's**. EMF drops the
+reference and it is gone; `Merger` emits the removal as operations, so the repair is in history, reversible, and
+replays identically everywhere. That is what lets the merge report itself merged honestly. A configurable
+`DISCARD` that dropped silently would put a hole in the operation log, which is the structure everything else is
+derived from.
+
+### The gap the note is built on, and the reason it is marked unproven
+
+`CommitValidator` checks the ids an operation *operates on* and not the ids it *points at*: a create's elements
+are registered without their references being inspected, and a feature operation is checked for its owner. So a
+create carrying a reference to an id that does not exist appears to pass the trust boundary and surface later as a
+soft conflict.
+
+**That was read from the source and not demonstrated.** It is the load-bearing claim — the recommended option
+exists because of it — so the note says so in its own last section rather than leaving a reader to assume it was
+exercised. A package whose create carries an absent target is either a manifest row or that section is wrong, and
+which of those it is has not been established. This is the same shape as the previous note's asymmetry, arriving
+from the other direction: there, half the subject was outside this tree; here, the whole subject is inside it and
+was still only read.
+
+Two further shapes are named and untraced on purpose: cross-partition references under `tessera`, which are the
+case closest to EMF's because they are about what is *materialized* rather than what *exists*; and `SafePoint`'s
+note about a commit referencing blob bytes the server does not have — the same word for a different mechanism.
+
+### Fixed in passing: a breakdown in this header that had drifted
+
+The coverage sentence carried a parenthetical splitting the audited notes across the table, the reconciliation
+section and the dated entries. Its three numbers summed to 93 against a guarded total of 95, and had done since
+at least the last note. The guarded totals are recomputed by `LedgerCoverageTest`; the split beside them was
+prose nothing checked. It is removed rather than corrected, for the same reason the falsification manifest's
+header stopped restating its own ceiling this morning: **a number restated next to a guarded one is a number that
+rots**, and this is the second one found in a day.

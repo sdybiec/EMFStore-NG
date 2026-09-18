@@ -162,6 +162,10 @@
           <div class="top"><span class="name"><a href="../tier-b-diagram.md">Diagram editing over the Tier B view protocol</a></span><span class="src">tier-b-diagram.md</span></div>
           <p><strong>A design, not built.</strong> What a canvas needs beyond the tree-editing protocol that exists: where notation lives (and why the split is recommended on this codebase's conflict semantics rather than on precedent), an ephemeral channel that does not record, delta render, and the two gestures that are not what they look like — container drop is a reparent, palette create is two facts in one bracket.</p>
         </div>
+        <div class="note">
+          <div class="top"><span class="name"><a href="../dangling-references.md">Configurable behaviour for dangling references</a></span><span class="src">dangling-references.md</span></div>
+          <p><strong>An assessment, nothing built.</strong> EMF's <code>THROW</code>/<code>DISCARD</code>/<code>RECORD</code> switch sits at one moment; Vellum has five, and already implements all three behaviours without any of them being a choice. The one boundary where a switch would be coherent, the unchecked reference targets that make it a real question, and why a policy that changes the operation log is project state rather than client preference.</p>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
