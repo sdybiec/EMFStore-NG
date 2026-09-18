@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.clientkit.jsonld.rubric;
 
 import com.humanfactor.emf.repository.transport.Json;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -48,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code docs/design} rather than copied into this module — one file, one truth. A second copy would reintroduce
  * exactly the drift this test exists to catch.
  */
+@Tag("docs")
 class RubricSchemaConformanceTest {
 
     private static final Map<String, Object> SCHEMA_DOC = load("/rubric.schema.json");

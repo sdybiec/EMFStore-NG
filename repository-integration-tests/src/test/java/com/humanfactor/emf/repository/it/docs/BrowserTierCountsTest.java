@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -52,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * here and caught the moment that variant runs. Nothing catches it before then, and pretending otherwise would be
  * the more comfortable lie.
  */
+@Tag("docs")
 class BrowserTierCountsTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -68,6 +69,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * whether to add a key can see the whole list. Collapsing the two into one "excluded" set is how a finding
  * becomes an exemption.
  */
+@Tag("docs")
 class CompositionSurfaceTest {
 
     private enum Kind { BY_DESIGN, UNTUNED }

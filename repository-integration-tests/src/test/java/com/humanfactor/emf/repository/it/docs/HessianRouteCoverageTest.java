@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.Test;
  * {@code JettyHessianServer} by pattern, so a host that starts mounting some other way would silently shrink it
  * — {@link #theMountsAndTheTableBothParseIntoRoutes()} is the floor that makes that loud rather than vacuous.
  */
+@Tag("docs")
 class HessianRouteCoverageTest {
 
     private static final String HOST = "repository-transport-hessian/src/main/java/com/humanfactor/emf/"

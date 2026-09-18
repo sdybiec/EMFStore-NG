@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * outstanding figure is asserted to equal the notes genuinely absent from the file, not merely to be an upper
  * bound on them. An over-claim and an under-claim are the same defect wearing different signs.
  */
+@Tag("docs")
 class LedgerCoverageTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

@@ -14,6 +14,7 @@ import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -67,6 +68,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * another row</b> — with the sting that the fix for PROD-09's archive (write through the store's codec) is
  * precisely what PROD-05's archive was missing.
  */
+@Tag("docs")
 class ShippedKeyringDisasterRecoveryTest {
 
     private static final String MASTER = "test-master-secret-do-not-reuse";

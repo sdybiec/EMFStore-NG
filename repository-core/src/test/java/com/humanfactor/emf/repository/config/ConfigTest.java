@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.config;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -19,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The layered configuration facade (PROD-06): precedence across sources, typed fail-fast accessors, secrets
  * kept out of config sources, and boot validation that reports every problem at once.
  */
+@Tag("docs")
 class ConfigTest {
 
     @Test

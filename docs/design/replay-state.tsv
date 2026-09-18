@@ -79,6 +79,8 @@ delete-carries-the-whole-subtree	d6066790b24a54552eaefef479423ee3c3f4a872	42cf2f
 delete-cascade-is-transitive	d6066790b24a54552eaefef479423ee3c3f4a872	98e7f6ebc2c53ff8
 delete-scrubs-edges-into-deep-members	d6066790b24a54552eaefef479423ee3c3f4a872	84a512df62fa90f5
 delete-walks-feature-map-containment	d6066790b24a54552eaefef479423ee3c3f4a872	bfeefecc94233d70
+docs-tag-covers-every-doc-reader	ca2a10c218ef1dbde656fcd4abdcde0ef1383bc6	22a6e56ba0281580
+docs-tag-sits-on-the-class	ca2a10c218ef1dbde656fcd4abdcde0ef1383bc6	b97ce8de7740fe83
 double-delete-is-not-a-conflict	d6066790b24a54552eaefef479423ee3c3f4a872	c2cbd4b915fafd80
 dr-archive-carries-salts	d6066790b24a54552eaefef479423ee3c3f4a872	1562540c3e9b30f8
 dr-backup-is-ciphertext	d6066790b24a54552eaefef479423ee3c3f4a872	ead0812b799ccb5a

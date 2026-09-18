@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * things it does assert about the code, plus one hazard that is a correctness matter rather than a documentation
  * one.
  */
+@Tag("docs")
 class SizingGuideTest {
 
     private static final String GUIDE = "docs/design/deployment-sizing-and-tuning.md";

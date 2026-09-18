@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -90,6 +91,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * measures</b>. That is the benchmarks, and it is the reason the exemption in the heading above was written as a
  * rule in the first place. It is fine as a note on a loop; it was never fine as a rule over a directory.
  */
+@Tag("docs")
 class RebaseLoopsWaitTest {
 
     /** The token that makes a non-{@code SyncRetry} rebase loop's policy explicit. */

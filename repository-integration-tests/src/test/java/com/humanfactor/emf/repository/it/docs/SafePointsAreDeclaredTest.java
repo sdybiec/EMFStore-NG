@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.docs;
 
 import com.humanfactor.emf.repository.client.progress.SafePoint;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -42,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Both directions matter and neither implies the other, which is why they are separate assertions with
  * separate messages.
  */
+@Tag("docs")
 class SafePointsAreDeclaredTest {
 
     /** The package that owns the seam, and the only place a bare {@code requested()} may be called. */

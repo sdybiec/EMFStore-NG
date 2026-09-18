@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * without reading. The rule also stays safe as the population grows — a future generator that emits only Java
  * needs no stripping, and stripping nothing costs nothing.
  */
+@Tag("docs")
 class EmfRegenStripsItsScaffoldingTest {
 
     private static final String PROFILE = "<id>emf-regen</id>";

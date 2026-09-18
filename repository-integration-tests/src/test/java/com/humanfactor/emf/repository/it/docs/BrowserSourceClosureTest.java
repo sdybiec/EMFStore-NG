@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -51,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * A guard that parses a POM can stop finding the block it parses, and a scan that resolves nothing passes. So the
  * file set is asserted to be populated and to draw on both source roots before anything is concluded from it.
  */
+@Tag("docs")
 class BrowserSourceClosureTest {
 
     private static final String MODULE = "vellum-engine-mergecore";

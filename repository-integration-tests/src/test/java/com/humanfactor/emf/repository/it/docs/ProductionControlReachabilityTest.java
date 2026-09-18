@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -77,6 +78,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * and the admin CLI — were wired into {@code ServerLauncher} and removed from the list, which is the ratchet
  * working in the direction it was built for. {@link #theUnwiredDebtDoesNotGrow} now holds it there.
  */
+@Tag("docs")
 class ProductionControlReachabilityTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

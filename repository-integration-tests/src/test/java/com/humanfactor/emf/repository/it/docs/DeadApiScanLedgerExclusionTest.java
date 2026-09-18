@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.it.docs;
 
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * whole tree, invisibly, with the earlier docs-corpus bug masking it. Comments are now blanked before counting, which
  * is also why the sentence you are reading costs nothing.
  */
+@Tag("docs")
 class DeadApiScanLedgerExclusionTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

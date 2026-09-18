@@ -19,6 +19,22 @@ read and not an inference about the environment. Three checks were once skipped 
 machine and two of the three were wrong. The flag says what a check wants; only a probe says whether this
 machine has it.
 
+## Changing only documents
+
+Don't run the integration module for a markdown edit. The tests that read `docs/` carry `@Tag("docs")`, and
+they are not one package or one module:
+
+```
+mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs
+```
+
+Measured back to back on one container: 122 tests in 40 s against the module's 1245 in 417 s — and the tagged
+pass is *not* a subset, because two doc readers live outside `repository-integration-tests`. The tag is
+derived, not listed: `DocReadingTestsAreTaggedTest` fails if a test names a `docs/` path without the tag or
+carries the tag without naming one. So add the tag when the guard asks for it and never by hand-picking.
+
+It covers documents and nothing else. A commit that touches source still owes the module.
+
 ## The transpiled engine bundle
 
 Five parity harnesses, the engine-soak tier and most browser tiers run against a prebuilt bundle. A

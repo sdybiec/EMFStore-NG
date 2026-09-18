@@ -10,6 +10,7 @@ import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceSdk;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * blocks are byte-for-byte the recipe regions in {@link Cookbook} — the "quote the compiled source" discipline made
  * mechanical, so prose and code cannot drift (golden-paths note §Option 5).
  */
+@Tag("docs")
 class CookbookTest {
 
     @Test void singleUserEdit(@TempDir Path root) {

@@ -15109,3 +15109,78 @@ halves were checked the same way.
 
 That is the same class as a `Status: built` line that outlives the build, and the ledger has caught enough of
 those to write this one down before it becomes one.
+
+## 2026-09-18 — a `docs` tag, derived rather than listed
+
+The previous two entries each ended the same way: a short markdown file, then 1240 tests and 396 seconds of
+`repository-integration-tests`. The question of why led to a number worth keeping — **1093 of those tests,
+360 of those seconds, cannot see a markdown file**. The only selector that reached the doc guards was the
+module.
+
+`@Tag("docs")` is the selector that was missing, and `DocReadingTestsAreTaggedTest` is the reason it can be
+believed. Measured as a ratio inside one run, back to back on this container: the full module is **1245 tests
+in 417 s**; `-Dgroups=docs` over `repository-core`, `repository-clientkit-jsonld` and
+`repository-integration-tests` is **122 tests in 40 s**. About **10×**, and the fast pass is not a subset of
+the slow one — it *adds* `ConfigTest` and `RubricSchemaConformanceTest`, two doc readers living outside the
+integration module that a module-wide run never reaches. The module selector was both slower and incomplete.
+
+### The list was wrong in both directions on its first pass, again
+
+The first tagging pass detected doc readers by `repoRoot()` and produced 69 files, most of which have never
+opened one — a javadoc link to a design note is a citation, not a read. Narrowing to *a `docs/` string literal
+in a non-comment line* gave 31. Then the reverse direction of the new guard took two of those away:
+`RepoPathsTest`, which exercises the path predicates against synthetic paths and never touches the tree, and
+`StructureManipulationSpikeTest`, which only cites a note from its javadoc. Thirty-one to twenty-nine, plus the
+guard itself, which reads `docs/design/README.md` to find the root and so satisfies its own detector.
+
+That is the third time this month a hand-derived set has been wrong in both directions before anything checked
+it. The guard exists so the set is derived: every test naming a `docs/` path carries the tag, and every tagged
+test still names one.
+
+### Four injections, two filed, and the reason the other two are here instead
+
+| Injection | Fails |
+| --- | --- |
+| a doc-reading test loses its tag | `everyTestThatNamesADocsPathCarriesTheTag` |
+| a test that reads no document gains the tag | `everyTaggedTestStillNamesADocsPath` |
+| the tag moves from the class to one method | `theTagIsOnTheClassSoTheWholeFileRunsInTheFastPass` |
+| a helper holds the `docs/` path instead of the test | `noHelperHidesADocsPathFromTheScan` |
+
+Each broke exactly one test, and the right one. Two are now manifest rows —
+`docs-tag-covers-every-doc-reader` and `docs-tag-sits-on-the-class`, both replayed green — and they are the two
+whose failure mode is **silent**: a green `-Dgroups=docs` that skipped a guard, by either route. The other two
+are recorded here rather than filed, and the reason is capacity, which is worth stating rather than dressing
+up. The manifest now stands at **351 rows against a capacity of 351** at 15.01 s per row and the 88-minute
+ceiling set yesterday. There is no headroom left. The next row forces a retirement or an argued raise, which is
+what the budget is for, and raising it twice in two days to hold four rows about a test selector would have
+been the drift the ceiling exists to stop.
+
+The two unfiled injections are reproducible from the table above; neither needs a build to set up.
+
+### What the tag cannot say
+
+**It is not a substitute for the module run.** It selects tests that read documents; it says nothing about the
+1093 that do not, and a commit touching source still owes them.
+
+**The scan is textual and per-file**, so a test reading a document through a helper would look clean. That is
+closed from the other side — `noHelperHidesADocsPathFromTheScan` fails on any test-scope file naming a `docs/`
+path without declaring a test — but it is a tripwire over an empty set, not a proof. There are no such helpers
+today.
+
+**A path assembled from segments escapes it** — `repoRoot().resolve("docs")` names the same directory with no
+`docs/` in it. This was measured rather than assumed: widening to the bare literal `"docs"` finds four files
+and all four are false positives (a model folder in two RCP live tests, a project name in `EditSessionHostTest`,
+a synthetic path in `RepoPathsTest`). The wider detector buys nothing today and costs four hand-written
+exemptions, so the narrow one stands with the limit written down instead.
+
+### It paid for itself before it was committed
+
+Adding the two manifest rows broke `FalsificationManifestTest.theReadinessChecklistQuotesTheRealRowCount` —
+`production-readiness-checklist.md` quotes the row count, and 349 had become 351. That is the whole argument for
+the tag in one instance: a guard in a module the change never touched, caught in 41 seconds by a pass selected
+on what the change *was* rather than on where the tests live.
+
+### Fixed in passing
+
+The manifest's header comment said the ceiling was "currently 60 minutes" after it had moved to 70 and then 88.
+A restated number drifts; the line now points at `FalsificationManifestTest`, which holds it.

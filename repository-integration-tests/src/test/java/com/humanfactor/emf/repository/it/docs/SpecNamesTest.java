@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -43,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Names are matched against <em>declarations</em>, not filenames, because a nested type has no file of its
  * own — one of the ways this repository's name index has lied before.
  */
+@Tag("docs")
 class SpecNamesTest {
 
     private static final Path SPEC = Path.of("docs/EMFStore-NG-Specification.md");

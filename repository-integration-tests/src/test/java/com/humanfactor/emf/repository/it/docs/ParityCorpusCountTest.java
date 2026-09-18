@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -42,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * carry floors, and a floor is not the count — which is the whole subject of this test, so asserting the map's
  * numbers equal those floors would repeat the error it was written to catch.
  */
+@Tag("docs")
 class ParityCorpusCountTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

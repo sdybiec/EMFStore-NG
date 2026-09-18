@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -52,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * times. Instruments here have now been wrong before their subject three times running, which is the reason
  * {@link #theTransitiveEdgeActuallyResolvesSomething()} exists.
  */
+@Tag("docs")
 class InvocationInventoryTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

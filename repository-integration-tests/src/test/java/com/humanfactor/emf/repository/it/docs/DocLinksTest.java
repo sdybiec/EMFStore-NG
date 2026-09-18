@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -48,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * page or note that no row points at, because nothing in the document says it should exist. Both index guards
  * therefore enumerate the directory and subtract, which is the only direction that finds an omission.
  */
+@Tag("docs")
 class DocLinksTest {
 
     /** Link targets that are deliberately not files in this repo. */

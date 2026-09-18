@@ -15,7 +15,8 @@
 # row on it mostly buys reassurance. A row on a seam several callers reach by different routes buys a great
 # deal.
 #
-# FalsificationManifestTest holds the ceiling — currently 60 minutes of full replay — and its failure message
+# FalsificationManifestTest holds the ceiling — read it there, not here; this line said 60 long after the
+# ceiling had moved twice, and a restated number is a number that drifts. Its failure message
 # says what the legitimate moves are. Raising it is one of them; not asking is not.
 #
 # IF YOU ARE HERE BECAUSE A BUILD TOLD YOU AN ANCHOR BROKE: an anchor is invisible while you are editing the
@@ -395,3 +396,5 @@ validator-checks-both-reparent-parents	CommitValidatorTest#rejectsAReparentNamin
 rebase-stamps-the-token-atomically	PowerLossBetweenRenameAndSidecarTest#aStaleSidecarTokenDoesNotOutliveTheBatchItWasMintedFor	repository-client	-	repository-client/src/main/java/com/humanfactor/emf/repository/client/FilePendingLog.java	            String token = stamped.substring(split + 1);	            String token = header.commitToken == null ? "" : header.commitToken;	sidecar still names the token	2026-09-16
 rename-refuses-a-held-log	RenamingOverAHeldPendingLogIsRefusedTest#aRebaseIsRefusedWhileAnotherHandleHoldsTheSameLog	repository-client	-	repository-client/src/main/java/com/humanfactor/emf/repository/client/FilePendingLog.java	            OpenPendingLogs.assertNotHeldElsewhere(live, operation);	            ;	Expected com.humanfactor.emf.repository.client.PendingLogHeldElsewhereException to be thrown	2026-09-17
 containment-create-carries-the-subtree	EmfContainmentCreatesWhatItLinksTest#attachingASubtreeCreatesTheWholeSubtree	repository-clientkit-emf	-	repository-clientkit-emf/src/main/java/com/humanfactor/emf/repository/clientkit/emf/NotificationTranslator.java	        for (var contents = root.eAllContents(); contents.hasNext(); ) {	        for (var contents = java.util.Collections.<EObject>emptyIterator(); contents.hasNext(); ) {	the child and everything it contains, however deep	2026-09-17
+docs-tag-covers-every-doc-reader	DocReadingTestsAreTaggedTest#everyTestThatNamesADocsPathCarriesTheTag	repository-integration-tests	-	repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/DocLinksTest.java	@Tag("docs")\nclass DocLinksTest {	class DocLinksTest {	name a docs/ path but are not	2026-09-18
+docs-tag-sits-on-the-class	DocReadingTestsAreTaggedTest#theTagIsOnTheClassSoTheWholeFileRunsInTheFastPass	repository-integration-tests	-	repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/DocLinksTest.java	@Tag("docs")\nclass DocLinksTest {	class DocLinksTest {\n\n    @Tag("docs")\n    @Test void theTagMovedToAMethod() { }	sits on a method here	2026-09-18

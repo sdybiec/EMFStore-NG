@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * "Accepted" agree on the thing an index column is for; requiring the whole cell to match would force every
  * detail edit through two files and make the guard the reason people stop writing detail.
  */
+@Tag("docs")
 class AdrIndexTest {
 
     private static final Set<String> KNOWN_STATUSES = new TreeSet<>(

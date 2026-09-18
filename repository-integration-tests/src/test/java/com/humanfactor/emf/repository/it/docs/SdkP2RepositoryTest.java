@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -35,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * test rather than in a comment on the feature, so that adding a third requires answering the question rather
  * than editing prose. {@code RebaseLoopsWaitTest} records at length what an unstated exclusion costs here.
  */
+@Tag("docs")
 class SdkP2RepositoryTest {
 
     private static final Path SDK_FEATURE =

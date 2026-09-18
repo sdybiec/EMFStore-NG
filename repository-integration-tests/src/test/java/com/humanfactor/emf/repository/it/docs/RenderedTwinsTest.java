@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -37,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * rendering into line before re-locking the row; re-locking alone defeats the guard, because a hash in that file
  * is a claim that a human compared the two.
  */
+@Tag("docs")
 class RenderedTwinsTest {
 
     @Test void everyRenderingIsLockedToItsSource() {

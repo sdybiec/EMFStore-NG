@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * three would pass. That is the honest limit of a file-level exemption; the alternative was a regex tuned to
  * the current prose, which is a false failure waiting to happen.
  */
+@Tag("docs")
 class CitationStyleTest {
 
     /** Notes whose subject is citation drift, so they quote line numbers as the evidence of a finding. */

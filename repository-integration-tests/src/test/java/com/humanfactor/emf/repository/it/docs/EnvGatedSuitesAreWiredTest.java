@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -47,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * design and CI never invokes them; that they are declared and findable is {@code InvocationInventoryTest}'s
  * claim, and it would be wrong to demand a workflow wire something no workflow is supposed to run.
  */
+@Tag("docs")
 class EnvGatedSuitesAreWiredTest {
 
     /**

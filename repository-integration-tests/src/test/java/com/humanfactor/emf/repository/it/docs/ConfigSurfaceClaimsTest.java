@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.it.docs;
 import com.humanfactor.emf.repository.config.ConfigKey;
 import com.humanfactor.emf.repository.config.VellumConfigKeys;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * already counted above them. That is the shape of miscount this file is arranged against: not a number that
  * went stale, but a number that was wrong when it was written, from a page that made the wrong count easy.
  */
+@Tag("docs")
 class ConfigSurfaceClaimsTest {
 
     private static final String REFERENCE = "docs/config-reference.md";

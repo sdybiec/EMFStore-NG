@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -47,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * against the real jars and is the check that the manifests are <em>right</em>; this one is the check that every
  * SDK module is still asking for one.
  */
+@Tag("docs")
 class SdkJarsAreBundlesTest {
 
     /**

@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The fix was to make the citations say which document ({@code offline-client spec §…}); this keeps them
  * that way. A citation is a promise that a reader can check, and this is the cheapest possible way to keep it.
  */
+@Tag("docs")
 class SpecCitationTest {
 
     private static final Pattern CITATION =

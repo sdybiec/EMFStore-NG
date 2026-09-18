@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the replay, and asserting it here would put minutes of build into every commit. The division is the point:
  * <b>integrity is continuous and cheap; reproduction is periodic and expensive.</b>
  */
+@Tag("docs")
 class FalsificationManifestTest {
 
     private static final Path REPO = Path.of("..").toAbsolutePath().normalize();

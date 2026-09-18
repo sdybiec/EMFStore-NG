@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * scene that exists. This is the same division the ADR index guard draws — compare the thing that must be
  * complete, leave the thing that must be considered to a person.
  */
+@Tag("docs")
 class TourSceneMatrixTest {
 
     /** {@code // ---- Scene 12: …} in the golden-paths tour, and {@code // Scene 4b — …} in the core tour. */
