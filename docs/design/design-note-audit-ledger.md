@@ -14991,3 +14991,31 @@ Falsified by re-applying the same 1 ms probe to the fixed test: **12 → 0**. Th
 The subject is a test's own teardown discipline, not a production guard, and an injection aimed at it would be
 injecting into the assertion itself. Recorded here instead, which is what the budget entries ask for when a row
 would not be measuring the system.
+
+## 2026-09-18 — the thread-pool flood is gone on Windows, and the spelling test still had an inference in it
+
+`df2b1c3` is green on the workstation **with no thread-pool traces**. That is the confirmation the previous entry
+could not give itself: the defect was reproduced here with a 1 ms probe and fixed here, but it manifested there,
+and the platform that showed the symptom now shows its absence. It also answers the question left hanging —
+there is no second source of the memo-nulling race.
+
+### The spelling test was one inference short of settling its own question
+
+The same build ran `everySpellingTheFilesystemCallsOneFileIsFiledAsOneEntry`, which was written precisely so a
+green Windows run would settle whether the registry key survives a case difference. Re-reading it before
+claiming that: **it would not have.**
+
+Its floor is `!sameFile.isEmpty()`, and on Windows the redundant-`..` route satisfies that on its own. So if
+`Files.isSameFile` had not admitted the case variant, the test would have checked one spelling, passed, and
+reported green — covering the `..` case while appearing to cover the platform-specific one it exists for. The
+reasoning that it *does* admit it (Windows path comparison is case-insensitive, so `isSameFile` short-circuits
+on `equals`) is sound and is still reasoning about a platform nothing here can run.
+
+`Files.exists` is the independent signal, and it costs one line: a directory that answers to `CASE` when it was
+created as `case` is a case-insensitive filesystem saying so, and on such a filesystem the variant must be in
+the checked set or the test is not checking what it claims. Inert on Linux, live on Windows, no skip.
+
+**Fourth time in two days** that a green run was about to be read for something it could not say — and the
+first three were each a different mechanism: an aborted test, a path nothing reached, and a backlog whose
+failures no assertion covered. The recurring error is not any of those shapes; it is treating "nothing
+complained" as evidence without first asking what would have complained.

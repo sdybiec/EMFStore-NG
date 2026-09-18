@@ -310,6 +310,20 @@ class RenamingOverAHeldPendingLogIsRefusedTest {
                 "no candidate spelling resolved to the same directory, so the loop below checks nothing. That is "
                         + "the vacuous-pass this test was rewritten to make impossible");
 
+        // ...and the floor above is not enough on its own, which is the lesson this class keeps re-learning. On
+        // Windows the `..` route alone satisfies "non-empty", so if `isSameFile` did NOT admit the case variant
+        // the loop would quietly check one spelling and pass — green, and covering the one platform-specific
+        // case it exists for. `Files.exists` is the independent signal: a directory that answers to `CASE` when
+        // it was created as `case` is a case-insensitive filesystem saying so, and on one of those the variant
+        // MUST have been filed as the same file.
+        Path shouted = dir.resolve("CASE");
+        if (Files.exists(shouted)) {
+            assertTrue(sameFile.contains(shouted),
+                    "this filesystem answers to `CASE` for a directory created as `case`, so it is case-"
+                            + "insensitive — and then isSameFile must agree, or this test is checking the "
+                            + "redundant-segment route only and calling that Windows coverage");
+        }
+
         for (Path spelling : sameFile) {
             FilePendingLog canonicalHolder = new FilePendingLog(canonical, true);
             FilePendingLog otherSpelling = new FilePendingLog(spelling, true);
