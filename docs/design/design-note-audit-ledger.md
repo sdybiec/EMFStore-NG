@@ -15019,3 +15019,20 @@ the checked set or the test is not checking what it claims. Inert on Linux, live
 first three were each a different mechanism: an aborted test, a path nothing reached, and a backlog whose
 failures no assertion covered. The recurring error is not any of those shapes; it is treating "nothing
 complained" as evidence without first asking what would have complained.
+
+### Closed: the registry key survives a case difference on Windows
+
+Green at `3ce39c6`, which is the first build to carry the coverage assertion. On a case-insensitive filesystem
+`Files.exists` answers to `CASE` for a directory created as `case`, so the assertion fired and held: the variant
+was in the checked set and the guard refused the rename through it.
+
+This one is closed without a residual, unlike the three readings before it. The conditional covers both
+branches rather than one: where the filesystem conflates the spellings the assertion runs, and where it does not
+there is nothing to conflate, because `CASE` and `case` are then genuinely two directories and keying them apart
+is correct. A green run therefore settles the question for the machine that ran it, which is the most any test
+can claim.
+
+That ends the handle-lifetime thread this ledger has carried since the first `AccessDeniedException`: the leaks
+are closed, the end-of-test rule holds them closed, the rename asserts in production code on every platform, and
+the key that assertion depends on is now known to survive the one spelling difference Windows has and Linux
+does not.
