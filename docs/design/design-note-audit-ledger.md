@@ -14939,3 +14939,55 @@ resolves. The symlink case is the one that pins `toRealPath` here, and it is sti
 Windows-specific rests on it, so its abort there costs nothing.
 
 Skips in this class on Linux went from 1 to 0.
+
+## 2026-09-18 — a thousand threads died inside a passing test, and the Windows log is where it showed
+
+`49e78e8` is green on the workstation, and the log carries a wall of stack traces from
+`AsyncProjectOpenOverHttpTest` — thread names climbing to `pool-2-thread-992`, each
+`IllegalStateException: no state.snap for gutenberg`. The test passes. It has passed all along.
+
+### The mechanism, established rather than guessed
+
+Reproduced here by making the queued work slower — a 1 ms sleep in the task body — which turns 0 exceptions on
+Linux into 12. So this is a race the platforms lose at different rates, not a Windows code path.
+
+1. `render` schedules a background open whenever the node is not open, and the test renders **a thousand times**
+   to prove the UI thread stays responsive. That queues a thousand opens. The comment above it says "schedule
+   the open once (mirrors the provider)" — the provider does; this did not.
+2. `opener.shutdown()` drains the backlog rather than discarding it, and the test does not wait for it.
+3. The test's closing `node.close()` **nulls `ProjectSpaceView`'s memo**, which is what makes the backlog
+   harmful: `open()` is idempotent and cached, so while the memo held, the extra tasks were free.
+4. The method returns, JUnit deletes the `@TempDir`, and every still-queued task re-enters the store against a
+   directory being deleted — `state.snap` is gone, `readSnapshot` correctly reports absence, and the exception
+   is uncaught on a pool thread. `ThreadPoolExecutor` replaces each worker it kills, which is the thread numbers.
+
+Windows loses the race by more because its filesystem is slower, so a bigger share of the backlog outlives the
+teardown.
+
+### Why nothing caught it
+
+**The assertions only ever needed the first open to succeed.** Everything after that was surplus work whose
+failure no assertion could observe — a test that is green for the reason it claims *and* running a thousand
+doomed tasks beside it. `NoLeakedPendingLogHandles` could not see it either: the memo means one real store open,
+so there was no leaked handle at the end, and the damage was in tasks that ran after the rule had already
+reported.
+
+The honest reading is that stderr in a green build is unowned. A thousand stack traces scrolled past every
+Windows run of this suite and the build said `Tests run: 1, Failures: 0`.
+
+### The fix, and the half that is a guard rather than a repair
+
+Scheduling is now **once**, by `compareAndSet`, which makes the comment's claim true and is what the real
+provider does. That alone removes the backlog.
+
+The second half is the one worth keeping: `awaitTermination` after `shutdown`, asserted. Nothing this test
+starts may outlive it, because the fixture it runs against is deleted the moment the method returns. That fails
+loudly if a future change queues work again, where the previous arrangement failed silently into stderr.
+
+Falsified by re-applying the same 1 ms probe to the fixed test: **12 → 0**. The race is removed rather than won.
+
+### Not a manifest row
+
+The subject is a test's own teardown discipline, not a production guard, and an injection aimed at it would be
+injecting into the assertion itself. Recorded here instead, which is what the budget entries ask for when a row
+would not be measuring the system.

@@ -34,6 +34,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -113,7 +114,21 @@ class AsyncProjectOpenOverHttpTest {
         List<String> renderLog = new CopyOnWriteArrayList<>();
 
         // getChildren(project): open ? real children : placeholder + schedule the open once (mirrors the provider).
-        Runnable scheduleOpen = () -> opener.execute(() -> {
+        //
+        // ONCE, and enforced rather than described. The provider schedules one background open per unopened node;
+        // re-rendering while it is pending must not queue another. Without the guard the thousand-render loop below
+        // queues a thousand opens, and the extra 999 outlive the test: `close()` nulls ProjectSpaceView's memo, so
+        // each one re-enters the store after @TempDir has removed state.snap, dies with an uncaught
+        // IllegalStateException and takes its pool worker with it (ThreadPoolExecutor then replaces the worker,
+        // which is why the thread names climb into the hundreds). None of that failed the test -- the assertions
+        // only ever needed the FIRST open to succeed -- so it surfaced as a wall of stack traces in a green
+        // Windows log, and reproduces here with a 1 ms sleep in the task body.
+        AtomicBoolean scheduled = new AtomicBoolean();
+        Runnable scheduleOpen = () -> {
+            if (!scheduled.compareAndSet(false, true)) {
+                return; // already pending: the provider does not re-schedule while an open is in flight
+            }
+            opener.execute(() -> {
             await(releaseOpen);            // stand in for "the snapshot read takes a while"
             node.open();                   // the genuine materialization: deserialize state.snap + replay pending log
             // asyncExec analog: back on the "UI thread" the provider calls viewer.refresh(project) -> re-render.
@@ -121,7 +136,8 @@ class AsyncProjectOpenOverHttpTest {
             lastRender.set(real);
             renderLog.add("refresh:" + real);
             opened.countDown();
-        });
+            });
+        };
 
         // Frame 1 — the user expands the twisty. The provider must return the placeholder without blocking.
         long t0 = System.nanoTime();
@@ -142,6 +158,12 @@ class AsyncProjectOpenOverHttpTest {
         releaseOpen.countDown();
         assertTrue(opened.await(30, TimeUnit.SECONDS), "the background open completed");
         opener.shutdown();
+        // Nothing this test started may outlive it. The fixture it runs against -- the @TempDir holding
+        // state.snap -- is torn down the moment this method returns, so a task still draining afterwards is
+        // running against a directory that is being deleted underneath it. Waiting here is what makes the
+        // teardown ordered instead of raced, and it fails loudly if a future change queues work again.
+        assertTrue(opener.awaitTermination(30, TimeUnit.SECONDS),
+                "a background open was still running after the test finished with it");
 
         assertTrue(node.isOpen(), "the project is now materialized");
         List<String> secondFrame = lastRender.get();
