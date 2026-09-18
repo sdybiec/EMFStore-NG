@@ -15598,3 +15598,47 @@ against **recorded** EMF operations rather than hand-built ones. Closing the fir
 to mint bidirectional reference edits and the harness to install the overlay — which is a change to what the
 torture tiers assert, so it is a decision to raise rather than a fix to apply. Recorded here so the gap is a
 known one.
+
+## 2026-09-18 — the torture tiers can now reach the opposite dimension, and do
+
+The entry above withdrew a claim: the torture tiers could not exercise the merge-path overlay, because
+`ClientActor` never installed it and `EditGenerator` minted no reference operation carrying an opposite at all.
+Both halves are closed, and the tiers are green over them: **53 tests, 0 failures, 0 skipped, 552 s**, with
+`TortureContentionTest` at 6 tests including both gated soaks — 40 contended seeds and 30 adversarial ones.
+
+### The construction, which is the part that could have been vacuous
+
+`BIDI_CLAIM` puts a **shared** target into **this actor's own** owner element. That pairing is the whole point:
+two actors claiming one target write to different owners, so nothing pairs their operations and the only thing
+that can grade them is the single-valued endpoint they both force. An owner drawn at random from the shared
+seeds would sometimes collide directly, which is an ordinary same-feature conflict — the workload would look
+busier and prove less.
+
+The band is carved out of the multi-reference band rather than added beside it, so every other band keeps its
+exact boundaries and a recorded seed's plan changes in one place. That convention came from `SHARED_REPARENT`
+and is worth keeping: a seed is a reproducibility claim, and widening a workload by shifting every boundary
+quietly retires every recorded seed.
+
+### Installing it proves nothing, so the run counts what it graded
+
+A workload that never contends an opposite endpoint is green with the overlay and without it — the "reached by
+nothing, passing" shape this repository catalogues. `Result.oppositeDecisions` counts only decisions where an
+operation on one side carries the bidirectional opposite the generator mints, so deletes, same-feature writes
+and reparents cannot inflate it, and it resets per run rather than per JVM.
+
+**Falsified rather than trusted.** Removing `.withMergeOpposites(…)` from the harness makes
+`theOppositeOverlayGradesSomethingUnderContention` fail with its own message. Without that check the assertion
+would have been a number nobody had watched move, which is the same thing it was added to prevent.
+
+No manifest row — the budget is 355 of 355, and the rule set two entries ago is that the next row argues in
+`BUDGET`. This falsification is cheap to re-run by hand from the description above.
+
+### What is closed and what is not
+
+Closed: the overlay under **real-thread contention**, across the contended and adversarial soaks.
+
+Still open, and it is the other half of what the withdrawal named: the overlay against operations **recorded by
+`NotificationTranslator`** rather than constructed by the generator. The generator mints the same shape a
+recorded edit has — `bidirectional` set, opposite named — but it mints it directly, so what is proven is that
+the *conflict layer* handles the shape, not that the *recorder* produces it under load. `OppositeMetadataTest`
+covers the recorder minting it for a single edit; nothing covers both together.
