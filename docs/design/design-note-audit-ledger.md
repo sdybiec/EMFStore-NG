@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 99 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 96 design notes that leaves, **all 96 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 100 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 97 design notes that leaves, **all 97 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -15326,3 +15326,91 @@ That the boundary admits a dangling target, and that the state check reports it,
 admitting it is right is not**, and no test in this tree can make that call — which is what the note is for. The
 note's last section was rewritten to say that instead of what it used to say, and the smaller limit is the
 honest one.
+
+## 2026-09-18 — the boundary was flipped, and the rule was wrong twice on the way
+
+`dangling-references.md` recommended keeping today's behaviour and making the boundary configurable, default
+`RECORD`. The decision taken was the other one: reject unconditionally. What follows is what that cost, because
+the cost is the part with something to teach.
+
+`CommitValidator` now refuses a package that would **leave** an edge naming an element that neither exists in the
+base state nor is created anywhere in the package, through any of the four structures that carry one.
+`IntroducedEdges` in `repository-core` holds the enumeration and is read both by the boundary and by
+`ReferentialIntegrityConstraint` — two copies collapsed into one rather than a fifth walker added to a tree whose
+own canary records four walkers sharing a blind spot while being each other's only backstop.
+
+### Three versions, two of them refusing legitimate work
+
+| Version | What it refused that it should not have | Found by |
+| --- | --- | --- |
+| no target check at all | — (the gap) | reading, then a characterisation test |
+| a forward walk over targets | the **sample tour's own share** | `ExtendedLibraryGoldenPathsTourTest`, in the first full reactor run |
+| a per-operation reading | the **merge's own repair** | `TortureContentionTest` |
+
+**The forward walk was not a stricter boundary — it was a new ordering contract.** The EMF notification recorder
+emits a containment add *before* the create for the element being added, and that is well-formed:
+`MultiReferenceOperation.apply` puts an id into a list and asks nothing about it. Nothing in this system has ever
+required creates to precede the links that name them. Diagnosed by relaxing exactly that one thing and watching
+the tour go green — if the target had been created nowhere, the finding would have been the opposite and larger.
+
+**The per-operation reading contradicted a contract stated one layer up, in a comment.** `Merger` phase 2b
+reconciles "so the merged pending is a server-valid, dangling-free package", and it does that by *appending a
+compensating removal*, not by dropping the offending add. Every rebase past a concurrent delete therefore carries
+`add x.f → victim` followed by `remove x.f → victim`. The rule refused a package whose net effect is precisely
+what the design promises.
+
+**That second one is the lesson.** A boundary sees operations, so a rule written at a boundary naturally reads
+operations — and the invariant the system actually maintains lived a layer up. Local tests passed. The sample
+tour passed. Only the contention harness caught it, because it is the only thing here that produces a real
+concurrent delete against a pending add.
+
+### The harness turned that finding into a 72-minute hang
+
+`BarrierRunner` unblocked peers with `barrier.reset()` when an actor threw. `reset()` breaks the generation the
+failing actor can see; a peer that has not parked yet arrives afterwards, parks on the **fresh** generation, and
+waits for parties that have all exited. The reactor build sat there for 72 minutes with one actor at
+`runActor` and `main` at `f.get()`, and the exception that caused it — the whole diagnosis — was inside an
+`AtomicReference` nobody reads. It came back only from a thread dump.
+
+A timed await plus a pre-round failure check turns that into a named failure: same test, same seed, **2.2
+seconds**. Recorded here rather than filed, per the standing rule, and worth stating as a principle: **a hang is
+strictly worse than a failure, because it discards the diagnosis.** A test that can fail should not be able to
+wait instead.
+
+### What is proven and what is assumed
+
+Proven: the full reactor is green under the rule — 475 s, every module, `repository-integration-tests` at 1245
+tests, which neither earlier run reached. `subtree-delete-reaches-the-validator` was re-anchored (this change
+made its one-line anchor occur three times) and replays red; so does
+`dangling-map-key-is-seen-by-the-shared-walker`, which was re-homed onto the shared walker so one row guards the
+blind spot both readers would otherwise share.
+
+Assumed: that nothing outside this tree produces a package the rule refuses. A green reactor establishes that
+*nothing here* does. The three versions above are three cases where exactly that assumption was wrong, and every
+one was found by running something rather than by reading it.
+
+## 2026-09-18 — `bidirectional-references.md`
+
+Written on request, from [EMF Dos and Don'ts #11](https://eclipsesource.com/blogs/2015/05/26/emf-dos-and-donts-11/),
+which argues for making every reference bidirectional so a delete can unhook cross-references from the deleted
+side instead of scanning for them. Audited on the way in against `ReferenceOperation`,
+`MultiReferenceOperation`, `SingleReferenceOperation`, `OppositeReservations`, `NotificationTranslator`,
+`ApiChangeRecorder` and the shipped `extlibrary.ecore`.
+
+**The finding is that most of it is built and switched off.** `ReferenceOperation` has always carried
+`bidirectional` and `oppositeFeature`, and `NotificationTranslator` fills them from the real metamodel on every
+reference notification — the sample metamodel declares six opposites, so these are populated on operations the
+golden-paths tour commits every run. `OppositeReservations` grades what a bidirectional edit implies for the far
+end, shared by both grading paths. And it is inert: it fires only for feature names a caller declares
+single-valued, and nothing in production declares any. `Book.author` is single-valued, so two users assigning one
+book to different writers is a real contradiction in the shipped sample model that nothing grades today.
+
+**The crux is that `apply` does not maintain the inverse.** In this model a bidirectional reference is two
+independent edges kept in step by EMF on the client; the flag is metadata for the conflict layer, not an
+invariant. That single fact decides the options, and it is why "make everything bidirectional" buys the server
+nothing by itself.
+
+The scaling half of the post's argument holds here: `ApiChangeRecorder.delete` finds inbound edges by walking
+every element in the project, three times — once per edge structure — and `Merger` does the same. **That is
+structural, not measured**, and the note says so: nobody has timed it, and "the same shape the post describes" is
+the honest claim rather than "we have a latency problem".

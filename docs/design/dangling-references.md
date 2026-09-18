@@ -1,9 +1,11 @@
 # Design note — Configurable behaviour for dangling references
 
-**Status:** **assessment, nothing built.** EMF offers three behaviours when a reference names an object no
-resource being written holds — `THROW`, `DISCARD`, `RECORD` — and the question is what the equivalent would be
-here. The finding is that **Vellum already implements all three, at four different moments, and none of them is
-a choice**; and that there is exactly one boundary where making it a choice is coherent. · **Scope:** where a
+**Status:** **assessment, then a decision, then built.** EMF offers three behaviours when a reference names an
+object no resource being written holds — `THROW`, `DISCARD`, `RECORD` — and the question was what the equivalent
+would be here. The finding was that **Vellum already implemented all three, at four different moments, none of
+them a choice**, and that exactly one boundary could coherently carry one. That boundary was then changed to
+`THROW`, on request and against this note's own recommendation; the section
+[What was decided, and what it cost](#what-was-decided-and-what-it-cost) records what that took. · **Scope:** where a
 dangling reference can arise and what a policy would cost; not an implementation plan. · **Related:**
 [customizing-conflict-detection.md](customizing-conflict-detection.md),
 [emfcloud-modelserver-api.md](emfcloud-modelserver-api.md),
@@ -25,7 +27,7 @@ dangling reference can arise and what a policy would cost; not an implementation
 | Moment | Where | Behaviour | EMF's name for it |
 | --- | --- | --- | --- |
 | a client records a delete | `ApiChangeRecorder` | scrubs every inbound edge first; scrubs + delete as one reversible `CompositeOperation` | `DISCARD`, **recorded** |
-| a commit reaches the server | `CommitValidator` | rejects an operation naming an element not present or created earlier — both reparent parents included | `THROW` |
+| a commit reaches the server | `CommitValidator` | rejects an operation naming an element not present or created earlier — both reparent parents included — **and, since 2026-09-18, a package that would leave an edge to an element that will not exist** | `THROW` |
 | a merge | `Merger.scrubDanglingReferences` | removes each edge naming an element the merge deleted, applies it, and **returns the scrubs so the commit carries them** | `DISCARD`, **recorded** |
 | a state, after the fact | `ReferentialIntegrityConstraint` through `SoftConflictService` | advisory, asynchronous, per version: *dangling reference: owner.feature → target* | `RECORD` + report |
 | a client's inbox | `ConflictSurface` | the same constraint over the merged preview | `RECORD` + report |
@@ -48,18 +50,14 @@ own references; a `FeatureOperation` is checked for its *owner*, not for what it
 a reference to an id that does not exist, or a `MultiReferenceOperation` adding one, **passes the trust boundary
 today** and surfaces later as a soft conflict.
 
-**Demonstrated, not inferred.** `DanglingReferenceTargetsCrossTheTrustBoundaryTest` runs both shapes through
-`CommitValidator` and watches them be accepted; puts the *same* absent id in as an operation's subject and
-watches that be refused, so the result reports a boundary that discriminates rather than one that is off; and
-applies the accepted package and finds exactly one `referential-integrity` violation naming both ends. The last
-of those is a manifest row — `dangling-target-is-reported-after-the-fact` — because a constraint that quietly
-stops reporting turns an admitted edge into an invisible one, and this repository has already had the scrub and
-the constraint blind in the same place at the same time, masking each other.
+**It was demonstrated before it was closed.** A characterisation test ran both shapes through `CommitValidator`
+and watched them be accepted; put the *same* absent id in as an operation's subject and watched that be refused,
+so the result reported a boundary that discriminates rather than one that is off; and applied the accepted
+package to find exactly one `referential-integrity` violation naming both ends. Those tests asserted today's
+behaviour deliberately, so that closing the gap would fail them and have to be a decision rather than a side
+effect. It was, and they did, and the section below is what the decision cost.
 
-The tests **characterise** rather than complain: they assert today's behaviour, so closing the gap fails them and
-has to be a deliberate decision rather than a side effect.
-
-That is the one boundary where all three EMF behaviours are coherent, which is what makes it the place a switch
+That is the one boundary where all three EMF behaviours are coherent, which is what made it the place a switch
 could go — and the only one.
 
 ## Four options
@@ -122,13 +120,52 @@ returning scrubs in its merged pending list, so there is a pattern to copy rathe
 **`RECORD` is not free just because it is the default.** `SoftConflictService.checkBranch` resolves *every version
 on a branch*. Making it an explicitly chosen option invites reliance on the expensive check.
 
+## What was decided, and what it cost
+
+The recommendation above was **B with default `RECORD`** — keep today's behaviour and make the boundary
+configurable. The decision taken was `THROW`, unconditionally: a package may not leave an edge naming an element
+that neither exists in the base state nor is created anywhere in the package, through any of the four structures
+that carry one. `CommitValidator` enforces it; `IntroducedEdges` in core is the shared enumeration, read by the
+boundary and by `ReferentialIntegrityConstraint` so the two cannot drift apart.
+
+**The rule needed three corrections, each forced by a test rather than by review.** That is the part worth
+keeping, because it is an argument about trust boundaries in general and not about this one.
+
+| Version | What it refused that it should not have |
+| --- | --- |
+| no target check | *(the original state — the gap this note is about)* |
+| a forward walk over targets | **the sample tour's own share.** The EMF notification recorder emits a containment add *before* the create for the element being added; `MultiReferenceOperation.apply` puts an id into a list and asks nothing about it. A forward walk was not a stricter boundary — it was a **new ordering contract**, invented at the boundary and imposed on every recorder at once. |
+| a per-operation reading | **the merge's own repair.** `Merger` phase 2b reconciles "so the merged pending is a server-valid, dangling-free package", and it does that by *appending a compensating removal*, not by dropping the offending add. Every rebase past a concurrent delete carries `add x.f → victim` followed by `remove x.f → victim`. |
+
+So the rule is about the package's **net** effect. An add whose target is absent is legitimate when the same
+package removes that same edge.
+
+**The second correction is the one to remember.** A boundary sees operations, so a rule written at a boundary
+naturally reads operations — and the invariant the system actually maintains was one layer up, in the merge, and
+stated in a comment. A trust boundary is exactly where a locally reasonable rule can contradict a contract
+maintained elsewhere, and neither the local tests nor the sample tour caught it. The contention torture harness
+did, because it is the only thing here that produces a real concurrent delete against a pending add.
+
+### The harness hid it for 72 minutes
+
+`BarrierRunner` unblocked peers with `barrier.reset()` when an actor threw. That breaks the generation the
+failing actor can see; a peer that has not parked yet arrives afterwards, parks on the *fresh* generation, and
+waits for parties that have all exited. The run hung rather than failed, and the exception that caused it stayed
+inside an `AtomicReference` nobody reads — recoverable only from a thread dump. A timed await plus a pre-round
+failure check turns it into a named failure in 2.2 seconds. **A hang is strictly worse than a failure**, and the
+reason is exactly this: the hang discards the diagnosis.
+
 ## What this note cannot say
 
-The `CommitValidator` gap was read from the source when this note was written, and this section said so — it was
-the load-bearing claim and it had only been *read*. It is now demonstrated and pinned, and the paragraph above
-says how. What replaced it is a smaller and more honest limit: the tests establish that the boundary admits a
-dangling target **and** that the state check reports it. They say nothing about whether admitting it is right.
-That is the decision the note is for, and no test in this tree can make it.
+The `CommitValidator` gap was read from the source when this note was written, and this section said so. It was
+then demonstrated, then closed. What remains unsaid is narrower and worth keeping: **whether `THROW` is the right
+answer is still not something a test here can settle.** The reactor is green under it, which establishes that
+nothing in this tree produces a package the rule refuses — not that no client will. The three corrections above
+are three cases where exactly that assumption was wrong, and each was found by running something, not by reading.
+
+The rule also still does not refuse a package that creates a dangling edge by **deleting** an element another
+element points at. That needs a check over the resulting state, whose cost on the commit critical path nobody has
+taken, and it is the case already repaired by the client's delete scrub and by the merge.
 
 Two further shapes are named and untraced. **Cross-partition references** under `tessera` fragmentation are the
 case closest to EMF's, because they are about what is *materialized* rather than what *exists*, and they might

@@ -53,8 +53,13 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
 - **[dangling-references.md](dangling-references.md)** — *Configurable behaviour for dangling references.* **An
   assessment, nothing built.** EMF's `THROW`/`DISCARD`/`RECORD` switch sits at one moment; Vellum has five, and
   already implements all three behaviours without any of them being a choice. The one boundary where a switch
-  would be coherent, the unchecked reference targets that make it a real question, and why a policy that changes
-  the operation log is project state rather than client preference.
+  would be coherent, the unchecked reference targets that made it a real question, and what closing that gap cost
+  — three corrections, each forced by a test rather than by review.
+- **[bidirectional-references.md](bidirectional-references.md)** — *Bidirectional references.* **Mostly built,
+  and unreached.** The `eOpposite` name is already carried on every recorded reference operation and a conflict
+  dimension already reads it — and that dimension is switched off. Why `apply` not maintaining the inverse
+  decides the options, the delete scan that has the scaling shape the EMF advice warns about, and four ways
+  forward.
 
 The Markdown notes are the source of record; the "rendered one-page version" links point at the self-contained
 HTML pages committed under [`rendered/`](rendered/) (open them in a browser — laid-out, diagrams, light/dark).
