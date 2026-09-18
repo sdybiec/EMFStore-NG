@@ -19,6 +19,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -123,14 +125,34 @@ final class BarrierRunner {
         return new TortureHarness.Result(spec.clients() * spec.rounds(), commits, rebases, 0, 0, 0, 0, coverage);
     }
 
+    /**
+     * How long an actor will wait at the round barrier before calling it a deadlock.
+     *
+     * <h2>Why a timeout, when {@code barrier.reset()} is supposed to be the unblock</h2>
+     * It is, and it is not sufficient. {@code reset()} breaks the generation the failing actor can see; a peer that
+     * has not parked yet arrives afterwards, parks on the <em>fresh</em> generation, and waits for parties that have
+     * all exited. The run then hangs rather than fails — and a hang is strictly worse than a failure, because the
+     * exception that caused it stays inside an {@code AtomicReference} nobody ever reads.
+     *
+     * <p>Not hypothetical. A reactor build sat on this for <b>72 minutes</b> with one actor parked at
+     * {@code runActor} and {@code main} parked on {@code f.get()}, and the real error — the whole reason the actor
+     * failed — was only recoverable from a thread dump. The timeout converts that into a named failure in a minute.
+     */
+    private static final long BARRIER_TIMEOUT_SECONDS = 60;
+
     /** One actor's whole run: each round, meet the barrier, then edit and (probabilistically) best-effort commit. */
     private static Object runActor(ScenarioSpec spec, ClientActor actor, Random rnd, CyclicBarrier barrier,
                                    AtomicLong clock, AtomicReference<Throwable> failure) {
         try {
             for (int round = 0; round < spec.rounds(); round++) {
+                if (failure.get() != null) {
+                    // A peer has already failed. Leave rather than park on a barrier no one else will reach.
+                    break;
+                }
                 long editSeed = rnd.nextLong();
                 boolean sync = rnd.nextDouble() < spec.syncProbability();
-                barrier.await(); // line every actor up so this round's edits + commits collide
+                // line every actor up so this round's edits + commits collide
+                barrier.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 actor.edit(spec.editsPerRound(), editSeed);
                 if (sync) {
                     // Best-effort: losing the race this round is contention, not a failure — pending carries forward.
@@ -139,6 +161,11 @@ final class BarrierRunner {
             }
         } catch (BrokenBarrierException peerDied) {
             // A peer threw and reset the barrier; its cause is the real failure — don't record this derived one.
+        } catch (TimeoutException parkedAlone) {
+            failure.compareAndSet(null, new IllegalStateException(
+                    "actor " + actor.name() + " waited " + BARRIER_TIMEOUT_SECONDS + "s at the round barrier and no "
+                            + "peer arrived. A peer failed and reset a generation this actor had not reached yet; "
+                            + "the failure recorded first is the real one.", parkedAlone));
         } catch (Throwable t) {
             failure.compareAndSet(null, t);
             barrier.reset(); // unblock any peers parked on the barrier so the pool can drain instead of deadlocking

@@ -174,6 +174,34 @@ class DanglingReferenceTargetsAreRefusedTest {
     }
 
     /**
+     * A merge does not repair a dangling edge by dropping the operation that made it — it keeps the operation and
+     * appends a compensating removal, and {@code Merger}'s phase 2b says so in as many words. So this package,
+     * which names an element that no longer exists and then takes the edge away again, is what every rebase past
+     * a concurrent delete produces.
+     *
+     * <p>The rule read each operation alone until the contention torture harness refused a real one of these:
+     * {@code reference to unknown element: b19.editor -> victim-0}. The contract is about the package's net
+     * effect, and a rule that reads operations alone contradicts an invariant the merge already maintains.
+     */
+    @Test
+    void anAddCompensatedByARemovalInTheSamePackageIsAccepted() {
+        assertDoesNotThrow(() -> new CommitValidator().validate(base(),
+                cp(new MultiReferenceOperation(book, "cites", true, 0, List.of(phantom)),
+                        new MultiReferenceOperation(book, "cites", false, 0, List.of(phantom)))),
+                "the merge's compensate-don't-drop repair must stay commitable");
+    }
+
+    /** The compensation has to be for the same edge; a removal elsewhere does not license the add. */
+    @Test
+    void aRemovalOfADifferentEdgeDoesNotLicenseTheAdd() {
+        ValidationException refused = refused(
+                cp(new MultiReferenceOperation(book, "cites", true, 0, List.of(phantom)),
+                        new MultiReferenceOperation(book, "editor", false, 0, List.of(phantom))));
+        assertTrue(refused.getMessage().contains("cites"),
+                "the add on cites is still unbalanced: " + refused.getMessage());
+    }
+
+    /**
      * The limit, pinned. This is a forward walk over the operations, so it refuses a package that
      * <b>introduces</b> a dangling edge and not one that <b>creates</b> one by deleting. Catching that needs a
      * check over the resulting state, and that cost has not been taken.

@@ -27,9 +27,9 @@ import java.util.Set;
  *   <li><b>Referential / create-before-use</b> — every operated element exists in the base
  *       state or is created by an earlier operation in the package; a delete targets an
  *       existing element; a create targets an element that does <em>not</em> yet exist.</li>
- *   <li><b>Reference targets</b> — an operation may not <em>add</em> an edge naming an element that neither
- *       exists in the base state nor is created <em>anywhere</em> in the package, through any of the four
- *       structures that carry one.</li>
+ *   <li><b>Reference targets</b> — a package may not <em>leave</em> an edge naming an element that neither exists
+ *       in the base state nor is created anywhere in the package, through any of the four structures that carry
+ *       one. An add whose target is absent is legitimate when the same package also removes that same edge.</li>
  * </ul>
  *
  * <p><b>The target rule was absent until 2026-09-18</b>, and its absence was a design note before it was a fix:
@@ -78,7 +78,8 @@ public final class CommitValidator {
             present.add(id);
         }
         int[] count = {0};
-        walk(changePackage.operations(), present, createdAnywhereIn(changePackage.operations()), count);
+        walk(changePackage.operations(), present, createdAnywhereIn(changePackage.operations()),
+                removedAnywhereIn(changePackage.operations()), count);
         if (count[0] > maxOperations) {
             throw new ValidationException("change package too large: "
                     + count[0] + " operations (max " + maxOperations + ")");
@@ -118,11 +119,48 @@ public final class CommitValidator {
         }
     }
 
-    private void walk(List<AbstractOperation> ops, Set<ModelElementId> present,
-                      Set<ModelElementId> createdAnywhere, int[] count) {
+    /**
+     * Every edge the package <b>removes</b>, as owner-feature-target triples.
+     *
+     * <h2>Why an add of a dead target can still be legitimate</h2>
+     * A merge does not repair a dangling edge by dropping the operation that made it. It keeps the operation
+     * and appends a compensating removal — {@code Merger}'s phase 2b says so in as many words, that the merged
+     * pending is a "server-valid, dangling-free package". So a rebased package legitimately contains
+     * {@code add b19.editor -> victim} followed by {@code remove b19.editor -> victim}, where {@code victim}
+     * was deleted by the commit this package rebased onto.
+     *
+     * <p>The contract is therefore about the package's <b>net</b> effect, not about each operation read alone,
+     * and a rule that reads operations alone contradicts an invariant the merge already maintains. Found by the
+     * contention torture harness, which is the only thing here that produces a real concurrent delete against a
+     * pending add.
+     */
+    private static Set<String> removedAnywhereIn(List<AbstractOperation> ops) {
+        Set<String> removed = new HashSet<>();
+        collectRemovedEdges(ops, removed);
+        return removed;
+    }
+
+    private static void collectRemovedEdges(List<AbstractOperation> ops, Set<String> removed) {
         for (AbstractOperation op : ops) {
             if (op instanceof CompositeOperation c) {
-                walk(c.subOperations(), present, createdAnywhere, count);
+                collectRemovedEdges(c.subOperations(), removed);
+            } else if (op instanceof FeatureOperation fo) {
+                for (IntroducedEdges.Edge edge : IntroducedEdges.removedBy(op)) {
+                    removed.add(edgeKey(fo.modelElementId(), edge));
+                }
+            }
+        }
+    }
+
+    private static String edgeKey(ModelElementId owner, IntroducedEdges.Edge edge) {
+        return owner + "\u0000" + edge.feature() + "\u0000" + edge.target();
+    }
+
+    private void walk(List<AbstractOperation> ops, Set<ModelElementId> present,
+                      Set<ModelElementId> createdAnywhere, Set<String> removedAnywhere, int[] count) {
+        for (AbstractOperation op : ops) {
+            if (op instanceof CompositeOperation c) {
+                walk(c.subOperations(), present, createdAnywhere, removedAnywhere, count);
                 continue;
             }
             count[0]++;
@@ -166,12 +204,14 @@ public final class CommitValidator {
                     // members reference one another is not refused for naming a sibling the first pass had not
                     // reached yet.
                     for (ModelElement element : cd.elements()) {
-                        requireTargetsPresent(present, createdAnywhere, element.id(), IntroducedEdges.of(element));
+                        requireTargetsPresent(present, createdAnywhere, removedAnywhere, element.id(),
+                                IntroducedEdges.of(element));
                     }
                 }
             } else if (op instanceof FeatureOperation fo) {
                 requirePresent(present, fo.modelElementId());
-                requireTargetsPresent(present, createdAnywhere, fo.modelElementId(), IntroducedEdges.of(op));
+                requireTargetsPresent(present, createdAnywhere, removedAnywhere, fo.modelElementId(),
+                        IntroducedEdges.of(op));
                 if (op instanceof ReparentOperation r) {
                     // modelElementId() is the CHILD for this operation — its pairing key, not the element it
                     // writes. The elements it writes are the two parents, and reading the key alone let a
@@ -206,10 +246,12 @@ public final class CommitValidator {
      * mechanism that fixes this condition unable to commit its fix.
      */
     private static void requireTargetsPresent(Set<ModelElementId> present, Set<ModelElementId> createdAnywhere,
-                                              ModelElementId owner, List<IntroducedEdges.Edge> edges) {
+                                              Set<String> removedAnywhere, ModelElementId owner,
+                                              List<IntroducedEdges.Edge> edges) {
         for (IntroducedEdges.Edge edge : edges) {
             if (edge.target() != null
-                    && !present.contains(edge.target()) && !createdAnywhere.contains(edge.target())) {
+                    && !present.contains(edge.target()) && !createdAnywhere.contains(edge.target())
+                    && !removedAnywhere.contains(edgeKey(owner, edge))) {
                 throw new ValidationException("reference to unknown element: " + owner + "." + edge.feature()
                         + " -> " + edge.target() + " (" + edge.via() + ")");
             }

@@ -87,6 +87,45 @@ public final class IntroducedEdges {
         return edges;
     }
 
+    /**
+     * The mirror: the edges {@code op} would <b>remove</b>.
+     *
+     * <p>Its one reader is the trust boundary, which needs it to tell a package that leaves a dangling edge from
+     * one that names a dead element and then takes the edge away again. The merge produces the second shape on
+     * every rebase past a concurrent delete, so this is not an exotic case; see {@code CommitValidator}.
+     */
+    public static List<Edge> removedBy(AbstractOperation op) {
+        List<Edge> edges = new ArrayList<>();
+        if (op instanceof MReferenceMoveOperation || op instanceof FeatureMapMoveOperation) {
+            return edges; // a reorder removes nothing
+        }
+        if (op instanceof MultiReferenceOperation m) {
+            if (!m.isAdd()) {
+                for (ModelElementId value : m.values()) {
+                    edges.add(new Edge(m.featureName(), value, "reference"));
+                }
+            }
+        } else if (op instanceof SingleReferenceOperation sr) {
+            if (sr.oldValue() != null) {
+                edges.add(new Edge(sr.featureName(), sr.oldValue(), "reference"));
+            }
+        } else if (op instanceof MapOperation mp) {
+            if (mp.oldValue() != null) {
+                if (mp.key() instanceof ModelElementId keyTarget) {
+                    edges.add(new Edge(mp.featureName(), keyTarget, "map key"));
+                }
+                if (mp.oldValue().isReference()) {
+                    edges.add(new Edge(mp.featureName(), mp.oldValue().reference(), "map value"));
+                }
+            }
+        } else if (op instanceof FeatureMapOperation fm) {
+            if (!fm.isAdd() && fm.entry() != null && fm.entry().isReference()) {
+                edges.add(new Edge(fm.featureName(), fm.entry().value().reference(), "feature-map entry"));
+            }
+        }
+        return edges;
+    }
+
     /** Every edge {@code element} holds, through all four edge-bearing structures. */
     public static List<Edge> of(ModelElement element) {
         List<Edge> edges = new ArrayList<>();
