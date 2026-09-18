@@ -611,6 +611,14 @@ same six-point structural contract (identity, type, features, containment, order
   repository's apparatus actually produced — the experiment that did not run, the detector that consumed its own
   reports, the gate whose invocation could not work — and what formalizing the response would take.
 
+- **[the-testing-vocabulary.md](the-testing-vocabulary.md)** — the names this apparatus coined, and the failure
+  each one was coined for. *Parity gate, oracle, harness, fixture, corpus floor, anti-vacuity, positive witness,
+  facet control, falsification, freshness guard, scrub, closure, cross-order, span, soak, tier, fault axes,
+  sweep* — roughly two dozen terms, each with the file it lives in and, where there is one, the green-and-wrong
+  result that made it need a name. Also records the two words a newcomer reaches for that this tree does not
+  use (*unasserted workload*, *closure guard*) and what it says instead. Vocabulary, not coverage: it points at
+  the three notes below rather than restating them.
+
 - **[verification-map.md](verification-map.md)** — the complete verification surface in one table: what CI runs on
   every PR, what is gated behind a system property, an environment variable or a Maven profile (with the exact
   invocation for each), and what substantial tiers — the RCP workbench suite, every live-server browser exercise,

@@ -1,0 +1,380 @@
+# The testing vocabulary
+
+This repository's checks are named, not numbered. A *facet control*, a *corpus floor*, a *positive witness*, a
+*scrub*, a *sweep* — each is a real thing with a file behind it, and none of them is a term of art you can look
+up somewhere else. They were coined here, one at a time, usually on the afternoon a check was found to be green
+and wrong.
+
+That is the reason to write them down, and it is also the reason not to write a dictionary. A definition that
+only says what a word means loses the part that matters: **almost every name below is the name of a specific
+failure this apparatus produced**, and the word exists so the failure is nameable the next time it happens. So
+each entry says what the thing is, where it lives, and — where there is one — what went wrong that made it need
+a name.
+
+Two entries at the end are words that are *not* in the tree. They are here because they are the obvious way to
+say something the tree says differently, and someone reaching for them should land on the real name rather than
+on nothing.
+
+> **Scope.** This is vocabulary, not coverage. What runs and what is gated is
+> [verification-map.md](verification-map.md); the method behind the checks is
+> [proving-a-test-earns-its-place.md](proving-a-test-earns-its-place.md); the ways the *instruments themselves*
+> have been wrong is [testing-the-apparatus.md](testing-the-apparatus.md). This note points at all three and
+> duplicates none of them.
+
+---
+
+## The apparatus
+
+### reactor
+
+Maven's own word, not ours: the set of modules one `mvn` invocation builds, in dependency order. It is in this
+list because **the default reactor is not the whole tree**. `repository-rcp` is built by Tycho and sits outside
+it, so `mvn clean install` never reaches those modules — which is how a version bump once left 26 stale jars
+behind and `ContainerBuildTest` failed on the *previous* version's artifacts. "The reactor is green" is a claim
+about the modules the reactor contains.
+
+Also the subject of a standing rule: **no edits and no `mvn install` while a reactor build is in flight.** Both
+read the tree as they go, and a build straddling an edit reports on something that was never a commit.
+
+### tier
+
+One check with its own substrate. The torture harness's Tier A/B/C/D run the *same* actors and the *same*
+scenario behind a one-interface `Backend` seam over four different substrates — in-process, EMF-driven,
+HTTP/Jetty loopback, and a JDBC fleet whose nodes coordinate only through the database. The browser tiers are
+the same idea for the client: WA in Node, browser-storage in real Chromium, multi-process in a browser process
+per user.
+
+The point of the word is that a tier is a *substrate*, not a suite. Two tiers running the identical assertions
+are not redundant if they run them over different machinery, and the one thing a tier can never prove is what
+its own substrate hides.
+
+### harness
+
+The program that *builds and runs* the workload — `TortureHarness`, `BarrierRunner`, `wa-harness.mjs`, the
+benchmark runners. Deliberately distinct from the **oracle**, which judges the result. A harness that also
+decides whether it passed is the shape [benchmark-harness-failure-shapes.md](benchmark-harness-failure-shapes.md)
+catalogues eight versions of, and the finding there is worth restating: *of every wrong conclusion the
+performance suite produced, all were the harness and none was a defect in Vellum.*
+
+### oracle
+
+The separate judgement about whether a run was correct. `ConvergenceOracle` (Java) and `model-oracle.mjs`
+(browser) are the two, and both are layered — eight layers on the Java side, which is why a failure names
+*which* claim broke rather than just "diverged":
+
+| Layer | What it claims |
+|---|---|
+| convergence | every actor's project equals the server head |
+| referential integrity | no reference names an absent element |
+| reference uniqueness | no multi-reference names one target twice |
+| serial replay | replaying the whole accepted history onto genesis reaches the same head the incremental path did |
+| reverse cancellation | history forward, then inverses back-to-front, lands on genesis |
+| INV-1 | the accepted version chain is contiguous, single-parent, strictly increasing |
+| algebra axiom | `(o⁻¹)⁻¹ == o` for every committed operation |
+| detector self-agreement | `conflictSeverity(a,b) == conflictSeverity(b,a)` |
+
+There is a second sense, worth knowing because it reads oddly at first: the WA harness calls its rejecting
+server a **commit-time oracle**. The server materializes what a package would produce at head and refuses it if
+that state would dangle a reference or duplicate a target — so a rejection is not contention, it is a *finding*
+about the client that produced the package.
+
+An oracle is only as good as the facets it compares. See **facet control**.
+
+### fixture
+
+A committed input-plus-expected-output pair, on disk as JSON, generated by a Java writer and replayed by
+everything downstream. `vellum-client-web/parity/merge/` holds 32 of them; `vellum-client-web/parity/digest/`
+holds 8. A fixture is the unit the **corpus floors** count.
+
+### corpus
+
+The whole directory of fixtures, treated as a thing with properties of its own — a size, a set of operation
+families, a set of value kinds, a polarity balance. Every one of those is asserted, because every one of them
+has silently changed at least once. See **corpus floor**.
+
+### soak
+
+The same harness, longer and wider, behind a flag. `--soak` takes the WA harness from its default scenarios to
+59, and engine-soak runs 79. Not a different check — a bigger sample of the same one, which is why a floor that
+reads the soak flag is itself a defect (see **anti-vacuity**: `SOAK ? 43 : 34` is in the ledger as *the guard
+read the state it guarded*).
+
+### torture tiers
+
+The concurrent-divergence suites specifically: N actors editing offline, colliding on commit, rebasing, and
+being required to converge. Java Tier A–D and the three browser tiers. They are **not** part of
+`run-ci-tiers.mjs --all` and have to be asked for by name.
+
+`BarrierRunner` is the real-thread half — a `CyclicBarrier` lines every actor up at the top of each round so the
+commits genuinely race, producing interleavings the single-threaded logical scheduler cannot. Its 60-second
+barrier timeout exists because of a specific 72-minute hang: `barrier.reset()` breaks the generation the failing
+actor can see, but a peer that had not parked yet arrives afterwards, parks on the *fresh* generation, and waits
+for parties that have all exited. The run hangs instead of failing, and the real exception stays in an
+`AtomicReference` nobody reads.
+
+### fault axes
+
+The independent dials that inject failure into a torture run, called *chaos axes* in the browser README and
+*axes* in the Java one: crash mid-edit, power cut, node death, lost answer on the Java side;
+`crashProbability` and the adversarial `victims` pool in the browser. "Axes" rather than "modes" because they
+compose — adversarial-plus-crash is its own scenario.
+
+They are **zero by construction in `BarrierRunner`**, and that is a design decision rather than an omission:
+real threads racing one base plus an injected fault would confound *lost the race* with *lost the machine*.
+
+### sweep
+
+Overloaded, and both senses are live in this repository:
+
+1. **The CI sweep** — `node vellum-client-web/run-ci-tiers.mjs --all`, which derives its roster from the six
+   gate workflows' YAML and runs the 50 checks locally. "Run the sweep" in a commit message means this.
+2. **An audit sweep** — a pass over a whole corpus of *documents*, recorded in the
+   [ledger](design-note-audit-ledger.md). "The audit sweep found eleven" means this.
+
+No attempt is made here to retire either. They are both established; knowing there are two is the whole
+mitigation.
+
+### vitest
+
+Not a Vellum coinage — the npm test runner used by the ten web packages, the way JUnit is used by the Java
+modules. Listed only because it appears beside invented names and reads like one.
+
+---
+
+## The guards
+
+### falsification
+
+**Break the production code on purpose and confirm the named check goes red.** The primary instrument here, and
+the reason is blunt: a passing test is evidence about the code only if it would have failed without it, and
+nothing else establishes that.
+
+A replay reports **three** outcomes, not two — caught, not caught, and *failed for an unrelated reason* — because
+a test that goes red for the wrong cause looks exactly like a test that caught the defect.
+
+### the falsification manifest
+
+`docs/design/falsification-manifest.tsv`: one row per proven injection, replayed by
+`docs/design/tools/replay-falsifications.py`. It exists so "we watched this fail" survives the afternoon it was
+true. **A guard whose falsification is not in the manifest is unproven.**
+
+It is budgeted in **wall-clock minutes**, not rows — a row costs about fifteen seconds of every full replay,
+forever (`SECONDS_PER_ROW = 15.01`), and a budget guard enforces the ceiling. Raising that ceiling is meant to
+be uncomfortable: the file currently holds 355 rows against a capacity of 355, so the next row has to argue for
+itself. An expensive injection — anything needing a Tycho build — is guarded in its own test and recorded in the
+ledger instead of being added as a row.
+
+A row stores an **anchor** rather than a diff. Both go stale; an anchor's decay is cheap to detect, so the build
+can ask on every commit without compiling anything. Full note: [the-falsification-manifest.md](the-falsification-manifest.md).
+
+### doc guard
+
+A test that reads `docs/` and fails the build on drift. Four of them carry most of the weight:
+
+| Guard | What it refuses |
+|---|---|
+| `DocLinksTest` | a note that exists and is linked from nowhere, or a link that resolves to nothing |
+| `RenderedTwinsTest` | a note that has moved ahead of its rendered HTML twin, by SHA-256 in `rendered/rendered.lock` |
+| `LedgerCoverageTest` | the ledger header's arithmetic disagreeing with the directory |
+| `FalsificationManifestTest` | a stale anchor, a budget overrun, or a quoted row count that is not the real one |
+
+They are selected by `@Tag("docs")`, which lets a markdown-only change run 122 tests in 40 s instead of the
+integration module's 1245 in 417 s. The tag is **derived, not listed**: `DocReadingTestsAreTaggedTest` fails if a
+test names a `docs/` path without the tag, or carries the tag without naming one. Tagging by hand was tried and
+was wrong in both directions.
+
+### freshness guard
+
+A refusal, not a failure: a tier that would run against a **prebuilt artifact older than its sources** declines
+to run at all. Five parity harnesses, the engine-soak tier and most browser tiers sit behind the transpiled
+engine bundle's guard. A sub-second "failure" in one of those tiers is almost always this, and the log says so.
+
+The bundle guard deliberately **over-refuses** — it scans the whole `repository-core` / `repository-client`
+source roots rather than the narrower transpile closure the pom declares, so it refuses on files that are not
+transpiled at all. The alternative is a second copy of the pom's include/exclude rules in JavaScript, which can
+drift silently. Over-refusing costs one ~18-second rebuild.
+
+`VELLUM_SKIP_FRESHNESS=1` exists and is never to be set. A green tier against a stale bundle is a result about
+code that is not in the tree, which is the entire failure the guard exists for.
+
+### anti-vacuity
+
+A check on the check: evidence that the assertion could have failed. The name is everywhere in this tree
+because the failure is: a green over an empty scope is indistinguishable from a green over a correct one.
+
+It takes several concrete forms, and they are not interchangeable:
+
+- a **floor** on the population the check walked (`sources.size() > 500`, `MINIMUM_FIXTURES`)
+- a **reconciled tally** — `checks.length` of `checks.length` means nothing if the list got shorter, so the list
+  length is itself asserted
+- a **polarity requirement** — both a case that should pass and a case that should fail
+- a **positive witness** beside an absence claim
+- a **named control** where no count can do the job
+
+Two instances worth carrying: an anti-vacuity floor computed as `SOAK ? 43 : 34` read the same flag the defect
+corrupted; and a suite whose five soundness claims were all true and all about two thirds of the operation set.
+
+### corpus floor
+
+The anti-vacuity floor applied to a fixture directory, enforced at **load** so every consumer gets the same
+definition. `load-bundle.mjs` requires at least 19 fixtures, all eleven operation families, all thirteen
+`WireCodec` value kinds, and two named facet controls, or it throws — *"a parity gate over a shrunken corpus
+reports a green that means nothing."*
+
+The value-kind floor is the one that shows why families could not stand in for it. **Ten of the thirteen kinds
+live in exactly one fixture each**, so deleting one ordinary-looking `attribute` fixture silently removes a
+kind. That was measured, not imagined: deleting `attribute-double-formatting` left the gate reporting **31/31 ✓
+and exit 0** with `d` and `l` gone from the corpus entirely — and eleven kinds crossed the transpile boundary for
+the first time in the browser-digest work, three of them broken.
+
+The loader is also the reason `parity.test.ts` no longer has its own `readdirSync`. It did, and the only thing
+it asserted about the result was `length > 0` — so two consumers of one corpus disagreed about what a corpus is,
+and one of them would have passed over a single fixture.
+
+### positive witness
+
+The other half of an absence check. A guard asserting *"no file other than the exempted one declares these
+tables"* is satisfied exactly as well by a tree that has lost its table definitions entirely. The positive
+witness asserts the exempted file still exists **and still contains `CREATE TABLE`** — because an exemption is
+only worth granting to a file that is actually the source of truth.
+
+Falsified both ways, each naming its own cause. The general shape: **every absence claim needs a presence claim
+beside it**, or the claim is satisfied by the void.
+
+### facet control
+
+A fixture pair that differs in **exactly one facet**, pinned in the corpus **by name** —
+`facet-sensitive-element-type` and `facet-sensitive-map-value`.
+
+Named rather than counted, and that is the entire design. The torture-oracle cross-examination can only catch an
+oracle blind to a whole facet if some pair differs in exactly that facet; any *count* of negatives is satisfied
+by controls of the wrong kind. This was established by deleting both pairs: the gate stayed at `6/6 pairs` and
+exit 0, and with them gone, re-breaking the oracle exactly as it had originally been broken — dropping element
+`type` and `maps` from its facet list — still reported *"6/6 pairs agree with the digest."*
+
+That original break is what the controls exist for: the browser oracle compared `id`, `attributes`,
+`references`, `multiAttributes` and `featureMaps` while omitting element `type` and `maps`. **A divergence read
+as a convergence, in the two tiers whose whole job is to notice one.**
+
+### control
+
+The generic form, used in the same sense as an experimental control: a case included so that a check which
+passes everything is caught passing. Facet controls are the named kind; order-sensitive controls are the
+polarity kind (see **cross-order**).
+
+---
+
+## Words about the model, borrowed by the tests
+
+### parity (and the parity gate)
+
+Vellum ships **one** merge engine and runs it in two languages: Java, and the same source transpiled to
+JavaScript by J2CL. A transpile-level divergence is invisible to every Java test and every browser unit suite,
+because neither one runs both.
+
+The parity gate is what stands there. It replays one fixture corpus through **five progressively deeper runtime
+layers** — the one-shot merge, the Worker RPC boundary, the session loop, the offline store loop, plus the
+conflict/resolve checks — so *which* layer diverged is answerable rather than just *that* something did. The
+gate has two sides and **either alone proves nothing**; it compares bytes where the torture oracles compare
+values; and it is behind the bundle's freshness guard, after a tier once ran green against a bundle two
+rebuilds out of date.
+
+### scrub
+
+What a **well-behaved delete** does before it removes anything: walk every inbound reference the actor can see
+into the element's containment closure and remove those edges first, *then* remove the element. Mirrors
+`EcoreUtil.delete` / `ApiChangeRecorder.delete`.
+
+The point is that a scrubbed change package is **dangling-free by construction**, so a server rejection means
+the client misbehaved. The concurrent cases — another actor added an edge while this one was deleting, or two
+actors deleted the same element — are not the scrub's job; they are the merger's, on the next sync.
+
+The scrub is also a case study in unfalsifiable code. The workload originally only ever pointed *into* a subtree
+from outside, so a scrub handling exactly that case could not be wrong; and with a shared map key, the map-scrub
+branch could be deleted entirely and the run stayed green. One key per victim is what made the edge real.
+
+### closure
+
+**Containment closure**: an element and everything beneath it, reached by the walk every consumer shares
+(`ApiChangeRecorder.containmentClosure`, mirrored as `containmentClosure` in engine-soak). A delete takes the
+closure and removes the whole thing as one operation.
+
+The walk crosses **all four** structures that can hold an id — a plain reference, a feature-map entry value, a
+keyed-map value, and a keyed-map **key**. Four, not three, and the count is why it is written once: the
+referential-integrity check read three of the four for its whole life, and the map-key case was the one it could
+not see, because a key is a tagged value (`{k:"ref", v:"<id>"}`) where a value is a `MapValue` (`{ref:"<id>"}`).
+
+There is a second, unrelated *closure* in this tree — the **transpile closure**, the hand-picked set of sources
+J2CL compiles, and Closure the compiler that does it. Same word, no relation.
+
+### cross-order
+
+The digest property: two projects holding the same content in a **different order** must produce the same
+digest. The corpus that proves it needs both polarities — at least 3 cross-order cases that *should* match, and
+at least 2 order-sensitive controls that *should not* — because **a corpus of only positive cases is passed by a
+canonicaliser that sorts the whole document**, and that canonicaliser is wrong. That is precisely the mistake
+`ProjectDigest` rule 3 exists to prevent.
+
+### span
+
+`UpdateSpan` — one GET that returns the head *and* the changes from a given base to it, which is the reason the
+type exists rather than two round trips. Distinct from the ordinary English use in these docs ("the corpus spans
+every operation family"), which is coverage, not a type.
+
+### fixture, harness, oracle — the division of labour
+
+Worth stating once as a triple, because getting the boundary wrong is the recurring defect: the **fixture** is
+the input and the expected answer; the **harness** produces the run; the **oracle** decides whether the run was
+right. When one program does two of those jobs, it can agree with itself.
+
+---
+
+## Two words that are not in the tree
+
+The user of a codebase reaches for the obvious phrase. These two are obvious, and neither is what this tree
+says. They are recorded here so the reach lands somewhere.
+
+### "unasserted workload" → *the workload asserted* / *inert*
+
+There is no `unasserted workload` in the tree, but the idea is one of its load-bearing ones, and it is written
+two ways.
+
+The first is a statement of the rule, in `load-bundle.mjs`: **"A guard that depends on a workload needs the
+workload asserted, or the guard quietly reverts to the state it was fixed from."** That is what the value-kind
+floor is for — the guard is fine, and it stops meaning anything the moment the workload stops producing the
+shape it inspects.
+
+The second is the word **inert**, used for a check that runs on every head and has nothing to look at. The
+containment invariants were inert on the torture workload for a long time, and the consequence is exact:
+`containmentAcyclic` was made to return `null` unconditionally and the soak stayed **79 of 79 green**. A
+workload that cannot produce the shape also cannot notice the check breaking — or, as the same file puts it
+about a note that had gone false without anyone noticing, *a workload that cannot produce the shape also cannot
+notice the shape changing.*
+
+The repair was not to assert harder. Acyclicity was a **stronger claim than the design makes** — server-side
+`containment-acyclic` is a SOFT, advisory conflict — so the assertion was replaced by a *count with a floor*: a
+`--soak` run in which no head held a cycle fails. That covers both ways it decays, the generator stopping and
+the check stopping, and the same injection now turns the run red.
+
+### "closure guard" → the *freshness* guard, or the containment walk
+
+Two different things answer to this, and neither is called it:
+
+- If the subject is **staleness**, the thing meant is the **freshness guard** on the transpiled bundle — the one
+  that scans the whole source roots rather than the narrower transpile closure, and over-refuses on purpose.
+- If the subject is **deletes**, the thing meant is the **containment closure walk** and the invariants over it
+  (`singleContainer`, `containmentAcyclic`), which are guards in the ordinary sense.
+
+---
+
+## What this note cannot tell you
+
+It cannot tell you whether any given check is *running*. A name in this file is a name, not a gate; several
+things described here run only when a person asks for them, and as of 2026-09-16 a branch push triggers no gate
+workflow at all. [verification-map.md](verification-map.md) is the document that distinguishes **a check that runs** from
+**a check that exists**, and this repository has twice shipped the second while believing it had the first.
+
+It also has no guard of its own beyond the doc machinery every note here is under. A definition can drift from
+the thing it defines exactly the way a design note can, and nothing compiles a glossary. Where an entry above
+quotes a number — 355 manifest rows, 32 parity fixtures, thirteen value kinds, eight oracle layers — the number
+is a reading taken when this was written, and the guarded statement of it lives in the file named beside it.

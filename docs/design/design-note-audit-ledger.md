@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 100 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 97 design notes that leaves, **all 97 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 101 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 98 design notes that leaves, **all 98 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -15748,3 +15748,39 @@ after it. That asymmetry reads as deliberate rather than broken, since a tag pus
 workflow that publishes. And **the diagnosis needed `--verbose`**: the default output described a symptom three
 times and the cause zero times, which cost four attempts. The rule now in `CLAUDE.md` is to run the verbose form
 first when a push fails, rather than backing off against a refusal that will never succeed.
+
+## 2026-09-18 — `the-testing-vocabulary.md`
+
+Written on request: this apparatus names its checks rather than numbering them, and the names — *facet control*,
+*corpus floor*, *positive witness*, *anti-vacuity*, *scrub*, *sweep*, *fault axes* — are coinages that cannot be
+looked up anywhere else. The note is a glossary of roughly two dozen of them.
+
+**It is deliberately not a dictionary**, and the reason is a finding rather than a style preference. Reading the
+terms back to their definitions, almost every one turned out to be the name of a *specific* green-and-wrong
+result: the facet controls exist because the browser oracle compared `id`, `attributes`, `references`,
+`multiAttributes` and `featureMaps` while omitting element `type` and `maps`; the value-kind floor exists
+because ten of thirteen kinds live in one fixture each and deleting `attribute-double-formatting` left the gate
+at **31/31 ✓, exit 0**, with `d` and `l` gone from the corpus; the positive witness exists because an absence
+check is satisfied by the void. A definition that omitted the failure would have been the shorter and less
+useful document.
+
+**Two of the requested terms do not exist in the tree, and saying so was the point of checking.** `unasserted
+workload` has zero literal matches; what it names is written two other ways — the rule in `load-bundle.mjs`
+(*"a guard that depends on a workload needs the workload asserted, or the guard quietly reverts to the state it
+was fixed from"*) and the word **inert** for a check that runs on every head with nothing to look at. `closure
+guard` likewise has none, and it is ambiguous between two unrelated things: the bundle **freshness** guard,
+which scans the whole source roots rather than the narrower transpile closure and over-refuses on purpose, and
+the **containment closure** walk with its two invariants. Both are recorded in the note as terms a newcomer
+reaches for, pointed at the real names, rather than defined into existence — inventing a definition for a word
+the code does not use is how a glossary becomes a second, unguarded source of truth.
+
+### What this note cannot say
+
+Nothing compiles a glossary. It is under the same doc machinery as every other note here — linked from the
+README, twinned in the rendered index, and the `docs`-tagged pass run against it — and that machinery checks
+that the note is *reachable and in step with its twin*, not that any definition in it is still true. The note
+states this about itself, and the numbers it quotes (355 manifest rows, 32 parity fixtures, thirteen value
+kinds, eight oracle layers) are readings taken while writing, each named beside the file whose guard actually
+holds it.
+
+Verified with the tagged selector rather than the module: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.
