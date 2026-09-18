@@ -15642,3 +15642,46 @@ Still open, and it is the other half of what the withdrawal named: the overlay a
 recorded edit has — `bidirectional` set, opposite named — but it mints it directly, so what is proven is that
 the *conflict layer* handles the shape, not that the *recorder* produces it under load. `OppositeMetadataTest`
 covers the recorder minting it for a single edit; nothing covers both together.
+
+## 2026-09-18 — preparing 0.2.0, and two things the bump found
+
+**0.1.0 → 0.2.0**, chosen on behaviour rather than commit count: the trust boundary now refuses packages it used
+to accept, so any client committing an edge to an element that will not exist starts getting a
+`ValidationException`. In 0.x that is what a minor bump signals. (98 commits and 51 feat/fix since `v0.1.0` argue
+past a patch anyway.)
+
+The release machinery's rule shaped the order of work: **a tag is a claim about a commit, not an instruction to
+mutate one**, so every stated version has to say 0.2.0 *before* the tag exists. `tools/release-gate.py` names
+every surface — and it covers more than its own docstring advertises: not just poms, OSGi manifests,
+`feature.xml`, the products and the target platform, but the JS bundle-directory references in five harnesses
+and a jar-name fixture inside `ChildProcessLauncherTest`. 25 files, 33 occurrences.
+
+### `versions:set` moved a reproducible-build input, quietly
+
+It rewrote `project.build.outputTimestamp` from `2026-09-14T00:00:00Z` to the second the bump ran. That
+property exists so two builds produce identical bytes; the plugin's default policy is to stamp it *now*, which
+is defensible for a release — it becomes this release's stamp — but it is not a version number and nothing
+asked for it to move.
+
+Found because `FalsificationManifestTest` reported `reproducible-timestamp-on-entries`' anchor had stopped
+resolving. The row is re-anchored on the new stamp and replays red. **The anchor mechanism earned its keep
+here**: the only signal that a reproducibility input had changed was a falsification row noticing its address
+had moved.
+
+### 51 stale `0.1.0` jars, and 26 of them outside the reactor's reach
+
+`ContainerBuildTest` refused: entries across 45 packaged jars were not normalised to the new stamp, and the ones
+it named were `repository-cli-0.1.0.jar` and its siblings — **artifacts of the previous version still sitting in
+`target/`**, because renaming the artifact leaves the old file behind.
+
+`mvn clean install` removed 25 of them and left 26, all under `repository-rcp`: the Tycho modules are not in the
+default reactor, so the default reactor's `clean` never reaches them. Clearing those 19 `target/` directories by
+hand was what made the tree actually free of 0.1.0 output.
+
+**This is the release-day trap the CI routine states in one line** — *`clean install` cleans the build and not
+the working directory, so a fresh clone is what makes a local run trustworthy before a release* — arriving in
+its exact predicted form, and caught by a check rather than shipped. A release built here without that cleanup
+would have carried a reproducibility claim contradicted by files in its own tree.
+
+Reactor green at 0.2.0 afterwards: 475 s, 1246 integration tests, and the gate passes for the tag that does not
+exist yet.
