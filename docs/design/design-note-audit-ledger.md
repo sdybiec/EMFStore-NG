@@ -15503,3 +15503,26 @@ development-time confirmation, not a release gate.
 
 The Linux sweep at the same commit is green across all 50 checks, after one 22-second bundle rebuild cleared
 21 freshness refusals — every one of which named `ConflictSurface.java`, the file option B changed.
+
+## 2026-09-18 — the torture tiers over the flipped boundary
+
+`-Dvellum.torture=true` across the gated suites at `63db702`: **52 tests, 0 failures, 0 skipped, 551 s**.
+TierA 10, HTTP 4 (175 s), Hessian 5, JDBC 9, power-cut 5, lost-answer 5, contention 5 (216 s), plus the
+convergence and shrinker suites.
+
+**Nothing was skipped, and that is part of the result.** The same suites under an ordinary `verify` report
+skips — contention 2, Hessian 4 — because their multi-seed and adversarial cases are gated. Contention went
+from 2.9 s to 216 s here, so the cases that ran are cases no reactor run has exercised today.
+
+**What it strengthens.** Two axes bear directly on this week's change. `TortureContentionTest` is what found
+the per-operation target rule refusing the merge's own compensating repair; its gated seeds now pass under the
+net-effect rule, which is the broadest evidence available here that the rule does not refuse work the system
+legitimately produces. `PowerCutTortureTest` exercises crash recovery, which reconstructs packages from a
+pending log — the axis that once produced one element in two containers, and the reason `CommitValidator` has a
+create-side rule at all. Neither refused anything. And all three transports ran, JDBC included, so the rule was
+exercised behind the cross-node commit coordinator as well as in-process.
+
+**What it still cannot say.** These are *seeded* scenarios. Green means the seeds run did not produce a package
+the boundary refuses; it does not establish that none can. That is the same limit the design note states, and
+this is the strongest evidence available in this tree toward it rather than a replacement for it — a distinction
+worth keeping, because a 52-test torture pass reads like a proof and is not one.
