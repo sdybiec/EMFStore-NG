@@ -15475,3 +15475,31 @@ invents a hard conflict nobody can act on.
 Worth noting where it did *not* fire: the `-Dgroups=docs` pass was green, because `SeamContractCoverageTest`
 reads source and not documents and is therefore untagged. That is the tag behaving exactly as its guard
 requires, and the reminder that the fast pass covers documents and a source change still owes the module.
+
+## 2026-09-18 — Windows build clean at `4b84936`
+
+`mvn clean install` on the developer's workstation, clean, over the four commits that flipped the trust
+boundary and turned on the opposite dimension: the net-effect target rule and `IntroducedEdges`, the
+`BarrierRunner` timeout, and option B's binding and surface seams.
+
+**What it confirms that Linux cannot.** One thing in this batch is genuinely platform-sensitive: the round
+barrier's 60-second timeout. It replaced `barrier.reset()` as the mechanism that stops a failing actor hanging
+its peers, and a timeout is a claim about scheduling — a Windows thread pool that parked an actor longer than
+the ceiling would turn the fix into a new flake. It did not.
+
+**What it cannot say, which is most of it.** The recurring Windows-only defect class here is **handle
+lifetime** — renaming over a file another handle still holds, free on POSIX and an `AccessDeniedException` on
+Windows, found three times, each round surfacing only the leaking sites that happened to rename afterwards.
+**This batch contains none of it.** No file handles, no path construction, no process start or stop; the
+changes are a commit-time validation rule, a shared edge enumeration, a test harness's barrier, and a
+conflict-detection seam. So the green is evidence of portability and not evidence about that class, and
+reading it as the latter would be exactly the inference this ledger keeps recording — a table of passes under
+a heading about something those checks never reach.
+
+**And one limit on the observation itself**, worth keeping next to it: `clean install` cleans the build, not
+the working directory. A stale `target/test-classes` entry has already produced one misleading Windows run
+here, so a fresh clone is what makes a local Windows result trustworthy before a release. This is a
+development-time confirmation, not a release gate.
+
+The Linux sweep at the same commit is green across all 50 checks, after one 22-second bundle rebuild cleared
+21 freshness refusals — every one of which named `ConflictSurface.java`, the file option B changed.
