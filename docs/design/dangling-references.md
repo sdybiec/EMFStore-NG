@@ -48,6 +48,17 @@ own references; a `FeatureOperation` is checked for its *owner*, not for what it
 a reference to an id that does not exist, or a `MultiReferenceOperation` adding one, **passes the trust boundary
 today** and surfaces later as a soft conflict.
 
+**Demonstrated, not inferred.** `DanglingReferenceTargetsCrossTheTrustBoundaryTest` runs both shapes through
+`CommitValidator` and watches them be accepted; puts the *same* absent id in as an operation's subject and
+watches that be refused, so the result reports a boundary that discriminates rather than one that is off; and
+applies the accepted package and finds exactly one `referential-integrity` violation naming both ends. The last
+of those is a manifest row — `dangling-target-is-reported-after-the-fact` — because a constraint that quietly
+stops reporting turns an admitted edge into an invisible one, and this repository has already had the scrub and
+the constraint blind in the same place at the same time, masking each other.
+
+The tests **characterise** rather than complain: they assert today's behaviour, so closing the gap fails them and
+has to be a deliberate decision rather than a side effect.
+
 That is the one boundary where all three EMF behaviours are coherent, which is what makes it the place a switch
 could go — and the only one.
 
@@ -113,10 +124,11 @@ on a branch*. Making it an explicitly chosen option invites reliance on the expe
 
 ## What this note cannot say
 
-The gap in `CommitValidator` was **read from the source, not demonstrated by a test**. It is the load-bearing
-claim of the whole note — option B exists because of it — and it should be falsified before anyone builds on it:
-a package whose create carries a reference to an absent id, accepted at the boundary, is either a row in the
-manifest or this section is wrong.
+The `CommitValidator` gap was read from the source when this note was written, and this section said so — it was
+the load-bearing claim and it had only been *read*. It is now demonstrated and pinned, and the paragraph above
+says how. What replaced it is a smaller and more honest limit: the tests establish that the boundary admits a
+dangling target **and** that the state check reports it. They say nothing about whether admitting it is right.
+That is the decision the note is for, and no test in this tree can make it.
 
 Two further shapes are named and untraced. **Cross-partition references** under `tessera` fragmentation are the
 case closest to EMF's, because they are about what is *materialized* rather than what *exists*, and they might

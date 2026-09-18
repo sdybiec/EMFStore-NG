@@ -15275,3 +15275,54 @@ at least the last note. The guarded totals are recomputed by `LedgerCoverageTest
 prose nothing checked. It is removed rather than corrected, for the same reason the falsification manifest's
 header stopped restating its own ceiling this morning: **a number restated next to a guarded one is a number that
 rots**, and this is the second one found in a day.
+
+## 2026-09-18 — the `CommitValidator` gap, proven
+
+The note added earlier today rested on a claim that had only been read: `CommitValidator` checks the ids an
+operation *operates on* and not the ids it *points at*, so a package whose reference target does not exist is
+accepted. The note said so in its own last section, because it was load-bearing for the option it recommends.
+It is now demonstrated.
+
+`DanglingReferenceTargetsCrossTheTrustBoundaryTest` — four tests in `repository-server`:
+
+| Test | What it establishes |
+| --- | --- |
+| a create carrying a reference to an absent element is accepted | the create registers the element's id and never reads what the element points at |
+| an add of a reference to an absent target is accepted | a feature operation is checked for its owner, and the owner exists |
+| **the same absent id is refused the moment it is the subject** | the boundary is on and is checking this very id |
+| what the boundary admits is reported after the fact as a soft conflict | exactly one `referential-integrity` violation, naming the feature and both ends |
+
+**The third row is the one that makes the other three mean anything**, and it is here because of the failure mode
+this ledger keeps recording: a green result that nobody asked *what would have complained*. "The package was
+accepted" is compatible with "the validator did not run", and only putting the same missing id in as a subject
+and watching it be refused tells the two apart.
+
+### Characterisation, not complaint — and why that was the call
+
+The tests assert **today's** behaviour. Tightening the boundary to reject a dangling target would change what a
+trust boundary asserts, which is a decision to raise rather than a fix to apply, and it is not obviously right:
+`ReferentialIntegrityConstraint` exists precisely because a dangling reference is treated here as an advisory
+condition of a state — the same family as a containment cycle, settled deliberately as a soft conflict — and not
+as a malformed request. Pinning the current behaviour means a later decision to close the gap fails these tests
+and has to be taken on purpose instead of arriving as a side effect.
+
+### One row, and which half of the claim it guards
+
+`dangling-target-is-reported-after-the-fact` injects into `ReferentialIntegrityConstraint`'s reference walk, so
+the fourth test goes red. That is the half with a silent failure: an admitted edge that the state check stops
+reporting is invisible in both directions at once, and this repository has already had **the scrub and the
+constraint blind in the same place at the same time, masking each other**, which is how a single-user,
+non-concurrent, well-behaved delete once produced a dangling reference nothing reported.
+
+The first three tests are not rows. They characterise a boundary's current shape rather than guard a defect, and
+a row is bought against silent decay — a boundary that started rejecting dangling targets would fail them loudly
+on the commit that did it.
+
+354 rows against a capacity of 355. The ceiling raised this morning has one row left in it.
+
+### What the proof does not settle
+
+That the boundary admits a dangling target, and that the state check reports it, are now facts. **Whether
+admitting it is right is not**, and no test in this tree can make that call — which is what the note is for. The
+note's last section was rewritten to say that instead of what it used to say, and the smaller limit is the
+honest one.

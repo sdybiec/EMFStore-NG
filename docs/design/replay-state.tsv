@@ -75,6 +75,7 @@ content-type-id-agrees	d6066790b24a54552eaefef479423ee3c3f4a872	8d8e0bfa753118fa
 content-type-stamp-pairs	d6066790b24a54552eaefef479423ee3c3f4a872	742362838107d1f8
 convergence-signal-pairs-latch-and-condition	d6066790b24a54552eaefef479423ee3c3f4a872	0a9cbbca8cc5298a
 cookbook-refusal-recipe-matches-the-doc	d6066790b24a54552eaefef479423ee3c3f4a872	69295915f101603a
+dangling-target-is-reported-after-the-fact	a79b2135ad3f484d3d54032015da3ad2d96eeb44	3f82587e9e159b6e
 delete-carries-the-whole-subtree	d6066790b24a54552eaefef479423ee3c3f4a872	42cf2f7feac119f7
 delete-cascade-is-transitive	d6066790b24a54552eaefef479423ee3c3f4a872	98e7f6ebc2c53ff8
 delete-scrubs-edges-into-deep-members	d6066790b24a54552eaefef479423ee3c3f4a872	84a512df62fa90f5
