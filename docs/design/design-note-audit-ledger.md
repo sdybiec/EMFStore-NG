@@ -15784,3 +15784,39 @@ kinds, eight oracle layers) are readings taken while writing, each named beside 
 holds it.
 
 Verified with the tagged selector rather than the module: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.
+
+## 2026-09-18 — the vocabulary note widened, and the widening found a hole in itself
+
+Sixteen terms added on request, each read back to its source rather than defined from memory: *seam, probe,
+canary, anchor, the skip rule, contract/TCK, double, twin, drift guard, substrate ladder, shrink, actor/round/
+drain, victim/grove/sprig, golden, gate-guard-floor-refusal,* and **ledger**.
+
+**`ledger` is the finding.** It was on the list of terms the note was asked to cover, the note referenced it four
+times — in the sweep entry, the manifest entry, the doc-guard table and an anti-vacuity example — and never
+defined it. A glossary that uses a word four times without an entry for it is the same shape as a guard that
+reads the state it guards: the term looked covered because it was present. Found by grepping the note for every
+term in the original request rather than by re-reading it, which is the only method that would have found it.
+
+**The strongest new entry is `seam`, and it earns the place for the same reason the note exists.**
+`SeamContractCoverageTest` records that `RepositoryGateway` declared twelve members and its contract exercised
+four; the other eight were `default` methods throwing `UnsupportedOperationException`, so an implementation that
+inherited them was conformant under all three runs, and two were. **The suite passed *because* the members were
+missing from it.** And the guard for that had the identical hole one level up — `SEAM_LIST` was hand-written, so
+it could say nothing whatsoever about a seam nobody had listed.
+
+### One entry is a reading, and is labelled as one
+
+`gate / guard / floor / refusal` distinguishes four words the tree uses consistently, and **no file states the
+convention** — it was inferred from usage. The entry says so in its own first line rather than presenting an
+inference as a documented rule, because an unguarded glossary asserting a convention nobody enforces is exactly
+the second source of truth this note was careful not to become. Its practical payoff stands regardless: a tier
+that fails in under a second is a refusal, not a red.
+
+### What this cannot say
+
+The same limit as the note itself, now carrying more weight: nothing compiles a glossary, and sixteen more
+entries is sixteen more restatements that no guard holds. The mitigation is unchanged and is only partial —
+every number is named beside the file whose guard actually holds it, and no count of the note's own entries is
+quoted anywhere, since that is the number most likely to rot first.
+
+Verified with the tagged selector: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.

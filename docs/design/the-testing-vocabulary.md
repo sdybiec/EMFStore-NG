@@ -48,6 +48,39 @@ The point of the word is that a tier is a *substrate*, not a suite. Two tiers ru
 are not redundant if they run them over different machinery, and the one thing a tier can never prove is what
 its own substrate hides.
 
+### substrate ladder
+
+Tiers arranged by **how honest the storage is**, run as separate tests rather than one parameterised sweep
+because each rung costs differently and answers a different question: in-memory provider → durable H2 in process
+→ durable H2 in server mode across four nodes → real PostgreSQL over TCP.
+
+The top rung earns its separate gate twice over. Every other test in the tree builds its schema on H2, which is
+how **7 of 29 tables came to be uncreatable on PostgreSQL** unnoticed — and it is the rung that **withdrew a
+published conclusion**: that the sync lock bounds connection demand independently of writer count, true of
+in-memory H2 and false of a real database.
+
+That withdrawal is the point of the ladder, and it is the general warning behind the word: **a substrate too
+fast to show a defect reports the defect as absent, in exactly the same shape as a correct result.** It bites in
+both directions — one fix cut optimistic throughput tenfold on in-process H2 and changed PostgreSQL not at all.
+
+### seam
+
+The most-used word in this tree, and it means an interface with more than one implementation behind it, chosen
+so the thing above can be tested against all of them. `Backend` is the torture harness's; the clientkit's are
+`RepositoryGateway`, `MetamodelBinding` and their siblings; `withContainment` / `withOpposites` are *copy seams*
+on a conflict surface.
+
+Its guard is the note's own thesis at suite scale. `SeamContractCoverageTest` asserts that every member a seam
+declares is exercised by that seam's conformance contract or excluded with a stated reason — written because
+`RepositoryGateway` declared twelve members and its contract exercised **four**. The other eight were `default`
+methods throwing `UnsupportedOperationException`, so an implementation that simply inherited them was conformant
+under all three runs, and two were. **The suite passed *because* the members were missing from it.**
+
+And it had the same hole one level up: `SEAM_LIST` was hand-written, so the original tests *"could say a listed
+seam was fully covered and could not say anything whatsoever about a seam nobody had listed."* An instrument for
+catching uncontracted seams that is itself a restated list catches only the ones already thought of. The set is
+now derived from the sources.
+
 ### harness
 
 The program that *builds and runs* the workload — `TortureHarness`, `BarrierRunner`, `wa-harness.mjs`, the
@@ -112,6 +145,33 @@ actor can see, but a peer that had not parked yet arrives afterwards, parks on t
 for parties that have all exited. The run hangs instead of failing, and the real exception stays in an
 `AtomicReference` nobody reads.
 
+### actor, round, drain, quiescent
+
+The shape of a torture run, and you need all four to read a failure line. An **actor** is one simulated user with
+its own client, its own seeded RNG and its own pending log. A **round** is one pass in which every actor edits
+and some fraction commits — `syncProbability` decides which. **Draining** is the bounded loop afterwards in
+which everyone syncs and rebases until they reach one head, and it runs **single-threaded and uncontended** on
+purpose. **Quiescent** is the state the oracle is allowed to judge: convergence is asserted against a server
+nobody is still writing to, so a failure means divergence rather than a race the oracle lost.
+
+Losing a commit race mid-round is contention and not a failure — the pending carries forward to the next round.
+Failing to converge *after* the drain is the failure.
+
+### shrink (delta-debugging, `ddmin`)
+
+Turning a failure into a **minimal reproducer**. A run is captured as its spec plus its generated steps, and a
+captured plan replays without consuming any PRNG, so `runScenario(bundle, spec, steps)` is a stable pass/fail
+predicate. A classic delta-debugger removes steps while the run still fails, converging on the smallest plan
+that still breaks — which is itself a runnable regression fixture.
+
+The reason it matters is the division of labour between tiers: a failure in a *non-deterministic* browser tier
+is captured and shrunk **in the deterministic Node tier**, which is what makes WA worth having as its own tier
+rather than a smaller copy of the others.
+
+`--selftest-shrink` validates the machinery without waiting for a real regression — it plants a known fault,
+sweeps seeds for the first failing plan, shrinks it, and asserts the result. That is the same instinct as the
+canary: an instrument that only ever runs when something is already broken has never been shown to work.
+
 ### fault axes
 
 The independent dials that inject failure into a torture run, called *chaos axes* in the browser README and
@@ -134,6 +194,19 @@ Overloaded, and both senses are live in this repository:
 No attempt is made here to retire either. They are both established; knowing there are two is the whole
 mitigation.
 
+### ledger
+
+[`design-note-audit-ledger.md`](design-note-audit-ledger.md) — **append-only**, and the append-only part is the
+whole design. It records which documents have been read against the code, what each audit found, and
+deliberately **the wrong turns as well**: an injection that was botched, a claim withdrawn, a conclusion the
+substrate was too fast to support.
+
+Two conventions in it are worth knowing because they are load-bearing rather than decorative. Entries state
+**what a run cannot say** as well as what it can — a table of passes under a commit message about something
+those checks never reach invites exactly the wrong inference. And its header arithmetic is *checked*, not
+asserted: `LedgerCoverageTest` recomputes the file count, the note count and the outstanding count in both
+directions on every build, because the header had drifted once while claiming completeness.
+
 ### vitest
 
 Not a Vellum coinage — the npm test runner used by the ten web packages, the way JUnit is used by the Java
@@ -152,6 +225,43 @@ nothing else establishes that.
 A replay reports **three** outcomes, not two — caught, not caught, and *failed for an unrelated reason* — because
 a test that goes red for the wrong cause looks exactly like a test that caught the defect.
 
+### canary
+
+The control that makes a *not-caught* verdict mean something. When an injection is not caught, the harness
+patches the same production file with a deliberate **syntax error** and re-runs the same build and test path.
+That run must fail. If it does, an edit to that file demonstrably reaches that run, and "not caught" is a fact
+about the test. If it does not, the verdict is **INCONCLUSIVE** — never "NOT CAUGHT".
+
+Semantics-free on purpose: it asserts nothing about the subject, only that an edit reaches the run, which is the
+single property every *"the experiment did not run"* failure violated. It runs only on the not-caught path,
+where it is free — a red needs no positive control.
+
+### anchor
+
+What a manifest row stores instead of a diff: **the exact line to replace**. Replaying a row means injecting
+`replacement` in place of `anchor` and requiring the named test to fail for the named reason.
+
+Both forms go stale, and the asymmetry is the argument: a diff decays *silently* on any nearby edit, while an
+anchor either still occurs **exactly once** in its file or it does not. That is cheap enough to ask on every
+commit without compiling anything, so breaking an anchor is not a mistake — code moves — but it is paid for in
+the same commit. Two guards sit on the shape itself: every anchor must resolve exactly once, and `replacement`
+must differ from `anchor`, so a row cannot inject nothing.
+
+Not hypothetical maintenance: `mvn versions:set` rewrote `project.build.outputTimestamp` during the 0.2.0 bump
+and broke a row that way.
+
+### the skip rule
+
+The replay tool decides which rows need no re-running because nothing they depend on has moved. That is what
+keeps a full replay affordable, and it is **the single most dangerous piece of the apparatus**:
+
+> A bug in the skip rule can only cause a row to be skipped that should have been replayed, and the report then
+> reads *skipped* rather than anything red.
+
+Everywhere else here, being wrong produces a failure. Here it produces silence. So the rule is checked directly
+rather than trusted — `--self-test` runs it against a real row and against the one decay on record, and CI runs
+that.
+
 ### the falsification manifest
 
 `docs/design/falsification-manifest.tsv`: one row per proven injection, replayed by
@@ -166,6 +276,16 @@ ledger instead of being added as a row.
 
 A row stores an **anchor** rather than a diff. Both go stale; an anchor's decay is cheap to detect, so the build
 can ask on every commit without compiling anything. Full note: [the-falsification-manifest.md](the-falsification-manifest.md).
+
+### probe
+
+How a skip is **earned**. `run-ci-tiers.mjs` decides whether this machine can run a check by making a real,
+cheap check of the dependency — a TCP connect to 5432 for the Postgres tier — not by reading a flag and not by
+reasoning about the environment.
+
+The rule is stated in `ci-tiers.mjs` and in `CLAUDE.md` because it was learned the expensive way: three checks
+were once skipped by inference about the machine, and **two of the three were wrong**. The distinction the word
+carries: *the flag says what a check wants; only a probe says whether this machine has it.*
 
 ### doc guard
 
@@ -183,6 +303,27 @@ integration module's 1245 in 417 s. The tag is **derived, not listed**: `DocRead
 test names a `docs/` path without the tag, or carries the tag without naming one. Tagging by hand was tried and
 was wrong in both directions.
 
+### twin
+
+A **rendered twin** is the HTML page adapted from a Markdown note, in `docs/design/rendered/`. `rendered.lock`
+holds one row per page — the rendering, its source note, and the SHA-256 that note had when the pair was last
+reviewed **together**.
+
+What makes it a guard rather than a checksum is the meaning assigned to the hash, stated in the lock file
+itself: *"a hash here is a claim that a human looked."* Clearing a failure means reading the note's diff and
+correcting anything the rendering now contradicts, then re-locking. Re-locking without reading defeats it
+entirely — which is why adding a card comes **before** re-locking, never after.
+
+### drift guard
+
+Prose and code that cannot diverge, because they are the same text. The cookbook's recipes are extracted regions
+of real compiled source, and the guard fails when the document and the regions disagree — so changing a recipe
+without changing the code it documents is a build failure rather than a stale paragraph.
+
+The general form is worth naming separately from **doc guard**: a doc guard checks that a document is *reachable
+and in step*; a drift guard removes the second copy altogether, which is strictly stronger and only available
+where the content is extractable.
+
 ### freshness guard
 
 A refusal, not a failure: a tier that would run against a **prebuilt artifact older than its sources** declines
@@ -196,6 +337,30 @@ drift silently. Over-refusing costs one ~18-second rebuild.
 
 `VELLUM_SKIP_FRESHNESS=1` exists and is never to be set. A green tier against a stale bundle is a result about
 code that is not in the tree, which is the entire failure the guard exists for.
+
+### contract (conformance contract, TCK)
+
+An abstract test class that states what **every** implementation of a seam must do, extended once per
+implementation so all of them are held to one list. `MetamodelBindingContract`, `EmfMappingContract`,
+`RemoteCommitNotifierContract`. The kit ships them as a **TCK** — the in-memory fake, the production HTTP
+binding and the Hessian transport all run the same cases, and the live browser tiers run *the same lists* the
+in-memory doubles are held to.
+
+`RemoteCommitNotifierContract` is the one worth reading for method rather than coverage. The seam guarantees
+"closing the handle stops delivery", and the only test asserting it asserted it against a fake — so neither
+shipped binding was checked, and they implement it differently. It also shows how to assert a negative safely:
+every *"nothing arrived"* case is **ordered behind a positive one**, with a second watch left open whose
+delivery proves the event was really published. Waiting a fixed period and concluding silence passes equally
+well when the event simply had not arrived yet.
+
+### double
+
+The in-memory stand-in a contract runs against — a fake server, a fake notifier, a fake store. The rule that
+keeps doubles from being a parallel reality is that **the double and the real thing run the same contract**, and
+the live tiers exist to run that list against the real thing in a real browser.
+
+The failure a double invites is specific: an implementation can be *conformant by inheriting nothing*. The
+shipped fake could not do metamodels or history at all and still passed, because the contract never asked.
 
 ### anti-vacuity
 
@@ -262,6 +427,23 @@ The generic form, used in the same sense as an experimental control: a case incl
 passes everything is caught passing. Facet controls are the named kind; order-sensitive controls are the
 polarity kind (see **cross-order**).
 
+### gate, guard, floor, refusal
+
+Four words this tree uses for four different things, consistently enough to be worth reading precisely. Unlike
+the entries above, this one is a **reading of established usage rather than a documented convention** — no file
+states it — so treat it as a guide to interpreting output, not a rule anyone is enforcing.
+
+| Word | What it does | Failing looks like |
+|---|---|---|
+| **gate** | decides whether something may proceed — a release, a commit, a merge | a refusal with a reason: `release-gate.py` listing the surfaces that disagree |
+| **guard** | a test asserting a property of the tree itself, not of a run | an ordinary red, in the module that owns it |
+| **floor** | a minimum on a population, so a shrinking scope cannot pass quietly | a red naming the count and what it should have been |
+| **refusal** | a check declining to run because a precondition is unmet | **exits fast, often under a second, and is not a red** |
+
+The last row is the practical payoff, and it is the one this repository gets wrong most often when reading a
+sweep: a tier that "fails" in under a second is almost always a freshness refusal. Read the log before calling
+it either way.
+
 ---
 
 ## Words about the model, borrowed by the tests
@@ -320,6 +502,32 @@ canonicaliser that sorts the whole document**, and that canonicaliser is wrong. 
 `UpdateSpan` — one GET that returns the head *and* the changes from a given base to it, which is the reason the
 type exists rather than two round trips. Distinct from the ordinary English use in these docs ("the corpus spans
 every operation family"), which is coverage, not a type.
+
+### golden
+
+Overloaded, like *sweep* and *closure*, and the two senses are not related:
+
+- a **golden corpus** is a set of expected outputs produced by the reference implementation — the parity
+  fixtures, generated by the real Java `Merger` — and "agrees with the goldens" is what a parity runner prints;
+- a **golden path** is an SDK usage scenario, the short recommended route through an API, exercised by the
+  golden-paths tour.
+
+One is a test oracle; the other is documentation that happens to be executable. A commit message saying "the
+golden path is green" and one saying "the goldens agree" are claims about different things.
+
+### victim, grove, sprig
+
+Deliberately silly fixture names, recorded here for one practical reason: they turn up in failure output and
+read like typos.
+
+A **victim** (`victim-0`, `victim-1`, …) is a member of the adversarial pool — elements that actors both
+reference and delete concurrently, which is how delete-vs-reference and double-delete reconciliation gets
+produced rather than staged. **Groves** and **sprigs** are the containment forest: three groves, three sprigs,
+every sprig starting in `grove-0` on purpose so that concurrent reparents genuinely collide. Sprigs can contain
+sprigs, which is what removed the structural reason a containment cycle was impossible.
+
+The naming is not whimsy for its own sake — nothing in the shipped metamodels is called a sprig, so a `sprig-0`
+in a stack trace is unambiguously the containment fixture and nothing else.
 
 ### fixture, harness, oracle — the division of labour
 

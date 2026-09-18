@@ -612,11 +612,15 @@ same six-point structural contract (identity, type, features, containment, order
   reports, the gate whose invocation could not work — and what formalizing the response would take.
 
 - **[the-testing-vocabulary.md](the-testing-vocabulary.md)** — the names this apparatus coined, and the failure
-  each one was coined for. *Parity gate, oracle, harness, fixture, corpus floor, anti-vacuity, positive witness,
-  facet control, falsification, freshness guard, scrub, closure, cross-order, span, soak, tier, fault axes,
-  sweep* — roughly two dozen terms, each with the file it lives in and, where there is one, the green-and-wrong
-  result that made it need a name. Also records the two words a newcomer reaches for that this tree does not
-  use (*unasserted workload*, *closure guard*) and what it says instead. Vocabulary, not coverage: it points at
+  each one was coined for. *Seam, probe, canary, anchor, oracle, harness, fixture, corpus floor, anti-vacuity,
+  positive witness, facet control, falsification, the skip rule, contract and TCK, double, twin, drift guard,
+  freshness guard, substrate ladder, shrink, scrub, closure, cross-order, span, soak, tier, actor, fault axes,
+  sweep, ledger* — each with the file it lives in and, where there is one, the green-and-wrong result that made
+  it need a name: the suite that passed *because* the members were missing from it, the gate that reported
+  31/31 ✓ with two value kinds gone, the absence check satisfied by the void. Also disambiguates the four words
+  that mean different things here (*gate*, *guard*, *floor*, *refusal* — the last exits in under a second and is
+  not a red), the three that mean two things (*sweep*, *closure*, *golden*), and the two a newcomer reaches for
+  that this tree does not use (*unasserted workload*, *closure guard*). Vocabulary, not coverage: it points at
   the three notes below rather than restating them.
 
 - **[verification-map.md](verification-map.md)** — the complete verification surface in one table: what CI runs on
