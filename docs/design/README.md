@@ -40,6 +40,11 @@ single choice decides what a client can do (§3.2). These two notes are a pair; 
   and net-new components to bring Tier B up given Tier A: what's reused from the SDK and fleet server, what's
   genuinely new (session multiplex, push channel, thin view), and why the multiplex is proven headless first.
   · [rendered one-page version](rendered/tier-b-buildout.html) · [live ↗](https://claude.ai/code/artifact/601a7699-fff2-487a-a767-2c59b4ca560d)
+- **[tier-b-diagram.md](tier-b-diagram.md)** — *Diagram editing over the Tier B view protocol.* **A design, not
+  built.** What a canvas needs beyond the tree-editing protocol that exists: where notation lives (and why the
+  split is recommended on *this* codebase's conflict semantics rather than on precedent), an ephemeral channel
+  that does not record, delta render, and the two gestures that are not what they look like — container drop is
+  a reparent, palette create is two facts in one bracket.
 
 The Markdown notes are the source of record; the "rendered one-page version" links point at the self-contained
 HTML pages committed under [`rendered/`](rendered/) (open them in a browser — laid-out, diagrams, light/dark).

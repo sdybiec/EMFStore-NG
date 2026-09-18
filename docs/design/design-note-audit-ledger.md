@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 96 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 93 design notes that leaves, **all 93 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
+what is still owed · **Coverage:** `docs/design/` holds 97 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 94 design notes that leaves, **all 94 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (84 in the table below, plus
 the 6 RCP milestone specs reconciled in the section after it, and this sweep's 3 own-turn notes), **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
@@ -15036,3 +15036,41 @@ That ends the handle-lifetime thread this ledger has carried since the first `Ac
 are closed, the end-of-test rule holds them closed, the rename asserts in production code on every platform, and
 the key that assertion depends on is now known to survive the one spelling difference Windows has and Linux
 does not.
+
+## 2026-09-18 — `tier-b-diagram.md`, and the three guards that priced a new design note
+
+Written on request: what the Tier B view protocol would need for diagram editing. Audited on the way in rather
+than afterwards, because the note is an argument about existing code and every claim in it was read from the
+tree — `ViewCommand`'s nine gestures, `EditViewProtocol.dispatch` rendering the whole model per call,
+`ReservationContributors`' contributor seam, and `SecuredRepositoryService`'s presence channel with its
+`presence_updates` table.
+
+**The finding that shaped the note** is that the codebase has *no* notation concept, and that the word `layout`
+throughout [reserved-structure-metamodel.md](reserved-structure-metamodel.md) means **resource partitioning**,
+not geometry. Checking that before writing is what kept the note from opening with a false premise — the same
+mistake the EMF whitelist rule caught yesterday, avoided by looking first.
+
+The recommendation — notation in a separate partition — rests on a fact about *this* system rather than on
+GMF/Sirius precedent: `ReservationConflictDetector` grades a same-feature edit by two actors as a conflict,
+which is right for a title and wrong for an `x`. A canvas also makes `reparent` a common gesture, and this
+week's decision that a containment cycle is a **soft conflict the server reports** means a canvas has to render
+that state rather than assume the merge prevents it.
+
+### What a new note cost, which is worth knowing before writing the next one
+
+Three guards fired in sequence, each catching something the one before it could not:
+
+| Guard | What it wanted |
+| --- | --- |
+| `DocLinksTest` | `docs/design/` is claimed whole by its index — an unlisted note is "written and unreachable" |
+| `RenderedTwinsTest` | `README.md` has a rendered twin, so the index card had to be added to the HTML **before** re-locking |
+| `LedgerCoverageTest` | the header's arithmetic: 97 files, 94 notes, audited + outstanding = 94 |
+
+The third taught the semantics worth recording: **"audited" here means "mentioned in this ledger"**, so naming
+a note in the header to declare it outstanding makes it not-outstanding. The count cannot be gamed in either
+direction, which is the point — the only way to add a note is to say something about it here.
+
+`RenderedTwinsTest` is the one that deserves the credit. Its message says re-locking without correcting the
+rendering defeats the guard, and it is right: the lock is a claim that a human compared the two. The HTML card
+was added first, and the new note has no rendered twin of its own — those are hand-authored adaptations with
+bespoke diagrams, and manufacturing one to satisfy a lock would be the claim the guard exists to prevent.
