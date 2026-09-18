@@ -15559,3 +15559,42 @@ the guard fired for some other reason.
 the next row must argue for. The case is weak anyway: the seam failing to reach the merger fails
 `withTheOverlayTheMergeGradesIt` loudly, which is the opposite of the silent decay a row is bought against.
 Recorded here instead, which is what that rule asks for.
+
+## 2026-09-18 — Windows and the torture tiers at `1a7fe1f`, and a coverage claim withdrawn
+
+`mvn clean install` clean on the developer's workstation, and the gated torture suites green: **52 tests, 0
+failures, 0 skipped, 549 s** — TierA 10, HTTP 4 (176 s), Hessian 5, JDBC 9, power-cut 5, lost-answer 5,
+contention 5 (214 s).
+
+### The claim that was wrong
+
+Starting the run, this was reported as *the* check for the merge-path overlay, on the reasoning that
+`TortureContentionTest` drives real concurrent actors through `SynchronizationController` — which is where
+`withMergeOpposites` now installs a detector the update gate does not share. **It does not exercise the overlay
+at all.** Two facts, both checkable in a line:
+
+- `ClientActor` builds its controller with `new SynchronizationController(backend.endpoint(), space)` and never
+  calls `withMergeOpposites`. Nothing in the torture package does.
+- `EditGenerator` mints no reference operations whatsoever — zero occurrences of `MultiReferenceOperation` or
+  `SingleReferenceOperation` — so even had the overlay been installed, no edit it produces could contest an
+  opposite endpoint.
+
+So the torture green says the rest of the batch is unbroken, which is worth having: the seam's addition, and the
+`final Merger` field becoming assignable, are inert on every path the harness drives. It says **nothing** about
+the overlay under contention, and the difference between those two statements is the whole point.
+
+**This is the failure mode this ledger keeps recording, arriving from the side that is easiest to miss.** The
+usual form is a green run read for something it never reached. This was the same error made *in advance* — a
+plan for what a run would prove, stated before checking whether the harness installs the thing. The check that
+settled it took one grep, and the right time for it was before the claim, not after the result.
+
+### What does cover the overlay, and what would
+
+Covered: `MergeOppositesReachTheMergerTest` drives a real `resolve()` and observes the merge consulting the
+policy with the overlay and not without. That is a two-actor scenario in one thread.
+
+Not covered, and now named rather than assumed: the overlay under **real-thread contention**, and the overlay
+against **recorded** EMF operations rather than hand-built ones. Closing the first means teaching `EditGenerator`
+to mint bidirectional reference edits and the harness to install the overlay — which is a change to what the
+torture tiers assert, so it is a decision to raise rather than a fix to apply. Recorded here so the gap is a
+known one.
