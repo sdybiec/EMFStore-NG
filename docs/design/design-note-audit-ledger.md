@@ -15184,3 +15184,46 @@ on what the change *was* rather than on where the tests live.
 
 The manifest's header comment said the ceiling was "currently 60 minutes" after it had moved to 70 and then 88.
 A restated number drifts; the line now points at `FalsificationManifestTest`, which holds it.
+
+## 2026-09-18 — the other two docs-tag rows, and a ceiling raised the day after the last one
+
+The entry above filed two of the four docs-tag injections and put the other two here, arguing that capacity was
+the reason and that raising the ceiling twice in two days would be the drift the ceiling exists to stop. **That
+call was reversed on request, and the reversal is the right one.** The argument was about the budget; it should
+have been about the rows, and the rows survive that question:
+
+- **`docs-tag-survives-a-segment-built-path`** — `TourSceneMatrixTest`'s only `docs/` literal becomes
+  `resolve("docs").resolve("design").resolve(…)`. The file still reads the same document; the detector stops
+  seeing it.
+- **`docs-tag-sees-a-helper-holding-the-path`** — `RepoPaths` gains a `docs/` literal and so becomes the
+  doc-reading helper that makes every caller look clean.
+
+Both are the *same* silent failure the forward row is bought against — a green `-Dgroups=docs` that has stopped
+covering a guard — reached by the two doors the forward row cannot see. The helper row is the one that most
+needed buying: its guard is a tripwire over an **empty set**, nothing in an ordinary build ever exercises it, and
+a tripwire nobody has watched fire is indistinguishable from one that cannot. The replay is the only thing that
+observes it working.
+
+All three replayed green, together with `replay-budget-binds`, which had to be re-anchored onto the new entry in
+force — the coupling its own javadoc warns about, after that row once sat dead for five days pointing at the
+first budget entry while the guard read the last.
+
+### The ceiling: 88 → 89
+
+At 15.01 s a row, 89 minutes admits 355 rows against a manifest of 353. Two spare, and they are rounding, not
+pre-payment — the same shape as the last three raises, and the same rule carries forward: **the next row past
+355 argues in `BUDGET`, and "the ceiling moved recently" is not an argument.**
+
+What is worth recording rather than smoothing over is the sequence. The 2026-09-16 entry said its argument
+"cannot be made twice, because the ruler is correct now and the cheap cut is spent". Two raises have followed it
+in two days. Neither reused that argument — one bought a production guard against decay, this one buys two
+detector-blindness rows — but three ceilings in three days is a pattern, and the honest reading is that this
+manifest is in a phase of adding guards faster than it retires them. The next raise should have to answer that
+directly, not just the merits of its own rows.
+
+### The checklist, again
+
+`production-readiness-checklist.md` quotes the row count, so 351 became 353. That is twice in two commits, and
+the guard caught it both times in under a minute. It is a hand-copied number under a machine-checked assertion,
+which is the arrangement working — but it is the second time today, and if there is a third it is worth deriving
+the number into the document rather than checking that someone retyped it.

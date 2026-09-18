@@ -469,7 +469,33 @@ class FalsificationManifestTest {
                             + "THE HEADROOM IS AN ARTEFACT, NOT A PURCHASE. At 15.01 s a row this admits 351 "
                             + "rows against a manifest of 348. No integer ceiling gives exactly 348 -- that "
                             + "needs 87.06 minutes -- so the three spare rows are what rounding leaves, not "
-                            + "pre-payment, and the entry above's rule stands: the fourth row added argues here."));
+                            + "pre-payment, and the entry above's rule stands: the fourth row added argues here."),
+            new Budget(89, "2026-09-18",
+                    "the fourth row, arguing here as promised. What the minute buys is the two remaining "
+                            + "falsifications of the docs tag -- docs-tag-survives-a-segment-built-path and "
+                            + "docs-tag-sees-a-helper-holding-the-path -- and the first thing to say is that "
+                            + "THIS ENTRY EXISTS BECAUSE THE CEILING WAS ASKED TO MOVE, not because the rows "
+                            + "could not be left out. They were left out one commit earlier, on capacity, and "
+                            + "that call was reversed. So the argument has to stand on the rows. "
+                            + "BOTH GUARD THE SCAN GOING BLIND, WHICH IS THE SILENT CASE. "
+                            + "DocReadingTestsAreTaggedTest decides what -Dgroups=docs runs by looking for a "
+                            + "docs/ literal in each test file. Its forward direction is already a row. These "
+                            + "two cover the ways the DETECTOR stops seeing a file that is still reading "
+                            + "documents. A path assembled from segments -- resolve(\"docs\").resolve(\"design\") "
+                            + "-- reads the same directory and contains no docs/, and only the reverse direction "
+                            + "notices; a helper holding the literal makes every caller look clean, and the "
+                            + "callers are the tests. In both shapes the fast pass stays GREEN having stopped "
+                            + "covering a guard, which is the same failure the forward row is bought against, "
+                            + "reached by the two doors the forward row cannot see. "
+                            + "THE HELPER ROW IS THE ONE THAT REALLY NEEDS BUYING. Its guard is a tripwire over "
+                            + "an EMPTY SET -- there are no doc-reading helpers in this tree today -- so nothing "
+                            + "in an ordinary build ever exercises it, and a tripwire nobody has watched fire is "
+                            + "indistinguishable from one that cannot. The replay is the only thing that "
+                            + "observes it working, which is precisely what a row is for. "
+                            + "THE SPARE ROWS ARE ROUNDING AGAIN, NOT PRE-PAYMENT. At 15.01 s a row, 89 minutes "
+                            + "admits 355 against a manifest of 353; 88 admits 351 and the manifest is over it. "
+                            + "The rule the last three entries have kept stands unchanged: the next row past "
+                            + "355 argues here, and 'the ceiling moved recently' is not an argument."));
 
     /**
      * A full replay stays inside the budget.
