@@ -53,6 +53,32 @@ class TortureContentionTest {
         }
     }
 
+    /**
+     * The opposite overlay is installed on every actor's merger — and this asserts it <b>fired</b>.
+     *
+     * <p>Installing it and watching a run stay green proves nothing about it: a workload that never contends a
+     * single-valued opposite endpoint is green with the overlay and without it, which is the shape this
+     * repository catalogues as "reached by nothing, passing". The tally counts only decisions where an operation
+     * on one side carries the bidirectional opposite {@code EditGenerator} mints, so no other kind in the catalog
+     * can inflate it.
+     *
+     * <p>Contended rather than scheduled, because the contradiction needs two actors to claim one target in the
+     * same round, which is exactly what the barrier makes happen.
+     */
+    @Test
+    void theOppositeOverlayGradesSomethingUnderContention() throws Exception {
+        TortureHarness.Result result = BarrierRunner.run(ScenarioSpec.defaults()
+                .withClients(4).withRounds(20).withSyncProbability(0.6).withSeed(7L));
+
+        assertTrue(result.coverage().getOrDefault(EditGenerator.OpKind.BIDI_CLAIM, 0) > 0,
+                "no bidirectional claim was minted, so the overlay had nothing to grade — coverage was "
+                        + result.coverage());
+        assertTrue(result.oppositeDecisions() > 0,
+                "the overlay graded nothing: no actor's claim met another's on the same target, so this run says "
+                        + "nothing about the dimension it was supposed to exercise — coverage was "
+                        + result.coverage());
+    }
+
     @Test
     @EnabledIfSystemProperty(named = "vellum.torture", matches = "true")
     void contentionSoak() throws Exception {

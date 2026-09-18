@@ -42,6 +42,7 @@ class TierATortureTest {
         }
     }
 
+
     @Test
     void convergesAcrossManySeeds() throws Exception {
         // Each seed is a different interleaving and edit stream; all must converge. A failure prints its seed.

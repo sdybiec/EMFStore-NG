@@ -54,8 +54,14 @@ final class TortureHarness {
      * @param totalLostAnswers commits whose answer went missing and were retried — the anti-vacuity witness for the
      *                       lost-answer axis, counted on the client because that is the side that cannot tell
      */
+    /**
+     * @param oppositeDecisions merge decisions graded only because the bidirectional opposite overlay was
+     *     installed — the non-vacuity number for that dimension, since a run that never contends an opposite
+     *     endpoint is green with the overlay and without it
+     */
     record Result(int steps, int totalCommits, int totalRebases, int totalRecoveries, int totalPowerCuts,
-                  int totalNodeDeaths, int totalLostAnswers, Map<OpKind, Integer> coverage) {}
+                  int totalNodeDeaths, int totalLostAnswers, Map<OpKind, Integer> coverage,
+                  int oppositeDecisions) {}
 
     /**
      * The wired-up state a scenario runs over: the <em>oracle</em> service (the backing {@link RepositoryService} the
@@ -295,7 +301,7 @@ final class TortureHarness {
             actor.close();
         }
         return new Result(LogicalScheduler.plan(spec).size(), commits, rebases, recoveries, powerCuts,
-                nodeDeaths, lostAnswers, coverage);
+                nodeDeaths, lostAnswers, coverage, ClientActor.oppositeDecisions());
     }
 
     private static Result runIn(ScenarioSpec spec, Path durabilityRoot) throws Exception {
@@ -303,6 +309,7 @@ final class TortureHarness {
         // enabling fact"). The single-threaded scheduler never reads and writes it at once, so the in-memory provider
         // is safe here (the concurrency tier uses a thread-safe backend instead).
         RepositoryService service = new RepositoryService(new InMemoryPersistenceProvider());
+        ClientActor.resetOppositeDecisions(); // the tally is per run, not per JVM
         Bootstrap boot = bootstrap(spec, durabilityRoot, service,
                 p -> service.share(PROJECT_ID, p, SEED_LOG).id(),
                 i -> Backend.forService(service));

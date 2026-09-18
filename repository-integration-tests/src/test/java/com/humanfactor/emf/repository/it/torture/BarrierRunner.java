@@ -69,6 +69,7 @@ final class BarrierRunner {
     static TortureHarness.Result run(ScenarioSpec spec, RepositoryService oracle,
                                      Function<Project, VersionId> share, IntFunction<Backend> backendFor)
             throws Exception {
+        ClientActor.resetOppositeDecisions(); // the tally is per run, not per JVM
         TortureHarness.Bootstrap boot = TortureHarness.bootstrap(spec, null, oracle, share, backendFor);
         List<ClientActor> actors = boot.actors();
         int n = actors.size();
@@ -122,7 +123,8 @@ final class BarrierRunner {
         for (ClientActor actor : actors) {
             actor.close(); // see TortureHarness.runScheduled: an open handle refuses the scratch-tree delete on Windows
         }
-        return new TortureHarness.Result(spec.clients() * spec.rounds(), commits, rebases, 0, 0, 0, 0, coverage);
+        return new TortureHarness.Result(spec.clients() * spec.rounds(), commits, rebases, 0, 0, 0, 0,
+                coverage, ClientActor.oppositeDecisions());
     }
 
     /**

@@ -10,6 +10,7 @@ import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.it.torture.EditGenerator.OpKind;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.merge.PreferLocalPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -42,7 +43,55 @@ import java.util.Random;
  */
 final class ClientActor {
 
-    private static final HeadlessMergePolicy REBASE_POLICY = new PreferLocalPolicy();
+    /**
+     * Prefer-local, plus a tally of the decisions that exist <b>only</b> because of the opposite overlay.
+     *
+     * <h2>Why the tally, and why it is this narrow</h2>
+     * Installing the overlay and watching a run stay green proves nothing about the overlay: a workload that
+     * never contends an opposite endpoint is green either way, which is the §2.3 shape this repository catalogues
+     * — a control reached by nothing, passing. So a run has to be able to say the overlay <em>fired</em>.
+     *
+     * <p>Counting every decision would not say it: deletes, same-feature writes and reparents all produce
+     * decisions of their own. This counts only decisions where some operation on either side carries the
+     * bidirectional opposite the generator mints, which is a shape no other kind in the catalog produces.
+     */
+    private static final class OppositeCountingPolicy implements HeadlessMergePolicy {
+        private final HeadlessMergePolicy delegate = new PreferLocalPolicy();
+        private final java.util.concurrent.atomic.AtomicInteger graded =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public com.humanfactor.emf.repository.merge.MergeChoice decide(
+                com.humanfactor.emf.repository.merge.Decision decision) {
+            if (namesTheOpposite(decision.localOperations()) || namesTheOpposite(decision.incomingOperations())) {
+                graded.incrementAndGet();
+            }
+            return delegate.decide(decision);
+        }
+
+        private static boolean namesTheOpposite(java.util.List<AbstractOperation> ops) {
+            for (AbstractOperation op : ops) {
+                if (op instanceof com.humanfactor.emf.repository.operation.ReferenceOperation ref
+                        && ref.bidirectional()
+                        && EditGenerator.BIDI_OPPOSITE.equals(ref.oppositeFeature())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private static final OppositeCountingPolicy REBASE_POLICY = new OppositeCountingPolicy();
+
+    /** Decisions this JVM's merges graded because of the opposite overlay; see {@link OppositeCountingPolicy}. */
+    static int oppositeDecisions() {
+        return REBASE_POLICY.graded.get();
+    }
+
+    /** Zeroes the tally so one scenario's count cannot be read as another's. */
+    static void resetOppositeDecisions() {
+        REBASE_POLICY.graded.set(0);
+    }
     private static final int MAX_ATTEMPTS = 16;
 
     /**
@@ -144,7 +193,12 @@ final class ClientActor {
         }
         // Default wiring: AlwaysConflictDetection — every concurrent commit forces the rebase/merge path, which is
         // the conservative torture choice. A later ScenarioSpec knob can swap in FineGrainedConflictDetection.
-        SynchronizationController controller = new SynchronizationController(backend.endpoint(), space);
+        // The opposite dimension, on the merger only: this controller's gate is AlwaysConflictDetection, which
+        // blocks on any contention at all, so it can never wave through what the merger would stop — the
+        // precondition withMergeOpposites enforces. EditGenerator.SINGLE_VALUED_OPPOSITES is the same
+        // declaration the generator mints its claims under.
+        SynchronizationController controller = new SynchronizationController(backend.endpoint(), space)
+                .withMergeOpposites(EditGenerator.SINGLE_VALUED_OPPOSITES);
         // The same containment declaration the generator edits under, so a delete cascades exactly as far as
         // the model says it owns. EditGenerator.CONTAINMENT is the single definition both sides read.
         ApiChangeRecorder recorder = new ApiChangeRecorder(EditGenerator.CONTAINMENT);

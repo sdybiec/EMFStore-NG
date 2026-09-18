@@ -76,7 +76,19 @@ final class EditGenerator {
          * histogram that lumped them would report the catalog as covered while the colliding shape stayed at
          * zero — which is the vacuity this whole band exists to end.
          */
-        SHARED_REPARENT
+        SHARED_REPARENT,
+        /**
+         * A <b>bidirectional</b> add of a shared target into this actor's <em>own</em> owner element, carrying the
+         * opposite feature the way {@code NotificationTranslator} stamps a recorded EMF edit.
+         *
+         * <p>The point is the shape it makes between actors: each claims the same target into a different owner,
+         * so the two adds write to different elements, no pairwise grading pairs them, and the contradiction
+         * lives only at the target's single-valued opposite endpoint. Until this existed the generator minted
+         * <b>no reference operation carrying an opposite at all</b>, so the opposite dimension was unreachable
+         * from the torture tiers by construction — the same vacuity {@link #SHARED_REPARENT} was added to end
+         * for move-vs-move.
+         */
+        BIDI_CLAIM
     }
 
     /**
@@ -93,6 +105,23 @@ final class EditGenerator {
 
     private static final String[] ATTRS = {"title", "category", "pages", "note"};
     private static final String[] SINGLE_REFS = {"author", "editor"};
+    /** The many end of the one bidirectional pair this workload declares. */
+    static final String BIDI_MULTI = "works";
+    /**
+     * The <b>single-valued</b> opposite of {@link #BIDI_MULTI} — the 1:1 endpoint two actors contend for.
+     *
+     * <p>Never written by any edit, and that is correct rather than an omission: {@code apply} does not maintain
+     * inverses in this model, so the opposite exists as <em>metadata on the operation</em>, which is exactly what
+     * the conflict layer reads. A workload that also wrote the back-reference would be testing a mechanism this
+     * system does not have.
+     */
+    static final String BIDI_OPPOSITE = "createdBy";
+    /**
+     * What the harness installs on each actor's merger, and the single declaration both sides read — the same
+     * arrangement as {@link #CONTAINMENT}, for the same reason: two definitions of which features are 1:1 is the
+     * drift this repository spends its guards on.
+     */
+    static final java.util.Set<String> SINGLE_VALUED_OPPOSITES = java.util.Set.of(BIDI_OPPOSITE);
     private static final String[] MULTI_REFS = {"tags", "related"};
     private static final String MULTI_ATTR = "keywords";
     private static final String MAP = "props";
@@ -135,6 +164,7 @@ final class EditGenerator {
     private final ProjectSpace space;
     private final ApiChangeRecorder recorder;
     private final String tag;
+    private final int actorIndex;
     private final boolean adversarial;
     private final List<ModelElementId> stableSeeds;   // safe edit owners — never deleted, so require() never fails
     private final List<ModelElementId> victims;       // adversarial: the small shared deletable pool (ref + delete targets)
@@ -158,6 +188,7 @@ final class EditGenerator {
         this.space = space;
         this.recorder = recorder;
         this.tag = tag;
+        this.actorIndex = actorIndex;
         this.adversarial = adversarial;
         List<ModelElementId> seedIds = new ArrayList<>();
         for (ModelElementId id : space.project().elementIds()) {
@@ -253,8 +284,12 @@ final class EditGenerator {
             attribute(rnd);
         } else if (roll < 38) {
             singleRef(rnd);
-        } else if (roll < 52) {
+        } else if (roll < 50) {
             multiRef(rnd);
+        } else if (roll < 52) {
+            // Carved out of the multi-reference band rather than added beside it, so every other band keeps its
+            // exact boundaries and a recorded seed's plan changes only where a multi-ref was already going to be.
+            bidiClaim(rnd);
         } else if (roll < 66) {
             multiAttribute(rnd);
         } else if (roll < 74) {
@@ -623,6 +658,33 @@ final class EditGenerator {
     }
 
     /** Applies a directly-built operation to the local model and records it — the recorder's apply-then-record contract. */
+    /**
+     * This actor claims a shared target into its own owner, bidirectionally.
+     *
+     * <p><b>The owner is keyed to the actor and the target is shared</b>, which is the whole construction: two
+     * actors claiming the same target write to different owners, so nothing pairs their operations and the only
+     * thing that can grade them is the opposite endpoint they both force. An owner drawn at random from the
+     * shared seeds would sometimes collide directly, which is an ordinary same-feature conflict and not this one.
+     *
+     * <p>A duplicate add is skipped rather than emitted: references are unique, so the recorder would drop it and
+     * the histogram would count an operation that never existed.
+     */
+    private void bidiClaim(Random rnd) {
+        if (refTargets.isEmpty() || stableSeeds.isEmpty()) {
+            multiRef(rnd); // no pool yet — spend the roll on the neighbouring kind rather than on nothing
+            return;
+        }
+        ModelElementId owner = stableSeeds.get(actorIndex % stableSeeds.size());
+        ModelElementId target = refTargets.get(rnd.nextInt(refTargets.size()));
+        List<ModelElementId> held = space.project().element(owner).references(BIDI_MULTI);
+        if (held.contains(target)) {
+            return;
+        }
+        applyAndRecord(new com.humanfactor.emf.repository.operation.MultiReferenceOperation(
+                owner, BIDI_MULTI, true, BIDI_OPPOSITE, true, held.size(), List.of(target)));
+        tick(OpKind.BIDI_CLAIM);
+    }
+
     private void applyAndRecord(AbstractOperation op) {
         op.apply(space.project());
         space.record(op);
