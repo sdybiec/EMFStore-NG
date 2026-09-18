@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.client.workspace.WorkspaceProject;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
+import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
@@ -107,7 +108,12 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         EmfProject project = new EmfProject(resource, metamodel);
         ProjectSpace space = new ProjectSpace(projectId, project, version);
         NotificationChangeRecorder recorder = new NotificationChangeRecorder(resource);
-        SynchronizationController controller = new SynchronizationController(conn.endpoint(), space);
+        // The opposite overlay on the merge, from the metamodel this workspace was built with: two actors
+        // forcing one single-valued opposite endpoint to different owners is a contradiction neither operation
+        // names. On the merger only — see SynchronizationController.withMergeOpposites for why that is sound
+        // against this controller's gate and refused against any other.
+        SynchronizationController controller = new SynchronizationController(conn.endpoint(), space)
+                .withMergeOpposites(new EmfMetamodelBinding(metamodel).singleValuedOpposites());
         RecorderManagedController managed = new RecorderManagedController(recorder, controller); // installs the recorder
         return new EmfWorkspaceProject(projectId, resource, metamodel, mapper, managed, space, clientId, clock);
     }

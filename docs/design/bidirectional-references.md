@@ -107,13 +107,22 @@ parse. Nothing server-side consumes the opposite names: the only reader is the c
 client editing EMF has the metamodel in hand. So option B needs **no wire change, no `share` parameter, and no
 transport work at all** — which also means it cannot be got wrong in three transports.
 
-**The overlay reaches the inbox and not the merge, and that is a boundary rather than an omission.**
+**The overlay now reaches the merge as well as the inbox, and the way it does is the interesting part.**
 `SynchronizationController` ties its merger and its update gate to one detector *on purpose* — its javadoc names
-separate detectors as the standing gotcha, because the gate could block on a conflict the merge would
-auto-merge. Its default gate is `AlwaysConflictDetection`, which treats any incoming change against any local
-pending change as a conflict. Installing an opposites-carrying detector there therefore also moves the gate to
-fine-grained, which would make many currently-blocked updates auto-merge. That is a far larger change than
-turning on one overlay, and a separate decision.
+separate detectors as the standing gotcha, because a gate grading by one strategy can wave through what a merger
+grading by another would stop. The first reading of that rule said the merge was therefore out of reach without
+also moving the gate off `AlwaysConflictDetection`, which would make many currently-blocked updates auto-merge.
+
+**That reading was too strong, and the reason is directional.** `AlwaysConflictDetection` blocks on *any*
+incoming change against *any* local pending change — a strict superset of every conflict any strategy can grade.
+Nothing the merger newly considers a conflict can slip past a gate that is already stopping everything
+contested. So the dangerous direction is not merely unlikely here, it is unreachable, and
+`withMergeOpposites(…)` installs the overlay on the merger alone.
+
+**The precondition is enforced rather than documented.** The seam refuses any gate that is not maximally coarse,
+naming the one it found, so a controller whose gate has since become fine-grained cannot acquire a second
+detector by this route — it has to go back to sharing one. A comment would have said the same thing and been
+true right up until someone changed the gate.
 
 ## Considerations
 

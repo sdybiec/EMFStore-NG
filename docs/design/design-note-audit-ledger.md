@@ -15526,3 +15526,36 @@ exercised behind the cross-node commit coordinator as well as in-process.
 the boundary refuses; it does not establish that none can. That is the same limit the design note states, and
 this is the strongest evidence available in this tree toward it rather than a replacement for it — a distinction
 worth keeping, because a 52-test torture pass reads like a proof and is not one.
+
+## 2026-09-18 — the opposite overlay reaches the merge, and a rule read too strongly
+
+The previous entry said the merge was out of reach: `SynchronizationController` ties its merger and its update
+gate to one detector deliberately, so installing an opposites-carrying detector there would also move the gate
+off `AlwaysConflictDetection` and make many currently-blocked updates auto-merge. That was a correct reading of
+the rule and **too strong a reading of the situation**.
+
+**The rule is directional and the gate is coarse.** `AlwaysConflictDetection` blocks on *any* incoming change
+against *any* local pending change — a strict superset of every conflict any strategy can grade. The gotcha the
+unified-wiring constructor exists to prevent is a gate waving through what the merger would stop; against this
+gate that cannot happen, because the gate already stops everything contested. So `withMergeOpposites(…)` puts
+the overlay on the merger alone, and `EmfWorkspaceProject` installs it from the metamodel it already holds.
+
+**The precondition is a guard, not a comment.** The seam refuses any gate that is not maximally coarse and names
+the one it found. The alternative was a paragraph that would have been true until someone changed the gate, and
+this class's own history — four independent readers of "which ids does this operation name", each taught
+separately — is the argument for making it fail instead.
+
+### Observed through the merge rather than through the seam
+
+`MergeOppositesReachTheMergerTest` runs a real `resolve()` with a policy that counts what it is asked about:
+without the overlay it is never consulted, with it the merge puts the contested endpoint to the policy. That
+pair is the claim; asserting that a setter set something would not have been.
+
+The fixture carries its own premise check — the two operations really do write to different owners, which is why
+nothing pairs them — and the refusal test asserts the message names the gate it found, so a green run cannot mean
+the guard fired for some other reason.
+
+**No manifest row.** The budget is at 355 of 355 and a row would need a ceiling raise, which the entry above said
+the next row must argue for. The case is weak anyway: the seam failing to reach the merger fails
+`withTheOverlayTheMergeGradesIt` loudly, which is the opposite of the silent decay a row is bought against.
+Recorded here instead, which is what that rule asks for.

@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.drift.DriftPolicy;
 import com.humanfactor.emf.repository.drift.DriftDetectedException;
 import com.humanfactor.emf.repository.drift.DriftAction;
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -64,7 +65,7 @@ public final class SynchronizationController {
     private final String branch;
     private final ConflictDetection conflictDetection;
     private final String clientId;
-    private final Merger merger;
+    private Merger merger;
     private ModelValidator preCommitValidator; // null = no gate (ADR 0013 step 3)
     private DriftPolicy driftPolicy;           // null = not looking (see withDriftDetection)
     private boolean driftChecksOnlyWhenFree;   // see withOpportunisticDriftDetection
@@ -150,6 +151,48 @@ public final class SynchronizationController {
         this.conflictDetection = new FineGrainedConflictDetection(detector);
         this.clientId = clientId;
         this.merger = new Merger(detector);
+    }
+
+    /**
+     * Installs the bidirectional opposite-endpoint overlay (spec §8.5) on <b>the merger only</b>, leaving the
+     * update gate exactly as it was. Returns {@code this} for chaining; an empty or {@code null} set is a no-op.
+     *
+     * <h2>Why this does not violate the unified-wiring rule above</h2>
+     * That rule exists because a gate and a merger grading by different strategies can disagree in the direction
+     * that loses work: the gate waves an update through that the merge then treats as a conflict. Here they
+     * cannot, and the reason is structural rather than careful. The gate this method requires,
+     * {@link AlwaysConflictDetection}, blocks on <em>any</em> incoming change against <em>any</em> local pending
+     * change — a strict superset of every conflict any strategy can grade. Nothing the merger newly considers a
+     * conflict can slip past a gate that was already stopping everything contended.
+     *
+     * <p>So the combination is sound in one direction only, and the precondition is <b>enforced rather than
+     * documented</b>: once the gate is fine-grained the two must share one detector again, and a caller that
+     * tries this against such a gate is refused here instead of discovering the disagreement in a merge. That is
+     * the difference between a comment and a guard, and this class's own history is the argument for the guard.
+     *
+     * <p>What it buys: two actors forcing one single-valued opposite endpoint to different owners is a
+     * contradiction <b>neither operation names</b>, so no pairwise grading of their own subjects finds it. With
+     * the overlay the merge grades it instead of silently keeping whichever arrived last.
+     *
+     * @param singleValuedOpposites reference feature names that are single-valued across the metamodel; through
+     *                              the kit, {@code MetamodelBinding.singleValuedOpposites()}
+     * @throws IllegalStateException when this controller's gate is not {@link AlwaysConflictDetection}
+     */
+    public SynchronizationController withMergeOpposites(java.util.Set<String> singleValuedOpposites) {
+        if (singleValuedOpposites == null || singleValuedOpposites.isEmpty()) {
+            return this;
+        }
+        if (!(conflictDetection instanceof AlwaysConflictDetection)) {
+            throw new IllegalStateException(
+                    "the opposite overlay can only be installed on the merger alone while the update gate is "
+                            + "AlwaysConflictDetection, which blocks on any contention and so can never let "
+                            + "through what the merger would grade. This controller's gate is "
+                            + conflictDetection.getClass().getSimpleName() + ", so the gate and the merger must "
+                            + "share one detector: build it with the ConflictDetector constructor instead.");
+        }
+        this.merger = new Merger(ConflictDetector.reservationBacked(
+                FeatureConflictPolicy.defaults(), java.util.Set.copyOf(singleValuedOpposites)));
+        return this;
     }
 
     /**
