@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.client.workspace;
 
 import com.humanfactor.emf.repository.conflict.Conflict;
 import com.humanfactor.emf.repository.conflict.ConflictDetector;
+import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.conflict.FineGrainedConflictStrategy;
 import com.humanfactor.emf.repository.integrity.ContainmentAcyclicConstraint;
 import com.humanfactor.emf.repository.integrity.IntegrityChecker;
@@ -53,16 +54,20 @@ import java.util.stream.Collectors;
  */
 public final class ConflictSurface {
 
-    private final ConflictDetector detector = new ConflictDetector(new FineGrainedConflictStrategy());
+    private final ConflictDetector detector;
     private final ContainmentPolicy containment;
+    private final Set<String> opposites;
     private final IntegrityChecker integrity;
 
     public ConflictSurface() {
-        this(null);
+        this(null, Set.of());
     }
 
-    private ConflictSurface(ContainmentPolicy containment) {
+    private ConflictSurface(ContainmentPolicy containment, Set<String> opposites) {
         this.containment = containment;
+        this.opposites = Set.copyOf(opposites);
+        this.detector = new ConflictDetector(
+                new FineGrainedConflictStrategy(FeatureConflictPolicy.defaults(), this.opposites));
         this.integrity = new IntegrityChecker(new SiblingUniquenessConstraint(), new ReferentialIntegrityConstraint());
         if (containment != null) {
             // Built here rather than by mutating a shared checker: IntegrityChecker.add mutates in place, so a
@@ -84,7 +89,34 @@ public final class ConflictSurface {
      *                    {@code EcoreContainmentPolicy.of(ePackages)}
      */
     public ConflictSurface withContainment(ContainmentPolicy containment) {
-        return new ConflictSurface(Objects.requireNonNull(containment, "containment"));
+        return new ConflictSurface(Objects.requireNonNull(containment, "containment"), opposites);
+    }
+
+    /**
+     * A copy of this surface whose inbox also raises the <b>bidirectional opposite-endpoint</b> conflict for the
+     * reference features named in {@code singleValuedOpposites} (spec §8.5).
+     *
+     * <p>{@code A.ref = B} implies {@code B.opposite = A}. When that opposite is single-valued, two actors
+     * forcing it to different owners contradict — and <b>neither operation names the contradiction</b>, so no
+     * amount of looking at the two operations' own subjects finds it. That is the same shape as the containment
+     * invariants above and is installed the same way, for the same reason: the set has to come from a metamodel,
+     * so a default would be a control on every path that checks nothing.
+     *
+     * <p>Composes with {@link #withContainment}: each copy carries the other's configuration, so the order they
+     * are applied in does not matter.
+     *
+     * @param singleValuedOpposites reference feature names that are single-valued across the metamodel; for EMF,
+     *                              {@code EmfModelMapper.singleValuedReferenceFeatures(ePackages)} — or, through
+     *                              the kit, {@code MetamodelBinding.singleValuedOpposites()}
+     */
+    public ConflictSurface withOpposites(Set<String> singleValuedOpposites) {
+        return new ConflictSurface(containment,
+                Objects.requireNonNull(singleValuedOpposites, "singleValuedOpposites"));
+    }
+
+    /** The single-valued opposite feature names installed on this surface; empty when the overlay is off. */
+    public Set<String> opposites() {
+        return opposites;
     }
 
     /** The containment policy installed on this surface, or empty when the invariants are not being checked. */

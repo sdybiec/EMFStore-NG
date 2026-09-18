@@ -6,6 +6,7 @@ import com.humanfactor.emf.repository.conflict.FeatureConflictPolicy;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * A metamodel's opt-in "fast path" over the neutral core (ADR 0008/0011) — the bundle a per-metamodel binding
@@ -102,5 +103,28 @@ public interface MetamodelBinding<M> {
      */
     default Optional<ContainmentPolicy> containmentPolicy() {
         return Optional.empty();
+    }
+
+    /**
+     * The reference feature <b>names</b> that are single-valued across the metamodel — the input a conflict
+     * surface needs to raise the bidirectional opposite-endpoint conflict (spec §8.5). Empty by default, exactly
+     * as {@link #containmentPolicy()} is.
+     *
+     * <p>{@code A.ref = B} implies {@code B.opposite = A}, and when that opposite is single-valued two actors
+     * forcing it to different owners contradict — a conflict <b>neither operation names</b>. The set is what
+     * tells a detector which endpoints are 1:1; with an empty set the overlay is inert, so a family with no
+     * schema to read answers empty rather than guessing.
+     *
+     * <p><b>A plain name set rather than a policy object</b>, unlike {@link #containmentPolicy()}, because that
+     * is what the consumer takes: operations are keyed by feature name and
+     * {@code FineGrainedConflictStrategy} asks only "is this name 1:1". Wrapping it would add a type whose only
+     * method is {@code contains}.
+     *
+     * <p><b>Conservative in the direction that matters.</b> A name belongs here only when <em>every</em> feature
+     * with that name is single-valued — a many-valued homonym excludes it — because this overlay <em>raises</em>
+     * severity, and a many-valued opposite mistaken for a 1:1 endpoint would invent a hard conflict.
+     */
+    default Set<String> singleValuedOpposites() {
+        return Set.of();
     }
 }

@@ -15414,3 +15414,64 @@ The scaling half of the post's argument holds here: `ApiChangeRecorder.delete` f
 every element in the project, three times — once per edge structure — and `Merger` does the same. **That is
 structural, not measured**, and the note says so: nobody has timed it, and "the same shape the post describes" is
 the honest claim rather than "we have a latency problem".
+
+## 2026-09-18 — option B taken: the opposite dimension is reachable
+
+`bidirectional-references.md` found a conflict dimension that was built, tested and switched off. It is now
+wired: `MetamodelBinding.singleValuedOpposites()` (empty by default, the sibling of `containmentPolicy()`),
+overridden by `EmfMetamodelBinding` with the metamodel's own derivation; `ConflictSurface.withOpposites(…)`
+beside `withContainment`; and `ControllerSyncGateway.withOpposites(…)`, so the seam is reachable from the kit
+rather than having both ends and no middle — the same reason `withContainment` exists on the gateway.
+
+**The note said to publish the names at share, and that was wrong.** The reasoning was an analogy to the
+containment policy, and the analogy does not hold. Containment is published because the **server** consumes it:
+`SoftConflictService` walks real containment edges and cannot derive them from bytes it deliberately does not
+parse. Nothing server-side consumes the opposite names — the only reader is the client's conflict detector, and
+a client editing EMF has the metamodel in hand. So this needed **no wire change, no `share` parameter and no
+transport work**, which is three transports' worth of risk that was never necessary. Worth recording as the
+shape rather than the instance: *an existing mechanism is a precedent for the problem it solves, not for every
+problem that resembles it.*
+
+**What the overlay does not reach, and why that is a boundary rather than an omission.** The inbox grades
+opposite conflicts; the merge does not. `SynchronizationController` ties its merger and its update gate to one
+detector deliberately — its javadoc names separate detectors as the standing gotcha, since the gate could block
+on a conflict the merge would auto-merge. Its default gate is `AlwaysConflictDetection`: any incoming change
+against any local pending change. Installing an opposites-carrying detector there therefore also moves the gate
+to fine-grained, which would make many currently-blocked updates auto-merge. That is a far larger change than
+one overlay and is not what "turn on the opposite dimension" asked for.
+
+### What the tests establish, including one that failed for the right reason
+
+`ConflictSurfaceOppositesTest` runs the shipped sample metamodel's own shape: ExtLibrary declares
+`Writer.books` opposite `Book.author`, `author` is single-valued, and two writers claiming one book write to
+**different owners**, so the pairwise detector never pairs them. Ungraded without the overlay, graded with it,
+and three controls beside it — two writers claiming *different* books stay ungraded, a name not in the set is not
+graded, and the no-arg surface installs nothing.
+
+`containmentAndOppositesCompose` asserts both orders, because a one-sided copy seam passes one of them.
+
+**The first run failed, and the failure was the test's own:** the operation was built without an
+`oppositeFeature`, and `OppositeReservations` needs a name to look up. In production `NotificationTranslator`
+fills it from the metamodel, so a recorded operation always carries one — but an operation built by hand does
+not, and the overlay then grades nothing while looking exactly like an overlay that is on. That is recorded in
+the fixture's javadoc, because it is the way a future reader of a quiet run will be misled.
+
+`opposite-overlay-reaches-the-detector` is the manifest row: the surface stops passing its set to the strategy,
+and the overlay silently grades nothing. That is the characteristic failure of opt-in wiring — the seam has two
+ends and quietly loses what passes between them.
+
+**The manifest is now 355 rows against a capacity of 355.** No headroom. The next row argues in `BUDGET`.
+
+### A guard caught what the module pass could not
+
+Adding one member to `MetamodelBinding` failed `SeamContractCoverageTest` twice over: the seam's declared member
+count moved 8 → 9, and the new member was *"declared by the seam and never called by
+MetamodelBindingContract.java"* — so every binding would have been conformant without implementing it. The
+answer was to cover it in the contract rather than record an exemption: a cross-family contract cannot check
+*which* names a family derives, but it can require that the set exists, tolerates a membership question for an
+undeclared name, and answers **false** — because this overlay only raises severity, so a false positive there
+invents a hard conflict nobody can act on.
+
+Worth noting where it did *not* fire: the `-Dgroups=docs` pass was green, because `SeamContractCoverageTest`
+reads source and not documents and is therefore untagged. That is the tag behaving exactly as its guard
+requires, and the reminder that the fast pass covers documents and a source change still owes the module.

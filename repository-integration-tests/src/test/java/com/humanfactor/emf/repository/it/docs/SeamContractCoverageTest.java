@@ -88,7 +88,7 @@ class SeamContractCoverageTest {
             new Seam("ProjectionCache", SEAMS + "projection/ProjectionCache.java",
                     CONTRACTS + "ProjectionCacheContract.java", 4),
             new Seam("MetamodelBinding", SEAMS + "mapping/MetamodelBinding.java",
-                    CONTRACTS + "MetamodelBindingContract.java", 8),
+                    CONTRACTS + "MetamodelBindingContract.java", 9),
             new Seam("MetamodelBindingProvider", SEAMS + "mapping/MetamodelBindingProvider.java",
                     CONTRACTS + "MetamodelBindingContract.java", 3),
             new Seam("ModelMapper", SEAMS + "mapping/ModelMapper.java",

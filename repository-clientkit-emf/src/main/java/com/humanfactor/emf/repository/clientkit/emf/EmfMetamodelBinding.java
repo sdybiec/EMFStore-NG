@@ -74,6 +74,19 @@ public final class EmfMetamodelBinding implements MetamodelBinding<XMIResource> 
         return Optional.of(EcoreContainmentPolicy.of(metamodel));
     }
 
+    /**
+     * The single-valued reference feature names across the metamodel, from
+     * {@code EmfModelMapper.singleValuedReferenceFeatures} — which already answers conservatively, excluding any
+     * name with a many-valued homonym.
+     *
+     * <p>Unlike {@link #containmentPolicy()} this is a plain set with no present/absent distinction, because the
+     * consumer has no use for one: an empty set and "no opinion" both mean the overlay grades nothing.
+     */
+    @Override
+    public java.util.Set<String> singleValuedOpposites() {
+        return new EmfModelMapper().singleValuedReferenceFeatures(metamodel);
+    }
+
     @Override
     public Optional<MetamodelArtifact> metamodelArtifact() {
         return Optional.of(new MetamodelArtifact(metamodel.getNsURI(), MetamodelArtifact.ECORE,

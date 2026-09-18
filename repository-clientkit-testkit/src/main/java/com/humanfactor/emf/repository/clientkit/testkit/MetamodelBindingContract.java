@@ -11,6 +11,7 @@ import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.validate.ModelValidator;
 
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -127,6 +128,33 @@ public abstract class MetamodelBindingContract<M> {
         assertNotNull(binding().metamodelArtifact(), "metamodelArtifact returns an Optional, never null");
         assertNotNull(binding().validator(), "validator returns an Optional, never null");
         assertNotNull(binding().containmentPolicy(), "containmentPolicy returns an Optional, never null");
+        assertNotNull(binding().singleValuedOpposites(), "singleValuedOpposites returns a Set, never null");
+    }
+
+    /**
+     * The single-valued opposite names are usable as the lookup a conflict detector performs on them, and never
+     * null.
+     *
+     * <p>Deliberately weak in the same way {@link #aContributedContainmentPolicyAnswersForAnyFeatureName()} is,
+     * and for a different reason: this member <em>is</em> enumerable, but which names a metamodel declares is
+     * that family's business and is asserted in its own tests ({@code OppositeMetadataTest} for EMF). What a
+     * cross-family contract can require is that the set exists, tolerates a membership question for a name no
+     * metamodel declared, and answers <b>false</b> for it — because the consumer
+     * ({@code FineGrainedConflictStrategy}) asks about the feature names it finds in recorded <em>operations</em>,
+     * not the ones the schema declared, and this overlay only ever <em>raises</em> severity. A set that answered
+     * true for an unknown name would invent a hard conflict on data the schema never described.
+     *
+     * <p>An empty set is a legitimate answer and means the overlay grades nothing — the default for any family
+     * with no schema to read.
+     */
+    @Test
+    void theSingleValuedOppositesAnswerForAnyFeatureName() {
+        Set<String> opposites = binding().singleValuedOpposites();
+        assertDoesNotThrow(() -> opposites.contains("a-feature-this-metamodel-never-declared"),
+                framework() + "'s opposite set must answer a membership question for a name it has not seen");
+        assertFalse(opposites.contains("a-feature-this-metamodel-never-declared"),
+                "and an undeclared feature is not a single-valued opposite: this overlay raises severity, so a "
+                        + "false positive here invents a hard conflict nobody can act on");
     }
 
     /**

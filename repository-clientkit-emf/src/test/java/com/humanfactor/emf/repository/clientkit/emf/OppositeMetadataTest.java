@@ -73,6 +73,22 @@ class OppositeMetadataTest {
         assertFalse(single.contains("books"), "Author.books is many-valued");
     }
 
+    /**
+     * The kit seam, which is what turns the derivation above from a helper nobody calls into a dimension that is
+     * on. {@code MetamodelBinding.singleValuedOpposites()} answers empty by default; the EMF binding answers with
+     * the metamodel's own derivation, and a conflict surface installs it through
+     * {@code ControllerSyncGateway.withOpposites}.
+     *
+     * <p>Asserted as equality with the mapper rather than by naming features, so the binding cannot drift into
+     * its own second derivation of the same question — the failure this repository keeps recording whenever two
+     * readers answer one question independently.
+     */
+    @Test
+    void theBindingAnswersWithTheMetamodelsOwnDerivation() {
+        assertEquals(mapper.singleValuedReferenceFeatures(library),
+                new EmfMetamodelBinding(library).singleValuedOpposites());
+    }
+
     @Test
     void bidirectionalEditMintsOpsCarryingTheOpposite() {
         EObject author = EcoreUtil.create(authorClass);

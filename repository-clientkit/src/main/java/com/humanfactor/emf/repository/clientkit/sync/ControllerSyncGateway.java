@@ -22,6 +22,7 @@ import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Production {@link SyncGateway} over a {@link ProjectSpace} and a {@link SynchronizationController} (drill-down
@@ -152,6 +153,30 @@ public final class ControllerSyncGateway implements SyncGateway {
      */
     public ControllerSyncGateway withContainment(ContainmentPolicy containment) {
         surface = containment == null ? new ConflictSurface() : surface.withContainment(containment);
+        return this;
+    }
+
+    /**
+     * Installs the bidirectional opposite-endpoint overlay on this gateway's conflict surface, so
+     * {@link #conflicts()} also reports the contradiction two actors create by forcing one single-valued opposite
+     * to different owners (spec §8.5). Returns {@code this} for chaining; {@code null} or an empty set leaves it
+     * off, which is the default.
+     *
+     * <p>Here for the same reason {@link #withContainment} is: the gateway builds its own {@link ConflictSurface}
+     * and never exposed it. The set to pass is the metamodel's — through the kit,
+     * {@code MetamodelBinding.singleValuedOpposites()}; for EMF directly,
+     * {@code EmfModelMapper.singleValuedReferenceFeatures(ePackages)}.
+     *
+     * <p><b>This reaches the inbox, not the merge.</b> The merge's detector belongs to the
+     * {@code SynchronizationController} this gateway was handed, and that class ties its merger and its update
+     * gate to one detector on purpose — separate detectors are its documented gotcha. Turning the overlay on
+     * there therefore also moves the gate off {@code AlwaysConflictDetection}, which is a much larger change than
+     * this one and a separate decision.
+     */
+    public ControllerSyncGateway withOpposites(Set<String> singleValuedOpposites) {
+        surface = singleValuedOpposites == null || singleValuedOpposites.isEmpty()
+                ? surface.withOpposites(Set.of())
+                : surface.withOpposites(singleValuedOpposites);
         return this;
     }
 

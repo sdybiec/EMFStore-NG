@@ -1,11 +1,12 @@
 # Design note — Bidirectional references
 
-**Status:** **mostly built, and unreached.** Prompted by
+**Status:** **option B is built; the rest stands as assessment.** Prompted by
 [EMF Dos and Don'ts #11](https://eclipsesource.com/blogs/2015/05/26/emf-dos-and-donts-11/), which argues for
 making every reference bidirectional so a delete can remove cross-references from the deleted side instead of
 scanning the model for them. The finding is that this repository already carries the `eOpposite` information on
-every recorded reference operation, already has a conflict dimension that reads it, and **has that dimension
-switched off**; and that the scaling problem the post describes is present here, on the client, unmeasured. ·
+every recorded reference operation, already has a conflict dimension that reads it, and **had that dimension
+switched off**; and that the scaling problem the post describes is present here, on the client, unmeasured. The
+dimension is now reachable — see [What option B turned out to be](#what-option-b-turned-out-to-be). ·
 **Scope:** what supporting bidirectional references would mean and cost; not an implementation plan. ·
 **Related:** [reservation-conflict-detection.md](reservation-conflict-detection.md),
 [customizing-conflict-detection.md](customizing-conflict-detection.md),
@@ -75,10 +76,8 @@ If the model knew the inverse, a delete could read the opposite feature and go s
 tested, and grades nothing.
 
 **B — switch on the opposite dimension.** Derive the single-valued opposite feature names from the Ecore on the
-client and **publish them at share**: the containment policy's exact route, for the same reason — the server
-stores metamodels as opaque bytes (ADR 0008) and cannot derive them, and `SoftConflictService` already reads a
-per-project published policy with a node-configured fallback. This finishes something two-thirds paid for and
-buys conflicts that no operation names.
+client and hand them to the conflict surface. This finishes something two-thirds paid for and buys conflicts that
+no operation names. *(Taken — and two things about it were wrong in this note's first draft; see below.)*
 
 **C — make the inverse an invariant of `apply`.** The full EMF semantics, and the option to argue against. It
 changes **the result of replaying existing history**, so `canonicalForm`, `stateDigest` and `HistoryChain` change
@@ -93,6 +92,28 @@ three of the four structures that carry one.
 
 **The recommendation is B now, D only if delete latency is measured to be a real problem, and explicitly not C** —
 C changes what stored history means, for a benefit the conflict layer already gets from the flag it is handed.
+
+## What option B turned out to be
+
+**Built:** `MetamodelBinding.singleValuedOpposites()` (empty by default, the sibling of `containmentPolicy()`),
+overridden by `EmfMetamodelBinding` with the metamodel's own derivation; `ConflictSurface.withOpposites(…)`, the
+copy seam beside `withContainment`; and `ControllerSyncGateway.withOpposites(…)`, so the seam is reachable from
+the kit rather than having both ends and no middle.
+
+**This note said to publish the names at share. That was wrong**, and the reasoning was an over-generalised
+analogy. The containment policy is published because the **server** consumes it — `SoftConflictService` walks
+real containment edges to compute soft conflicts, and it cannot derive them from bytes it deliberately does not
+parse. Nothing server-side consumes the opposite names: the only reader is the client's conflict detector, and a
+client editing EMF has the metamodel in hand. So option B needs **no wire change, no `share` parameter, and no
+transport work at all** — which also means it cannot be got wrong in three transports.
+
+**The overlay reaches the inbox and not the merge, and that is a boundary rather than an omission.**
+`SynchronizationController` ties its merger and its update gate to one detector *on purpose* — its javadoc names
+separate detectors as the standing gotcha, because the gate could block on a conflict the merge would
+auto-merge. Its default gate is `AlwaysConflictDetection`, which treats any incoming change against any local
+pending change as a conflict. Installing an opposites-carrying detector there therefore also moves the gate to
+fine-grained, which would make many currently-blocked updates auto-merge. That is a far larger change than
+turning on one overlay, and a separate decision.
 
 ## Considerations
 
