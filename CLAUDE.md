@@ -35,6 +35,28 @@ carries the tag without naming one. So add the tag when the guard asks for it an
 
 It covers documents and nothing else. A commit that touches source still owes the module.
 
+## Releasing
+
+The gate refuses a tag unless every stated version already says what the tag says, so the **bump commit comes
+first** and the tag names it. `python3 tools/release-gate.py --tag vX.Y.Z` is the check; it lists every surface,
+including ones its own docstring does not mention (the JS bundle-directory references, a jar-name fixture in a
+test). Believe the list, not the docstring.
+
+Three things bite in order:
+
+- `mvn versions:set` also rewrites `project.build.outputTimestamp` to the moment it runs. That is a
+  reproducible-build input, not a version number. Keeping the new value is fine; not noticing is not.
+- **Stale artifacts survive a version bump.** Renaming an artifact leaves the old file behind, and
+  `mvn clean install` does not reach `repository-rcp` — the Tycho modules are outside the default reactor. Clear
+  those `target/` directories by hand or `ContainerBuildTest` fails on the *previous* version's jars.
+- Rehearse with `workflow_dispatch` (`DRY_RUN`) before tagging. It cannot cover `mvn deploy` or
+  `gh release create` — a rehearsal cannot prove a publish without publishing — but it covers everything else.
+
+**A tag cannot be pushed from the agent sandbox.** The proxy answers `git push` of a tag with HTTP 403 while
+branch pushes work normally; hand the tag to someone who can push it. And when any push fails, run
+`git push --verbose` immediately: the default output says `send-pack: unexpected disconnect` and never mentions
+the 403, which turns a refusal into four pointless retries.
+
 ## The transpiled engine bundle
 
 Five parity harnesses, the engine-soak tier and most browser tiers run against a prebuilt bundle. A

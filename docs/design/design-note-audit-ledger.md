@@ -15685,3 +15685,66 @@ would have carried a reproducibility claim contradicted by files in its own tree
 
 Reactor green at 0.2.0 afterwards: 475 s, 1246 integration tests, and the gate passes for the tag that does not
 exist yet.
+
+## 2026-09-18 — Vellum 0.2.0 is published
+
+Tag `v0.2.0` → commit `ea9d3e0`, release id 391733687, `draft: false`, `prerelease: false`. Maven artifacts on
+GitHub Packages; seven assets attached, every one `state: uploaded`:
+
+| Asset | sha256 |
+| --- | --- |
+| `com.vellum.sdk.repository-0.2.0.zip` | `10b38f04…62ae67d` |
+| `…workbench.app.product-linux.gtk.x86_64.tar.gz` | `753f650f…7da07cd9` |
+| `…workbench.app.product-macosx.cocoa.x86_64.tar.gz` | `1e3942cc…9e3bad47` |
+| `…workbench.app.product-win32.win32.x86_64.zip` | `f1762034…591e38c00` |
+| `…workbench.minimal.product-linux.gtk.x86_64.tar.gz` | `f3466602…5d0cf91b` |
+| `…workbench.minimal.product-macosx.cocoa.x86_64.tar.gz` | `c9c8e1a3…102ddc07b` |
+| `…workbench.minimal.product-win32.win32.x86_64.zip` | `a71daf34…4803f874` |
+
+Read from the release rather than from the workflow's exit status, because "the job said success" and "the
+artifact is there" are different claims and this ledger has a history of the gap between them.
+
+### The two steps a rehearsal cannot cover both ran, and both worked
+
+The dry run skips `mvn deploy` and `gh release create` by design, so before this run the credentials wiring and
+the release creation had **never executed**, in any rehearsal or in the `v0.1.0` path. Both succeeded first
+time: deploy 19:10:45→19:15:32, release creation 19:26:33→19:26:43.
+
+That is the rehearsal's actual value, stated by the `v0.1.0` notes and confirmed here: it cannot prove a publish
+without publishing, but it leaves the irreversible run with two unknowns instead of nine. The nine it did
+retire — gate on a clean checkout, the reactor on a cold runner, the Tycho build, the per-platform asset
+assertion — are the ones that would have been expensive to discover at this end.
+
+### One number that is not a signal
+
+The Tycho product build took **11 minutes** here against **3m11s** in the rehearsal: same commit, same workflow,
+same runner type. By this repository's own timing rule — compare ratios inside one run, never absolutes across
+runs — that is a datacentre and not a regression. Recorded so it is not mistaken for one later, which is the
+only reason a number like that is worth writing down at all.
+
+### What the release cannot say
+
+The published artifacts were built on Linux runners. The Windows confirmation for this release is a developer
+workstation `mvn clean install` at `1a7fe1f`, **two documentation-only commits behind** the tagged commit — so
+it covers the tagged code, but it is not a build of the tagged tree. And it was not from a fresh clone, which is
+the condition the CI routine names for a release-grade Windows result. Neither gap is alarming here, because the
+intervening commits touch only the ledger; both would matter if they were not.
+
+## 2026-09-18 — tag pushes are refused in this environment, and that is now written down
+
+The `v0.2.0` tag could not be pushed from this session. Four attempts with backoff all failed, and the first
+three reported only `send-pack: unexpected disconnect` — which reads as a network fault. `git push --verbose`
+named the real cause:
+
+    error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403
+
+**A 403 from the agent proxy is reported, not retried or routed around**, so the tag was handed back rather than
+created through the GitHub API — which would have been circumventing a refusal rather than reporting one. The
+developer pushed it, and their tag points at `ea9d3e0`, the same commit the gate, the reactor, the sweep and the
+rehearsal had all passed on.
+
+Two things worth keeping. **The refusal is specific to tags**: branch pushes worked before it, during it and
+after it. That asymmetry reads as deliberate rather than broken, since a tag push is the one act in this
+workflow that publishes. And **the diagnosis needed `--verbose`**: the default output described a symptom three
+times and the cause zero times, which cost four attempts. The rule now in `CLAUDE.md` is to run the verbose form
+first when a push fails, rather than backing off against a refusal that will never succeed.
