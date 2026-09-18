@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.operation.FeatureOperation;
+import com.humanfactor.emf.repository.operation.IntroducedEdges;
 import com.humanfactor.emf.repository.operation.ReparentOperation;
 import com.humanfactor.emf.repository.api.ValidationException;
 
@@ -26,7 +27,31 @@ import java.util.Set;
  *   <li><b>Referential / create-before-use</b> — every operated element exists in the base
  *       state or is created by an earlier operation in the package; a delete targets an
  *       existing element; a create targets an element that does <em>not</em> yet exist.</li>
+ *   <li><b>Reference targets</b> — an operation may not <em>add</em> an edge naming an element that neither
+ *       exists in the base state nor is created <em>anywhere</em> in the package, through any of the four
+ *       structures that carry one.</li>
  * </ul>
+ *
+ * <p><b>The target rule was absent until 2026-09-18</b>, and its absence was a design note before it was a fix:
+ * this class checked the ids an operation <em>operates on</em> and never the ids it <em>points at</em>, so a
+ * create carrying a reference to an id that does not exist was accepted and surfaced afterwards as a soft
+ * conflict. That was a coherent position — a dangling reference is a condition of a state, like a containment
+ * cycle — and it was changed deliberately rather than discovered. See
+ * <a href="../../../../../../../../docs/design/dangling-references.md">the design note</a>.
+ *
+ * <p><b>"Anywhere in the package" is the correction the first version of this rule needed</b>, and it is not a
+ * softening. Written as a forward walk it refused the sample tour's own share: the EMF notification recorder
+ * emits a containment add <em>before</em> the create for the element added, and that is well-formed, because
+ * {@code MultiReferenceOperation.apply} puts an id into a list and asks nothing about it. A forward walk over
+ * targets would not have been a stricter trust boundary — it would have been a new ordering contract, invented
+ * here and imposed on every recorder at once.
+ *
+ * <p><b>What it does not catch, said plainly.</b> It refuses a package that <em>introduces</em> an edge to an
+ * element that will not exist; it does not refuse one that <em>creates</em> a dangling edge by deleting
+ * something another element still points at. Catching that needs a check over the resulting state — the shape
+ * {@code enforceConformance} uses, on a throwaway copy — and putting it on every commit is a cost decision
+ * nobody has taken. It is also the case already repaired elsewhere: the client's delete scrubs inbound edges
+ * first, and {@code Merger} scrubs what a merge orphans.
  *
  * <p>The three existence rules are one rule stated three times, and the create half was missing until
  * 2026-09-16 — the branch was an unconditional registration, so a create of an element already in the base
@@ -53,17 +78,51 @@ public final class CommitValidator {
             present.add(id);
         }
         int[] count = {0};
-        walk(changePackage.operations(), present, count);
+        walk(changePackage.operations(), present, createdAnywhereIn(changePackage.operations()), count);
         if (count[0] > maxOperations) {
             throw new ValidationException("change package too large: "
                     + count[0] + " operations (max " + maxOperations + ")");
         }
     }
 
-    private void walk(List<AbstractOperation> ops, Set<ModelElementId> present, int[] count) {
+    /**
+     * Every id the package creates, wherever it creates it.
+     *
+     * <h2>Why the target rule is not a forward walk, when the subject rule is</h2>
+     * A recorder may emit the link before the element it links to. The EMF notification recorder does exactly
+     * that for a containment add — {@code lib.books} gains the id, and the create for the book follows — and
+     * it is well-formed, because {@code MultiReferenceOperation.apply} puts an id into a list and asks nothing
+     * about it. Nothing in this system ever required creates to come first, so a forward walk over targets
+     * would not be a stricter trust boundary; it would be a new ordering contract, imposed on every recorder
+     * at once, and the first thing it refused was the sample tour's own share.
+     *
+     * <p>The subject rule stays a forward walk because it is a different claim: an operation that writes an
+     * element the package has not created yet is one whose effect depends on order, and that one really does
+     * have to be sequenced.
+     */
+    private static Set<ModelElementId> createdAnywhereIn(List<AbstractOperation> ops) {
+        Set<ModelElementId> created = new HashSet<>();
+        collectCreates(ops, created);
+        return created;
+    }
+
+    private static void collectCreates(List<AbstractOperation> ops, Set<ModelElementId> created) {
         for (AbstractOperation op : ops) {
             if (op instanceof CompositeOperation c) {
-                walk(c.subOperations(), present, count);
+                collectCreates(c.subOperations(), created);
+            } else if (op instanceof CreateDeleteOperation cd && !cd.isDelete()) {
+                for (ModelElement element : cd.elements()) {
+                    created.add(element.id());
+                }
+            }
+        }
+    }
+
+    private void walk(List<AbstractOperation> ops, Set<ModelElementId> present,
+                      Set<ModelElementId> createdAnywhere, int[] count) {
+        for (AbstractOperation op : ops) {
+            if (op instanceof CompositeOperation c) {
+                walk(c.subOperations(), present, createdAnywhere, count);
                 continue;
             }
             count[0]++;
@@ -102,8 +161,17 @@ public final class CommitValidator {
                         throw new ValidationException("create of existing element: " + id);
                     }
                 }
+                if (!cd.isDelete()) {
+                    // A second pass, after every element of this operation is registered, so a subtree whose
+                    // members reference one another is not refused for naming a sibling the first pass had not
+                    // reached yet.
+                    for (ModelElement element : cd.elements()) {
+                        requireTargetsPresent(present, createdAnywhere, element.id(), IntroducedEdges.of(element));
+                    }
+                }
             } else if (op instanceof FeatureOperation fo) {
                 requirePresent(present, fo.modelElementId());
+                requireTargetsPresent(present, createdAnywhere, fo.modelElementId(), IntroducedEdges.of(op));
                 if (op instanceof ReparentOperation r) {
                     // modelElementId() is the CHILD for this operation — its pairing key, not the element it
                     // writes. The elements it writes are the two parents, and reading the key alone let a
@@ -125,6 +193,26 @@ public final class CommitValidator {
     private static void requirePresent(Set<ModelElementId> present, ModelElementId id) {
         if (!present.contains(id)) {
             throw new ValidationException("operation on unknown element (use before create): " + id);
+        }
+    }
+
+    /**
+     * The same existence rule, applied to the ids a change makes the model <b>point at</b> rather than the ids it
+     * operates on.
+     *
+     * <p>Only edges being <em>added</em> reach here — {@link IntroducedEdges} drops removals and reorders — and
+     * that is the property the whole rule rests on. A merge repairs a dangling edge by removing it, and the
+     * removal names an element that is already gone; counting it would refuse the repair and leave the only
+     * mechanism that fixes this condition unable to commit its fix.
+     */
+    private static void requireTargetsPresent(Set<ModelElementId> present, Set<ModelElementId> createdAnywhere,
+                                              ModelElementId owner, List<IntroducedEdges.Edge> edges) {
+        for (IntroducedEdges.Edge edge : edges) {
+            if (edge.target() != null
+                    && !present.contains(edge.target()) && !createdAnywhere.contains(edge.target())) {
+                throw new ValidationException("reference to unknown element: " + owner + "." + edge.feature()
+                        + " -> " + edge.target() + " (" + edge.via() + ")");
+            }
         }
     }
 }

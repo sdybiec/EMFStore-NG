@@ -1,34 +1,28 @@
 package com.humanfactor.emf.repository.integrity;
 
-import com.humanfactor.emf.repository.model.FeatureMapEntry;
-import com.humanfactor.emf.repository.model.MapValue;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.IntroducedEdges;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Built-in constraint: every reference target must exist in the project — no dangling
- * links (spec §8.5). A useful default because operation-based merging should never leave
- * a dangling reference, so a violation flags a real integrity problem.
+ * links (spec §8.5). A violation is advisory (a soft conflict), which is the system's settled answer for a
+ * condition of a <em>state</em> rather than a malformed request.
  *
  * <p><b>An element can be referenced through four structures, not one.</b> This class checked only
  * {@link ModelElement#allReferences()} while its own contract said "every reference target", so a target held by a
  * feature map or a keyed map was invisible to it: deleting that target left a dangling edge the constraint declared
- * clean. Measured, three of the four paths dangled silently. The other three are:
+ * clean. Measured, three of the four paths dangled silently, the map key being the one most easily missed —
+ * a key does not look like a reference until you remember that this model permits element-valued keys at all.
  *
- * <ul>
- *   <li>{@link ModelElement#allFeatureMaps()} — a {@code FeatureMapEntry} whose value is a reference;</li>
- *   <li>{@link ModelElement#allMaps()} <i>values</i> — a {@code MapValue} that is a reference;</li>
- *   <li>{@link ModelElement#allMaps()} <i>keys</i> — a map keyed by {@code ModelElementId} (EMF {@code EObject}
- *       keys), where the key itself is the edge.</li>
- * </ul>
- *
- * <p>The map-key case is the one most easily missed, because a key does not look like a reference until you
- * remember that this model permits element-valued keys at all.
+ * <p>The enumeration now lives in {@link IntroducedEdges}, shared with the trust boundary, which asks the same
+ * question of a change that this asks of a state. They were written separately the first time and the boundary's
+ * half went unwritten for long enough to become a design note; one walker is the answer to both, and
+ * {@code EveryEdgeBearingFeatureIsKnownTest} fails when the model grows a fifth structure for either to miss.
  */
 public final class ReferentialIntegrityConstraint implements IntegrityConstraint {
 
@@ -41,28 +35,8 @@ public final class ReferentialIntegrityConstraint implements IntegrityConstraint
     public List<IntegrityViolation> check(Project project) {
         List<IntegrityViolation> violations = new ArrayList<>();
         for (ModelElementId id : project.elementIds()) {
-            ModelElement element = project.element(id);
-            for (Map.Entry<String, List<ModelElementId>> ref : element.allReferences().entrySet()) {
-                for (ModelElementId target : ref.getValue()) {
-                    report(project, violations, id, ref.getKey(), target, "reference");
-                }
-            }
-            for (Map.Entry<String, List<FeatureMapEntry>> fm : element.allFeatureMaps().entrySet()) {
-                for (FeatureMapEntry entry : fm.getValue()) {
-                    if (entry.isReference()) {
-                        report(project, violations, id, fm.getKey(), entry.value().reference(), "feature-map entry");
-                    }
-                }
-            }
-            for (Map.Entry<String, Map<Object, MapValue>> mf : element.allMaps().entrySet()) {
-                for (Map.Entry<Object, MapValue> e : mf.getValue().entrySet()) {
-                    if (e.getKey() instanceof ModelElementId keyTarget) {
-                        report(project, violations, id, mf.getKey(), keyTarget, "map key");
-                    }
-                    if (e.getValue() != null && e.getValue().isReference()) {
-                        report(project, violations, id, mf.getKey(), e.getValue().reference(), "map value");
-                    }
-                }
+            for (IntroducedEdges.Edge edge : IntroducedEdges.of(project.element(id))) {
+                report(project, violations, id, edge.feature(), edge.target(), edge.via());
             }
         }
         return violations;
