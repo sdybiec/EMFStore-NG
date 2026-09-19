@@ -15,6 +15,7 @@ import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfProject;
 import com.humanfactor.emf.repository.clientkit.emf.EmfMetamodelBinding;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.merge.HeadlessMergePolicy;
@@ -27,6 +28,8 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+
+import java.util.function.Function;
 
 import java.time.Clock;
 import java.util.function.Consumer;
@@ -86,20 +89,24 @@ public final class EmfWorkspaceProject implements AutoCloseable {
      * automatically.
      */
     static EmfWorkspaceProject checkout(ServerConnection conn, String projectId, EPackage metamodel,
-                                        String resourceName, String clientId, Clock clock) {
+                                        String resourceName, String clientId, Clock clock,
+                                        Function<XMIResource, ChangeRecorder> recording) {
         CheckoutResult co = conn.checkout(projectId);
-        return build(conn, projectId, co.project(), co.version(), metamodel, resourceName, clientId, clock);
+        return build(conn, projectId, co.project(), co.version(), metamodel, resourceName, clientId, clock,
+                recording);
     }
 
     /** Publish a seed project, then wire the EMF spine over it at the shared root version. */
     static EmfWorkspaceProject share(ServerConnection conn, String projectId, Project seed, EPackage metamodel,
-                                     String message, String resourceName, String clientId, Clock clock) {
+                                     String message, String resourceName, String clientId, Clock clock,
+                                     Function<XMIResource, ChangeRecorder> recording) {
         VersionId root = conn.share(projectId, seed, new LogMessage(clientId, clock.instant(), message));
-        return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock);
+        return build(conn, projectId, seed, root, metamodel, resourceName, clientId, clock, recording);
     }
 
     private static EmfWorkspaceProject build(ServerConnection conn, String projectId, Project base, VersionId version,
-                                             EPackage metamodel, String resourceName, String clientId, Clock clock) {
+                                             EPackage metamodel, String resourceName, String clientId, Clock clock,
+                                             Function<XMIResource, ChangeRecorder> recording) {
         EmfModelMapper mapper = new EmfModelMapper();
         ResourceSet resourceSet = mapper.newResourceSet(metamodel);
         // Populate the write-through resource from the checkout BEFORE the recorder is installed, so the initial
@@ -107,7 +114,9 @@ public final class EmfWorkspaceProject implements AutoCloseable {
         XMIResource resource = mapper.toResource(base, metamodel, resourceSet, URI.createURI(resourceName));
         EmfProject project = new EmfProject(resource, metamodel);
         ProjectSpace space = new ProjectSpace(projectId, project, version);
-        NotificationChangeRecorder recorder = new NotificationChangeRecorder(resource);
+        // Built here, where the resource is populated and the recorder is not yet installed — the ordering the
+        // comment above protects. EmfWorkspace.recordedBy is what varies this; the default is the flat one.
+        ChangeRecorder recorder = recording.apply(resource);
         // The opposite overlay on the merge, from the metamodel this workspace was built with: two actors
         // forcing one single-valued opposite endpoint to different owners is a contradiction neither operation
         // names. On the merger only — see SynchronizationController.withMergeOpposites for why that is sound

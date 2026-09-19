@@ -15923,3 +15923,43 @@ traces look like EMF being EMF. **And the cadence is itself a signal**: 87, 88, 
 this guard exists to stop, arriving one argued minute at a time rather than all at once. Each raise was
 legitimate on its own terms and the sequence is still a trend. The entry says plainly that the answer to the
 next one is retirement, not a fifth minute.
+
+## Recording strategy became a workspace setting — `EmfWorkspace.recordedBy`
+
+`EmfWorkspaceProject.build` created `new NotificationChangeRecorder(resource)` and there was no way to say
+otherwise. That made composite recording — one command, one composite, which is the unit conflict detection and
+merge reason about — reachable only by assembling a spine by hand, as `VellumEmfEditingSession` does.
+
+The two things are independent and always were. `RecorderManagedController` has taken the `ChangeRecorder`
+interface since it was written; `CommandStackChangeRecorder` implements it. Only the factory was fixed. So a
+caller who wanted composites gave up everything the handle manages — the push-with-rebase loop, and the
+suspend-around-apply that stops an incoming span echoing back as local edits — for a reason that was an
+oversight rather than a design.
+
+`EmfWorkspace.recordedBy(Function<XMIResource, ChangeRecorder>)` returns a workspace whose handles build their
+recorder that way; the default stays flat. One setting rather than overloads on all four `checkout`/`share`
+entry points, which would have been eight methods for one degree of freedom.
+
+### Where it is applied, which is the whole constraint
+
+At the line the old `new NotificationChangeRecorder(resource)` occupied: after the checkout is mapped into the
+write-through resource, before the recorder is installed. The comment above it already said why — an initial
+load recorded as local edits — and the function inherits that position rather than being handed a resource at
+some other moment. A caller must not install what it returns; the managed controller does, and twice records
+everything twice.
+
+### What the test asserts, and why both halves
+
+`EmfWorkspaceProjectTest.aHandleCanRecordThroughTheCommandStackAndStillManageItsSync` runs three edits inside
+one `ChangeCommand` and asserts **one** pending operation, then pushes, updates from the other client, and
+asserts the applied span did not come back as a local edit. Either half alone was already available — grouping
+from a hand-built spine, lifecycle from the handle. The claim is that you no longer choose. Watched fail:
+dropping the `recordedBy` call turns the first assertion to 3.
+
+### Found downstream, which is how this arrived
+
+Sonoteca had the same gap from the other side: its spec says one command is one Vellum composite, its javadoc
+said so, and three field changes in one command produced three operations. Nothing in its build could tell —
+every assertion on the pending count was `isZero`, `isPositive`, or a lower bound. It fixed itself with
+`beginComposite`/`endComposite`, which `ChangeRecorder` has always exposed. That is the honest alternative to
+this seam for a caller that brackets its own commands; this one is for a caller whose boundaries are commands.

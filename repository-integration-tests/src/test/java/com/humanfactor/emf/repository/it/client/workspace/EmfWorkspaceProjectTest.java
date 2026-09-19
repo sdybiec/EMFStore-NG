@@ -2,6 +2,9 @@ package com.humanfactor.emf.repository.it.client.workspace;
 
 import com.humanfactor.emf.repository.cli.InProcessServerConnection;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder;
+import com.humanfactor.emf.repository.clientkit.emf.VellumCommandStack;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfPushConflictException;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.client.workspace.SyncRetry;
@@ -167,6 +170,55 @@ class EmfWorkspaceProjectTest {
         // Bob's default push uses the aborting policy → the rebase aborts and surfaces a conflict; pending intact.
         assertThrows(EmfPushConflictException.class, () -> bob.push("bob retitles"));
         assertTrue(bob.dirty());
+
+        ada.close();
+        bob.close();
+    }
+
+    /**
+     * A handle can record through the command stack and keep everything the handle manages.
+     *
+     * <h2>What was in the way</h2>
+     * {@code CommandStackChangeRecorder} groups one command's operations into one composite — the unit conflict
+     * detection and merge reason about. It was reachable only by assembling a spine by hand, and a caller who did
+     * that gave up the push-with-rebase loop and the suspend-around-apply this handle manages. The two are
+     * independent; {@code RecorderManagedController} already took the {@code ChangeRecorder} interface and only
+     * the factory in {@code build} was fixed.
+     *
+     * <p>So this asserts both halves together, because either alone is the thing that was already available:
+     * three edits in one command arrive as ONE operation, and an incoming span still does not echo back as a
+     * local edit.
+     */
+    @Test void aHandleCanRecordThroughTheCommandStackAndStillManageItsSync() {
+        VellumCommandStack stack = new VellumCommandStack();
+        EmfWorkspaceProject ada = EmfWorkspace.of(conn(), "ada", java.time.Clock.systemUTC())
+                .recordedBy(resource -> new CommandStackChangeRecorder(resource, stack))
+                .share(PROJECT, seed("A"), metamodel, "seed");
+        EmfWorkspaceProject bob = EmfWorkspace.of(conn(), "bob", java.time.Clock.systemUTC())
+                .checkout(PROJECT, metamodel);
+
+        EObject book = ada.eObject("b0");
+        stack.execute(new ChangeCommand(ada.resource()) {
+            @Override protected void doExecute() {
+                book.eSet(feature(book, "title"), "one");
+                book.eSet(feature(book, "title"), "two");
+                book.eSet(feature(book, "title"), "three");
+            }
+        });
+
+        assertEquals(1, ada.space().pendingOperations().size(),
+                "three edits in one command are one composite, not three operations");
+
+        ada.push("ada retitles");
+        bob.update();
+        assertEquals("three", titleOf(bob));
+
+        // The half a hand-built spine gives up: the applied incoming span must not echo back as a local edit.
+        retitle(bob, "bob");
+        bob.push("bob retitles");
+        ada.update();
+        assertEquals("bob", titleOf(ada));
+        assertFalse(ada.dirty(), "an applied incoming span must not be re-recorded as a local edit");
 
         ada.close();
         bob.close();

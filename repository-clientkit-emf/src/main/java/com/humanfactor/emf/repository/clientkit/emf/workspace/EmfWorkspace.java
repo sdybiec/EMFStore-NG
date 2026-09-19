@@ -1,11 +1,16 @@
 package com.humanfactor.emf.repository.clientkit.emf.workspace;
 
+import com.humanfactor.emf.repository.client.ChangeRecorder;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.emf.NotificationChangeRecorder;
 import com.humanfactor.emf.repository.model.Project;
 
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.xmi.XMIResource;
 
 import java.time.Clock;
+import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * The EMF-flavored entry point (golden-paths design note §Option 2): binds one {@link ServerConnection} and hands
@@ -28,24 +33,67 @@ public final class EmfWorkspace {
     /** The default client id stamped into commit log messages. */
     public static final String DEFAULT_CLIENT_ID = "vellum-emf";
 
+    /**
+     * How a handle from this workspace records its edits. Flat notification recording by default, which is what
+     * {@link EmfWorkspaceProject} has always wired and what a caller with no command stack should keep.
+     */
+    public static final Function<XMIResource, ChangeRecorder> NOTIFICATION_RECORDING =
+            NotificationChangeRecorder::new;
+
     private final ServerConnection connection;
     private final String clientId;
     private final Clock clock;
+    private final Function<XMIResource, ChangeRecorder> recording;
 
-    private EmfWorkspace(ServerConnection connection, String clientId, Clock clock) {
+    private EmfWorkspace(ServerConnection connection, String clientId, Clock clock,
+                         Function<XMIResource, ChangeRecorder> recording) {
         this.connection = connection;
         this.clientId = clientId;
         this.clock = clock;
+        this.recording = recording;
     }
 
     /** Bind a connection with default identity ({@link #DEFAULT_CLIENT_ID}) and the system clock. */
     public static EmfWorkspace of(ServerConnection connection) {
-        return new EmfWorkspace(connection, DEFAULT_CLIENT_ID, Clock.systemUTC());
+        return new EmfWorkspace(connection, DEFAULT_CLIENT_ID, Clock.systemUTC(), NOTIFICATION_RECORDING);
     }
 
     /** Bind a connection with an explicit client id (stamped into commit log messages) and clock. */
     public static EmfWorkspace of(ServerConnection connection, String clientId, Clock clock) {
-        return new EmfWorkspace(connection, clientId, clock);
+        return new EmfWorkspace(connection, clientId, clock, NOTIFICATION_RECORDING);
+    }
+
+    /**
+     * The same workspace, whose handles record through {@code recording} instead of a flat
+     * {@link NotificationChangeRecorder}.
+     *
+     * <h2>What this is for</h2>
+     * {@link com.humanfactor.emf.repository.clientkit.emf.CommandStackChangeRecorder} groups the operations a
+     * command fires into one composite, which is the unit conflict detection and merge reason about. It was
+     * reachable only by building a {@link com.humanfactor.emf.repository.clientkit.emf.workspace}-free spine by
+     * hand ({@code VellumEmfEditingSession}) — and a caller who did that gave up everything this handle manages:
+     * the push-with-rebase loop, and the suspend-around-apply that stops an incoming span echoing back as local
+     * edits. Recording strategy and sync lifecycle are independent, and {@link RecorderManagedController} already
+     * took the {@link ChangeRecorder} interface; only this factory was hardcoded.
+     *
+     * <h2>The ordering this preserves</h2>
+     * The function is applied where {@code new NotificationChangeRecorder(resource)} was: after the checkout has
+     * been mapped into the write-through resource and before the recorder is installed, so the initial load is not
+     * mistaken for local edits. A caller must not install the recorder it returns — the managed controller does
+     * that, and doing it twice records everything twice.
+     *
+     * <pre>{@code
+     * VellumCommandStack stack = new VellumCommandStack();
+     * EmfWorkspaceProject p = EmfWorkspace.of(conn)
+     *         .recordedBy(resource -> new CommandStackChangeRecorder(resource, stack))
+     *         .checkout("library", metamodel);
+     * }</pre>
+     *
+     * @param recording builds the recorder for a handle's resource; called once per handle
+     */
+    public EmfWorkspace recordedBy(Function<XMIResource, ChangeRecorder> recording) {
+        return new EmfWorkspace(connection, clientId, clock,
+                Objects.requireNonNull(recording, "recording"));
     }
 
     /**
@@ -58,7 +106,8 @@ public final class EmfWorkspace {
 
     /** {@link #checkout(String, EPackage)} with an explicit resource URI name. */
     public EmfWorkspaceProject checkout(String projectId, EPackage metamodel, String resourceName) {
-        return EmfWorkspaceProject.checkout(connection, projectId, metamodel, resourceName, clientId, clock);
+        return EmfWorkspaceProject.checkout(connection, projectId, metamodel, resourceName, clientId, clock,
+                recording);
     }
 
     /** Publish {@code seed} as a new project and return an EMF-backed handle over it. */
@@ -69,6 +118,7 @@ public final class EmfWorkspace {
     /** {@link #share(String, Project, EPackage, String)} with an explicit resource URI name. */
     public EmfWorkspaceProject share(String projectId, Project seed, EPackage metamodel, String message,
                                      String resourceName) {
-        return EmfWorkspaceProject.share(connection, projectId, seed, metamodel, message, resourceName, clientId, clock);
+        return EmfWorkspaceProject.share(connection, projectId, seed, metamodel, message, resourceName, clientId,
+                clock, recording);
     }
 }

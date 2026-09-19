@@ -264,6 +264,13 @@
         <artifactId>org.eclipse.emf.edit</artifactId>
         <version>2.23.0</version>
       </dependency>
+      <!-- ChangeCommand's recorder. emf.edit declares it optional, so a consumer that uses
+           ChangeCommand has to ask for it; only the integration tests do. -->
+      <dependency>
+        <groupId>org.eclipse.emf</groupId>
+        <artifactId>org.eclipse.emf.ecore.change</artifactId>
+        <version>2.17.0</version>
+      </dependency>
 
 			<!-- Hessian binary transport binding (the transport/hessian classes only). 'provided'. -->
       <dependency>

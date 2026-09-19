@@ -115,6 +115,13 @@
       <groupId>org.eclipse.emf</groupId>
       <artifactId>org.eclipse.emf.edit</artifactId>
     </dependency>
+    <!-- ChangeCommand's ChangeRecorder, for the command-stack recording test. Test scope: nothing
+         in main needs it, and emf.edit declares it optional. -->
+    <dependency>
+      <groupId>org.eclipse.emf</groupId>
+      <artifactId>org.eclipse.emf.ecore.change</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>com.caucho</groupId>
       <artifactId>hessian</artifactId>
