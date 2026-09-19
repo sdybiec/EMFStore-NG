@@ -495,7 +495,42 @@ class FalsificationManifestTest {
                             + "THE SPARE ROWS ARE ROUNDING AGAIN, NOT PRE-PAYMENT. At 15.01 s a row, 89 minutes "
                             + "admits 355 against a manifest of 353; 88 admits 351 and the manifest is over it. "
                             + "The rule the last three entries have kept stands unchanged: the next row past "
-                            + "355 argues here, and 'the ceiling moved recently' is not an argument."));
+                            + "355 argues here, and 'the ceiling moved recently' is not an argument."),
+            new Budget(90, "2026-09-19",
+                    "the next row past 355, arguing here as required. What the minute buys is "
+                            + "command-failure-seam: the falsification of VellumCommandStack.logError, the "
+                            + "protected one-liner a host overrides to keep EMF's stderr trace off its console "
+                            + "while still receiving the commandFailed announcement. "
+                            + "THE WEAKNESS IN THIS ARGUMENT, STATED FIRST. The failure this guards is NOT "
+                            + "silent in the ordinary sense -- if the seam is bypassed, EMF's stack traces come "
+                            + "back, loudly, and someone will see them. Every entry above bought rows on the "
+                            + "silent-failure criterion, and this one cannot make that claim as cleanly. "
+                            + "WHAT IS SILENT IS WHERE THE NOISE IS ATTRIBUTED. The host's override becomes "
+                            + "DEAD CODE the moment the single call site is bypassed: it still compiles, still "
+                            + "overrides a real method, still reads as installed, and nothing in the host's own "
+                            + "module fails. The traces that return look like EMF doing what EMF does, which is "
+                            + "exactly where nobody will look for a Vellum regression -- the same shape as a "
+                            + "control that was never installed, which this repository's ledger already carries "
+                            + "eight instances of. "
+                            + "THE SUBJECT IS DEMONSTRABLY MOVING, WHICH IS THE CRITERION ABOVE. The rule is "
+                            + "that a row over a subject nothing is moving mostly buys reassurance. This method "
+                            + "moved last commit: adding the seam broke command-failure-signal's anchor, on "
+                            + "these very lines, and the reactor caught it. A region that has decayed an anchor "
+                            + "once is the region the criterion is pointing at. The adjacent row proves the "
+                            + "ANNOUNCEMENT survives; nothing proves the seam is still the only route from "
+                            + "handleError to super, and a second route added later bypasses the override "
+                            + "without touching the test. "
+                            + "THE CADENCE IS ITSELF A SIGNAL, AND IT IS NOT A HEALTHY ONE. This is the fourth "
+                            + "raise in four days -- 87, 88, 89, 90 -- which is the drift the first entry said "
+                            + "this guard exists to stop, arriving one argued minute at a time instead of all "
+                            + "at once. Each raise has been legitimate on its own terms and the sequence is "
+                            + "still a trend. The honest reading: the mechanism is working (nothing has been "
+                            + "added without arguing) and the answer to the NEXT one is retirement on the "
+                            + "silent-failure criterion, not a fifth minute. If a row must be found to retire, "
+                            + "look first at rows whose own tests carry a floor that would fail loudly. "
+                            + "THE SPARE ROWS ARE ROUNDING, NOT PRE-PAYMENT. At 15.01 s a row, 90 minutes "
+                            + "admits 359 against a manifest of 356; 89 admits 355 and the manifest is over "
+                            + "it. The next row past 359 argues here."));
 
     /**
      * A full replay stays inside the budget.

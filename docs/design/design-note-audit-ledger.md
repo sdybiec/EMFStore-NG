@@ -15907,6 +15907,19 @@ which at `SECONDS_PER_ROW = 15.01` is **88.8 minutes against an 89-minute ceilin
 fails the budget guard.
 
 Raising the ceiling is the legitimate move and it is deliberately uncomfortable, because it changes what a check
-asserts — which is a decision to raise, not a fix to apply. So it is raised here rather than taken: the row is
-owed, the experiment has been run and is reproducible from this entry, and the ceiling stands at 89 until
-someone decides otherwise.
+asserts — which is a decision to raise, not a fix to apply. So it was raised rather than taken.
+
+**Decided, same day: ceiling 89 → 90, and the row filed** as `command-failure-seam` (356 rows, 89.06 minutes).
+Both changed rows were replayed rather than asserted — `command-failure-seam` and `replay-budget-binds`, the
+latter because its injection anchors on *the budget entry in force* and therefore breaks on every raise, a trap
+the guard's own javadoc records having fallen into once for five days.
+
+Two things in the new budget entry are worth surfacing here, because they are admissions rather than
+justifications. **The failure this row guards is not silent in the ordinary sense** — bypass the seam and EMF's
+traces come back loudly. Every previous raise bought rows on the silent-failure criterion and this one cannot
+claim that as cleanly; what is silent is *where the noise is attributed*, since the host's override becomes dead
+code that still compiles, still overrides a real method, and still reads as installed, while the returning
+traces look like EMF being EMF. **And the cadence is itself a signal**: 87, 88, 89, 90 in four days is the drift
+this guard exists to stop, arriving one argued minute at a time rather than all at once. Each raise was
+legitimate on its own terms and the sequence is still a trend. The entry says plainly that the answer to the
+next one is retirement, not a fifth minute.
