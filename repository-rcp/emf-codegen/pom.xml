@@ -31,9 +31,10 @@
            bundle identity or metamodel structure — refresh them by hand (or a full IDE "Generate ... Code") if that
            ever happens; the day-to-day regen is the Java.
 
-       The generator is pinned to codegen.ecore 2.38 (matching the workbench's EMF era and the previous harness), so
-       the regenerated Java matches the committed bundles except for one stable, warning-level unused import JMerge adds
-       to LibraryImpl — see the note on the plugin dependency override below. -->
+       The generator is pinned to codegen.ecore 2.43 (matching the workbench's EMF era and the reactor's Maven EMF
+       pins), and the regenerated Java matches the committed bundles exactly. Run the regen with
+       `-Demf.checkStaleness=false` whenever its output is what you are judging — see the note on the plugin
+       dependency override below for why an unforced run's clean `git status` means nothing. -->
   <groupId>com.vellum.tools</groupId>
   <artifactId>emf-codegen</artifactId>
   <version>0.1.0-SNAPSHOT</version>
@@ -62,24 +63,33 @@
             <groupId>com.humanfactor.emf</groupId>
             <artifactId>emf-codegen-maven-plugin</artifactId>
             <version>4.2.0-SNAPSHOT</version>
-            <!-- Pin the code generator to codegen.ecore 2.38 (what the previous harness used, and the EMF era of the
-                 Eclipse 2025-09 target the workbench runs against), overriding the plugin's default 2.35 so the emitted
-                 code stays idiomatic to the EMF the workbench actually compiles and runs against. codegen.ecore 2.38
-                 accepts org.eclipse.emf.codegen [2.23,3.0), so the plugin's own codegen 2.23 stays.
+            <!-- Pin the code generator to codegen.ecore 2.43 (the EMF 2.43 release train the reactor's Maven pins
+                 now name, and the EMF era of the Eclipse 2025-09 target the workbench runs against), overriding the
+                 plugin's default 2.35 so the emitted code stays idiomatic to the EMF the workbench actually compiles
+                 and runs against. codegen.ecore 2.43 accepts org.eclipse.emf.codegen [2.23,3.0), so the plugin's own
+                 codegen 2.23 stays.
 
-                 With this pin the regenerated Java matches the committed bundles exactly, with ONE stable exception:
-                 LibraryImpl gains an unused `import ...EObjectResolvingEList`. That is the plugin's JMerge doing an
-                 ADDITIVE import merge — the generator computes the import for the default getBooks (which would use
-                 EObjectResolvingEList) and JMerge keeps it even though the @generated NOT getBooks uses EObjectEList
-                 instead; it is not a codegen-version effect (2.35 and 2.38 both do it) and the previous bespoke harness
-                 happened to prune it. It is warning-level only (the bundle's JDT prefs do not raise unused-import to an
-                 error, and the RCP build sets no -Werror/failOnWarning), compiles identically, and the regen is
-                 idempotent once committed. -->
+                 **The 2.38 -> 2.43 move changed the emitted code not at all**, and that was measured rather than
+                 assumed: a forced regen at each pin produced byte-identical trees (same one-file delta, same blob).
+                 So this pin tracks the train for coherence, not for output.
+
+                 Measuring it needed `-Demf.checkStaleness=false`. The plugin skips generation when the genmodel is
+                 older than the generated sources, and in a fresh checkout every file shares a checkout mtime — so an
+                 unforced run logs "EMF model code is up to date ... skipping", exits 0 in ~2s, and leaves a clean
+                 `git status` that reads exactly like "the regen is idempotent". It is the experiment-did-not-run
+                 shape; force staleness off whenever the regen's output is the thing being judged.
+
+                 The LibraryImpl unused `import ...EObjectResolvingEList` this comment used to carry as a standing
+                 exception is no longer one. JMerge's ADDITIVE import merge adds it (the generator computes the import
+                 for the default getBooks, which would use EObjectResolvingEList, and keeps it even though the
+                 @generated NOT getBooks uses EObjectEList); it was committed, so the regen now reproduces it and the
+                 tree is idempotent there. It stays warning-level only — the bundle's JDT prefs do not raise
+                 unused-import to an error and the RCP build sets no -Werror/failOnWarning. -->
             <dependencies>
               <dependency>
                 <groupId>org.eclipse.emf</groupId>
                 <artifactId>org.eclipse.emf.codegen.ecore</artifactId>
-                <version>2.38.0</version>
+                <version>2.43.0</version>
               </dependency>
             </dependencies>
             <executions>
