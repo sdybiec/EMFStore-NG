@@ -15820,3 +15820,31 @@ every number is named beside the file whose guard actually holds it, and no coun
 quoted anywhere, since that is the number most likely to rot first.
 
 Verified with the tagged selector: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.
+
+## 2026-09-19 — Windows green at `d798682` (EMF 2.43), and what it reaches
+
+The developer's Windows workstation reports a green `mvn clean install` at `d798682`, the commit that moved the
+reactor's four Maven EMF pins onto the 2.43 train (`common` 2.43.0, `ecore` 2.40.0, `ecore.xmi` 2.39.0, `edit`
+2.23.0). That is the head where a second platform mattered most in a while: no source changed, but every module
+in the reactor recompiled against different jars, and "no source changed" and "nothing behaves differently" are
+not the same claim when the dependencies move.
+
+**The result transfers to the current head, and that is an argument rather than an assumption.** Head is
+`1eca1a2`, one commit ahead. The whole of that commit lives under `repository-rcp/` — the codegen harness pom
+and one regenerated Tycho source — and `repository-rcp` is outside the default reactor, so `mvn clean install`
+does not reach it. A Windows reactor build at `1eca1a2` would therefore compile the identical module set from
+identical sources. The Windows claim covers the surface a Windows reactor build can see at either commit.
+
+### What it cannot say
+
+**It was reported as "green" with no counts.** The reference Windows result this routine is calibrated against
+is 2026-09-16's 1237 tests / 0 failures / 4 errors / 51 skipped, which matched a dispatched `windows-build`
+exactly. Without figures here there is nothing to compare, so this entry records a verdict and not a
+measurement — and in particular it cannot confirm the four known errors are still the same four. Whether the
+run was from a fresh clone is also unstated, which is the condition the routine names for a release-grade
+Windows result.
+
+**Nothing has compiled the RCP side on Windows.** `windows-build` runs the reactor, not Tycho, so the
+regenerated `EXTLibraryModelWizard` that `1eca1a2` committed has been compiled on Linux only — by the `-Ptycho`
+verify run recorded with that commit. That gap is not new in kind, but it is newly *occupied*: until `1eca1a2`
+there was no recently regenerated Tycho source sitting in it.
