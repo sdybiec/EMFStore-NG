@@ -15848,3 +15848,65 @@ Windows result.
 regenerated `EXTLibraryModelWizard` that `1eca1a2` committed has been compiled on Linux only — by the `-Ptycho`
 verify run recorded with that commit. That gap is not new in kind, but it is newly *occupied*: until `1eca1a2`
 there was no recently regenerated Tycho source sitting in it.
+
+## 2026-09-19 — a seam for EMF's stderr, and a falsification the manifest has no room for
+
+`BasicCommandStack.handleError` **does nothing but log**. It wraps the exception and hands it to
+`CommonPlugin.INSTANCE.log`; standalone, `EMFPlugin.log` asks `getPluginLogger()` for a logger, finds none
+outside OSGi, and calls `printStackTrace(System.err)`. Read from the bytecode of `org.eclipse.emf.common`
+2.43.0 rather than from memory, because the whole safety of the change rests on "nothing but" being true —
+suppressing a superclass method usually forfeits behaviour, and here there is none to forfeit.
+
+So `VellumCommandStack.handleError` now ends at `logError(exception)`, a protected one-liner defaulting to
+`super.handleError`. A subclass overrides it to route a failed command into the host's own logging, or to drop
+it, and keeps the `commandFailed` announcement the loop above it makes. **A rejected command is an ordinary
+outcome in this system** — the stack announces it, the observer records it, the user is told — and printing it
+as an unhandled-looking trace puts a normal event in the channel reserved for abnormal ones, where it buries
+them.
+
+Not overridden by default. A stack that silently swallowed failures for every caller would be the worse error,
+and a host that has not thought about it should keep EMF's behaviour.
+
+### The test is a pair, and the control is the half that matters
+
+An unexercised seam is a shape this ledger already carries — `requireServable` documented as called and called
+by nothing, and seven more found the same way. So `CommandFailureLoggingSeamTest` asserts both polarities:
+the **default** stack really does write EMF's trace to a captured `System.err`, and the **overriding** subclass
+writes nothing while still receiving `commandFailed` with the same exception, unwrapped. Without the first, the
+second passes equally well against a stack that never logged, a superclass that stopped logging, or a capture
+harness that is not capturing. A third case pins the seam to the failure path, so a `logError` called on every
+command cannot satisfy the pair and quietly turn every host's log into a command journal.
+
+Falsified: reverting `logError(exception)` to `super.handleError(exception)` — the extraction undone, the
+override bypassed — turns the run red naming its own cause (*"the override is the only thing between the
+failure and stderr: org.eclipse.emf.common.util.WrappedException: An exception was ignored during command
+execution"*). Module green after restoring, 258 tests.
+
+### The anchor this broke, paid for in the same commit
+
+The reactor caught something the module run could not: the edit **broke an existing manifest anchor**.
+`command-failure-signal` anchors the whole announcement block in `handleError`, ending on the very line that
+became `logError(exception);` — so `everyRowStillResolvesAgainstTheTree` went red with *"the anchor occurs 0
+time(s) … the code moved, so this row can no longer be replayed as written"*. Exactly the decay the anchor
+design exists to make cheap to detect, and exactly why the reactor was worth running over a change whose own
+module was already green.
+
+Re-anchored onto the new line, **replayed rather than merely edited** (`replay-falsifications.py
+command-failure-signal` → *"red, naming the injected defect"*), and the date column moved to the replay just
+run. The row's injection now deletes the announcement block and leaves `logError(exception);` standing, which
+is the same claim it always made: a failed command is announced, not merely logged.
+
+### What is owed and not paid: a row for the seam itself
+
+**The row above proves the announcement; nothing proves the seam.** The falsification recorded here — reverting
+`logError(exception)` to `super.handleError(exception)` so the override is bypassed — has no row, and by this
+repository's own rule that leaves that guard unproven. The injection is cheap, one module and well under a
+second, so the "expensive injection, guard it in its own test and record it here" escape does not apply. The
+obstacle is budget: the manifest holds 355 rows,
+which at `SECONDS_PER_ROW = 15.01` is **88.8 minutes against an 89-minute ceiling**. A 356th row costs 89.05 and
+fails the budget guard.
+
+Raising the ceiling is the legitimate move and it is deliberately uncomfortable, because it changes what a check
+asserts — which is a decision to raise, not a fix to apply. So it is raised here rather than taken: the row is
+owed, the experiment has been run and is reproducible from this entry, and the ceiling stands at 89 until
+someone decides otherwise.

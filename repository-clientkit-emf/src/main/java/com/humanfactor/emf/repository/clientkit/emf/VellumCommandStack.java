@@ -191,6 +191,34 @@ public class VellumCommandStack extends BasicCommandStack {
                 }
             }
         }
+        logError(exception);
+    }
+
+    /**
+     * Logs a failed command — the one half of {@link #handleError} a subclass may replace, and the only way to
+     * drop EMF's logging without also dropping the failure announcement above.
+     *
+     * <h2>Why the seam is here rather than anywhere else</h2>
+     * {@code BasicCommandStack.handleError} does <b>nothing but log</b>: it wraps the exception and hands it to
+     * {@code CommonPlugin.INSTANCE.log}. So overriding this forfeits no behaviour — which is what makes the split
+     * safe, and is worth stating because "suppress the superclass" usually is not.
+     *
+     * <p>Standalone, that log is a stack trace on {@code System.err}. {@code EMFPlugin.log} asks
+     * {@code getPluginLogger()} for a logger and, finding none outside OSGi, calls
+     * {@code printStackTrace(System.err)}. The logger comes from the OSGi plugin instance, so there is nothing to
+     * install and {@code CommonPlugin.INSTANCE} is a static singleton this code does not own — hence a seam on our
+     * side rather than a logger on EMF's.
+     *
+     * <p><b>A rejected command is an ordinary outcome here, not a defect.</b> An editor asks for an edit the model
+     * refuses; the stack announces the failure, the observer records it, the user sees it. Routing that to stderr as
+     * an unhandled-looking trace puts a normal event in the channel reserved for abnormal ones, where it buries the
+     * abnormal ones. Overriding this to route the failure to the host's own logging — or to drop it, since
+     * {@link CommandObserver#commandFailed} already carries the exception — is the intended use.
+     *
+     * <p>Not overridden by default: a stack that silently swallowed failures for every caller would be the worse
+     * error, and a host that has not thought about it should keep EMF's behaviour.
+     */
+    protected void logError(Exception exception) {
         super.handleError(exception);
     }
 
