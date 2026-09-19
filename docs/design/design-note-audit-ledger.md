@@ -15988,3 +15988,42 @@ named for a release-grade Windows result. This is a verdict, not a measurement, 
 Tycho, and `mvn clean install` does not reach the Tycho modules. So the regenerated `EXTLibraryModelWizard`
 committed at `1eca1a2` remains Linux-only, as does every workbench bundle. The gap is now four days old and is
 not closing on its own; closing it needs a `-Ptycho` run on the workstation, which nothing currently asks for.
+
+## 2026-09-19 — the RCP bundles are built on Windows, four days after they stopped being
+
+The developer's Windows workstation ran the Tycho half at `460050a`: **87 tests, 0 failures**. Both halves of
+the Windows surface are now covered — the reactor at `a6a0996` (shown by diff to reach `460050a`), and Tycho
+here.
+
+**This is the first time any Windows machine has compiled `repository-rcp`.** Not an oversight anyone made
+recently: `mvn clean install` cannot reach it, because the Tycho modules sit outside the default reactor, and
+`windows-build` cannot either, because that workflow runs the reactor. Two mechanisms that both look like
+whole-project builds, and the intersection of what they miss was a whole module tree.
+
+**87 is the number that makes this a measurement rather than a verdict**, and it is why the count was worth
+asking for. It is exactly 84 + 3 — `com.vellum.workbench.tests` and `com.vellum.workbench.minimal.tests`, the
+same two suites the Linux tier runs — so the full SWTBot set executed. A Tycho build that resolves and compiles
+while running nothing reports success in the same shape, and the three reactor-side Windows reports before this
+one were bare "green" with nothing to compare against the 1237 / 0 / 4 / 51 reference.
+
+**What it closes is specifically a debt this ledger incurred.** `1eca1a2` committed a regenerated
+`EXTLibraryModelWizard` — generated code allowed to revert to its generator form — and `repository-rcp/` sources
+are unchanged since, which was checked rather than inferred from the commit subjects. So that file had been
+single-platform for four days and this run is the first thing to compile it anywhere else.
+
+**And it covers something nobody asked for.** The workbench bundles resolve `repository-clientkit-emf` from
+`~/.m2`, and that module moved twice since `1eca1a2` — the `logError` seam and the workspace recording change.
+So the bundles were built on Windows against the *new* clientkit-emf rather than a stale jar, and the seam now
+has second-platform coverage on both sides: reactor unit tests, and a real workbench driving it.
+
+### The Linux side, same head
+
+`node vellum-client-web/run-ci-tiers.mjs --all` at `460050a`: **50 of 50**, nothing refused. Tycho resolve 52.6
+s, SWTBot 118.1 s, reactor 445.5 s. The only change from the previously swept head is this ledger file, so the
+tier that could say anything is `LedgerCoverageTest`, and it did.
+
+### What is still unmeasured
+
+The reactor half on Windows remains a verdict without counts, three reports running. And a Tycho run proves the
+bundles build and their tests pass; it says nothing about the torture tiers, which are Linux-only and gated
+outside the sweep.
