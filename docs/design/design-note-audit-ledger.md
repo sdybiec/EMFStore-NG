@@ -15963,3 +15963,28 @@ said so, and three field changes in one command produced three operations. Nothi
 every assertion on the pending count was `isZero`, `isPositive`, or a lower bound. It fixed itself with
 `beginComposite`/`endComposite`, which `ChangeRecorder` has always exposed. That is the honest alternative to
 this seam for a caller that brackets its own commands; this one is for a caller whose boundaries are commands.
+
+## 2026-09-19 — Windows green at `a6a0996`, and this one covers code no Windows run had reached
+
+Green `mvn clean install` on the developer's Windows workstation at `a6a0996`, **which is the current head** —
+so unlike the last entry, no transfer argument is needed and none is made.
+
+**It is the first Windows build to compile any of this week's production changes.** The previous confirmation
+stood at `1eca1a2`, and that entry argued its result reached the current head because the only commit past it
+lived under `repository-rcp/`, outside the default reactor. Four commits later that argument no longer applies,
+and checking rather than assuming is the point: the diff `1eca1a2..a6a0996` puts five files inside the reactor —
+`VellumCommandStack` (the `logError` seam), `EmfWorkspace` and `EmfWorkspaceProject` (the recording change),
+plus the root and integration-tests poms and the tests that came with them. All of those are now built and run
+on a second platform for the first time.
+
+### What it still cannot say
+
+**No counts, again.** The reference this routine calibrates against is 2026-09-16's 1237 / 0 / 4 / 51, matched
+exactly by a dispatched `windows-build`. A bare "green" cannot be compared against it, cannot confirm the four
+known errors are still those four, and does not say whether the run was from a fresh clone — the condition
+named for a release-grade Windows result. This is a verdict, not a measurement, for the third time running.
+
+**`repository-rcp` has still never been compiled on Windows by anything.** `windows-build` runs the reactor, not
+Tycho, and `mvn clean install` does not reach the Tycho modules. So the regenerated `EXTLibraryModelWizard`
+committed at `1eca1a2` remains Linux-only, as does every workbench bundle. The gap is now four days old and is
+not closing on its own; closing it needs a `-Ptycho` run on the workstation, which nothing currently asks for.
