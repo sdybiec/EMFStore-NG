@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Browser client for the Vellum model repository \u2014 the online-mostly baseline (ADR 0015 phase 1). Framework-neutral; typed against the server's dependency-free JSON contract.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "EPL-2.0",
   "sideEffects": false,
   "main": "./dist/index.js",
   "module": "./dist/index.js",

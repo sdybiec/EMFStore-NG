@@ -1,6 +1,7 @@
 {
   "name": "create-vellum-app",
   "version": "0.1.0",
+  "license": "EPL-2.0",
   "private": true,
   "description": "Scaffolds an offline-first Vellum SPA (React, Svelte or Vue) with the engine worker already wired.",
   "type": "module",

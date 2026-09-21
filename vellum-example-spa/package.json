@@ -1,6 +1,7 @@
 {
   "name": "@vellum/example-rubric-spa",
   "version": "0.1.0",
+  "license": "EPL-2.0",
   "private": true,
   "description": "A Rubric-driven example SPA on the Vellum browser client (ADR 0015 phase 4).",
   "type": "module",

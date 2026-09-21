@@ -16,6 +16,8 @@ offline) and synchronize with a server that keeps the full, fine-grained history
 Vellum understands your models, so an invalid serialization or a dangling link after a
 merge simply cannot happen.
 
+**License:** [Eclipse Public License 2.0](LICENSE) (`SPDX-License-Identifier: EPL-2.0`).
+
 ## Start here
 
 | You want to… | Read |

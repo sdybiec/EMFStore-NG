@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Thin Svelte bindings for the Vellum browser client (ADR 0015 phase 4) \u2014 stores over the framework-neutral @vellum/client.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "EPL-2.0",
   "sideEffects": false,
   "main": "./dist/index.js",
   "module": "./dist/index.js",

@@ -19,6 +19,16 @@
     scaffold peels the clean leaves first — repository-cli here — with the core/client/server
     bulk held in repository-app until subsequent passes carve it apart.</description>
 
+  <!-- Declared once, here: every module inherits this block, and the SBOM and the published POMs read it
+       from the inheritance rather than from a restatement per module. -->
+  <licenses>
+    <license>
+      <name>Eclipse Public License - v 2.0</name>
+      <url>https://www.eclipse.org/legal/epl-2.0/</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
   <modules>
     <module>repository-core</module>
     <module>repository-client</module>

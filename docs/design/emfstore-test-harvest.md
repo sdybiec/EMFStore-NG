@@ -11,9 +11,13 @@ harvested into Vellum, and what the first slice found.
 
 Two constraints both point to the same method — **re-derive each case in Vellum's idiom; never copy code.**
 
-1. **License.** EMFStore is **EPL v1.0**; Vellum is internal. Copying test source would make a
-   derivative-work/compatibility problem. The *catalog of situations they thought to test* is the asset —
-   re-expressed in our own words and API, it carries no upstream code.
+1. **License.** EMFStore is **EPL v1.0**; Vellum is **EPL-2.0** as of 2026-09-21 (this clause previously read
+   "Vellum is internal", which stopped being true then). Copying test source would still make a
+   derivative-work question, and **this note does not settle it** — EPL-1.0 and EPL-2.0 are different
+   licenses and whether upstream source may be carried across is a legal call, not one a design note makes.
+   The method is unchanged and does not depend on the answer: the *catalog of situations they thought to
+   test* is the asset, and re-expressed in our own words and API it carries no upstream code at all, which
+   is the posture that needs no compatibility argument in the first place.
 2. **API model.** EMFStore tests drive typed EMF `EObject`s through a recording workspace
    (`actor.getNonContained_1ToN().add(useCase1)` inside an `EMFStoreCommand`, then assert on the
    *recorded* operation). Vellum's core is metamodel-agnostic and operations are *constructed* directly

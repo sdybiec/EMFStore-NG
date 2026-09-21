@@ -13,8 +13,11 @@
       Copyright Human Factor.
    </copyright>
 
-   <license url="https://example.invalid/license">
-      See the repository LICENSE.
+   <license url="https://www.eclipse.org/legal/epl-2.0/">
+      Vellum is licensed under the Eclipse Public License 2.0. The full text is in the LICENSE file at the
+      root of this repository and at https://www.eclipse.org/legal/epl-2.0/.
+
+      SPDX-License-Identifier: EPL-2.0
    </license>
 
    <!-- Workbench bundles. (com.vellum.workbench.core is gone: ADR 0004 promoted the SWT-free view-models out of the
