@@ -20,7 +20,7 @@ const TEMPLATES = fileURLToPath(new URL("../templates/", import.meta.url));
 export const CHECKOUT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /** The J2CL bundle output directory, relative to the checkout root. Mirrors the examples' `engine-bundle-dir.mjs`. */
-export const ENGINE_BUNDLE_DIR = "vellum-engine-mergecore/target/vellum-engine-mergecore-0.2.0/";
+export const ENGINE_BUNDLE_DIR = "vellum-engine-mergecore/target/vellum-engine-mergecore-0.2.1/";
 
 /**
  * The three supported frameworks. `adapterDir` and `exampleDir` name this checkout's packages: the first is what a
