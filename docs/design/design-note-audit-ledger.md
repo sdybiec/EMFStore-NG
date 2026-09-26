@@ -16027,3 +16027,71 @@ tier that could say anything is `LedgerCoverageTest`, and it did.
 The reactor half on Windows remains a verdict without counts, three reports running. And a Tycho run proves the
 bundles build and their tests pass; it says nothing about the torture tiers, which are Linux-only and gated
 outside the sweep.
+
+## 2026-09-26 — Vellum 0.2.1 is published, and the rehearsal ran two minutes too late to be one
+
+`v0.2.1` → `a9015760ddfd3ca4c2dab18126be4bf50e0c8ebe`, release id 397341360, published 18:03:18 UTC. Seven
+assets, all `state: uploaded`, each with a sha256 digest: the SDK p2 repository at `0.2.1` plus both products
+for linux.gtk, macosx.cocoa and win32.win32.
+
+**Both steps that had never run before ran, and passed.** `release.yml` run 6 (push event, ref `v0.2.1`):
+gate green, `mvn -B -ntp verify` green in 7 m 43 s on a cold runner, **"Publish the Maven artifacts" 17:56:43 →
+18:00:40** and **"Create the release" 18:03:12 → 18:03:18**. The 0.2.0 record closed by naming those two as the
+only unknowns a rehearsal could not reach; they are now reached. `gh release create` and `mvn deploy` to GitHub
+Packages both worked first time, as the two before them did.
+
+### The bump profile's first real use
+
+`mvn -Pbump -Dnewversion=0.2.1 validate` — 72 files, 1 m 23 s, one command. The trap it was built around held
+and was checked rather than assumed: the six `com.humanfactor.emf` coordinates in the target definition moved to
+0.2.1 while the vendored siblings stayed at `emodel` 4.2.0 and `partitioning` 1.0.0.
+
+Two of the sixteen Ant-owned files are the ones a gate cannot vouch for, because a wrong string agrees with
+itself perfectly: the engine-bundle directory in the scripts, and the server jar's filename in
+`ChildProcessLauncherTest`. Both are covered by tests rather than by the gate, and both were checked by name in
+the reactor run — `ChildProcessLauncherTest` 13/0, `ContainerBuildTest` 6/0. The second is the one that failed
+the 0.2.0 release on stale jars; 42 `target/` directories holding 207 files carrying 0.2.0 were cleared by hand
+before committing, 19 of them under `repository-rcp` where `mvn clean` never reaches.
+
+### The error: a reading taken before a twelve-minute wait, trusted after it
+
+The tag push from this sandbox was refused (HTTP 403, as always), `git ls-remote --tags origin` confirmed the tag
+was absent, and that reading was correct **when it was taken**. Then a reactor and a 50-check sweep ran — about
+twenty minutes — during which the developer pushed the tag and run 6 published the release at 18:03:20.
+
+At 18:05:31, two minutes later, a `workflow_dispatch` rehearsal of `v0.2.1` was dispatched from here, and its
+result was reported with the sentence *"Still unexercised, and only the real run can change this: `mvn deploy`
+and `gh release create`."* **That was false as written.** Both had succeeded thirteen minutes earlier. The
+rehearsal was not a rehearsal; it was a re-run of a published release's build, with publishing skipped.
+
+Nothing was damaged — a dry run cannot publish, and the tag had not moved — but two things were spent: about
+eleven minutes of Actions time on an account already over its included minutes, and the accuracy of a report.
+The cause is not novel and is exactly what this file keeps recording about *numbers*: **a reading is a fact about
+a moment, and a long-running operation is long enough for the moment to end.** One `ls-remote` before
+dispatching would have caught it.
+
+The rehearsal is now redundant with run 6 rather than informative about it. What it independently establishes is
+narrow: the same commit builds and collects a complete seven-asset set on a second cold runner.
+
+### Observed, not diagnosed: the product archives are not byte-identical across runs
+
+The rehearsal and the release built the same commit with the same pinned `SOURCE_TIMESTAMP`
+(`2026-09-26T17:40:59Z`, the commit's own date) and produced archives of **different sizes** — e.g.
+`com.vellum.workbench.app.product-linux.gtk.x86_64.tar.gz` at 59 203 580 bytes in the rehearsal and 59 204 062
+in the release, a 482-byte difference; `com.vellum.sdk.repository-0.2.1.zip` differs by 36 bytes.
+
+This is recorded because it is checkable and unexplained, not because it is known to be a defect. The
+reproducible-build machinery this repository guards — `project.build.outputTimestamp`, asserted per jar entry by
+`ContainerBuildTest` — covers the **Maven jars**. The Tycho product archives and the p2 repository are a
+different pipeline and nothing here has ever claimed they are reproducible. Whether they should be is a question
+for someone who wants to answer it; the honest current state is that two builds of one commit differ and no
+guard notices.
+
+### What the release cannot say
+
+**No Windows run at this head.** `a901576` has been built on Linux twice (this container and a GitHub runner)
+and on Windows not at all. The commit is a version bump with no source change, so the risk is low — but the last
+Windows-only class found here was handle lifetime, which a bump does not touch, and "low" is not "checked". Both
+halves are owed: the reactor, and the Tycho pair now named in the CI routine.
+
+**And the published artifacts were built on Linux runners**, as 0.2.0's were.
