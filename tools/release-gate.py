@@ -216,10 +216,8 @@ def main():
         for where, stated, expected in problems:
             print(f"  {where:<{width}}  says {stated!r}, expected {expected!r}")
         print("\nA release publishes all of these at once. Reconcile them before tagging:")
-        print("  mvn versions:set -DnewVersion=X.Y.Z -DgenerateBackupPoms=false")
-        print("  mvn -Ptycho -f repository-rcp/pom.xml org.eclipse.tycho:tycho-versions-plugin:set-version "
-              "-DnewVersion=X.Y.Z")
-        print("  …then the target file's <version> entries, which no plugin owns.")
+        print("  mvn -Pbump -Dnewversion=X.Y.Z validate")
+        print("  (one command, both halves, any OS -- see RELEASING.md)")
         return 1
 
     scope = f" and the tag {args.tag}" if args.tag else ""

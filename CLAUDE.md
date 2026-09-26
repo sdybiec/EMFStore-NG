@@ -42,10 +42,29 @@ first** and the tag names it. `python3 tools/release-gate.py --tag vX.Y.Z` is th
 including ones its own docstring does not mention (the JS bundle-directory references, a jar-name fixture in a
 test). Believe the list, not the docstring.
 
+**The bump itself is one command, on any OS:**
+
+    mvn -Pbump -Dnewversion=X.Y.Z validate
+
+Cambium's shape, so both projects are bumped the same way. `tycho-versions-plugin` does the 62 structural files
+(every pom, 13 `MANIFEST.MF`, 6 `feature.xml`/`.product`) and Ant does the 16 the gate lists and no plugin owns
+(this project's own coordinates in the target definition, the engine-bundle directory in the scripts, the server
+jar's name in `ChildProcessLauncherTest`). Ant runs inside Maven, so no `sed`, no `sh`, no second `mvn`. It
+refuses a missing `-Dnewversion` and a version this project already states, both before anything is rewritten.
+Then run the gate: it is the check that the bump was complete, and this is what makes it complete.
+
+Two things about it are worth knowing before editing the profile. The `.target` replacement **skips `emodel` and
+`partitioning`** — `com.humanfactor.emf` is not only this project's groupId, and matching by groupId alone (which
+is what Cambium does, safely, because there it *is*) silently renumbered both siblings to this project's version.
+The round trip caught it: a bump out and back has to leave the tree byte-identical. And **Ant is declared before
+the setter**, because two executions in one phase run in declaration order and a refused bump must not have
+rewritten 62 files already.
+
 Three things bite in order:
 
 - `mvn versions:set` also rewrites `project.build.outputTimestamp` to the moment it runs. That is a
-  reproducible-build input, not a version number. Keeping the new value is fine; not noticing is not.
+  reproducible-build input, not a version number. The `bump` profile above does not use `versions:set` at all, so
+  this bites only if you bump some other way. Keeping the new value is fine; not noticing is not.
 - **Stale artifacts survive a version bump.** Renaming an artifact leaves the old file behind, and
   `mvn clean install` does not reach `repository-rcp` — the Tycho modules are outside the default reactor. Clear
   those `target/` directories by hand or `ContainerBuildTest` fails on the *previous* version's jars.
