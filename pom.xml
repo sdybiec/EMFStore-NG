@@ -556,5 +556,123 @@ Import-Package:       com.humanfactor.emf.repository.server*;resolution:=optiona
         </plugins>
       </build>
     </profile>
+
+    <!--
+      THE VERSION BUMP, AS ONE CROSS-PLATFORM COMMAND:
+
+          mvn -Pbump -Dnewversion=0.2.1 validate
+
+      Everywhere the number lives, from one invocation on any machine — Windows included. The shape is
+      Cambium's, deliberately, so that two projects one person releases are bumped the same way. What
+      differs is how much of the work a plugin can take, and that follows from this project's layout.
+
+      Cambium's poms hold `${revision}` against one `release.version` property, so its bump has only a
+      few literal leftovers and Ant does all of it. That is not available here: this reactor's OSGi
+      modules are inside it rather than beside it (`repository-rcp`, under the `tycho` profile), and
+      Tycho will not accept a property-valued version for an `eclipse-plugin`. So the work is split by
+      who understands the file:
+
+        tycho-versions-plugin  62 files — every pom, 13 MANIFEST.MF, 6 feature.xml/.product. It is the
+                               only thing that knows those last three are versions at all, and
+                               measured here: it moves the three upstream org.eclipse.emf.examples.*
+                               bundles' <parent> pointer while leaving their own
+                               `Bundle-Version: 1.0.0.qualifier` alone, which is what
+                               tools/release-gate.py's FOREIGN_VERSIONS is protecting.
+
+        antrun                 the 16 places no plugin owns, which the gate lists and nothing fixed:
+                               6 <version> entries in com.vellum.workbench.target.target (a Maven
+                               location cannot interpolate a property), the engine-bundle file name in
+                               the parity/e2e/scaffold scripts, and the server jar's name in
+                               ChildProcessLauncherTest.
+
+      Ant runs inside Maven, so there is no `sed`, no `sh`, no `python3` and no second `mvn` to find.
+      `python3 tools/release-gate.py` remains the check that the bump was complete; this is the thing
+      that makes it complete.
+
+      Cambium's two idioms carry over. Literal versions are matched by pattern — any semver, not the
+      current one — so a file that has drifted out of lockstep is healed rather than silently skipped.
+      And ANTRUN IS DECLARED FIRST on purpose: both executions bind to `validate`, Maven runs them in
+      declaration order, and with the setter first a refused bump would already have rewritten 62 files
+      before the guards said no.
+    -->
+    <profile>
+      <id>bump</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-antrun-plugin</artifactId>
+            <version>3.1.0</version>
+            <inherited>false</inherited>
+            <executions>
+              <execution>
+                <id>bump-what-no-plugin-owns</id>
+                <phase>validate</phase>
+                <goals><goal>run</goal></goals>
+                <configuration>
+                  <target>
+                    <fail message="Pass the new version: -Dnewversion=X.Y.Z (e.g. -Dnewversion=0.2.1)."
+                          unless="newversion"/>
+                    <fail message="newversion (${newversion}) is already this project's version - nothing to bump.">
+                      <condition><equals arg1="${newversion}" arg2="${project.version}" trim="true"/></condition>
+                    </fail>
+                    <!-- An escaped arrow: a bare `>` is legal XML in an attribute value and
+                         tycho-versions' own pom rewriter refuses to parse a pom that contains one. -->
+                    <echo message="Bumping ${project.version} &gt; ${newversion}"/>
+
+                    <!-- This project's own coordinates in the m2e-PDE target definition.
+                         `emodel` and `partitioning` are SKIPPED, and that exclusion is the whole
+                         subtlety here: com.humanfactor.emf is not only this project's groupId — those
+                         two are sibling products, vendored with their own version lines (4.2.0 and
+                         1.0.0). Cambium's bump matches this block by groupId alone, which is safe
+                         there and wrong here; ported as-is it silently renumbered both to Vellum's
+                         version, and the round trip that was supposed to come back byte-identical is
+                         what caught it. The list mirrors tools/release-gate.py rule 4, which is also
+                         the check that catches the two drifting apart. -->
+                    <replaceregexp file="${project.basedir}/repository-rcp/com.vellum.workbench.target/com.vellum.workbench.target.target"
+                                   flags="gs"
+                                   match="(&lt;groupId&gt;com\.humanfactor\.emf&lt;/groupId&gt;\s*&lt;artifactId&gt;(?!emodel&lt;|partitioning&lt;)[^&lt;]*&lt;/artifactId&gt;\s*&lt;version&gt;)[^&lt;]*(&lt;/version&gt;)"
+                                   replace="\1${newversion}\2"/>
+
+                    <!-- Built-artifact file names, which carry the Maven version in scripts and in one
+                         test. Code only, never *.md: a CHANGELOG names versions that already shipped
+                         and must not be rewritten. -->
+                    <replaceregexp match="vellum-engine-mergecore-\d+\.\d+\.\d+"
+                                   replace="vellum-engine-mergecore-${newversion}" flags="g">
+                      <fileset dir="${project.basedir}" includes="**/*.mjs,**/*.ts,**/*.js"
+                               excludes="**/node_modules/**,**/target/**,**/dist/**"/>
+                    </replaceregexp>
+                    <replaceregexp match="repository-server-\d+\.\d+\.\d+"
+                                   replace="repository-server-${newversion}" flags="g">
+                      <fileset dir="${project.basedir}" includes="**/*.java"
+                               excludes="**/target/**"/>
+                    </replaceregexp>
+                    <echo message="Done. Check with: python3 tools/release-gate.py"/>
+                  </target>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.eclipse.tycho</groupId>
+            <artifactId>tycho-versions-plugin</artifactId>
+            <!-- The same Tycho as repository-rcp/pom.xml's <tycho.version>, which is where this
+                 reactor's OSGi tier is configured. -->
+            <version>4.0.8</version>
+            <inherited>false</inherited>
+            <executions>
+              <execution>
+                <id>bump-the-reactor</id>
+                <phase>validate</phase>
+                <goals><goal>set-version</goal></goals>
+                <configuration>
+                  <newVersion>${newversion}</newVersion>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
   </profiles>
 </project>
