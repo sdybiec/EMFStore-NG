@@ -180,6 +180,39 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
     }
 
+    /**
+     * The branch, read out of the header and nothing else.
+     *
+     * <p>{@code writeVersion} puts the branch second, straight after the id and before the change package and
+     * the snapshot, so this reads two short strings and stops. That is the whole point: a blob carrying a
+     * snapshot carries the entire project, and {@link #decode} on one of those is what exhausted a heap
+     * during a large first import.
+     *
+     * <p>The CRC32 trailer is deliberately not verified here. Checking it costs a pass over every byte of the
+     * blob, which is the cost this method exists to avoid, and it would buy nothing a header read can use:
+     * nothing structural is trusted, a corrupt branch string fails the comparison that asked for it, and the
+     * {@link #decode} that reads the version for real still verifies. A blob that is not ours, or is truncated
+     * before the branch, falls back to the full decode so the caller gets the same exception it always did.
+     */
+    @Override
+    public String branchOf(String projectId, byte[] data) {
+        if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            return legacy.decode(projectId, data).branch();
+        }
+        int format = data[2] & 0xFF;
+        if (format != FORMAT_1 && format != FORMAT_2 && format != FORMAT_3 && format != FORMAT_4) {
+            throw new PersistenceException("unknown binary version format: " + format, null);
+        }
+        try (DataInputStream in = new DataInputStream(
+                new ByteArrayInputStream(data, 3, data.length - 3))) {
+            readStr(in);              // the id, which this caller does not want
+            return readStr(in);
+        } catch (IOException truncatedHeader) {
+            // Shorter than its own header, which decode reports in its own words rather than this one's.
+            return decode(projectId, data).branch();
+        }
+    }
+
     @Override
     public boolean shouldReencode(String projectId, byte[] data) {
         // Cheap header sniff: anything not already FORMAT_4 (an older binary blob, or a legacy Java-serialized

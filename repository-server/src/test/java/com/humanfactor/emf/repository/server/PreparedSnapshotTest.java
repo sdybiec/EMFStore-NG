@@ -17,8 +17,11 @@ import com.humanfactor.emf.repository.version.VersionId;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,6 +90,63 @@ class PreparedSnapshotTest {
         VersioningEngine.PreparedSnapshot prepared =
                 engine.prepareSnapshot(projectId, Branch.DEFAULT, head, base, cp);
         return engine.commit(projectId, Branch.DEFAULT, cp, LOG, prepared);
+    }
+
+    /**
+     * Counts what the engine asks the provider for, by name.
+     *
+     * <p>Only the engine's own calls: a {@code default} method reached through the proxy runs against
+     * {@code real}, so anything the default itself delegates internally is not counted. That is the
+     * measurement wanted here — which question the engine asks, not how a provider chooses to answer it.
+     */
+    private static PersistenceProvider counting(
+            PersistenceProvider real, AtomicInteger versions, AtomicInteger branches) {
+        return (PersistenceProvider) Proxy.newProxyInstance(
+                PersistenceProvider.class.getClassLoader(),
+                new Class<?>[] {PersistenceProvider.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("version")) {
+                        versions.incrementAndGet();
+                    } else if (method.getName().equals("branchOf")) {
+                        branches.incrementAndGet();
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException thrownByTheProvider) {
+                        throw thrownByTheProvider.getCause();
+                    }
+                });
+    }
+
+    /**
+     * <b>Preparing a commit asks for the base's branch, never for the base version.</b>
+     *
+     * <p>This is the guard on a reported {@code OutOfMemoryError}. {@code prepareSnapshot} needs one field of
+     * the base — its branch name, to tell a branch point from an ordinary commit — and used to fetch the whole
+     * {@code Version} to read it. A version that carries a snapshot carries the entire project state, so the
+     * cost of every commit was proportional to the size of the repository; a first import of a 44,400-file
+     * music library died inside {@code readProject} on its ninth commit.
+     *
+     * <p>Asserted by counting rather than by timing, because the defect is not slowness. The engine either
+     * asks for a whole version here or it does not, and a heap is a poor place to find out which.
+     */
+    @Test
+    void preparingACommitNeverFetchesTheBaseVersion() {
+        InMemoryPersistenceProvider store = new InMemoryPersistenceProvider();
+        AtomicInteger versions = new AtomicInteger();
+        AtomicInteger branches = new AtomicInteger();
+        VersioningEngine engine = new VersioningEngine(counting(store, versions, branches), 1);
+        engine.share("p", library("Dune"), LOG);
+        engine.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG);
+        VersionId head = engine.requireBranch("p", Branch.DEFAULT).head();
+        Project base = engine.resolve("p", head);
+        versions.set(0);
+        branches.set(0);
+
+        engine.prepareSnapshot("p", Branch.DEFAULT, head, base, retitle("Dune 2", "Dune 3"));
+
+        assertEquals(0, versions.get(), "prepareSnapshot fetched a whole Version");
+        assertEquals(1, branches.get(), "prepareSnapshot did not ask for the base's branch");
     }
 
     /**

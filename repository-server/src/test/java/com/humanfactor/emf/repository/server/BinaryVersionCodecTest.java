@@ -61,6 +61,36 @@ class BinaryVersionCodecTest {
     }
 
     @Test
+    void theBranchIsReadOutOfTheHeaderWithoutTheBodyBeingTouched() {
+        // The guard on the fix for the OutOfMemoryError. A version carrying a snapshot carries the whole
+        // project, and VersioningEngine.prepareSnapshot wanted one field of it -- the branch -- on every
+        // commit, which made the cost of committing proportional to the size of the repository.
+        //
+        // Asserted by taking the body away. The blob is cut off immediately after the id and the branch, so a
+        // reader that goes any further cannot succeed: decode fails, and branchOf still answers. A later
+        // change that routes branchOf through decode again fails here rather than in somebody's heap.
+        byte[] whole = codec.encode("p", canonical());
+        byte[] headerOnly = java.util.Arrays.copyOf(whole, 15); // magic(2) + format(1) + "v3"(5) + "main"(7)
+
+        assertEquals("main", codec.branchOf("p", headerOnly));
+        assertThrows(PersistenceException.class, () -> codec.decode("p", headerOnly));
+    }
+
+    @Test
+    void andAgreesWithTheBranchAFullDecodeWouldGive() {
+        byte[] blob = codec.encode("p", canonical());
+
+        assertEquals(codec.decode("p", blob).branch(), codec.branchOf("p", blob));
+    }
+
+    @Test
+    void andAnOlderJavaSerializedBlobStillGivesItsBranch() {
+        byte[] legacy = new JavaSerializationVersionCodec().encode("p", canonical());
+
+        assertEquals("main", codec.branchOf("p", legacy));
+    }
+
+    @Test
     void encodingIsDeterministic() {
         assertArrayEquals(codec.encode("p", canonical()), codec.encode("p", canonical()));
     }

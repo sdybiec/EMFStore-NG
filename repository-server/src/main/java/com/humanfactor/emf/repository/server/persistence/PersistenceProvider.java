@@ -45,6 +45,18 @@ public interface PersistenceProvider {
     /** The version for an id. */
     Version version(String projectId, VersionId id);
 
+    /**
+     * The branch a version was committed on.
+     *
+     * <p>Separate from {@link #version} because a version that carries a snapshot carries the whole project,
+     * and a caller that wants one string should not pay for that. The default asks for the version, which is
+     * what every caller did before this existed; a byte-backed provider overrides it so its codec can read
+     * the branch out of the header.
+     */
+    default String branchOf(String projectId, VersionId id) {
+        return version(projectId, id).branch();
+    }
+
     /** All versions of a project (unordered). */
     List<Version> versions(String projectId);
 

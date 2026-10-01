@@ -92,6 +92,30 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         return fetched;
     }
 
+    /**
+     * The branch of a version, from the cache when it is already resident and from the delegate's header read
+     * otherwise.
+     *
+     * <p>An override and not the inherited default, because the default would call {@link #version} — which on
+     * a miss fetches the whole version, <em>re-encodes it</em> to measure its cache weight, and admits it. For
+     * a version carrying a snapshot of a large project that is two full passes over the repository to answer a
+     * question about one string. A miss here reads the header and admits nothing: a caller asking only for the
+     * branch is not evidence that the whole version will be wanted.
+     */
+    @Override
+    public String branchOf(String projectId, VersionId id) {
+        if (cacheableProject.test(projectId)) {
+            Version cached = cache.get(projectId, id);
+            if (cached != null) {
+                if (reuseProfiler != null) {
+                    reuseProfiler.access(key(projectId, id), -1);
+                }
+                return cached.branch();
+            }
+        }
+        return delegate.branchOf(projectId, id);
+    }
+
     private static String key(String projectId, VersionId id) {
         return projectId + ':' + id.value();
     }

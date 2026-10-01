@@ -272,9 +272,14 @@ public final class VersioningEngine {
         // `append` catches exactly that, so the short window is safe rather than merely acceptable.
         Pending pending = read(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
-            Version baseVersion = provider.version(projectId, base);
+            // branchOf, not version: the only thing wanted here is the base's branch name, and a base that
+            // carries a snapshot carries the whole project with it. Decoding that on every commit made the
+            // cost of committing proportional to the size of the repository, and a 44,400-file first import
+            // died of OutOfMemoryError inside readProject on its ninth commit -- megabytes read for a string
+            // the blob stores in its first few bytes.
+            String baseBranch = provider.branchOf(projectId, base);
             int seq = provider.versionCount(projectId);
-            boolean branchPoint = !baseVersion.branch().equals(branch.name());
+            boolean branchPoint = !baseBranch.equals(branch.name());
             return new Pending(branch.name(), seq, snapshotDue(projectId, seq, branchPoint));
         });
         if (!pending.due()) {
@@ -315,9 +320,11 @@ public final class VersioningEngine {
         // against a base this prepare never actually looked at — a stale value that passes.
         Head at = read(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
-            Version baseVersion = provider.version(projectId, branch.head());
+            // branchOf rather than version, for the reason given in prepareSnapshot: the head may carry a
+            // snapshot of the whole project and all that is wanted is its branch name.
+            String baseBranch = provider.branchOf(projectId, branch.head());
             int seq = provider.versionCount(projectId);
-            boolean branchPoint = !baseVersion.branch().equals(branch.name());
+            boolean branchPoint = !baseBranch.equals(branch.name());
             return new Head(branch.name(), branch.head(), seq, snapshotDue(projectId, seq, branchPoint));
         });
         if (!at.due()) {

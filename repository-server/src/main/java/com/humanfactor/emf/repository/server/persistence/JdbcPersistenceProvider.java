@@ -228,9 +228,8 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
         }
     }
 
-    @Override
-    public Version version(String projectId, VersionId id) {
-        byte[] raw;
+    /** One version's stored bytes, or {@code IllegalArgumentException} if the project has no such version. */
+    private byte[] blobOf(String projectId, VersionId id) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT data FROM versions WHERE project = ? AND id = ?")) {
@@ -240,16 +239,34 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
                 if (!rs.next()) {
                     throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
                 }
-                raw = rs.getBytes(1);
+                return rs.getBytes(1);
             }
         } catch (SQLException e) {
             throw fail("version", e);
         }
+    }
+
+    @Override
+    public Version version(String projectId, VersionId id) {
+        byte[] raw = blobOf(projectId, id);
         Version v = codec.decode(projectId, raw);
         if (reencodeOnRead && codec.shouldReencode(projectId, raw)) {
             rewriteOnRead(projectId, List.of(id.value()), List.of(codec.encode(projectId, v)));
         }
         return v;
+    }
+
+    /**
+     * The branch, from the blob's header, with no version object built and no snapshot decoded.
+     *
+     * <p>Deliberately not read-repairing. {@code reencodeOnRead} upgrades a row's format when a read decodes
+     * it, and this read does not decode it — upgrading from a header sniff would mean decoding the whole blob
+     * to re-encode it, which is the cost this method exists to avoid. The next full read of the row still
+     * upgrades it.
+     */
+    @Override
+    public String branchOf(String projectId, VersionId id) {
+        return codec.branchOf(projectId, blobOf(projectId, id));
     }
 
     @Override

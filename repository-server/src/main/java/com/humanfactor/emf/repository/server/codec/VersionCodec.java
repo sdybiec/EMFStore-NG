@@ -21,6 +21,24 @@ public interface VersionCodec {
     Version decode(String projectId, byte[] data);
 
     /**
+     * The branch {@code data}'s version was committed on, without building the {@link Version}.
+     *
+     * <p>For callers that need one field of a version's identity and nothing else. The default decodes the
+     * whole blob, which is correct and is what every caller used to do; a codec whose format puts the branch
+     * in its header should override it, because the whole blob can be a complete copy of the project.
+     *
+     * <p><b>This is not a micro-optimisation.</b> {@code VersioningEngine.prepareSnapshot} asks for the base
+     * version solely to compare its branch against the one being committed to, and a version that carries a
+     * snapshot carries the entire project state. So the cost of every commit was proportional to the size of
+     * the whole repository, and a first import of a 44,400-file music library died of
+     * {@code OutOfMemoryError} inside {@code readProject} on its ninth commit — decoding megabytes to read a
+     * string that sits in the first few bytes.
+     */
+    default String branchOf(String projectId, byte[] data) {
+        return decode(projectId, data).branch();
+    }
+
+    /**
      * Read-repair predicate: whether {@code data} — bytes this codec produced, possibly by an older generation
      * of it — is in a superseded on-disk form that {@link #encode} would now write differently, so a byte-backed
      * {@link PersistenceProvider} can upgrade the row in place as it reads it. The default is {@code false}: a
