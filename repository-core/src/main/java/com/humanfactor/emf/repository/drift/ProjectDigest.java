@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.drift;
 
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.transport.Json;
 import com.humanfactor.emf.repository.transport.WireCodec;
@@ -103,9 +104,62 @@ public final class ProjectDigest {
     private ProjectDigest() {
     }
 
-    /** The digest of a project's state: {@value #PREFIX} followed by the hex SHA-256 of {@link #canonicalForm}. */
+    /**
+     * The digest of a project's state: {@value #PREFIX} followed by the hex SHA-256 of {@link #canonicalForm}.
+     *
+     * <p><b>Computed one element at a time rather than from the string</b>, which is the whole of the change and
+     * none of the meaning: the bytes hashed are exactly the bytes {@link #canonicalForm} returns, and
+     * {@code ProjectDigestTest} asserts that against the string form for every shape it knows how to build.
+     *
+     * <p>It had to change because this method was the most expensive thing in a commit. {@link #canonicalForm}
+     * holds four full representations of the project at once — the wire encoding, the canonical copy with its keys
+     * sorted, the JSON string and the UTF-8 bytes of it — and {@code VersioningEngine.prepareSnapshot} calls it on
+     * every commit. Measured on minimal elements that is about <b>5 KB of transient heap per element</b>: 6 MB at
+     * a thousand, 63 MB at ten thousand, 202 MB at forty thousand, and linear beyond. A client importing a
+     * forty-thousand-file music library in batches ran a 2 GB heap out of memory part way through, and was
+     * quadratic on the way there because every one of its two hundred commits digested the whole project again.
+     *
+     * <p>Streaming makes the peak one element rather than one project. The framing is written by hand because it
+     * is one key and one array — {@code Json.write(Map.of("elements", list))} is {@code {"elements":[} then each
+     * element's encoding separated by commas then {@code ]}}, with no whitespace anywhere — and that identity is
+     * itself asserted rather than assumed, because a digest that silently changed would invalidate every stored
+     * value at once.
+     *
+     * <p>{@link #canonicalForm} is untouched and still builds the string. It has two callers that need the text
+     * itself — {@link #differences} and an operator asking what the digest saw — and neither is on a commit path.
+     */
     public static String of(Project project) {
-        return PREFIX + Sha256.ofUtf8(canonicalForm(project));
+        Sha256.Streaming digest = Sha256.streaming();
+        digest.updateUtf8("{\"elements\":[");
+        boolean first = true;
+        for (Map.Entry<String, ModelElementId> element : idsInCanonicalOrder(project).entrySet()) {
+            if (!first) {
+                digest.updateUtf8(",");
+            }
+            first = false;
+            // Encoded, canonicalised, written and then dropped, so the next element starts from nothing. This is
+            // the line the whole change is for.
+            digest.updateUtf8(Json.write(canonical(WireCodec.encodeElement(project.element(element.getValue())))));
+        }
+        digest.updateUtf8("]}");
+        return PREFIX + digest.hex();
+    }
+
+    /**
+     * The element ids in the order rule 2 puts them in, holding only the ids.
+     *
+     * <p>A {@link TreeMap} for the same reason {@link #encodedElements} uses one — the ordering <em>is</em> the
+     * rule — and keyed on {@code id.value()} because that is what {@code WireCodec} writes as an element's
+     * {@code id} and therefore what the map form sorted on. Keeping the last of a repeated id matches what
+     * {@code put} into that map did, so a project that somehow held two elements under one id digests the same
+     * either way rather than differing only in the streaming path.
+     */
+    private static Map<String, ModelElementId> idsInCanonicalOrder(Project project) {
+        Map<String, ModelElementId> ids = new TreeMap<>();
+        for (ModelElementId id : project.elementIds()) {
+            ids.put(id.value(), id);
+        }
+        return ids;
     }
 
     /**
