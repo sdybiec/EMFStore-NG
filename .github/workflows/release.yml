@@ -127,16 +127,32 @@ jobs:
           fi
           echo "collected $(ls release-assets | wc -l) assets, covering every platform the target declares"
 
-      - name: Create the release
+      # AS A DRAFT, which is the one half of a release that can still be taken back. By the time this step
+      # runs the irreversible part has already happened -- the Maven artifacts are on GitHub Packages and a
+      # published version number cannot be withdrawn -- so the release object is the last point at which a
+      # person can look at what was built, read the asset list, correct the notes and decide. Published
+      # directly, that decision was made by a `git push origin <tag>` and nothing afterwards.
+      #
+      # It also makes the notes editable, which they otherwise are not: --notes below is a fixed string in a
+      # workflow file, identical for every version, and nothing in it can say what this release changed. A
+      # draft is where that gets written, by whoever knows.
+      #
+      # Nothing downstream reads a release as a signal, so draft costs nothing: the p2 repository is consumed
+      # by unzipping an attached asset, and a consumer who needs it before someone presses Publish can take
+      # the same zip from the workflow run. If that ever stops being true -- an updatesite served from the
+      # latest release, say -- this is the line to revisit.
+      - name: Create the release, as a draft for a person to publish
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$TAG" release-assets/* \
+            --draft \
             --title "$TAG" \
             --notes "Maven artifacts are on GitHub Packages. The SDK p2 repository is attached as \
           com.vellum.sdk.repository-*.zip — unzip it and point a target platform at the directory; see the \
           repository README, \"Depending on Vellum from another project\"."
+          echo "::notice::$TAG is a DRAFT release -- review the notes and the assets, then publish it."
 
       - name: Rehearsal summary
         if: env.DRY_RUN == 'true'

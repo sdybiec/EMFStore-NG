@@ -217,7 +217,7 @@ def main():
             print(f"  {where:<{width}}  says {stated!r}, expected {expected!r}")
         print("\nA release publishes all of these at once. Reconcile them before tagging:")
         print("  mvn -Pbump -Dnewversion=X.Y.Z validate")
-        print("  (one command, both halves, any OS -- see RELEASING.md)")
+        print("  (one command, both halves, any OS -- see RELEASING.md in the repository root)")
         return 1
 
     scope = f" and the tag {args.tag}" if args.tag else ""

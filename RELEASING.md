@@ -1,0 +1,59 @@
+# Releasing Vellum
+
+Four steps, and only one of them is irreversible.
+
+```
+mvn -Pbump -Dnewversion=X.Y.Z validate     # 1. state the new version everywhere
+git commit -am "chore: state version X.Y.Z everywhere, ahead of the vX.Y.Z tag"
+python3 tools/release-gate.py --tag vX.Y.Z # 2. prove every place agrees
+git push origin vX.Y.Z                     # 3. the irreversible one
+                                           # 4. publish the draft release
+```
+
+## Why the bump comes first
+
+**A tag is a claim about a commit, not an instruction to mutate one.** `tools/release-gate.py` refuses
+unless every place this project states a version already says what the tag says, so a release is
+reproducible from its tag: check it out, build it, get those artifacts. A workflow that ran
+`versions:set` and committed would publish something that never existed in the history anybody
+reviewed.
+
+The version lives in more places than Maven's own poms — the transpiled engine's coordinates and the
+server image's tag among them — which is why the bump is one command rather than `versions:set`. The
+gate knows every place and names each one that disagrees; it has a `--self-test` that breaks each
+surface in memory and checks it notices, and it runs on every ordinary build through `supply-chain`,
+so it is not first exercised on the one commit where being wrong is least recoverable.
+
+## What the tag push does, and what cannot be undone
+
+Pushing `vX.Y.Z` runs `.github/workflows/release.yml`, which gates, builds and tests the full reactor
+on that commit, then:
+
+1. **Deploys the Maven artifacts to GitHub Packages.** This is the irreversible step. **A published
+   version number cannot be withdrawn** — not retracted, not re-cut. Everything before it is a
+   rehearsal and everything after it is editable.
+2. Builds the SDK p2 repository and both products, and asserts it collected an archive per platform
+   rather than trusting a glob. (The first rehearsal found the original glob publishing a
+   Windows-only product set, because Tycho archives linux and macOS as `.tar.gz`.)
+3. Creates the GitHub release **as a draft**, with those assets attached.
+
+## Why the release is a draft
+
+Because by then the irreversible part has already happened, and the release object is the last point
+at which a person can look at what was actually built, read the asset list, and decide. Published
+directly, that decision was made by a `git push` and nothing afterwards.
+
+It is also the only place the notes can say anything. `--notes` in the workflow is a fixed string,
+identical for every version; it cannot describe what a release changed. Write that in the draft,
+then publish.
+
+Nothing downstream reads a release as a signal — the p2 repository is consumed by unzipping an
+attached asset, and anyone who needs it before the draft is published can take the same zip from the
+workflow run. If that stops being true, the `--draft` flag is the line to revisit.
+
+## Rehearsing
+
+`workflow_dispatch` on the release workflow, with the tag as input: it gates, verifies the reactor and
+builds every asset, and publishes nothing — no Packages deploy, no release object. The tag need not
+exist yet. Use it when the release process itself has changed; the expensive half of a release is
+worth testing without spending the irreversible half.
