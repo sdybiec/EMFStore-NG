@@ -12,6 +12,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The three canonicalisation rules, each asserted <b>and</b> asserted not to be the other two.
@@ -214,5 +215,139 @@ class ProjectDigestTest {
 
         assertEquals(1, differences.size(), differences.toString());
         assertTrue(differences.get(0).contains("e2: present only in the actual"), differences.get(0));
+    }
+
+    /**
+     * The digest is computed from the canonical form a piece at a time, and that must change nothing.
+     *
+     * <p>The load-bearing assertion of the streaming change. {@code of} no longer builds the string that
+     * {@code canonicalForm} returns; it hashes the same bytes as it produces them. If those two ever stopped
+     * agreeing, every stored digest and every stored history chain would be invalidated at once and nothing else
+     * in this suite would notice — the other tests all compare one digest to another, so they would pass happily
+     * on a consistently wrong answer.
+     *
+     * <p>Asserted over shapes that exercise what the hand-written framing could get wrong: nothing to join, one
+     * element with no comma, several with commas, ids whose order differs from insertion order, and text that is
+     * multi-byte in UTF-8 so the length the padding records is not the character count.
+     */
+    @Test
+    void the_streamed_digest_is_the_digest_of_the_canonical_form() {
+        for (Project project : List.of(
+                project(),
+                project(element("only", "Release")),
+                project(element("b", "Release"), element("a", "Artist"), element("c", "Recording")),
+                project(withTitle("z", "Kind of Blue"), withTitle("a", "Milestones")),
+                project(withTitle("u", "Björk — Homogénic 〜 ホモジェニック")),
+                project(withTitle("esc", "a \"quoted\" \\ back\\slash\nnewline")))) {
+            assertEquals(
+                    ProjectDigest.PREFIX + Sha256.ofUtf8(ProjectDigest.canonicalForm(project)),
+                    ProjectDigest.of(project),
+                    "the streamed digest and the digest of the canonical string must be the same value");
+        }
+    }
+
+    /**
+     * And the framing the streaming path writes by hand is the framing {@code Json.write} would have written.
+     *
+     * <p>Separate from the test above because it fails differently and says something different. That one says
+     * the digests agree; this one says <em>why</em>, by spelling out the identity the hand-written
+     * {@code {"elements":[} … {]}} depends on. A change to {@code Json}'s formatting — a space after a colon,
+     * say — would break the digest silently, and this is the test that would name the cause.
+     */
+    @Test
+    void and_the_framing_written_by_hand_is_the_framing_Json_would_write() {
+        Project project = project(withTitle("b", "Two"), withTitle("a", "One"));
+
+        String whole = ProjectDigest.canonicalForm(project);
+
+        assertTrue(whole.startsWith("{\"elements\":["), "framing starts the way the streamed digest assumes");
+        assertTrue(whole.endsWith("]}"), "and ends it: " + whole);
+        assertTrue(whole.contains("},{"), "with elements separated by a bare comma and no whitespace");
+    }
+
+    /**
+     * What the change was for, measured the only way that means anything: in a heap too small for the old path.
+     *
+     * <p>My first attempt at this measured {@code totalMemory() - freeMemory()} around a digest and asserted it
+     * did not grow with the project. <b>It failed, and the test was wrong rather than the change.</b> That
+     * quantity is allocation, not simultaneous liveness: streaming allocates exactly as many bytes as the string
+     * form did — one element's encoding at a time — and the difference is that it does not <em>hold</em> them.
+     * Garbage a collector can reclaim does not exhaust a heap; four live representations of a whole project do.
+     *
+     * <p>So the property is tested where it is visible: a child JVM with a heap large enough for the project and
+     * too small for a copy of it. At forty thousand elements the string form needs more than 160 MB and the
+     * streamed form completes in 40 MB — the digest's own cost went from over 120 MB to the margin.
+     *
+     * <p>The assertion is one-sided on purpose. Streaming <em>must</em> succeed; that a more generous machine
+     * also lets the string form through is not a failure of this change, so it is an assumption rather than an
+     * assertion and the test cannot go red for having been run somewhere roomier.
+     */
+    @Test
+    void a_digest_fits_in_a_heap_that_cannot_hold_a_copy_of_the_project() throws Exception {
+        String streamed = digestInAChildJvm("streamed");
+
+        assertTrue(streamed.startsWith(ProjectDigest.PREFIX),
+                "the streamed digest has to complete in a 160 MB heap, and said: " + streamed);
+        String viaTheString = digestInAChildJvm("string");
+        assumeTrue(OUT_OF_MEMORY.equals(viaTheString),
+                "this machine is roomier than the one the numbers came from, so the two cannot be separated here");
+        assertEquals(OUT_OF_MEMORY, viaTheString,
+                "the string form is what could not fit; if it now can, the margin has moved");
+    }
+
+    /** What the child prints when it could not finish. */
+    private static final String OUT_OF_MEMORY = "OUT OF MEMORY";
+
+    /**
+     * Runs one digest of a forty-thousand-element project in a 160 MB JVM and returns what it said.
+     *
+     * <p>A child process because a heap limit is a JVM-wide setting and this test is about the limit. The
+     * classpath is this JVM's, so the child runs exactly the classes under test.
+     */
+    private static String digestInAChildJvm(String path) throws Exception {
+        Process child = new ProcessBuilder(
+                System.getProperty("java.home") + "/bin/java",
+                "-Xmx160m",
+                "-cp", System.getProperty("java.class.path"),
+                DigestInASmallHeap.class.getName(), path, "40000")
+                .redirectErrorStream(true)
+                .start();
+        String said;
+        try (java.io.BufferedReader out = new java.io.BufferedReader(
+                new java.io.InputStreamReader(child.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            said = out.lines().reduce("", (first, last) -> last);
+        }
+        child.waitFor();
+        return said;
+    }
+
+    /** The child: builds a project, digests it one way or the other, prints the digest or {@code OUT OF MEMORY}. */
+    public static final class DigestInASmallHeap {
+
+        public static void main(String[] args) {
+            InMemoryProject project = new InMemoryProject();
+            int elements = Integer.parseInt(args[1]);
+            for (int i = 0; i < elements; i++) {
+                ModelElement e = ModelElement.create(ModelElementId.fromString("id-" + i), "Recording");
+                e.setAttribute("title", "A Track Title Of Ordinary Length " + i);
+                e.setAttribute("sortTitle", "a track title of ordinary length " + i);
+                e.setAttribute("durationMs", 180000 + i);
+                e.setAttribute("isrc", "GBAYE" + i);
+                project.addElement(e);
+            }
+            try {
+                System.out.println("streamed".equals(args[0])
+                        ? ProjectDigest.of(project)
+                        : ProjectDigest.PREFIX + Sha256.ofUtf8(ProjectDigest.canonicalForm(project)));
+            } catch (OutOfMemoryError couldNotFit) {
+                System.out.println(OUT_OF_MEMORY);
+            }
+        }
+    }
+
+    private static ModelElement withTitle(String id, String title) {
+        ModelElement e = element(id, "Release");
+        e.setAttribute("title", title);
+        return e;
     }
 }

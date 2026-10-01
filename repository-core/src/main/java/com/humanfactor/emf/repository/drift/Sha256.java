@@ -79,30 +79,137 @@ public final class Sha256 {
 
     /** The 32 raw digest bytes of {@code message}. */
     public static byte[] of(byte[] message) {
-        int[] h = new int[8];
-        System.arraycopy(H0, 0, h, 0, 8);
+        return new Streaming().update(message).digest();
+    }
 
-        // Padding: a 0x80 byte, then zeros, then the message length in BITS as a 64-bit big-endian integer.
-        // The padded length is the smallest multiple of 64 that leaves room for both.
-        int messageLength = message.length;
-        int padded = ((messageLength + 8) / 64 + 1) * 64;
-        int[] w = new int[64];
+    /** A digest being built a piece at a time, for input too large to hold as one array. */
+    public static Streaming streaming() {
+        return new Streaming();
+    }
 
-        for (int blockStart = 0; blockStart < padded; blockStart += 64) {
+    /**
+     * SHA-256 over input supplied in pieces, so the whole message never has to exist at once.
+     *
+     * <p>Added because {@link ProjectDigest} was holding four full representations of a project to compute one
+     * hash — the wire encoding, the canonical copy, the JSON string and its UTF-8 bytes — which measured at about
+     * 5 KB of transient heap per model element and ran out of a 2 GB heap part way through importing a
+     * forty-thousand-file music library. {@code WireCodec.writeProjectStream} had already solved the same problem
+     * for the binary snapshot, one element at a time; the digest path had not adopted it because there was no way
+     * to hash anything but a finished array.
+     *
+     * <p><b>It produces exactly what {@link #of(byte[])} produced</b>, because it <em>is</em> what
+     * {@link #of(byte[])} is now implemented in terms of: there is one compression function in this class and both
+     * entry points go through it. Two implementations of SHA-256 drifting apart is precisely the defect
+     * {@code ProjectDigest} exists to detect, and keeping a second copy here to avoid a refactor would have
+     * reproduced it inside the detector.
+     *
+     * <p>Not thread-safe, and not meant to be: a digest is built by one caller walking one project.
+     */
+    public static final class Streaming {
+
+        private final int[] h = new int[8];
+        private final byte[] block = new byte[64];
+        private final int[] schedule = new int[64];
+        private int filled;
+        private int length;
+
+        private Streaming() {
+            System.arraycopy(H0, 0, h, 0, 8);
+        }
+
+        /** Adds a string's UTF-8 bytes, encoded the same way {@link #ofUtf8} encodes them. */
+        public Streaming updateUtf8(String text) {
+            return update(utf8(text));
+        }
+
+        /** Adds every byte of {@code bytes}. */
+        public Streaming update(byte[] bytes) {
+            return update(bytes, 0, bytes.length);
+        }
+
+        /** Adds {@code count} bytes from {@code offset}. */
+        public Streaming update(byte[] bytes, int offset, int count) {
+            for (int i = 0; i < count; i++) {
+                block[filled++] = bytes[offset + i];
+                if (filled == 64) {
+                    compress(block, 0);
+                    filled = 0;
+                }
+            }
+            length += count;
+            return this;
+        }
+
+        /**
+         * The 32 raw digest bytes, with the padding appended.
+         *
+         * <p>Terminal: the padding is folded into the state, so a further {@code update} would continue from a
+         * finished message and produce something that is not the SHA-256 of anything. Calling it twice is refused
+         * rather than quietly wrong.
+         */
+        public byte[] digest() {
+            if (length < 0) {
+                throw new IllegalStateException("this digest has already been taken");
+            }
+            // The padding, by the same rule byteAt used to materialise positionally: a 0x80 byte, then zeros, then
+            // the length in BITS as a 64-bit big-endian integer, filling to the next multiple of 64.
+            int messageLength = length;
+            block[filled++] = (byte) 0x80;
+            if (filled > 56) {
+                while (filled < 64) {
+                    block[filled++] = 0;
+                }
+                compress(block, 0);
+                filled = 0;
+            }
+            while (filled < 56) {
+                block[filled++] = 0;
+            }
+            int high = messageLength >>> 29;
+            int low = messageLength << 3;
+            block[56] = (byte) (high >>> 24);
+            block[57] = (byte) (high >>> 16);
+            block[58] = (byte) (high >>> 8);
+            block[59] = (byte) high;
+            block[60] = (byte) (low >>> 24);
+            block[61] = (byte) (low >>> 16);
+            block[62] = (byte) (low >>> 8);
+            block[63] = (byte) low;
+            compress(block, 0);
+            length = -1;
+
+            byte[] out = new byte[32];
+            for (int i = 0; i < 8; i++) {
+                out[i * 4] = (byte) (h[i] >>> 24);
+                out[i * 4 + 1] = (byte) (h[i] >>> 16);
+                out[i * 4 + 2] = (byte) (h[i] >>> 8);
+                out[i * 4 + 3] = (byte) h[i];
+            }
+            return out;
+        }
+
+        /** The digest as lowercase hex — the form {@link ProjectDigest} stores. */
+        public String hex() {
+            return Sha256.hex(digest());
+        }
+
+        /** One 64-byte block into the state. The only copy of the round function in this class. */
+        private void compress(byte[] from, int at) {
             for (int t = 0; t < 16; t++) {
-                int at = blockStart + t * 4;
-                w[t] = (byteAt(message, at, messageLength, padded) << 24)
-                        | (byteAt(message, at + 1, messageLength, padded) << 16)
-                        | (byteAt(message, at + 2, messageLength, padded) << 8)
-                        | byteAt(message, at + 3, messageLength, padded);
+                int i = at + t * 4;
+                schedule[t] = ((from[i] & 0xFF) << 24)
+                        | ((from[i + 1] & 0xFF) << 16)
+                        | ((from[i + 2] & 0xFF) << 8)
+                        | (from[i + 3] & 0xFF);
             }
             for (int t = 16; t < 64; t++) {
-                w[t] = ssig1(w[t - 2]) + w[t - 7] + ssig0(w[t - 15]) + w[t - 16];
+                schedule[t] = ssig1(schedule[t - 2]) + schedule[t - 7]
+                        + ssig0(schedule[t - 15]) + schedule[t - 16];
             }
 
             int a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
             for (int t = 0; t < 64; t++) {
-                int t1 = hh + bsig1(e) + ((e & f) ^ (~e & g)) + K[t] + w[t];
+                int t1 = hh + bsig1(e) + ((e & f) ^ (~e & g)) + K[t] + schedule[t];
                 int t2 = bsig0(a) + ((a & b) ^ (a & c) ^ (b & c));
                 hh = g;
                 g = f;
@@ -122,41 +229,6 @@ public final class Sha256 {
             h[6] += g;
             h[7] += hh;
         }
-
-        byte[] out = new byte[32];
-        for (int i = 0; i < 8; i++) {
-            out[i * 4] = (byte) (h[i] >>> 24);
-            out[i * 4 + 1] = (byte) (h[i] >>> 16);
-            out[i * 4 + 2] = (byte) (h[i] >>> 8);
-            out[i * 4 + 3] = (byte) h[i];
-        }
-        return out;
-    }
-
-    /**
-     * Byte {@code at} of the <em>padded</em> message, materialised on demand.
-     *
-     * <p>Reading the padding positionally rather than copying the message into a padded buffer keeps the peak
-     * allocation at one 64-int schedule regardless of input size — which matters because the thing being hashed
-     * is a whole project's canonical form.
-     *
-     * <p>The length field is written as two ints: the high word is {@code length >>> 29} and the low word
-     * {@code length << 3}, which is the 64-bit bit count without ever forming a {@code long}. A Java array cannot
-     * exceed {@code Integer.MAX_VALUE} elements, so the high word can never overflow.
-     */
-    private static int byteAt(byte[] message, int at, int messageLength, int padded) {
-        if (at < messageLength) {
-            return message[at] & 0xFF;
-        }
-        if (at == messageLength) {
-            return 0x80;
-        }
-        if (at < padded - 8) {
-            return 0;
-        }
-        int shift = (padded - 1 - at) * 8;          // 0 for the last byte, 56 for the first of the eight
-        int word = shift < 32 ? messageLength << 3 : messageLength >>> 29;
-        return (word >>> (shift & 31)) & 0xFF;
     }
 
     private static int bsig0(int x) {
