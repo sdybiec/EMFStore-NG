@@ -150,6 +150,54 @@ class PreparedSnapshotTest {
     }
 
     /**
+     * <b>Advancing the base stores exactly what copying it would have stored.</b>
+     *
+     * <p>The copy is a whole project in memory on every commit that stores a snapshot, and
+     * {@code RepositoryService.commit} never reads the base again — so it hands the object over instead.
+     * What must not change is the stored state or its digest, and a digest that described a different state
+     * would certify itself to every client that verifies against it.
+     *
+     * <p>Both arms run the same history against the same interval, and the base is asserted to have been
+     * advanced rather than left alone — otherwise an implementation that quietly copied after all would pass
+     * the agreement half and give back nothing.
+     */
+    @Test
+    void advancingTheBaseStoresWhatCopyingItWouldHave() {
+        // Two stores, one history, one interval: the comparison is between the two preparation paths and
+        // not between two fixtures. What is asserted is the stored digest, which is the only thing a client
+        // ever verifies against.
+        InMemoryPersistenceProvider copying = new InMemoryPersistenceProvider();
+        VersioningEngine byCopying = new VersioningEngine(copying, 1);
+        byCopying.share("p", library("Dune"), LOG);
+        VersionId copyHead = byCopying.requireBranch("p", Branch.DEFAULT).head();
+        Project copiedBase = byCopying.resolve("p", copyHead);
+        Version copied = byCopying.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG,
+                byCopying.prepareSnapshot("p", Branch.DEFAULT, copyHead, copiedBase,
+                        retitle("Dune", "Dune 2")));
+
+        InMemoryPersistenceProvider advancing = new InMemoryPersistenceProvider();
+        VersioningEngine byAdvancing = new VersioningEngine(advancing, 1);
+        byAdvancing.share("p", library("Dune"), LOG);
+        VersionId advanceHead = byAdvancing.requireBranch("p", Branch.DEFAULT).head();
+        Project advancedBase = byAdvancing.resolve("p", advanceHead);
+        Version advanced = byAdvancing.commit("p", Branch.DEFAULT, retitle("Dune", "Dune 2"), LOG,
+                byAdvancing.prepareSnapshotAdvancing("p", Branch.DEFAULT, advanceHead, advancedBase,
+                        retitle("Dune", "Dune 2")));
+
+        assertNotNull(advanced.snapshot(), "the interval of 1 makes every commit a snapshot");
+        assertEquals(copied.snapshot().stateDigest(), advanced.snapshot().stateDigest(),
+                "advancing the base stored a different state from copying it");
+        assertEquals(ProjectDigest.of(library("Dune 2")), advanced.snapshot().stateDigest(),
+                "and neither agrees with the canonicaliser");
+        // The saving itself, asserted rather than assumed: an implementation that quietly copied after all
+        // would pass the agreement above and give back none of the memory it was written for.
+        assertEquals(ProjectDigest.of(library("Dune 2")), ProjectDigest.of(advancedBase),
+                "the base was not advanced, so nothing was handed over and nothing was saved");
+        assertEquals(ProjectDigest.of(library("Dune")), ProjectDigest.of(copiedBase),
+                "and prepareSnapshot still owes its own caller an untouched object");
+    }
+
+    /**
      * The digest a prepared commit stores is <b>bit-identical</b> to the one the in-lock path stores, which is
      * the whole safety claim: this is a scheduling change, not a change to what is recorded.
      *

@@ -291,6 +291,41 @@ public final class VersioningEngine {
                 Snapshot.of(state, ProjectDigest.of(state)));
     }
 
+    /**
+     * {@link #prepareSnapshot}, for a caller that will not look at {@code baseState} again — it is
+     * <b>advanced in place</b> rather than copied.
+     *
+     * <p>A separate method and not a flag, because the difference is a promise about an argument and the
+     * caller is the only one who can make it. {@link #prepareSnapshot} owes its caller an untouched object
+     * and pays a full copy of the project for it; a commit that has finished validating and is on its way to
+     * {@code append} owes nothing, and that copy is the whole project again in memory for the duration.
+     *
+     * <p>It is the same relocation argument as the one above, applied to space instead of time. On a large
+     * project the copy is not a detail: a reported 44,400-file first import ran out of heap during a commit,
+     * and each one was holding several whole copies of a library that grows with every album. This removes
+     * one of them on every commit that stores a snapshot.
+     *
+     * @param baseState the state at {@code base}, <b>mutated</b> to the state this commit will store. The
+     *     caller must not read it afterwards
+     */
+    public PreparedSnapshot prepareSnapshotAdvancing(String projectId, String branchName, VersionId base,
+                                                     Project baseState, ChangePackage changePackage) {
+        Objects.requireNonNull(baseState, "baseState");
+        Pending pending = read(projectId, () -> {
+            Branch branch = requireBranch(projectId, branchName);
+            String baseBranch = provider.branchOf(projectId, base);
+            int seq = provider.versionCount(projectId);
+            boolean branchPoint = !baseBranch.equals(branch.name());
+            return new Pending(branch.name(), seq, snapshotDue(projectId, seq, branchPoint));
+        });
+        if (!pending.due()) {
+            return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(), null);
+        }
+        changePackage.apply(baseState);
+        return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(),
+                Snapshot.of(baseState, ProjectDigest.of(baseState)));
+    }
+
     /** What the lock-held half of {@link #prepareSnapshot} reads, so the expensive half can run unlocked. */
     private record Pending(String branch, int seq, boolean due) {
     }

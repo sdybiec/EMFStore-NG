@@ -521,7 +521,10 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     // deliberately: a commit that is about to be refused should not pay for a snapshot.
                     VersioningEngine.PreparedSnapshot prepared;
                     try (Span ignored = tracer.start("commit.prepareSnapshot")) {
-                        prepared = engine.prepareSnapshot(projectId, branchName, expectedBase, base, cp);
+                        // Advancing, not copying: `base` is not read again below, and a copy of it is a
+                        // whole project in memory on every commit that stores a snapshot.
+                        prepared = engine.prepareSnapshotAdvancing(
+                                projectId, branchName, expectedBase, base, cp);
                     }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
