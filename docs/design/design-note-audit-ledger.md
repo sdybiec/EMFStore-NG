@@ -16095,3 +16095,65 @@ Windows-only class found here was handle lifetime, which a bump does not touch, 
 halves are owed: the reactor, and the Tycho pair now named in the CI routine.
 
 **And the published artifacts were built on Linux runners**, as 0.2.0's were.
+
+## 2026-10-01 — Vellum 0.2.2 is published, in two steps for the first time, and the rehearsal checked the wrong workflow
+
+`v0.2.2` → `05005aac515b760031bc0db81d9899aa426c8b02`, release id 400954209, **published 13:09:21 UTC by a
+person clicking Publish** on a draft the workflow created at 12:38:57. Seven assets, all `state: uploaded`, each
+with a sha256 digest; the p2 repository is `com.vellum.sdk.repository-0.2.2.zip`.
+
+**What it releases.** PR #19 streams the project digest instead of building the whole thing to hash it — an
+`OutOfMemoryError` reported from Sonoteca importing a 44,410-file music library, where `ProjectDigest.of` held
+four full representations of the project at once (boxed wire encoding, sorted canonical copy, JSON string, UTF-8
+bytes) and `prepareSnapshot` called it on every commit. Measured at 202 MB of transient heap for 40,000
+elements, about 5 KB per element, linear.
+
+**0.2.2 and not 0.3.0, on a checked claim rather than a read one.** The digest *values* do not move: the commit
+asserts its hand-written framing is byte-identical to what `Json.write` produced, because a digest that changed
+silently would invalidate every stored value at once. That assertion lives in `ProjectDigestTest` and passed on
+a cold runner in both the rehearsal and the release. Recorded but not decided: `Sha256.byteAt` was removed with
+the old loop, nothing in this repo calls it, and a consumer outside it would see a break.
+
+**The bump was one command.** `mvn -Pbump -Dnewversion=0.2.2 validate`, 72 files, 1 m 35 s, gate green. The
+sibling skip held and was verified rather than assumed — `emodel` 4.2.0 and `partitioning` 1.0.0 untouched. 42
+`target/` directories holding 176 files carrying 0.2.1 were cleared before committing.
+
+### New: the release object is a draft, and that is the point
+
+`05005aa` changed `gh release create` to `--draft`. Its argument: by the time that step runs, the irreversible
+half has already happened — the Maven artifacts are on GitHub Packages and a published version number cannot be
+withdrawn — so the release object is the **last point at which a person can read the asset list and decide**,
+and published directly, that decision had been made by a `git push origin <tag>` and nothing after it. It also
+makes the notes editable, which a fixed `--notes` string in a workflow file is not.
+
+So the publish is now two steps, and both ran here for the first time: the workflow's draft creation, and a
+human publishing it. The gate's long-standing citation of `RELEASING.md` — in the one message a blocked releaser
+reads — also stopped pointing at a file that did not exist.
+
+### Both errors are mine, and the second is the interesting one
+
+**The rehearsal validated a different workflow than the one that ran.** It was dispatched on `7b5bf05`; the tag
+names `05005aac`, which modified `release.yml` itself, `tools/release-gate.py`, and added `RELEASING.md`. A
+rehearsal exists to exercise that workflow, so changing the workflow afterwards invalidates precisely what was
+rehearsed. The real run went green, so nothing was lost — but the rehearsal was not evidence about it.
+
+**And the instruction given for the tag push was stale.** It said the push would publish. With `--draft` in
+place it publishes the artifacts and drafts the release, which is why "I don't see 0.2.2 published" was the
+correct observation and nothing was wrong.
+
+**The lesson generalises past where it was applied.** 0.2.1's entry recorded taking an `ls-remote` reading and
+trusting it twenty minutes later. This time the reading was taken immediately — and it answered *whether* the
+tag existed, not *what it pointed at*. The second question was the one with news in it: the tag was two commits
+further on than the commit that had been prepared and rehearsed. **A fact about a reference is not a fact about
+its target**, and checking the cheap half of a question is how the expensive half goes unasked.
+
+### What this release cannot say
+
+**No Windows run at `05005aac`, on either half**, and none at `7b5bf05` either. The published artifacts were
+built on Linux runners.
+
+**And it cannot extend the 0.2.1 observation about archive reproducibility.** That entry recorded a rehearsal
+and a release of *one commit* producing archives of different sizes. Here the rehearsal built `7b5bf05` and the
+release built `05005aac` — different commits, so a size difference is expected and says nothing. The open
+question from 0.2.1 stands exactly where it was: nothing claims the Tycho product archives are reproducible, and
+no guard notices that they are not.
