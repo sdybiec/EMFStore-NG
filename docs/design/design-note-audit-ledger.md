@@ -16157,3 +16157,80 @@ and a release of *one commit* producing archives of different sizes. Here the re
 release built `05005aac` — different commits, so a size difference is expected and says nothing. The open
 question from 0.2.1 stands exactly where it was: nothing claims the Tycho product archives are reproducible, and
 no guard notices that they are not.
+
+## 2026-10-02 — two ways a run can be about code that is not in the tree, both found in one turn
+
+Both findings in this entry are the same failure wearing different clothes, and it is the failure this whole
+apparatus exists to prevent: **a result that presents itself as being about the current tree, and is not.** The
+first was caught by luck as much as method; the second was caught by a guard doing exactly its job.
+
+### The clone came up nine commits behind, with a stale `CLAUDE.md`
+
+A fresh container's clone landed at `066854e` — the EPL-2.0 licensing commit — while the branch head was
+`e126bc9`. Nine commits missing: the version-bump profile, the streaming digest fix, both bump commits and both
+release records. A torture run started there would have exercised pre-0.2.2 code and been reported as 0.2.2.
+
+**The instruction file was stale with it, and that is the sharper half.** The `CLAUDE.md` injected at session
+start was the one from `066854e`: its Releasing section had no `mvn -Pbump` paragraph and still led with the
+`mvn versions:set` timestamp trap. Following it would have bumped the wrong way into a trap the bump profile
+exists to have already removed. **An injected instruction file is a fact about a checkout, not about the
+project.** It is read once, at a moment, from whatever the clone happens to be — the same shape as 0.2.1's
+`ls-remote` reading trusted twenty minutes on, and 0.2.2's reference checked for existence but not for target.
+
+What caught it was noticing the head did not match what had been pushed, with the `CLAUDE.md` discrepancy as
+corroboration. That is not a method anyone should rely on: had the clone landed one commit behind instead of
+nine, nothing would have looked wrong. **The check that would work is unconditional and cheap** — compare
+`HEAD` against the remote before doing anything in a container you have not used before — and it is now how
+this session starts.
+
+### `SerialVersionUidPinnedTest` refused a partial scan, and was right
+
+The torture command documented at `docs/design/the-torture-harness.md:40` —
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — went red in the fresh container with
+two failures, neither in a torture test:
+
+    only 12 modules have compiled output; this reactor has more, so the scan is
+    looking in the wrong place and its clean result means nothing
+
+    these supertypes are acknowledged as unresolvable but the scan resolved them
+    ==> was: <[org.eclipse.emf.common.EMFPlugin$EclipsePlugin]>
+
+`-am` builds 14 modules of 28, so the `it.build` scan — which reads compiled output across the whole reactor —
+had a third of the tree. It refused to call that clean. The second failure is the same cause in different
+clothes: a narrower classpath made an acknowledged-unresolvable supertype resolve. A full `install -DskipTests`
+took the module count from 12 to 18 and both assertions went green, which confirms the diagnosis rather than
+leaving it a plausible story.
+
+**The command is environment-dependent and nothing said so.** It passes wherever an earlier full build left
+`target/classes` behind — which is every container this project has used it in until now — and fails in a fresh
+one. That asymmetry is the whole finding: the green runs were green because of build residue from unrelated
+work, not because the scan was complete. This is the *good* failure: the alternative was a clean
+`SerialVersionUidPinnedTest` over a third of the code, which is precisely the vacuity this file catalogues.
+
+Also worth stating: a red here is easy to misread as a torture failure, because the torture tiers never run —
+`it.build` fails first. Eleven torture classes reported nothing at all on that run.
+
+### What was done, and what it does not cover
+
+`CLAUDE.md` gains a **"The gated torture tiers"** section with both commands, the precondition, the
+misreading, and the skip-count check that distinguishes a real torture run (1247 / 33) from the ordinary sweep
+(1247 / 51). CLAUDE.md did not mention the torture tiers at all before, which is its own gap given they are
+gated out of `--all`.
+
+**`docs/design/the-torture-harness.md:40` is deliberately left alone.** Restating the precondition beside the
+command would put the same fact in two files, and a restated fact is one this ledger has repeatedly recorded
+drifting. So a reader who reaches the command through that note rather than through `CLAUDE.md` can still hit
+the trap. That is a known, accepted gap rather than an oversight — and the honest alternative, a guard that
+fails when the two disagree, is not worth building for one sentence.
+
+**No test was changed.** Both assertions behaved correctly, and altering what a check asserts is a decision to
+raise rather than a fix to apply.
+
+### Verified
+
+Torture tiers green at `e126bc9` after the full install: `TORTURE_EXIT:0`, 14 m 29 s, eleven classes, module
+total **1247 / 0 failures / 33 skipped**, and `SerialVersionUidPinnedTest` 4/4. `TortureContentionTest` (208.5 s,
+real-thread barrier) and `HttpTortureTest` (174.8 s, Jetty loopback) are the first concurrent traffic over the
+streaming digest, since `prepareSnapshot` hashes on every commit.
+
+**What it cannot say:** Linux only, and still no Windows run at any commit since `a6a0996` — neither half.

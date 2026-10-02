@@ -19,6 +19,30 @@ read and not an inference about the environment. Three checks were once skipped 
 machine and two of the three were wrong. The flag says what a check wants; only a probe says whether this
 machine has it.
 
+## The gated torture tiers
+
+Not part of `--all`, so the sweep never covers them. Eleven classes, about fifteen minutes:
+
+```
+mvn -B -ntp install -DskipTests          # first, and not optional — see below
+mvn -pl repository-integration-tests -am test -Dvellum.torture=true
+```
+
+**The install is the part that bites.** The documented command on its own builds fourteen modules, and
+`repository-integration-tests` also holds the `it.build` scans that read compiled output across the *whole*
+reactor. With a partial build `SerialVersionUidPinnedTest` fails — correctly — on its own floor: *"only 12
+modules have compiled output; this reactor has more, so the scan is looking in the wrong place and its clean
+result means nothing."* A second assertion fails with it, because a narrower classpath makes an acknowledged
+unresolvable supertype resolve.
+
+It passes in a container where some earlier full build left `target/classes` behind, and fails in a fresh one,
+which makes a red here easy to misread as a torture failure. It is not: no torture test runs before `it.build`
+fails. Check the module count against the reactor's before believing either verdict.
+
+The run is confirmed real by its skip count, not by its exit code: the flag turns 18 skips into runs, so the
+module reports **1247 tests / 33 skipped** where the ordinary sweep reports 1247 / 51. Equal skip counts mean
+the gate did not open.
+
 ## Changing only documents
 
 Don't run the integration module for a markdown edit. The tests that read `docs/` carry `@Tag("docs")`, and
