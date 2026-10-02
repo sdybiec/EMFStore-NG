@@ -16234,3 +16234,65 @@ real-thread barrier) and `HttpTortureTest` (174.8 s, Jetty loopback) are the fir
 streaming digest, since `prepareSnapshot` hashes on every commit.
 
 **What it cannot say:** Linux only, and still no Windows run at any commit since `a6a0996` — neither half.
+
+## 2026-10-02 — twenty-two red checks, none of them the code: what "a provisioned container" turns out to mean
+
+A full sweep at `0cbab56` reported **22 of 50 FAILED**. Every one was this container's provisioning. The
+code-level verdict, once the environment was right, was 50 of 50 — reached across three runs, and worth writing
+down because a 22-failure sweep is indistinguishable at a glance from a tree that is badly broken.
+
+### Four gaps, four different symptoms, each legible as a defect
+
+**No `~/.m2/toolchains.xml`.** Both Tycho tiers failed, at 74.3 s and 12.8 s — *not* sub-second, so the
+freshness-refusal heuristic did not apply and the logs had to be read: `No toolchain found for type jdk … make
+sure you define the required toolchains in your ~/.m2/toolchains.xml`. The repo ships none and no workflow
+mentions one, because `actions/setup-java@v4` writes it. CI therefore gets it free and a hand-built container
+gets nothing — the gap is invisible from the workflow YAML, which is the usual place to look.
+
+**`playwright` absent, and the first fix was wrong.** Eight browser tiers failed in 0.1–0.6 s on `Cannot find
+package 'playwright' imported from vellum-client-web/e2e/harness.mjs`. `npm ci` was run in
+`vellum-client-web` — which exited 0 and changed nothing, because playwright is not declared there.
+`vellum-client-web/e2e` has its **own** `package.json`, and the workflow installs that one. **An install that
+succeeds in the wrong directory is worse than one that fails**, and it cost a whole extra sweep to notice.
+
+**`vellum-svelte-web/dist` and `vellum-vue-web/dist` unbuilt.** Four example-SPA checks and the
+starter-template verify failed on `Cannot find module '@vellum/svelte'`. The sharp part: those two adapters'
+**own** typecheck and test tiers passed throughout, because a package does not need its own built output —
+only its consumers do. So the failing tier and the broken thing were in different packages, and the healthy
+one looked like proof. `browser-e2e.yml` already carries a comment about exactly this ("AND THEY ARE BUILT,
+NOT ONLY INSTALLED"), which is evidence it has bitten before.
+
+**A stale `~/.m2` and a missing engine bundle**, both anticipated and fixed before the first run.
+
+### Why this is a finding and not a diary entry
+
+Every one of these presents as a red against the code. The sweep's "50 checks" quietly assumes a provisioned
+container, and **nothing in the repository said what provisioned means** — the knowledge lived in CI workflow
+steps, where it is expressed as a sequence of `run:` lines and not as a precondition anyone would think to
+read. CLAUDE.md now carries the four commands with the symptom each one prevents, since the symptom is the
+part that makes it recognisable at 2 a.m.
+
+Combined with the two findings recorded earlier the same day — a clone nine commits behind, and
+`SerialVersionUidPinnedTest` correctly refusing a partial scan — a fresh container has now cost this session
+six distinct wrong-looking results in a row. **Not one was a defect in Vellum.** The counts are the argument:
+the first sweep said 22 failures, the tree said zero.
+
+### The habit that caught it, and its limit
+
+`HEAD` versus the remote, unconditionally, before anything else. It fired on its **first** use after being
+written down — the clone was one commit behind, with four substantive commits on the commit path that a sweep
+would otherwise have silently not covered — and again on the next turn, when `a85302e` landed. The nine-commit
+case had been caught by noticing the head did not match a push, which is luck; this is not.
+
+Its limit is worth stating. It establishes that the tree is current. It says nothing about whether the
+*container around it* is, and the 22 failures were entirely the latter. Those needed a different instrument,
+which is now the four commands above rather than a diagnosis repeated per container.
+
+### What this cannot say
+
+**The 50-of-50 result is at `0cbab56`, and the head has since moved to `a85302e`** — a commit token that stores
+a version id rather than the whole project, touching `RepositoryService`, all three token stores and
+`VellumSchema`. Source and schema both changed, so that sweep does not describe the current head and nothing
+here should be read as if it does.
+
+**And still no Windows run at any commit since `a6a0996`**, on either half.

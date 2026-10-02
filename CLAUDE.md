@@ -3,6 +3,39 @@
 Things that cost time to re-derive. Not a style guide — each line below is here because getting it wrong
 has already produced a wrong result or a wasted run.
 
+## A container you have not used before
+
+**Compare `HEAD` against the remote before anything else.** A fresh clone has twice come up behind the branch
+head — once by nine commits, once by one — and the nine-commit case was only noticed because the head did not
+match what had just been pushed. One commit behind looks like nothing. `git fetch && git rev-parse HEAD
+origin/<branch>` costs a second and is the only thing that makes any later result about the tree you think you
+are testing.
+
+**The instruction file you were handed is part of the clone.** A stale `CLAUDE.md` describes a stale project: the
+nine-commit clone's copy had no `mvn -Pbump` section and still led with the `versions:set` trap, so following it
+would have walked into a trap this file had already removed. If `HEAD` was behind, re-read this file after
+fast-forwarding.
+
+**Then provision, or the sweep reports the container and not the code.** Each line below produced failures that
+read exactly like a defect:
+
+```
+mvn -B -ntp install -DskipTests                      # ~/.m2 + every module's target/classes
+mvn -Pweb-engine-mergecore -pl vellum-engine-mergecore clean package -DskipTests
+npm --prefix vellum-client-web/e2e ci                # NOT vellum-client-web — see below
+npm --prefix vellum-svelte-web run build             # and vellum-vue-web
+```
+
+- **No `~/.m2/toolchains.xml`** → both Tycho tiers fail at 10–80 s with `No toolchain found for type jdk`. The
+  repo ships none because `actions/setup-java@v4` writes one; a hand-built container gets nothing. Write it by
+  hand for jdk 21 at `$JAVA_HOME`.
+- **`playwright` missing** → eight browser tiers fail in under a second. `vellum-client-web/e2e` has its **own**
+  `package.json` and is the one that declares playwright; installing in the parent directory succeeds and fixes
+  nothing. Never run `playwright install` — the browsers are already at `/opt/pw-browsers`.
+- **`vellum-svelte-web/dist` / `vellum-vue-web/dist` unbuilt** → the two example SPAs and the starter-template
+  verify fail on `Cannot find module '@vellum/svelte'`. The adapters' own typecheck and test pass regardless,
+  because only their *consumers* need the built output. Built, not only installed.
+
 ## Running the checks
 
 CI is 50 checks across 6 gate workflows (`release.yml` is a seventh file and is not a gate). Do not maintain a list of them by hand; it was wrong in both
