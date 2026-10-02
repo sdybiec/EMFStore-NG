@@ -16645,3 +16645,102 @@ counted as evidence about code.
 **And it is a taxonomy of what was caught.** Every position is populated by instances that someone noticed. A
 position whose instances have all gone unnoticed would be invisible to exactly this method, and would look like
 an empty cell rather than a missing row.
+
+## 2026-10-02 — the runner dropped the step's env, and starting a database made the report worse
+
+The sweep's PostgreSQL check printed `PASS` over five tests that asserted nothing, and this is the entry where
+it stops. Fixed in `b408064`; the mechanism is narrower and more interesting than "the database was missing".
+
+### The defect: a probe and an in-process gate checking different things
+
+`run-ci-tiers.mjs` derives each check's command from the workflow YAML and spawned it with `process.env` alone,
+**dropping the step's `env:` block.** `PostgresStoreIntegrationTest` is gated inside the JVM on
+`@EnabledIfEnvironmentVariable(POSTGRES_URL)`, which `supply-chain.yml` sets in exactly that block. So all five
+cases self-skipped, Maven exited 0, and the check reported PASS.
+
+**Starting a database here made the report worse, not better.** Three states, and the middle one is the trap:
+
+| 5432 | `POSTGRES_URL` | the sweep says | the tier asserted |
+|---|---|---|---|
+| closed | unset | `SKIP — probed for a PostgreSQL service, not found` | nothing, **and says so** |
+| open | unset | **`PASS`** | **nothing** |
+| open | set | `PASS` | 5 cases |
+
+With the port closed the tier was honestly skipped. With it open the probe succeeded, the tier moved into the
+run set, and the identical five non-assertions were reported as a pass. **A passed probe is not evidence that a
+test ran** — the probe tests a port, the gate tests an environment variable, and nothing made them agree. This
+also defeats the rule CLAUDE.md states, that a skip must be earned by a probe rather than a flag read: the skip
+here happens inside the JVM, past anything a probe can see.
+
+### The fix, and what confirms it
+
+`ci-tiers.mjs` collects each named step's literal `env:` pairs onto the resolved tier; `envFor` merges them
+**under** the real environment, so an explicit export still points the tier wherever you say. A `${{ }}` value
+is recorded as wanted and left unset rather than exported verbatim — a command handed the literal string
+`"${{ secrets.X }}"` is worse off than one handed nothing, because an unset variable fails in the shape of what
+is missing.
+
+Confirmed by counts from the per-check log, never the summary line: **5 run / 0 skipped**, in the tier run alone
+and again inside a full `--all` sweep (**50 of 50**, the first whose total includes a dialect tier that asserted
+anything). Still exactly 50 checks and exactly one carrying env, which is the blast radius stated rather than
+assumed.
+
+### Two of my own guards were wrong, and falsifying them is what said so
+
+Both would have passed review. Neither survived an injection.
+
+- **The `${{ }}` test was vacuous.** It swept the real tiers, and **no tier carries unresolved env** — the gate
+  workflows' `${{ }}` env blocks all sit on steps that do not resolve to checks. The loop body never executed.
+  That is the anti-vacuity failure this repository catalogues, committed in the change that added the rule.
+  Replaced with a committed fixture holding the actual shapes, plus an explicit assertion that the subject is
+  non-empty — the positive-witness clause applied to a test of a scanner.
+- **The services-block test did not guard what its comment claimed.** Removing the "a named step only"
+  condition left all 18 tests green: reaching `- name:` already resets what was collected, so the condition is
+  unreachable on a *named* step. It bites only for an **unnamed** one, and the fixture had none. The same shape
+  as the forbidden set's `ModelElement` entry that could never match — a condition carried as coverage that
+  nothing could exercise.
+
+### Which surfaced a scanner gap worth fixing while it was free
+
+Adding an unnamed step to the fixture did not resolve it, because the `run:` regex required `run:` to start the
+line: **a `- run:` step was invisible to the scanner entirely.** `release.yml:61` uses that form and is not a
+gate, so no check is missed today. A gate workflow adopting it would lose a check silently, noticed only if the
+loss crossed that workflow's `minimum` floor.
+
+Widened, and **the count stayed 50** — which is the evidence it changes nothing about what runs now, and the
+reason it was safe to do here rather than raise. It also makes the condition above reachable, so the guard that
+could not fail now can.
+
+### Falsified, five injections, each reverted
+
+| injection | tests red |
+|---|---|
+| `envFor` returns `process.env` | 1 — the spawn half alone |
+| drop the `${{ }}` skip | 2 — including the subject assertion |
+| collect env from any block, not a named step | 1 |
+| `check()` discards the env it was handed | 5 |
+| narrow the `run:` regex back | 5 |
+
+The first is the one that matters: the scanner can carry a key correctly and the runner still drop it, which is
+precisely what the defect was, so `envFor` is asserted directly rather than inferred from a tier's shape.
+
+### No manifest rows, and why that is the rule rather than an omission
+
+The replayer injects into a file and runs a **Maven subject in a Maven module**; a vitest guard cannot be
+expressed as a row. The budget is also within a row or two of its ceiling — 356 rows at 15.01 s is 89.1 of 90
+minutes — and raising it is a decision to raise, not a step in a fix. CLAUDE.md's rule for a guard that does
+not fit a row is that it is guarded in its own test and recorded here, which is what this entry is.
+
+### What this cannot say
+
+**The tier still covers only the five store cases it always covered.** Nothing in it reaches commit tokens,
+projects, versions or change packages, so the V10 verification recorded two entries above remains a one-off
+probe and not a check in a roster. A real 5/0 is a better green than a vacuous one; it is not a wider one.
+
+**And it still depends on a database somebody started by hand.** The cluster died unprompted between two runs
+in this session — `pg_ctlcluster` reported "Removed stale pid file", not a clean stop — so a sweep here can
+still slide back to the middle row of the table above without anyone touching the code. The fix removes the
+case where the env is missing; it does not remove the case where the service is. **What would close that is the
+tier failing, rather than skipping, when the port is open and `POSTGRES_URL` is unset** — the two states that
+cannot both be true of a correctly invoked run. That changes what the check asserts and is deliberately left
+for a decision.
