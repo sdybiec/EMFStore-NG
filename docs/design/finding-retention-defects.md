@@ -112,6 +112,31 @@ database. **Both report green, and the green is about neither.**
 The lesson the two share: *a tier's verdict is a claim about what it ran, and the count of what it ran is a
 different field from the verdict.*
 
+### Then the database was started, and the subsection was wrong a second way
+
+The container did have PostgreSQL — installed, with a `16/main` cluster that was simply **down**. Started, a role
+and database created to match the credentials in `supply-chain.yml`, the tier runs: **5 run, 0 skipped**, against
+the `5 run, 5 skipped` above. So the environment objection above is now settled, and the first paragraph of this
+note's §6 debt — "a run with `POSTGRES_URL` set would settle it in seconds" — was **wrong about which run**.
+
+`VellumSchema.ensure` issues DDL only for the tables it is *named*, and the five tests name the session, ACL,
+audit, job and quota tables. None names `commit_tokens`. A green dialect tier therefore says nothing about V10
+at any skip count: the thing that would have settled it was never in the tier to begin with. This is the same
+error one level up — the subsection above checked that the instrument's *environment* was real, and did not
+check that the instrument's *subject* was in range. That is §2's own first reason, applied to the test that
+exists to catch §2's own first reason.
+
+Settled instead by running the production migrator against a fresh PostgreSQL database directly: the full
+V1→V10 ladder applies (`migrate()` → 10, `currentVersion()` → 10, `verify()` clean), `version_id` lands as a
+nullable `character varying`, an old-node row (`version_data`, no id) and a new-node row (id, no blob) both
+insert and read back, and `ensure("commit_tokens")` on the already-migrated database is a no-op rather than a
+conflict — which is the "only one description of a table" claim the class makes about itself.
+
+One unstated precondition surfaced. A newer node writing **only** `version_id` requires `version_data` to be
+nullable; it is, but by omission — the V1 baseline declares `version_data BYTEA` with no `NOT NULL` — and not
+by anything asserted. A future `NOT NULL` on that column would break new-node writes with nothing to catch it.
+Named here rather than fixed, because adding that assertion changes what a check asserts.
+
 ## 3. What the fix asserts, and the one thing wrong with it
 
 `CommitTokensHoldNoProjectStateTest` records a thousand tokens, walks every field reachable from the store, and
@@ -226,6 +251,13 @@ the `if (token != null)` guard, the benchmark's imports, the fixture sizes — b
 why the leak was not noticed, and a reconstruction of an absence is weaker evidence than a measurement of a
 presence.
 
-**The V10 schema change is unverified against PostgreSQL** as of this note, per §2's last subsection. That is a
-statement about this container, not about the change: a run with `POSTGRES_URL` set would settle it in seconds,
-and until someone does, the dialect tier's PASS at `53987dd` should not be read as covering it.
+**V10 is now verified against PostgreSQL, and not by the tier that looked like it would.** Per §2's last
+subsection: the ladder applies and both rolling-upgrade row shapes work, established by running the migrator
+against a real database — while the dialect tier, now genuinely executing at 5 run / 0 skipped, still does not
+reach `commit_tokens`. So the tier's PASS should not be read as covering V10 at *any* skip count, which is a
+stronger statement than the one this paragraph used to make, and the opposite of the reason it used to give.
+
+**What the V10 verification does not cover:** it was a one-off probe, not a check in a roster, so it says V10
+applied cleanly on 2026-10-02 and nothing about V11. The nullability of `version_data` that new-node writes
+depend on is unasserted. And the probe ran the ladder on an *empty* database — a migration applied to a
+populated `commit_tokens` with existing V1-era rows is a different statement, and was not made.

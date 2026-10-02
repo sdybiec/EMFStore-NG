@@ -16414,3 +16414,72 @@ The note has been corrected where it now overstates: §3 no longer recommends wh
 "nothing here is implemented" caveat now says that **only option A is implemented** and that **nothing in the
 tree measures memory** — which is the gap options B and C exist to close, and which no amount of reachability
 assertion substitutes for. The store also remains unbounded in token count.
+
+## 2026-10-02 — the Postgres tier runs for real, and the debt it was supposed to pay was not its to pay
+
+**The container did have PostgreSQL all along.** A `16/main` cluster was installed and simply **down**;
+`pg_ctlcluster 16 main start` brought it up (16.13), a `vellum` role and database created to match the
+credentials in `supply-chain.yml`, and the dialect tier then ran with the exact CI invocation:
+
+| | tests | skipped |
+|---|---|---|
+| at `53987dd`, no database | 5 | **5** |
+| at `8d029a8`, database up | 5 | **0** |
+
+So the environment objection recorded in [the previous entry](#2026-10-02--finding-retention-defectsmd-and-a-dialect-tier-that-passed-having-asserted-nothing)
+is settled: that tier now genuinely exercises the fleet-shared JDBC stores — the audit log's identity sequence
+and its ordering, the job store's and quota's `SELECT … FOR UPDATE`, the ACL and session upserts — on the
+database they were written for, through the launcher's own pool and a real driver.
+
+### And the standing debt was mis-stated, in the same shape the note is about
+
+`finding-retention-defects.md` §6 said the V10 question needed "a run with `POSTGRES_URL` set" and would be
+settled "in seconds". The run happened. It settles nothing about V10.
+
+`VellumSchema.ensure` issues DDL only for the tables it is *named*, and the tier's five tests name the session,
+ACL, audit, job and quota tables. **None names `commit_tokens`.** A green dialect tier is therefore silent on
+V10 at any skip count — the subject was never in range, so the skip count was the wrong field to be watching.
+
+Worth recording plainly because of where the error sits. The previous entry's whole finding was that an
+instrument can be green while its *environment* lacks the thing under test. Fixing the environment, I then
+asserted coverage without checking that the instrument's *subject* was in range — which is §2's **first**
+reason, not its fourth, applied by the author of the note to the note's own open item. The two failure modes
+are independent, and clearing one is no evidence about the other.
+
+### Settled directly, by running the migrator rather than the tier
+
+A throwaway probe on the test classpath against a fresh database, using `SchemaMigrator` and `VellumSchema` —
+production code, not hand-written SQL:
+
+- `migrate()` → **10 applied**, `currentVersion()` → **10**, `verify()` clean. The whole V1→V10 ladder applies
+  on PostgreSQL.
+- `commit_tokens.version_id` lands as **nullable `character varying`**, which is what V10's rolling-upgrade
+  argument depends on.
+- Both row shapes insert and read back: an old-node row (`version_data`, no id) and a new-node row (id, no
+  blob) coexist in one table.
+- `ensure("commit_tokens")` on the already-migrated database is a **no-op, not a conflict** — which is the
+  "there is only one description of a table" claim the class makes about itself, and it had never been checked
+  against a real database either.
+
+**One unstated precondition surfaced.** A newer node writing only `version_id` requires `version_data` to be
+nullable. It is — but by *omission*: the V1 baseline declares `version_data BYTEA` with no `NOT NULL`. Nothing
+asserts it, so a future `NOT NULL` would break new-node writes silently. Named rather than fixed: adding that
+assertion changes what a check asserts, which CLAUDE.md makes a decision to raise rather than a fix to apply.
+
+### The torture tiers, at the same head
+
+`mvn -B -ntp install -DskipTests` first, then the gated run: **1247 tests, 0 failures, 33 skipped**, BUILD
+SUCCESS. 33 and not 51, which is the signature that the 18 gated classes ran rather than the flag being read
+and ignored.
+
+### What none of this can say
+
+The V10 verification was a **one-off probe, not a check in a roster**. It says the ladder applied cleanly on
+2026-10-02; it says nothing about V11, and it will not re-run tomorrow. The probe ran against an **empty**
+database — a migration applied over a populated `commit_tokens` carrying V1-era rows is a different statement
+and was not made. The dialect tier's new 5/0 still covers only the five store cases it always covered: nothing
+in it reaches commit tokens, projects, versions or change packages. And the database itself is a fact about
+this container at this moment — the cluster was started by hand and the role created by hand, and the probe
+database was created by hand with `su postgres`. None of that survives the container. CI's `supply-chain.yml`
+job, which brings its own service container, remains the only *durable* statement of the tier, and a fresh
+agent container will skip the tier again unless someone repeats these steps.
