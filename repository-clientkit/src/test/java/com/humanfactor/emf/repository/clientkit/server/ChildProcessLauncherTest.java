@@ -75,6 +75,14 @@ class ChildProcessLauncherTest {
         assertTrue(env.get("VELLUM_DB_URL").contains("WRITE_DELAY=0"),
                 "the child server's database buffers writes by default, so an acknowledged commit is lost if the "
                         + "process is killed rather than closed: " + env.get("VELLUM_DB_URL"));
+
+        // And that it stays open between operations (D-208). H2 closes a file-backed database when its last
+        // session goes, and closing compacts the whole store -- so with a connection opened and closed per
+        // operation, the store was compacted and reopened in every gap. Asserted here because it is one
+        // parameter in a string that looks like tuning and is not.
+        assertTrue(env.get("VELLUM_DB_URL").contains("DB_CLOSE_DELAY=-1"),
+                "a store compacted and reopened between every two operations is what this prevents: "
+                        + env.get("VELLUM_DB_URL"));
         assertTrue(Files.isDirectory(workspace.resolve("vellum-local-server-data")),
                 "the database directory is provisioned before the child is told to use it");
     }

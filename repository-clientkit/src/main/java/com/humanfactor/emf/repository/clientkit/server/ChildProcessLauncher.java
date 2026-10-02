@@ -118,9 +118,17 @@ public final class ChildProcessLauncher implements LocalServerLauncher {
             // all but the last fraction of a second of them, and a short run reopened as an empty database.
             // This launcher exists so a Workbench user's projects and ACL grants survive a restart; without the
             // parameter they survive a clean shutdown and not a crash, which is the case they need it for.
+            // DB_CLOSE_DELAY=-1 is the other half, and a different failure (D-208). Every JDBC store in this
+            // server opens and closes a connection per operation -- DriverManagerDataSource says so -- and H2
+            // closes a FILE-backed database the moment its last session goes, running a full store compaction
+            // on the way out. So in the gap between any two operations the whole store was compacted and then
+            // reopened. Measured in the downstream product that embeds this: a 235 MB WriteBuffer inside
+            // FileStore.compactStore, reached through JdbcConnection.close(), on an import performing tens of
+            // thousands of writes. Safe here because this is a child process: H2's DB_CLOSE_ON_EXIT still
+            // closes the database when that process exits, which is the only way this launcher ends it.
             env.put("VELLUM_DB_URL",
                     "jdbc:h2:file:" + dataDir.resolve("db").toAbsolutePath().toString().replace('\\', '/')
-                            + ";WRITE_DELAY=0");
+                            + ";WRITE_DELAY=0;DB_CLOSE_DELAY=-1");
             return true;
         } catch (IOException | RuntimeException durableStorageUnavailable) {
             return false; // VELLUM_DB_URL unset — the child runs in-memory; the run-record stays ephemeral to match
