@@ -16871,3 +16871,73 @@ for both halves; whether both ran here is unrecorded.
 **And nothing in a Windows reactor run reaches PostgreSQL.** The V10 verification recorded two entries above was
 a Linux probe against a local cluster. A green Windows build compiles `VellumSchema`; it does not execute the
 ladder. The dialect tier has never run on Windows, and `supply-chain.yml` runs it on `ubuntu-latest`.
+
+## 2026-10-02 — the torture tiers and the sweep at `cf14763`, and a count I reported from the wrong selector
+
+Both green at the current head, Linux. Recorded together because they were run back to back on one container and
+neither is a measurement of the other.
+
+### The torture tiers
+
+`mvn -B -ntp install -DskipTests` first — not optional, and the reason is in CLAUDE.md — then the gated run.
+**1247 tests / 0 failures / 33 skipped**, BUILD SUCCESS, 14 min 33 s.
+
+**33 and not 51 is what says the gate opened.** The ordinary sweep reports the same 1247 with 51 skipped, so the
+skip count is the only field that distinguishes a real torture run from the flag being read and ignored; the
+exit code is 0 either way. All **eleven** classes ran, 53 tests among them:
+
+| class | tests | time |
+|---|---|---|
+| `TortureContentionTest` | 6 | 213.1 s |
+| `HttpTortureTest` | 4 | 177.8 s |
+| `TierATortureTest` | 10 | 63.1 s |
+| `PowerCutTortureTest` | 5 | 33.8 s |
+| `JdbcTortureTest` | 9 | 22.2 s |
+| `LostAnswerTortureTest` | 5 | 21.0 s |
+| `HessianTortureTest` | 5 | 4.0 s |
+| `OrderedListConvergenceTest` | 1 | 2.9 s |
+| `TortureShrinkerTest` | 4 | 0.03 s |
+| `EmfDrivenConvergenceTest` | 3 | 0.03 s |
+| `SameValueAddConvergenceTest` | 1 | 0.003 s |
+
+`SerialVersionUidPinnedTest` passed 4/4 **with no module-count complaint**, which is the check that makes this a
+torture result at all: with a partial reactor that test refuses its own scan and `it.build` fails before a single
+torture class runs, and a red there reads exactly like a torture failure.
+
+### The count I first reported was eight, and it was my selector
+
+Worth recording because it is the smallest possible instance of the thing this ledger is about. Having run the
+tiers, I grepped the log for classes matching `Torture` and reported **eight classes**. CLAUDE.md says eleven.
+The run was right and the grep was wrong: three of the eleven are named `…ConvergenceTest`, so a selector keyed
+on the string `Torture` cannot see them. **The population was not what the pattern matched**, and the number I
+produced was a fact about my grep presented as a fact about the run.
+
+It cost nothing here because CLAUDE.md states the expected figure and the mismatch was visible immediately. That
+is the whole value of writing an expected count down: a derived number with nothing to disagree with is accepted,
+and this one had something to disagree with. The same argument as the skip count one paragraph up, one level
+smaller, and made against myself inside an hour of writing §2.18.
+
+### The sweep at the same head
+
+**50 of 50 pass**, and two counts inside it are the ones worth having:
+
+- **The dialect tier ran: 5 tests, 0 skipped.** Third real run of it, and the first inside a sweep that began
+  with a deliberately started cluster rather than one that happened to be up.
+- **`PostgresTierRunsWhenADatabaseIsReachableTest` was green inside `mvn -B -e verify`** — the full-reactor
+  check, with the cluster up and no `POSTGRES_URL` on that invocation, inside a reactor reporting 1247 / 0 / 51.
+  That is the second independent confirmation of the narrowing recorded two entries above: the port-only version
+  of that guard would have failed precisely this check and taken the sweep down with it.
+
+### What neither run can say
+
+**Linux only.** The Windows report at `10a013e` carries no counts and does not state which halves ran, so nothing
+here extends to that platform; the torture tiers have never run on Windows at all.
+
+**The cluster's survival was luck, not a property.** It died four times today at roughly 30–45 minute intervals —
+normal checkpoints in its log and then nothing, no shutdown line, killed outright. It happened to live through
+both of these runs. A later sweep on this container can still return an honest `SKIP` for the dialect tier
+instead of a 5/0, and the guard added two entries above does not prevent that: it converts the *false pass* into
+a failure, which is a different thing from keeping a database running.
+
+**And the torture tiers do not touch PostgreSQL.** `JdbcTortureTest` runs on H2. So the 1247 / 33 above says
+nothing about the dialect surface, and the two results in this entry are independent rather than corroborating.
