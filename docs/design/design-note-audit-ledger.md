@@ -16827,3 +16827,47 @@ background work rather than any PostgreSQL fault. So this machine can still slid
 table above with nobody touching the code, and the new guard's answer to that is to fail the next run that asks
 for the tier — which is the correct answer and not the same thing as a database that stays up. CI's
 `supply-chain.yml` job, with its own service container, remains the only durable statement of the tier.
+
+## 2026-10-02 — Windows green at `10a013e`, the first to reach the leak fix, V10 and two releases
+
+Reported green on the developer's Windows workstation at `10a013e`, **which is the current head** — the clone
+here matches it and the working tree is clean, so no transfer argument is needed and none is made.
+
+**It is a large span, and the first Windows coverage of most of it.** The previous confirmations stood at
+`a6a0996` for the reactor and `460050a` for Tycho. `460050a..10a013e` is 31 commits, and the reactor-visible
+source in it is not incidental:
+
+- **The memory-leak fix.** `CommitTokenStore`, `InMemoryCommitTokenStore`, `JdbcCommitTokenStore`,
+  `RepositoryService` — the change that stopped a token retaining a whole project. No Windows machine had
+  compiled or run any of it.
+- **Schema V10.** `VellumSchema`, with the nullable `version_id` column and its rolling-upgrade argument.
+- **The streaming digest.** `ProjectDigest`, `Sha256`, `Snapshot` and `ProjectDigestTest` — the 0.2.2 release,
+  whose whole claim is that the digest *values* do not move. That assertion has now been checked on a second
+  platform, which matters more for a hash than for most things: a byte-order or line-ending difference is
+  exactly the class of defect a single platform cannot see.
+- **The persistence and caching changes.** `CachingPersistenceProvider`, `JdbcPersistenceProvider`,
+  `PersistenceProvider`, `BinaryVersionCodec`, `VersionCodec`, and `SnapshotCacheUnderABulkImportTest`.
+- **Two version bumps' worth of structure**, including 13 `MANIFEST.MF` files and the `feature.xml`/`.product`
+  set now at 0.2.2, plus the EPL-2.0 licence commit.
+- **`ChildProcessLauncherTest`**, which is one of the sixteen files the bump profile's Ant half rewrites — it
+  pins the server jar's *filename*. A fixture naming a jar is the kind of thing that passes on the platform it
+  was written on; it has now run on the other one at the bumped name.
+
+### What it cannot say
+
+**No counts, for the fourth Windows report running.** The calibration reference remains 2026-09-16's
+1237 / 0 / 4 / 51. A bare "built and tested successfully" cannot be compared against it, cannot confirm the four
+known errors are still those four and still four, and does not say whether the run started from a fresh clone —
+the condition this ledger named for a release-grade Windows result. **This is a verdict, not a measurement**,
+and the gap between those two is the thing this file keeps being about.
+
+**Which halves ran is not stated and is not inferable.** The reactor and the Tycho tier are separate commands
+with separate reach — `mvn clean install` cannot touch `repository-rcp`, and the `windows-build` workflow runs
+the reactor only. "Built and tested" is consistent with the reactor alone, and the 13 `MANIFEST.MF` files and
+the feature/product set in this span are precisely the part only Tycho compiles. So **the RCP bundles at 0.2.2
+may or may not have been built on Windows**, and this entry cannot settle it. The routine was extended to ask
+for both halves; whether both ran here is unrecorded.
+
+**And nothing in a Windows reactor run reaches PostgreSQL.** The V10 verification recorded two entries above was
+a Linux probe against a local cluster. A green Windows build compiles `VellumSchema`; it does not execute the
+ladder. The dialect tier has never run on Windows, and `supply-chain.yml` runs it on `ubuntu-latest`.
