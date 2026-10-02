@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 101 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 98 design notes that leaves, **all 98 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 102 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 99 design notes that leaves, **all 99 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -16296,3 +16296,65 @@ a version id rather than the whole project, touching `RepositoryService`, all th
 here should be read as if it does.
 
 **And still no Windows run at any commit since `a6a0996`**, on either half.
+
+## 2026-10-02 — `finding-retention-defects.md`, and a dialect tier that passed having asserted nothing
+
+Written on request, from the out-of-memory failure `a85302e` fixed: a 44,400-file import, a 2 GB heap, and one
+`InMemoryCommitTokenStore` retaining 495 MB because `CommitTokenStore.record` took a `Version` and a `Version`
+carries the whole project.
+
+**The note is about why the suite could not see it, and the finding is that it was not a coverage gap.**
+`SynchronizationController` sends a commit token on every sync and the service recorded under
+`if (token != null)`, so every torture commit in every run — every substrate, every soak, the contention runner
+— retained a complete project. The path was exercised constantly and passed constantly.
+
+**So this is a third failure class, distinct from the two
+[testing-the-apparatus.md](testing-the-apparatus.md) carries.** Those are checks that *could not* fail. This is
+a check that could fail, did its job, and whose **subject does not contain the property**: the store's contract
+is "which version did this token produce", and retaining too much satisfies it perfectly. No strengthening of
+those assertions would have found it.
+
+**And the sharpest of the four reasons is that an instrument existed.**
+`RetainedHeapByProviderBenchmarkTest` measures post-GC retained heap per `PersistenceProvider`, sweeping
+history depth, with structural assertions rather than byte thresholds — a good instrument. `commitTokens` is a
+field of `RepositoryService`, which that benchmark never constructs. The leak was outside its measurement
+boundary by construction, and the unasked question — *is this instrument's subject the whole long-lived object
+graph?* — is the same shape as the `OP_FAMILIES` finding in
+[the-browser-torture-tiers.md](the-browser-torture-tiers.md).
+
+### It criticises the fix it documents
+
+`CommitTokensHoldNoProjectStateTest` asserts reachability rather than bytes, which is right, and carries a
+guard on its own guard, which is also right. Its `FORBIDDEN` set is **six hand-written class names** — the
+decay mode this ledger has recorded three times (the CI check list wrong in both directions; `SEAM_LIST` unable
+to say anything about a seam nobody listed; the `docs` tag derived on purpose). The seventh state-carrying type
+gets written, nobody edits the set, the test keeps passing. The note recommends deriving the set by package or
+by transitive reachability to `ModelElement`.
+
+### The live recurrence, found while writing
+
+The sweep at `53987dd` reported **50 of 50 pass**, and one of those passes asserted nothing. `a85302e` rewrote
+`JdbcCommitTokenStore` and added schema **V10** (a nullable `version_id` column, with a stated rolling-upgrade
+behaviour), and the tier that exists for exactly that risk reported **5 tests run, 5 skipped**:
+`PostgresStoreIntegrationTest` is `@EnabledIfEnvironmentVariable(named = "POSTGRES_URL")`, 5432 was probed and
+closed, so every test self-skipped and the check exited 0.
+
+Nothing is broken — `--all` deliberately runs checks a probe says the machine cannot serve, and the skip count
+is printed. But a tier in the roster, a PASS in the summary, and zero assertions executed reproduce the note's
+own structure within the hour: there an instrument's *subject* lacked the leak, here an instrument's
+*environment* lacked a database. **V10 has been exercised on H2 and not on the database it was written for**,
+in a repository where that tier exists because 7 of 29 tables were once uncreatable on PostgreSQL while every
+H2 test passed.
+
+Recorded in the note as something it cannot say, and recorded here as owed: a run with `POSTGRES_URL` set would
+settle it in seconds.
+
+### What the note cannot say
+
+Nothing in it is implemented — it is an options note, and the only thing in the tree is the one reachability
+test that came with the fix. The store remains unbounded in token count, which `a85302e` names as a deliberate
+open decision and none of the seven options closes. And the four reasons are a **reconstruction of an absence**:
+grounded in the code at `a85302e~1`, but nobody recorded at the time why the leak went unnoticed, which is
+weaker evidence than a measurement.
+
+Verified with the tagged selector: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.
