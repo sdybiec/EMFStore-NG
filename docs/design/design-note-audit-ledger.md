@@ -16561,3 +16561,87 @@ passed to `firstForbiddenReachableFrom` still reaches `queue.add(root)` directly
 the fix alike, since the dead `current == null` check never protected it either. No caller passes null, so this
 is a latent edge and not a defect, recorded so the next reader does not have to re-derive that the walk is
 null-safe *internally* and not *at its entry*.
+
+## 2026-10-02 — the seventeen shapes are positions in one chain, and the table found two more while being written
+
+`testing-the-apparatus.md` gains **§2.18**, which is the first section in that note that proposes no new shape.
+It argues the seventeen before it are **positions in one chain**, and that the chain is where the next surprise
+comes from.
+
+The claim: a run reports `PASS`, a reader takes that as a statement about the code under test, and it is
+actually a statement about the code under test *given* the tree that was read, the environment that was
+available, the subject the instrument was aimed at, whether the instrument ran at all, and the moment the
+reading was taken. **All but the first are invisible in the verdict, and the verdict has no field for them.**
+
+| # | Position | Instance on this branch | Cheap unconditional check? |
+|---|---|---|---|
+| 1 | the tree read | clone nine commits behind, stale `CLAUDE.md` with it | **yes**, now — `git rev-parse HEAD origin/<branch>` |
+| 2 | the environment available | dialect tier 5 run / **5 skipped**, inside 50 of 50 | **yes** — a TCP probe, already mandated over a flag read |
+| 3 | the subject aimed at | the retention leak; then V10, which `ensure` never names | **no** |
+| 4 | that the instrument ran | the walk that threw out of itself on a null | **partly** — a positive control, if its ordering holds |
+| 5 | the moment of the reading | `ls-remote` trusted twenty minutes on; a tag checked for existence, not target | **no** |
+
+### Why this was worth a section rather than a sixth entry
+
+Position 3 is the only one that **recurred after being written up**, which is the argument for naming the set
+rather than the instances. `finding-retention-defects.md` is a note *about* position 3; its own standing debt
+then named a run that could not settle the question it was about. And the immediate cause was positional
+confusion: having just fixed **position 2** for that tier — a real database, 5 run and 0 skipped — I read the
+fixed position as settling the open one. Independent positions, and clearing one is no evidence about another.
+
+The section also names what separates the positions that have a check from the ones that do not, and it is not
+difficulty. It is whether anyone wrote down a question answerable **without knowing what the answer should
+be**. "Does `HEAD` match the remote" and "does a TCP connect to 5432 succeed" are answerable in a second by
+someone with no idea what the run is about. "Is this instrument aimed at the thing that changed" is not.
+
+### Checking the table against §1 broke the table, which is the best thing that happened here
+
+The section's first draft claimed support from §1 of the same note, which sorts its instances by symptom and
+was written long before anyone was looking for a chain. The claim was that §1's classes land on the positions
+above. **Five of its eight do** — *the experiment did not run* and *the invocation could not work* are
+position 4; *the experiment ran somewhere else* and *the instrument counted the wrong corpus* are position 3;
+*the control was never installed* is position 3 at its limit, where the subject is absent rather than wrong.
+
+**Three do not, and I had written the supporting sentence before checking them.** *The instrument consumed its
+own output* and *the guard read the state it guarded* describe an instrument **perturbing its own subject** —
+prose counted as call sites, an anti-vacuity floor computed as `SOAK ? 43 : 34`. The subject is not wrong; it
+moves because it is measured. And *the criterion was undecidable* — criterion 5 firing on 63% where 33% was
+intended — is different again: right tree, right environment, right subject, instrument ran, reading current,
+**and the criterion asked a different question than the one put to it.**
+
+So the chain has at least seven positions and this fortnight populated five. Positions 6 and 7 are named in
+the note and deliberately left out of its table, because neither has an instance on this branch and both have
+instances in §1 — a table grown to fit its examples would be §2.6's own failure, where an instrument changes
+and only the count gets compared.
+
+Worth recording as a correction and not as a finding: the over-claim was mine, in a section whose subject is
+over-claiming, and it survived until the eight classes were enumerated one at a time. Four of eight had been
+checked and the sentence was written as though eight had.
+
+**The counting discipline is the one device that spans all five**, and it too was invented locally five times:
+corpus floors, skip counts, module-output floors, the positive-witness clause, the engine-bundle freshness
+refusal, `1247 / 33` against `1247 / 51`. Each places a count of *witnesses* beside a verdict, and a count is
+the one statement a verdict cannot absorb. `SerialVersionUidPinnedTest` refusing a 12-module scan when the
+reactor has more is position 1's check and position 3's check at once — the only guard in the tree covering two.
+
+### The twin lock, and why the hash moved without the rendering moving
+
+`docs/design/README.md` gained a clause on §2.18, which moves its row in `rendered/rendered.lock`. The pair was
+compared rather than re-locked blind, which is what that file's hash is a claim about: **the twin index carries
+77 cards and none of them is `testing-the-apparatus.md`**, and its two prose mentions of that note (in the
+`proving-a-test-earns-its-place` and `finding-retention-defects` cards) describe what the note catalogues and
+remain accurate. So the correct adaptation of this change is no change, and the row is re-locked on that basis.
+
+### What this cannot say
+
+**The positions are not exhaustive, and this is now known rather than predicted.** The five in the table are
+those with an instance on this branch, inside about two weeks, found by two sessions already looking for this
+shape. Two more came out of one pass over §1. An eighth is likely, and nothing here suggests where.
+
+**Naming them builds nothing.** Positions 3 and 5 have no check after this section and had none before it, and
+recording a gap is not closing one. The section is prose in a repository whose own §2.5 records prose being
+counted as evidence about code.
+
+**And it is a taxonomy of what was caught.** Every position is populated by instances that someone noticed. A
+position whose instances have all gone unnoticed would be invisible to exactly this method, and would look like
+an empty cell rather than a missing row.

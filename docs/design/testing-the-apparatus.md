@@ -603,6 +603,81 @@ not scanned. The test's own staleness guard rejected the excuse within a minute 
 completeness check is only complete over what it can see, and what it cannot see is invisible in exactly the shape
 of a finding.**
 
+### 2.18 A verdict is a function of at least seven things, and only one of them is the code
+
+Seventeen shapes above, each found on its own and each written up as new. They are not seventeen things. Every
+one of them, and the six instances this branch produced in a fortnight, is the same substitution:
+
+> A run reports `PASS`. The reader takes that as a claim about **the code under test**. It is actually a claim
+> about the code under test *given* the tree that was read, the environment that was available, the subject the
+> instrument was aimed at, whether the instrument ran at all, and the moment the reading was taken — and given
+> that the instrument did not move its own subject, and that its criterion asks the question intended. Every
+> one of those but the first is invisible in the verdict, and the verdict has no field for any of them.
+
+This section exists because each position was rediscovered from scratch. Naming them together is not a new
+principle; it is the observation that §2.1–§2.17 are **positions in one chain**, and that a position with no
+cheap unconditional check is a position where the next surprise comes from.
+
+Some evidence that the positions are found rather than invented, **and a limit on it that is more useful than
+the evidence**: §1's table sorts its instances by symptom, written long before anyone was looking for a chain.
+Five of its eight classes land on positions above. *The experiment did not run* and *the invocation could not
+work* are position 4. *The experiment ran somewhere else* and *the instrument counted the wrong corpus* are
+position 3. *The control was never installed* is position 3 at its limit, where the subject is absent rather
+than merely wrong.
+
+**Three do not land anywhere, and they are the interesting ones.** *The instrument consumed its own output* and
+*the guard read the state it guarded* describe an instrument **perturbing its own subject** — prose counted as
+call sites, an anti-vacuity floor computed as `SOAK ? 43 : 34`. That is not the subject being wrong; it is the
+subject moving because it is being measured, and no position above covers it. *The criterion was undecidable* —
+criterion 5 silently proxied, firing on 63% where 33% was intended — is a fourth thing again: the instrument
+ran, on the right subject, in the right environment, on the right tree, at the right moment, **and answered a
+different question than the one asked of it.**
+
+So the table is five positions with two more standing behind it: **position 6, the instrument's effect on its
+subject**, and **position 7, the distance between the criterion and the question**. They are left out of the
+table rather than added to it because neither has an instance on this branch and both have instances in §1 —
+which means the honest statement is that the chain has at least seven positions and this fortnight populated
+five. Recording the shortfall is the point; a taxonomy that grew to fit its examples would be the failure
+§2.6 names, where an instrument changes and only the count gets compared.
+
+| # | Position | Instance | What it substituted for what | Unconditional check? |
+|---|---|---|---|---|
+| 1 | **The tree** the run read | a fresh clone nine commits behind, with a stale `CLAUDE.md` | pre-0.2.2 code, reported as 0.2.2 — and a stale *instruction file* read as current project policy | **yes**, now: `git rev-parse HEAD origin/<branch>` before anything |
+| 2 | **The environment** the instrument needed | the PostgreSQL dialect tier at `53987dd`: 5 run, **5 skipped**, check exit 0 | a green with zero assertions executed, inside a 50-of-50 summary | **yes**: a TCP probe, which CLAUDE.md already mandates over a flag read |
+| 3 | **The subject** the instrument was aimed at | the retention leak; then V10 — `ensure` was never named `commit_tokens` | an instrument whose subject lacked the property; then a tier that could not reach the change at *any* skip count | **no** — §2.12's open question, and the one that caught me twice |
+| 4 | **That the instrument ran** | the reachability walk: `ArrayDeque` refuses null, so it threw *out of itself* | reporting nothing at all, in place of reporting no finding | **partly**: a positive control, if its own ordering holds (§2.2) |
+| 5 | **The moment** of the reading | 0.2.1's `ls-remote` trusted twenty minutes on; 0.2.2's tag checked for existence, not target | a fact about a reference, read as a fact about its target | **no** — and both halves are cheap to re-read |
+
+Position 3 is the one to watch, and the evidence is that it is the only one that recurred *after* being written
+up. `finding-retention-defects.md` was written about position 3; its own standing debt then named a run that
+could not settle the question, because the tier's `ensure` call never mentions the table V10 alters. Having
+just fixed position 2 for that tier — a real database, 5 run and 0 skipped — I read the fixed position as
+settling the open one. **The positions are independent, and clearing one is no evidence about any other.**
+
+What distinguishes the positions with a check from the positions without is not difficulty. It is whether
+anyone wrote down a question that can be asked *without knowing what the answer should be*. "Does `HEAD` match
+the remote" and "does a TCP connect to 5432 succeed" are both answerable in a second by someone with no idea
+what the run is about. "Is this instrument aimed at the thing that changed" is not, which is why positions 3
+and 5 are still carried by attention — and attention is what this whole note exists because of.
+
+**The counting discipline is the one device that spans every position.** Corpus floors, skip counts, module-output
+floors, the positive-witness clause, the engine-bundle freshness refusal, `1247 / 33` versus `1247 / 51`: each
+is a count of *witnesses* placed beside a verdict, and each was invented locally for one position. They work
+for the same reason — a count is a statement the verdict cannot absorb. `SerialVersionUidPinnedTest` refusing
+a 12-module scan when the reactor has more is position 1's check and position 3's check at once, and it is the
+only guard in the tree that covers two.
+
+**What this section does not establish.** The positions are **demonstrably not exhaustive** — the paragraph
+above found two more in this note's own §1 while the table was being written, which is a worse result for the
+table than an untested prediction would have been and a better one for the reader. The five in the table are
+those with an instance on this branch, inside about two weeks, found by two sessions already looking for this
+shape; 6 and 7 have instances in §1 and none here. An eighth is likely and will arrive as a surprise.
+
+Nor does naming them build anything. Positions 3 and 5 have no check after this section, exactly as they had
+none before it, and recording a gap is not closing one. The section's whole output is a question to ask before
+believing a green — *which position is this verdict silent about?* — and a question is carried by attention,
+which is the thing every entry in the ledger records failing.
+
 ### 3.4 An invocation inventory — **built**
 
 [`InvocationInventoryTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/InvocationInventoryTest.java)
