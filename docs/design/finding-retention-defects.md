@@ -124,16 +124,31 @@ fails if it reaches a `Version`, `Snapshot`, `InMemoryProject`, `InMemoryModelEl
 Size-independent, deterministic, no GC noise, and it carries a guard on the guard — because a reachability test
 that reaches nothing passes for the wrong reason.
 
-**The weak point is `FORBIDDEN`: six hand-written class names.** That is the exact shape this repository has
+**The weak point was `FORBIDDEN`: six hand-written class names.** That is the exact shape this repository has
 found wanting three times over. The CI check list "was wrong in both directions when it was hand-maintained".
 `SEAM_LIST` "could say a listed seam was fully covered and could not say anything whatsoever about a seam
 nobody had listed". The `docs` tag is derived by a guard rather than picked by hand, on purpose. A set of six
 class names has the same decay mode: the seventh state-carrying type is added, nobody edits the set, and the
 test keeps passing.
 
-**Derive it.** Either by package — anything under `model/` or `version/` — or by the property that actually
-matters: any type from which a `ModelElement` is transitively reachable. Then a new aggregate is forbidden the
-day it is written.
+**It has since been derived, and deriving it found two defects in the list itself** — which is the argument for
+derivation better than any prediction of future decay could be:
+
+- **`"…model.ModelElement"` could never match anything.** `ModelElement` is an *interface*, and the walk
+  compared `getClass().getName()` against the set. That entry was dead weight carried as coverage, in a set
+  whose whole purpose was to enumerate what must not be reachable.
+- **`Project` was absent**, and covered only by the accident of `InMemoryProject` being enumerated beside it.
+  A second implementation of `Project` would have been reachable with nothing to notice.
+
+The set now names five **types** — `Project`, `ModelElement`, `Version`, `Snapshot`, `ChangePackage` — matched
+by `isInstance`, so every implementation is covered the day it is written and the two concrete names are gone
+as redundant. Two guards keep it honest: one fails on any entry a broader entry already covers (the rule
+`SerialVersionUidPinnedTest` applies to its own acknowledgements — an exemption no longer needed "is dead
+weight and should be deleted"), and one hands the walk a **`java.lang.reflect.Proxy`**, whose runtime-generated
+class name no list could ever contain, so the assertion is demonstrably about assignability rather than about
+names. Both derived entries were falsified: removing `ModelElement` reddens the proxy guard, removing `Project`
+reddens the original one — and the second of those is a failure the old string set could not have produced,
+because it named `InMemoryProject` directly.
 
 ## 4. Options for catching the next one
 
@@ -180,8 +195,10 @@ into a graph an operator watches rather than a heap dump someone requests after 
 magnitude whatever the mechanism. Neither is sufficient alone — B sees only aggregates someone named, C sees
 only what clears the noise floor — and the pair covers cause and consequence.
 
-**A is worth doing as a correction to what already shipped**, since the test exists and only its forbidden set
-needs deriving. That is a small change to a new test rather than a new instrument.
+**A is done**, and was the cheapest of the seven precisely because the test already existed and only its
+forbidden set needed deriving — see §3. It is worth recording that the derivation was not merely tidier: it
+found a dead entry and a missing one, so the list had already decayed before anyone predicted it would. **A is
+also the only option in this table that is implemented**; B through G remain proposals.
 
 Two cautions apply to all of it:
 
@@ -195,8 +212,10 @@ success.
 
 ## 6. What this note cannot say
 
-**Nothing here is implemented.** This is an options note. The only thing in the tree is the single reachability
-test that came with the fix.
+**Only option A is implemented.** This is otherwise an options note: B through G are proposals, and the tree
+contains the one reachability test that came with the fix, now with its forbidden set derived and both derived
+entries falsified. **Nothing here measures memory**, which is the gap B and C exist to close and which no
+amount of reachability assertion substitutes for.
 
 **The store is still unbounded in token count** — a few dozen bytes each rather than a project each. The fix's
 own note records that as a deliberate open decision, because bounding trades exactly-once for memory that is no

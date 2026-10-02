@@ -16358,3 +16358,59 @@ grounded in the code at `a85302e~1`, but nobody recorded at the time why the lea
 weaker evidence than a measurement.
 
 Verified with the tagged selector: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.
+
+## 2026-10-02 — the forbidden set is derived, and deriving it found the list had already decayed
+
+`finding-retention-defects.md` §3 criticised the reachability test that shipped with `a85302e` for its
+`FORBIDDEN` set of six hand-written class names, and recommended deriving it. Done — and the derivation found
+**two defects in the list itself**, which argues for derivation better than any prediction of future decay.
+
+**`"…model.ModelElement"` could never have matched anything.** The walk compared
+`current.getClass().getName()` against the set, and `ModelElement` is an *interface*: no instance's concrete
+class name is ever that string. A dead entry, carried as coverage, inside the one set whose entire job was to
+enumerate what must not be reachable. Exactly the "dead weight and should be deleted" shape
+`SerialVersionUidPinnedTest` applies to its own unresolvable-supertype acknowledgements — found here by
+reading the set as a claim rather than as a list.
+
+**And `Project` was absent.** It was covered only by the accident of `InMemoryProject` being enumerated beside
+it, so a second implementation of `Project` would have been reachable with nothing to notice. The set listed
+two concrete classes precisely because it was not using the interfaces.
+
+### What it is now
+
+Five **types** matched by `isInstance` — `Project`, `ModelElement`, `Version`, `Snapshot`, `ChangePackage` —
+so every implementation is covered the day it is written, and both concrete names are gone as redundant. Two
+guards keep the set honest rather than trusting it:
+
+- `no_forbidden_type_is_redundant_with_another` fails on any entry a broader entry already covers. The old
+  string set would have failed it.
+- `and_the_walk_catches_a_foreign_implementation` hands the walk a `java.lang.reflect.Proxy`. Its class is
+  generated at runtime and named something like `jdk.proxy1.$Proxy12`, which **no list of class names could
+  ever contain** — so the assertion is demonstrably about assignability and not about names. The pre-existing
+  guard, which uses `InMemoryProject`, cannot show this: an exact-name set catches that one too.
+
+**Falsified, both derived entries, each naming its own cause.** Removing `ModelElement` reddens the proxy guard
+(`found null`); removing `Project` reddens the original guard-on-the-guard. The second is a failure the old
+string set could not have produced, because it named `InMemoryProject` directly — so the injection proves the
+interface entry is load-bearing rather than decorative. The redundancy guard's count assertion caught both
+removals independently, which is a second signal from one injection.
+
+**No manifest rows** anchor either file, checked with `--anchors`, so nothing needed re-anchoring.
+
+### A correction made on the way
+
+The first run went red on an assertion of mine, not on the subject: having changed the failure message to name
+the matching type (`"InMemoryProject (a Project)"`), the pre-existing guard's `endsWith("InMemoryProject")` no
+longer held. Fixed to `contains`. Worth recording only because the failure output is itself the evidence the
+change worked — the walk reported the match as `(a Project)`, i.e. caught by the interface entry rather than by
+a concrete name.
+
+### Verified, and what it cannot say
+
+`repository-server` green: **756 tests, 0 failures, 6 skipped.** The change is one test file in one module,
+which is the obligation CLAUDE.md names for a source commit.
+
+The note has been corrected where it now overstates: §3 no longer recommends what has been done, and the
+"nothing here is implemented" caveat now says that **only option A is implemented** and that **nothing in the
+tree measures memory** — which is the gap options B and C exist to close, and which no amount of reachability
+assertion substitutes for. The store also remains unbounded in token count.

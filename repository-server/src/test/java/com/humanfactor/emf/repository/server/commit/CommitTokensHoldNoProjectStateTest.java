@@ -10,7 +10,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Set;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -34,14 +34,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CommitTokensHoldNoProjectStateTest {
 
-    /** Reachable from the store and forbidden to be: anything that carries or implies model state. */
-    private static final Set<String> FORBIDDEN = Set.of(
-            "com.humanfactor.emf.repository.version.Version",
-            "com.humanfactor.emf.repository.version.Snapshot",
-            "com.humanfactor.emf.repository.model.InMemoryProject",
-            "com.humanfactor.emf.repository.model.InMemoryModelElement",
-            "com.humanfactor.emf.repository.model.ModelElement",
-            "com.humanfactor.emf.repository.change.ChangePackage");
+    /**
+     * Reachable from the store and forbidden to be: anything that carries or implies model state.
+     *
+     * <p><b>Types, matched by assignability, rather than class names matched by equality.</b> The first
+     * version of this set was six strings, and three things were wrong with it in a way that only
+     * shows up when the set is read as a claim. {@code ModelElement} is an <em>interface</em>, and the
+     * walk compares {@code getClass().getName()} — so that entry could never match anything and was
+     * dead weight carried as coverage. {@code Project} was absent, and covered only by the accident of
+     * {@code InMemoryProject} being enumerated beside it. And both concrete names had to be listed at
+     * all only because the interfaces were not being used.
+     *
+     * <p>Naming the SPI types and testing {@code isInstance} fixes all three and makes the set
+     * <b>derived where it matters</b>: a new implementation of {@code ModelElement} or {@code Project}
+     * is forbidden the day it is written, with nothing to remember. That is the same reason the
+     * {@code docs} tag is derived by a guard rather than hand-picked, and the same decay this
+     * repository has recorded in a hand-maintained CI check list and in {@code SEAM_LIST}.
+     *
+     * <p>Two guards keep the set honest: {@link #no_forbidden_type_is_redundant_with_another()} fails
+     * on an entry a broader entry already covers, and
+     * {@link #and_the_walk_catches_a_foreign_implementation()} proves the assignability actually
+     * generalises rather than only catching the one implementation that ships.
+     */
+    private static final List<Class<?>> FORBIDDEN = List.of(
+            com.humanfactor.emf.repository.model.Project.class,
+            com.humanfactor.emf.repository.model.ModelElement.class,
+            com.humanfactor.emf.repository.version.Version.class,
+            com.humanfactor.emf.repository.version.Snapshot.class,
+            com.humanfactor.emf.repository.change.ChangePackage.class);
 
     @Test
     void a_thousand_recorded_tokens_reference_no_version_snapshot_or_project() {
@@ -91,8 +111,59 @@ class CommitTokensHoldNoProjectStateTest {
         String found = firstForbiddenReachableFrom(
                 new Holder(new com.humanfactor.emf.repository.model.InMemoryProject()));
 
-        assertTrue(found != null && found.endsWith("InMemoryProject"),
+        assertTrue(found != null && found.contains("InMemoryProject"),
                 "the walk must detect a project it can reach, but found " + found);
+    }
+
+    /**
+     * The derivation generalises, which is the whole reason for naming types instead of class names.
+     *
+     * <p>The guard above hands the walk {@code InMemoryProject} — the one implementation that ships, and
+     * the one the old string set named explicitly. Passing it proves nothing about assignability, because
+     * an exact-name set catches it too.
+     *
+     * <p>So this hands over a {@link java.lang.reflect.Proxy}. Its class is generated at runtime and
+     * named something like {@code jdk.proxy1.$Proxy12}, which <b>no set of class names could ever
+     * contain</b> — the only thing that can catch it is asking whether it is a {@code ModelElement}. If
+     * this passes, an implementation someone writes next year is covered before they have heard of this
+     * test.
+     */
+    @Test
+    void and_the_walk_catches_a_foreign_implementation() {
+        com.humanfactor.emf.repository.model.ModelElement foreign =
+                (com.humanfactor.emf.repository.model.ModelElement) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(),
+                        new Class<?>[] { com.humanfactor.emf.repository.model.ModelElement.class },
+                        (proxy, method, args) -> null);
+        record Holder(com.humanfactor.emf.repository.model.ModelElement element) { }
+
+        String found = firstForbiddenReachableFrom(new Holder(foreign));
+
+        assertTrue(found != null && found.endsWith("ModelElement)"),
+                "assignability must catch an implementation no name list could anticipate, but found " + found);
+        assertTrue(found.contains("Proxy"),
+                "the fixture must really be a runtime-generated class, or this proves nothing: " + found);
+    }
+
+    /**
+     * No entry is covered by another, so the set cannot accumulate dead weight.
+     *
+     * <p>This is the assertion the old string set would have failed: {@code InMemoryProject} and
+     * {@code InMemoryModelElement} were both listed beside the interfaces they implement. It is the same
+     * rule {@code SerialVersionUidPinnedTest} applies to its own acknowledgements — an exemption the scan
+     * no longer needs "is dead weight and should be deleted".
+     */
+    @Test
+    void no_forbidden_type_is_redundant_with_another() {
+        for (Class<?> entry : FORBIDDEN) {
+            for (Class<?> other : FORBIDDEN) {
+                if (entry != other && other.isAssignableFrom(entry)) {
+                    throw new AssertionError(entry.getName() + " is already covered by " + other.getName()
+                            + ", so listing it is dead weight — delete the narrower entry");
+                }
+            }
+        }
+        assertEquals(5, FORBIDDEN.size(), "the set shrank or grew; say why in the javadoc above");
     }
 
     /**
@@ -112,8 +183,10 @@ class CommitTokensHoldNoProjectStateTest {
                 continue;
             }
             Class<?> type = current.getClass();
-            if (FORBIDDEN.contains(type.getName())) {
-                return type.getName();
+            for (Class<?> forbidden : FORBIDDEN) {
+                if (forbidden.isInstance(current)) {
+                    return type.getName() + " (a " + forbidden.getSimpleName() + ")";
+                }
             }
             if (type.isArray()) {
                 if (!type.getComponentType().isPrimitive()) {
