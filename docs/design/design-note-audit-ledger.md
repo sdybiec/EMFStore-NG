@@ -16483,3 +16483,81 @@ this container at this moment — the cluster was started by hand and the role c
 database was created by hand with `su postgres`. None of that survives the container. CI's `supply-chain.yml`
 job, which brings its own service container, remains the only *durable* statement of the tier, and a fresh
 agent container will skip the tier again unless someone repeats these steps.
+
+## 2026-10-02 — the reachability walk never ran: a guard that died instead of reporting
+
+**Not my finding.** Recorded here because the ledger is where this repository's reasoning lives and the finding
+would otherwise exist only in a commit message. Found and fixed in
+[`35bfedc`](https://github.com/sdybiec/EMFStore-NG/commit/35bfedc) by a concurrent session
+(`session_01NzsHRbtaDuLUQ8j5m8rqke`), merged to this branch at `d5f0b23` and carried into `04b5285`. The
+measurement it rests on — a real EMF graph in Sonoteca's import tests, against that project's copy of this walk
+— **is theirs and was not reproduced here**; everything below marked *verified* was re-run on this tree before
+being written down, and the division matters because the two halves have different strength.
+
+### The defect
+
+`firstForbiddenReachableFrom`, the walk added two entries ago to prove a commit token reaches no model state,
+queued what it found with `queue.addAll(map.values())`. **`ArrayDeque` refuses null.** A map holding one null
+value therefore threw `NullPointerException` *out of the walk* — so the guard reported **nothing at all**,
+rather than reporting no finding.
+
+**Verified by injection on this tree.** Reverting the map branch to `addAll` and running the class:
+
+```
+Tests run: 6, Failures: 0, Errors: 1
+and_the_walk_can_actually_find_something_forbidden ... <<< ERROR!
+java.lang.NullPointerException at ...firstForbiddenReachableFrom:211
+```
+
+An **error**, not a failure — which is the whole shape of it. The walk did not judge its subject and return the
+wrong answer; it stopped existing partway through.
+
+### Why no fixture caught it, and the part worth stating more sharply
+
+The commit's own reason is right: a null *field* never showed the defect, because `queue.add(null)` threw
+inside the reflective `try`/`catch` and was swallowed there as "a field this JVM will not open". Two paths,
+same null, only one of them visible.
+
+**Verified, and there is a sharper version.** The loop head read `if (current == null || seen.put(...) != null)`
+— and that `current == null` test **could never fire**, because every path into the queue goes through
+`ArrayDeque.add`, which rejects null before the loop ever sees it. The guard was not merely absent; the code
+carried a null check that *looked* like null-safety and was dead on arrival. That is a worse failure mode than
+no check at all, because a reader auditing this walk for null handling would have found some and stopped.
+
+### The injection's own ordering is load-bearing, which is the part most likely to decay
+
+The commit states that without the map declared *before* the project in the fixture record, the mutant passes.
+**Verified, and it is exact.** With the `addAll` mutant in place and the record's fields swapped so the project
+comes first:
+
+```
+Tests run: 6, Failures: 0, Errors: 0 — BUILD SUCCESS
+```
+
+Green, with the bug present. The walk finds the project, returns, and never reaches the map. So this guard's
+strength depends on a **record component order** — a detail a later edit could reorder for tidiness, in good
+faith, with every test still green and the regression silent. The comment in the fixture says so; nothing
+enforces it. Named rather than fixed: enforcing it changes what a check asserts.
+
+### Scope, verified
+
+The walk exists in **exactly one source file** in this repository — `firstForbiddenReachableFrom` is a private
+static test helper, with no second copy outside `target/`. So in this tree the consequence was bounded to "the
+guard-on-the-guard could die silently"; the production consequence the fix's author measured was in another
+repository's copy, which is precisely the kind of claim this entry cannot make on its own evidence.
+
+Module green after the merge: **756 tests, 0 failures, 6 skipped.**
+
+### What this entry cannot say
+
+It cannot say the bug ever fired *here*. No fixture in this repository held a null-bearing map before the fix
+added one, so the walk's every recorded green was on input that could not have triggered it — which also means
+this is the fourth variant of the shape these entries keep finding, and the first where the instrument did not
+run at all rather than running against the wrong subject. Whether that ever mattered to a real Vellum result
+is unknown and, on this tree's evidence, unknowable.
+
+It also cannot say the fix is complete for nulls. `follow` guards every queueing path, but a **null root**
+passed to `firstForbiddenReachableFrom` still reaches `queue.add(root)` directly and throws — before and after
+the fix alike, since the dead `current == null` check never protected it either. No caller passes null, so this
+is a latent edge and not a defect, recorded so the next reader does not have to re-derive that the walk is
+null-safe *internally* and not *at its entry*.
