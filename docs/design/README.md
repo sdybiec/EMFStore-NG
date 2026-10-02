@@ -611,6 +611,17 @@ same six-point structural contract (identity, type, features, containment, order
   repository's apparatus actually produced — the experiment that did not run, the detector that consumed its own
   reports, the gate whose invocation could not work — and what formalizing the response would take.
 
+- **[finding-retention-defects.md](finding-retention-defects.md)** — a third failure class, from the
+  out-of-memory failure that a 44,400-file import produced: a check that *could* fail, did its job, and whose
+  **subject did not contain the property**. The suite exercised the leaking path on every commit of every run
+  and never failed, because a token store that retains whole projects satisfies "which version did this token
+  produce" perfectly. Records why each of four plausible explanations is or is not the reason — it was not a
+  coverage gap — and that a retained-heap instrument *existed* but measured the `PersistenceProvider` while the
+  leak sat on `RepositoryService`. Then seven options for catching the next one, what each costs, and which
+  one would have worked without anyone anticipating the mechanism. Includes a criticism of the fix that shipped
+  with it (a hand-written forbidden set, the decay mode this repo has documented three times) and a live
+  recurrence found while writing: a dialect tier reporting PASS with all five tests skipped.
+
 - **[the-testing-vocabulary.md](the-testing-vocabulary.md)** — the names this apparatus coined, and the failure
   each one was coined for. *Seam, probe, canary, anchor, oracle, harness, fixture, corpus floor, anti-vacuity,
   positive witness, facet control, falsification, the skip rule, contract and TCK, double, twin, drift guard,

@@ -1,7 +1,7 @@
 # Design-note audit ledger
 
 **Status:** live · **Purpose:** track which documents have been read against the code, what was found, and
-what is still owed · **Coverage:** `docs/design/` holds 101 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 98 design notes that leaves, **all 98 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
+what is still owed · **Coverage:** `docs/design/` holds 102 `.md` files. Three are not design notes and are named here so the count stays checkable: `README.md` (the index), `design-note-audit-ledger.md` (this file), and `verification-map.md` (a reference table, added while auditing the build). Of the 99 design notes that leaves, **all 99 are audited** and **0 notes outstanding** — the arithmetic is recomputed by [`LedgerCoverageTest`](../../repository-integration-tests/src/test/java/com/humanfactor/emf/repository/it/docs/LedgerCoverageTest.java), which fails the build the moment a note is added and left unplaced. (This sentence used to carry a breakdown of where those notes sit — so many in the table, so many reconciled, so many in dated entries. It is gone because it had drifted and nothing checked it: the parsed totals above are guarded, and a restated split beside them is a number that rots. Where any one note is placed is a search away.) The audited scope is those notes **plus the repo's two root documents**
 (`README.md`, `IMPLEMENTATION.md`), **the operator docs in `docs/`**, **the 16 ADRs**, and **the spec
 citations carried in the Java source**, **the 16 module READMEs**, **the specification's prose**, **the two
 OpenAPI contracts**, **the package javadoc, CLI help text and npm manifests**, and **the Rubric grammar's two
@@ -16234,3 +16234,183 @@ real-thread barrier) and `HttpTortureTest` (174.8 s, Jetty loopback) are the fir
 streaming digest, since `prepareSnapshot` hashes on every commit.
 
 **What it cannot say:** Linux only, and still no Windows run at any commit since `a6a0996` — neither half.
+
+## 2026-10-02 — twenty-two red checks, none of them the code: what "a provisioned container" turns out to mean
+
+A full sweep at `0cbab56` reported **22 of 50 FAILED**. Every one was this container's provisioning. The
+code-level verdict, once the environment was right, was 50 of 50 — reached across three runs, and worth writing
+down because a 22-failure sweep is indistinguishable at a glance from a tree that is badly broken.
+
+### Four gaps, four different symptoms, each legible as a defect
+
+**No `~/.m2/toolchains.xml`.** Both Tycho tiers failed, at 74.3 s and 12.8 s — *not* sub-second, so the
+freshness-refusal heuristic did not apply and the logs had to be read: `No toolchain found for type jdk … make
+sure you define the required toolchains in your ~/.m2/toolchains.xml`. The repo ships none and no workflow
+mentions one, because `actions/setup-java@v4` writes it. CI therefore gets it free and a hand-built container
+gets nothing — the gap is invisible from the workflow YAML, which is the usual place to look.
+
+**`playwright` absent, and the first fix was wrong.** Eight browser tiers failed in 0.1–0.6 s on `Cannot find
+package 'playwright' imported from vellum-client-web/e2e/harness.mjs`. `npm ci` was run in
+`vellum-client-web` — which exited 0 and changed nothing, because playwright is not declared there.
+`vellum-client-web/e2e` has its **own** `package.json`, and the workflow installs that one. **An install that
+succeeds in the wrong directory is worse than one that fails**, and it cost a whole extra sweep to notice.
+
+**`vellum-svelte-web/dist` and `vellum-vue-web/dist` unbuilt.** Four example-SPA checks and the
+starter-template verify failed on `Cannot find module '@vellum/svelte'`. The sharp part: those two adapters'
+**own** typecheck and test tiers passed throughout, because a package does not need its own built output —
+only its consumers do. So the failing tier and the broken thing were in different packages, and the healthy
+one looked like proof. `browser-e2e.yml` already carries a comment about exactly this ("AND THEY ARE BUILT,
+NOT ONLY INSTALLED"), which is evidence it has bitten before.
+
+**A stale `~/.m2` and a missing engine bundle**, both anticipated and fixed before the first run.
+
+### Why this is a finding and not a diary entry
+
+Every one of these presents as a red against the code. The sweep's "50 checks" quietly assumes a provisioned
+container, and **nothing in the repository said what provisioned means** — the knowledge lived in CI workflow
+steps, where it is expressed as a sequence of `run:` lines and not as a precondition anyone would think to
+read. CLAUDE.md now carries the four commands with the symptom each one prevents, since the symptom is the
+part that makes it recognisable at 2 a.m.
+
+Combined with the two findings recorded earlier the same day — a clone nine commits behind, and
+`SerialVersionUidPinnedTest` correctly refusing a partial scan — a fresh container has now cost this session
+six distinct wrong-looking results in a row. **Not one was a defect in Vellum.** The counts are the argument:
+the first sweep said 22 failures, the tree said zero.
+
+### The habit that caught it, and its limit
+
+`HEAD` versus the remote, unconditionally, before anything else. It fired on its **first** use after being
+written down — the clone was one commit behind, with four substantive commits on the commit path that a sweep
+would otherwise have silently not covered — and again on the next turn, when `a85302e` landed. The nine-commit
+case had been caught by noticing the head did not match a push, which is luck; this is not.
+
+Its limit is worth stating. It establishes that the tree is current. It says nothing about whether the
+*container around it* is, and the 22 failures were entirely the latter. Those needed a different instrument,
+which is now the four commands above rather than a diagnosis repeated per container.
+
+### What this cannot say
+
+**The 50-of-50 result is at `0cbab56`, and the head has since moved to `a85302e`** — a commit token that stores
+a version id rather than the whole project, touching `RepositoryService`, all three token stores and
+`VellumSchema`. Source and schema both changed, so that sweep does not describe the current head and nothing
+here should be read as if it does.
+
+**And still no Windows run at any commit since `a6a0996`**, on either half.
+
+## 2026-10-02 — `finding-retention-defects.md`, and a dialect tier that passed having asserted nothing
+
+Written on request, from the out-of-memory failure `a85302e` fixed: a 44,400-file import, a 2 GB heap, and one
+`InMemoryCommitTokenStore` retaining 495 MB because `CommitTokenStore.record` took a `Version` and a `Version`
+carries the whole project.
+
+**The note is about why the suite could not see it, and the finding is that it was not a coverage gap.**
+`SynchronizationController` sends a commit token on every sync and the service recorded under
+`if (token != null)`, so every torture commit in every run — every substrate, every soak, the contention runner
+— retained a complete project. The path was exercised constantly and passed constantly.
+
+**So this is a third failure class, distinct from the two
+[testing-the-apparatus.md](testing-the-apparatus.md) carries.** Those are checks that *could not* fail. This is
+a check that could fail, did its job, and whose **subject does not contain the property**: the store's contract
+is "which version did this token produce", and retaining too much satisfies it perfectly. No strengthening of
+those assertions would have found it.
+
+**And the sharpest of the four reasons is that an instrument existed.**
+`RetainedHeapByProviderBenchmarkTest` measures post-GC retained heap per `PersistenceProvider`, sweeping
+history depth, with structural assertions rather than byte thresholds — a good instrument. `commitTokens` is a
+field of `RepositoryService`, which that benchmark never constructs. The leak was outside its measurement
+boundary by construction, and the unasked question — *is this instrument's subject the whole long-lived object
+graph?* — is the same shape as the `OP_FAMILIES` finding in
+[the-browser-torture-tiers.md](the-browser-torture-tiers.md).
+
+### It criticises the fix it documents
+
+`CommitTokensHoldNoProjectStateTest` asserts reachability rather than bytes, which is right, and carries a
+guard on its own guard, which is also right. Its `FORBIDDEN` set is **six hand-written class names** — the
+decay mode this ledger has recorded three times (the CI check list wrong in both directions; `SEAM_LIST` unable
+to say anything about a seam nobody listed; the `docs` tag derived on purpose). The seventh state-carrying type
+gets written, nobody edits the set, the test keeps passing. The note recommends deriving the set by package or
+by transitive reachability to `ModelElement`.
+
+### The live recurrence, found while writing
+
+The sweep at `53987dd` reported **50 of 50 pass**, and one of those passes asserted nothing. `a85302e` rewrote
+`JdbcCommitTokenStore` and added schema **V10** (a nullable `version_id` column, with a stated rolling-upgrade
+behaviour), and the tier that exists for exactly that risk reported **5 tests run, 5 skipped**:
+`PostgresStoreIntegrationTest` is `@EnabledIfEnvironmentVariable(named = "POSTGRES_URL")`, 5432 was probed and
+closed, so every test self-skipped and the check exited 0.
+
+Nothing is broken — `--all` deliberately runs checks a probe says the machine cannot serve, and the skip count
+is printed. But a tier in the roster, a PASS in the summary, and zero assertions executed reproduce the note's
+own structure within the hour: there an instrument's *subject* lacked the leak, here an instrument's
+*environment* lacked a database. **V10 has been exercised on H2 and not on the database it was written for**,
+in a repository where that tier exists because 7 of 29 tables were once uncreatable on PostgreSQL while every
+H2 test passed.
+
+Recorded in the note as something it cannot say, and recorded here as owed: a run with `POSTGRES_URL` set would
+settle it in seconds.
+
+### What the note cannot say
+
+Nothing in it is implemented — it is an options note, and the only thing in the tree is the one reachability
+test that came with the fix. The store remains unbounded in token count, which `a85302e` names as a deliberate
+open decision and none of the seven options closes. And the four reasons are a **reconstruction of an absence**:
+grounded in the code at `a85302e~1`, but nobody recorded at the time why the leak went unnoticed, which is
+weaker evidence than a measurement.
+
+Verified with the tagged selector: `mvn -o -pl repository-core,repository-clientkit-jsonld,repository-integration-tests test -Dgroups=docs`.
+
+## 2026-10-02 — the forbidden set is derived, and deriving it found the list had already decayed
+
+`finding-retention-defects.md` §3 criticised the reachability test that shipped with `a85302e` for its
+`FORBIDDEN` set of six hand-written class names, and recommended deriving it. Done — and the derivation found
+**two defects in the list itself**, which argues for derivation better than any prediction of future decay.
+
+**`"…model.ModelElement"` could never have matched anything.** The walk compared
+`current.getClass().getName()` against the set, and `ModelElement` is an *interface*: no instance's concrete
+class name is ever that string. A dead entry, carried as coverage, inside the one set whose entire job was to
+enumerate what must not be reachable. Exactly the "dead weight and should be deleted" shape
+`SerialVersionUidPinnedTest` applies to its own unresolvable-supertype acknowledgements — found here by
+reading the set as a claim rather than as a list.
+
+**And `Project` was absent.** It was covered only by the accident of `InMemoryProject` being enumerated beside
+it, so a second implementation of `Project` would have been reachable with nothing to notice. The set listed
+two concrete classes precisely because it was not using the interfaces.
+
+### What it is now
+
+Five **types** matched by `isInstance` — `Project`, `ModelElement`, `Version`, `Snapshot`, `ChangePackage` —
+so every implementation is covered the day it is written, and both concrete names are gone as redundant. Two
+guards keep the set honest rather than trusting it:
+
+- `no_forbidden_type_is_redundant_with_another` fails on any entry a broader entry already covers. The old
+  string set would have failed it.
+- `and_the_walk_catches_a_foreign_implementation` hands the walk a `java.lang.reflect.Proxy`. Its class is
+  generated at runtime and named something like `jdk.proxy1.$Proxy12`, which **no list of class names could
+  ever contain** — so the assertion is demonstrably about assignability and not about names. The pre-existing
+  guard, which uses `InMemoryProject`, cannot show this: an exact-name set catches that one too.
+
+**Falsified, both derived entries, each naming its own cause.** Removing `ModelElement` reddens the proxy guard
+(`found null`); removing `Project` reddens the original guard-on-the-guard. The second is a failure the old
+string set could not have produced, because it named `InMemoryProject` directly — so the injection proves the
+interface entry is load-bearing rather than decorative. The redundancy guard's count assertion caught both
+removals independently, which is a second signal from one injection.
+
+**No manifest rows** anchor either file, checked with `--anchors`, so nothing needed re-anchoring.
+
+### A correction made on the way
+
+The first run went red on an assertion of mine, not on the subject: having changed the failure message to name
+the matching type (`"InMemoryProject (a Project)"`), the pre-existing guard's `endsWith("InMemoryProject")` no
+longer held. Fixed to `contains`. Worth recording only because the failure output is itself the evidence the
+change worked — the walk reported the match as `(a Project)`, i.e. caught by the interface entry rather than by
+a concrete name.
+
+### Verified, and what it cannot say
+
+`repository-server` green: **756 tests, 0 failures, 6 skipped.** The change is one test file in one module,
+which is the obligation CLAUDE.md names for a source commit.
+
+The note has been corrected where it now overstates: §3 no longer recommends what has been done, and the
+"nothing here is implemented" caveat now says that **only option A is implemented** and that **nothing in the
+tree measures memory** — which is the gap options B and C exist to close, and which no amount of reachability
+assertion substitutes for. The store also remains unbounded in token count.

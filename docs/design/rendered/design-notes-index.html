@@ -920,6 +920,21 @@
           place in the apparatus where being wrong produces silence rather than a failure.</p>
         </div>
         <div class="note spot">
+          <div class="top"><span class="name"><a href="../finding-retention-defects.md">Finding retention defects</a></span><span class="src">finding-retention-defects.md</span></div>
+          <p>A 44,400-file import died in a 2 GB heap with one commit-token store retaining 495 MB &mdash; and
+          the suite had exercised that path on <em>every commit of every run</em> without failing once. A third
+          failure class, distinct from the ones <code>testing-the-apparatus.md</code> catalogues: not a check
+          that could not fail, but a check that <strong>could</strong> fail, did its job, and whose subject did
+          not contain the property. A store retaining whole projects answers &ldquo;which version did this
+          token produce&rdquo; perfectly. Four candidate explanations, weighed &mdash; it was <em>not</em> a
+          coverage gap &mdash; and the sharpest one is that a retained-heap instrument existed and measured the
+          <code>PersistenceProvider</code> while the leak sat on <code>RepositoryService</code>, outside its
+          boundary by construction. Then seven options with their costs, which one would have caught it without
+          anyone anticipating the mechanism, a criticism of the fix that shipped alongside it (a hand-written
+          forbidden set &mdash; the decay mode this repository has documented three times), and a recurrence
+          found an hour later: a dialect tier reporting PASS with all five of its tests skipped.</p>
+        </div>
+        <div class="note spot">
           <div class="top"><span class="name"><a href="../the-testing-vocabulary.md">The testing vocabulary</a></span><span class="src">the-testing-vocabulary.md</span></div>
           <p>The names this apparatus coined, and the failure each one was coined for &mdash; <em>seam, probe,
           canary, anchor, oracle, harness, fixture, corpus floor, anti-vacuity, positive witness, facet control,
