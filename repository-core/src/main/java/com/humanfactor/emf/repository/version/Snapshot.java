@@ -64,6 +64,27 @@ public final class Snapshot implements Serializable {
     }
 
     /**
+     * Captures a snapshot of a state the caller <b>owns and will not touch again</b>, without copying it.
+     *
+     * <p>{@link #of(Project, String)} deep-copies because its argument may be live project state, and a snapshot
+     * that aliased live state would change under whoever held it. The versioning engine's state is not live: it
+     * resolved a base nobody else holds and advanced it to the state this commit stores, and it hands that object
+     * over and never reads it again. For that caller the copy is a second full graph allocation buying nothing.
+     *
+     * <p>It is worth saying what this is worth, because the measurement is the reason it exists. A governed commit
+     * on a large project used to hold up to five whole copies at once — the resolved base, the base version decoded
+     * to read one string out of it, the conformance copy, the prepare's copy, and this one. A reported 44,400-file
+     * first import ran out of heap on its ninth commit. Removing the decode, sharing one state between conformance
+     * and the prepare, and this: five down to one, which is the resolved base itself.
+     *
+     * <p>The same reasoning as {@link #restored}, arriving from the other end: there, a just-deserialised graph
+     * nobody else holds; here, a just-computed one. {@link #stateOwned()} is the matching read.
+     */
+    public static Snapshot capturing(Project state, String stateDigest) {
+        return new Snapshot(state, stateDigest);
+    }
+
+    /**
      * Rebuilds a snapshot read back from storage, keeping the digest stored with it — {@code null} for a blob
      * written before digests existed.
      *

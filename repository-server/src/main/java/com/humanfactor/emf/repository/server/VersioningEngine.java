@@ -270,25 +270,38 @@ public final class VersioningEngine {
         // would merely move the stall from this project's readers to its writers — the same exclusion for the
         // same duration, relabelled. Anything that appends after this releases invalidates the result, and
         // `append` catches exactly that, so the short window is safe rather than merely acceptable.
-        Pending pending = read(projectId, () -> {
-            Branch branch = requireBranch(projectId, branchName);
-            // branchOf, not version: the only thing wanted here is the base's branch name, and a base that
-            // carries a snapshot carries the whole project with it. Decoding that on every commit made the
-            // cost of committing proportional to the size of the repository, and a 44,400-file first import
-            // died of OutOfMemoryError inside readProject on its ninth commit -- megabytes read for a string
-            // the blob stores in its first few bytes.
-            String baseBranch = provider.branchOf(projectId, base);
-            int seq = provider.versionCount(projectId);
-            boolean branchPoint = !baseBranch.equals(branch.name());
-            return new Pending(branch.name(), seq, snapshotDue(projectId, seq, branchPoint));
-        });
+        Pending pending = pendingFor(projectId, branchName, base);
         if (!pending.due()) {
             return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(), null);
         }
         Project state = baseState.copy();
         changePackage.apply(state);
         return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(),
-                Snapshot.of(state, ProjectDigest.of(state)));
+                Snapshot.capturing(state, ProjectDigest.of(state)));
+    }
+
+    /**
+     * The three facts the prepare paths need, read under the shared lock and nothing else.
+     *
+     * <p>{@code branchOf}, not {@code version}: the only thing wanted is the base's branch name, and a base
+     * that carries a snapshot carries the whole project with it. Decoding that on every commit made the cost
+     * of committing proportional to the size of the repository, and a 44,400-file first import died of
+     * {@code OutOfMemoryError} inside {@code readProject} on its ninth commit — megabytes read for a string
+     * the blob stores in its first few bytes.
+     *
+     * <p>The read lock covers reading the three facts and nothing else. Holding it across the canonicalisation
+     * would merely move the stall from this project's readers to its writers — the same exclusion for the same
+     * duration, relabelled. Anything that appends after this releases invalidates the result, and
+     * {@code append} catches exactly that, so the short window is safe rather than merely acceptable.
+     */
+    private Pending pendingFor(String projectId, String branchName, VersionId base) {
+        return read(projectId, () -> {
+            Branch branch = requireBranch(projectId, branchName);
+            String baseBranch = provider.branchOf(projectId, base);
+            int seq = provider.versionCount(projectId);
+            boolean branchPoint = !baseBranch.equals(branch.name());
+            return new Pending(branch.name(), seq, snapshotDue(projectId, seq, branchPoint));
+        });
     }
 
     /**
@@ -311,19 +324,44 @@ public final class VersioningEngine {
     public PreparedSnapshot prepareSnapshotAdvancing(String projectId, String branchName, VersionId base,
                                                      Project baseState, ChangePackage changePackage) {
         Objects.requireNonNull(baseState, "baseState");
-        Pending pending = read(projectId, () -> {
-            Branch branch = requireBranch(projectId, branchName);
-            String baseBranch = provider.branchOf(projectId, base);
-            int seq = provider.versionCount(projectId);
-            boolean branchPoint = !baseBranch.equals(branch.name());
-            return new Pending(branch.name(), seq, snapshotDue(projectId, seq, branchPoint));
-        });
+        Pending pending = pendingFor(projectId, branchName, base);
         if (!pending.due()) {
             return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(), null);
         }
         changePackage.apply(baseState);
         return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(),
-                Snapshot.of(baseState, ProjectDigest.of(baseState)));
+                Snapshot.capturing(baseState, ProjectDigest.of(baseState)));
+    }
+
+    /**
+     * {@link #prepareSnapshot} for a caller that has <b>already</b> computed the state this commit will
+     * store.
+     *
+     * <p>The third and last whole-project copy in the commit path. {@code RepositoryService} enforces the
+     * project metamodel by applying the change package to a copy of the base and validating the result — and
+     * then the prepare computed the same state, from the same base, with the same change package, all over
+     * again. Two full copies of a growing library per governed commit, for one state.
+     *
+     * <p>So the caller that has it hands it over. Nothing is applied here and nothing is copied; the state is
+     * digested and stored as given.
+     *
+     * <p><b>The caller owns the correctness of what it passes.</b> This cannot check that {@code resulting} is
+     * the base advanced by this commit's change package, and a state that is not would be stored with a digest
+     * that describes it perfectly and describes the wrong thing — the feature certifying itself to every
+     * client that verifies against it. {@code commit} is the one caller, it computes the state immediately
+     * above, and the test asserts the object stored is the object validated.
+     *
+     * @param resulting the state at {@code base} with this commit's change package already applied
+     */
+    public PreparedSnapshot prepareSnapshotOf(String projectId, String branchName, VersionId base,
+                                              Project resulting) {
+        Objects.requireNonNull(resulting, "resulting");
+        Pending pending = pendingFor(projectId, branchName, base);
+        if (!pending.due()) {
+            return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(), null);
+        }
+        return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(),
+                Snapshot.capturing(resulting, ProjectDigest.of(resulting)));
     }
 
     /** What the lock-held half of {@link #prepareSnapshot} reads, so the expensive half can run unlocked. */
@@ -368,7 +406,7 @@ public final class VersioningEngine {
         Project state = resolve(projectId, at.head());
         changePackage.apply(state);
         return new PreparedSnapshot(projectId, at.branch(), at.head(), at.seq(),
-                Snapshot.of(state, ProjectDigest.of(state)));
+                Snapshot.capturing(state, ProjectDigest.of(state)));
     }
 
     /**
@@ -468,7 +506,7 @@ public final class VersioningEngine {
                 // commit critical section, and having the state in hand pays for only one of its three phases —
                 // ~170 ms is building the canonical form *from* that state. Which is why the preferred path is the
                 // branch above.
-                snapshot = Snapshot.of(state, ProjectDigest.of(state));
+                snapshot = Snapshot.capturing(state, ProjectDigest.of(state));
             }
         }
 

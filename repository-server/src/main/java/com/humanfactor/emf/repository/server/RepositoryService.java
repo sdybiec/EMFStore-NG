@@ -501,16 +501,27 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     }
                     Optional<ModelValidator> schema;
                     Project base;
+                    // The state this commit will store, when something above has already had to compute it.
+                    // Null when nothing has: see the prepare below.
+                    Project resulting = null;
                     try (Span ignored = tracer.start("commit.validate")) {
                         base = engine.resolve(projectId, expectedBase);
-                        validator.validate(base, cp); // structural trust boundary (§14.1)
+                        validator.validate(base, cp); // structural trust boundary (§14.1), on the UNADVANCED base
                         schema = conformanceValidator(projectId);
                         if (schema.isPresent()) {
+                            // Advanced in place and kept. Enforcing the metamodel means validating the state the
+                            // change would produce, so this copy-and-apply has to happen -- and the prepare below
+                            // then computed the same state, from the same base, with the same change package, all
+                            // over again. Two whole copies of a growing library per governed commit for one state,
+                            // which is the third of the three a 44,400-file import was holding when it ran out of
+                            // heap. In place rather than copied because `base` is not read again below.
+                            cp.apply(base);
+                            resulting = base;
                             // Incremental only when this node has already proven the exact base conformant; otherwise
                             // (the first governed commit, or a base this node has not validated) validate fully — which
                             // also catches a non-conformant shared base and thereby establishes the invariant.
                             boolean baseConformant = expectedBase.equals(lastConformant.get(projectId));
-                            enforceConformance(schema.get(), base, cp, projectId, branchName, baseConformant);
+                            enforceConformance(schema.get(), resulting, cp, projectId, branchName, baseConformant);
                         }
                     }
                     // Capture and digest the snapshot this commit will store — if one is due — before the engine
@@ -521,10 +532,16 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     // deliberately: a commit that is about to be refused should not pay for a snapshot.
                     VersioningEngine.PreparedSnapshot prepared;
                     try (Span ignored = tracer.start("commit.prepareSnapshot")) {
-                        // Advancing, not copying: `base` is not read again below, and a copy of it is a
-                        // whole project in memory on every commit that stores a snapshot.
-                        prepared = engine.prepareSnapshotAdvancing(
-                                projectId, branchName, expectedBase, base, cp);
+                        // Whichever of the two the state is in. A governed commit computed it above to
+                        // validate it and hands that very object over; an ungoverned one has nothing yet, so
+                        // the engine advances the base itself -- lazily, because a commit that stores no
+                        // snapshot needs no state at all. Either way the base is advanced in place and not
+                        // copied: it is not read again after this.
+                        prepared = resulting == null
+                                ? engine.prepareSnapshotAdvancing(
+                                        projectId, branchName, expectedBase, base, cp)
+                                : engine.prepareSnapshotOf(
+                                        projectId, branchName, expectedBase, resulting);
                     }
                     Version created;
                     try (Span ignored = tracer.start("commit.append")) {
@@ -577,18 +594,24 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     }
 
     /**
-     * Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this commit would produce, on
-     * a throwaway copy of the base, and reject with no state change if it violates the project's schema. When
-     * {@code baseConformant} — this node has already proven the base conformant — the validator is asked only for the
-     * violations the change <em>introduces</em> (incremental, cost proportional to the change); otherwise the whole
-     * resulting state is validated (full), which is always correct and also proves an as-yet-unvalidated base.
+     * Metamodel conformance at the trust boundary (ADR 0013 step 4): validate the state this commit would produce
+     * and reject with no state change if it violates the project's schema. When {@code baseConformant} — this node
+     * has already proven the base conformant — the validator is asked only for the violations the change
+     * <em>introduces</em> (incremental, cost proportional to the change); otherwise the whole resulting state is
+     * validated (full), which is always correct and also proves an as-yet-unvalidated base.
+     *
+     * <p>The state is passed in rather than computed here, and the javadoc used to say "on a throwaway copy of the
+     * base" because that is what this method made. It was not throwaway: the prepare below needed the same state
+     * and computed it all over again, so a governed commit held two whole copies of the project for one answer.
+     * {@code commit} now computes it once above and gives it to both.
+     *
+     * <p>Rejecting leaves it mutated, which is safe because it is the resolve's own fresh project and the
+     * exception takes the commit with it. Nothing outside this call ever sees it.
+     *
+     * @param resulting the state at the base with this commit's change package already applied
      */
-    private void enforceConformance(ModelValidator schema, Project base, ChangePackage cp,
+    private void enforceConformance(ModelValidator schema, Project resulting, ChangePackage cp,
                                     String projectId, String branchName, boolean baseConformant) {
-        Project resulting = base.copy();
-        for (AbstractOperation op : cp.operations()) {
-            op.apply(resulting);
-        }
         List<Violation> violations = baseConformant ? schema.validate(resulting, cp) : schema.validate(resulting);
         if (!violations.isEmpty()) {
             LOG.warn("commit rejected project={} branch={} reason=non-conformant violations={}",

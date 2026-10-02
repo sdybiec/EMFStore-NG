@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -195,6 +196,13 @@ class PreparedSnapshotTest {
                 "the base was not advanced, so nothing was handed over and nothing was saved");
         assertEquals(ProjectDigest.of(library("Dune")), ProjectDigest.of(copiedBase),
                 "and prepareSnapshot still owes its own caller an untouched object");
+        // And the capture itself does not copy. Snapshot.of deep-copies on the way in, because its argument may
+        // be live project state -- so advancing the base and then handing it to that would have moved the copy
+        // one frame down rather than removing it, and the saving this method exists for would have been zero.
+        // Snapshot.capturing is the engine's own path: the state it hands over is one it resolved and will not
+        // touch again. stateOwned reads it back without the copy that state() makes.
+        assertSame(advancedBase, advanced.snapshot().stateOwned(),
+                "the capture copied the state, so advancing the base saved nothing");
     }
 
     /**
