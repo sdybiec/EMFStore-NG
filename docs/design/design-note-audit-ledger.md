@@ -16414,3 +16414,530 @@ The note has been corrected where it now overstates: §3 no longer recommends wh
 "nothing here is implemented" caveat now says that **only option A is implemented** and that **nothing in the
 tree measures memory** — which is the gap options B and C exist to close, and which no amount of reachability
 assertion substitutes for. The store also remains unbounded in token count.
+
+## 2026-10-02 — the Postgres tier runs for real, and the debt it was supposed to pay was not its to pay
+
+**The container did have PostgreSQL all along.** A `16/main` cluster was installed and simply **down**;
+`pg_ctlcluster 16 main start` brought it up (16.13), a `vellum` role and database created to match the
+credentials in `supply-chain.yml`, and the dialect tier then ran with the exact CI invocation:
+
+| | tests | skipped |
+|---|---|---|
+| at `53987dd`, no database | 5 | **5** |
+| at `8d029a8`, database up | 5 | **0** |
+
+So the environment objection recorded in [the previous entry](#2026-10-02--finding-retention-defectsmd-and-a-dialect-tier-that-passed-having-asserted-nothing)
+is settled: that tier now genuinely exercises the fleet-shared JDBC stores — the audit log's identity sequence
+and its ordering, the job store's and quota's `SELECT … FOR UPDATE`, the ACL and session upserts — on the
+database they were written for, through the launcher's own pool and a real driver.
+
+### And the standing debt was mis-stated, in the same shape the note is about
+
+`finding-retention-defects.md` §6 said the V10 question needed "a run with `POSTGRES_URL` set" and would be
+settled "in seconds". The run happened. It settles nothing about V10.
+
+`VellumSchema.ensure` issues DDL only for the tables it is *named*, and the tier's five tests name the session,
+ACL, audit, job and quota tables. **None names `commit_tokens`.** A green dialect tier is therefore silent on
+V10 at any skip count — the subject was never in range, so the skip count was the wrong field to be watching.
+
+Worth recording plainly because of where the error sits. The previous entry's whole finding was that an
+instrument can be green while its *environment* lacks the thing under test. Fixing the environment, I then
+asserted coverage without checking that the instrument's *subject* was in range — which is §2's **first**
+reason, not its fourth, applied by the author of the note to the note's own open item. The two failure modes
+are independent, and clearing one is no evidence about the other.
+
+### Settled directly, by running the migrator rather than the tier
+
+A throwaway probe on the test classpath against a fresh database, using `SchemaMigrator` and `VellumSchema` —
+production code, not hand-written SQL:
+
+- `migrate()` → **10 applied**, `currentVersion()` → **10**, `verify()` clean. The whole V1→V10 ladder applies
+  on PostgreSQL.
+- `commit_tokens.version_id` lands as **nullable `character varying`**, which is what V10's rolling-upgrade
+  argument depends on.
+- Both row shapes insert and read back: an old-node row (`version_data`, no id) and a new-node row (id, no
+  blob) coexist in one table.
+- `ensure("commit_tokens")` on the already-migrated database is a **no-op, not a conflict** — which is the
+  "there is only one description of a table" claim the class makes about itself, and it had never been checked
+  against a real database either.
+
+**One unstated precondition surfaced.** A newer node writing only `version_id` requires `version_data` to be
+nullable. It is — but by *omission*: the V1 baseline declares `version_data BYTEA` with no `NOT NULL`. Nothing
+asserts it, so a future `NOT NULL` would break new-node writes silently. Named rather than fixed: adding that
+assertion changes what a check asserts, which CLAUDE.md makes a decision to raise rather than a fix to apply.
+
+### The torture tiers, at the same head
+
+`mvn -B -ntp install -DskipTests` first, then the gated run: **1247 tests, 0 failures, 33 skipped**, BUILD
+SUCCESS. 33 and not 51, which is the signature that the 18 gated classes ran rather than the flag being read
+and ignored.
+
+### What none of this can say
+
+The V10 verification was a **one-off probe, not a check in a roster**. It says the ladder applied cleanly on
+2026-10-02; it says nothing about V11, and it will not re-run tomorrow. The probe ran against an **empty**
+database — a migration applied over a populated `commit_tokens` carrying V1-era rows is a different statement
+and was not made. The dialect tier's new 5/0 still covers only the five store cases it always covered: nothing
+in it reaches commit tokens, projects, versions or change packages. And the database itself is a fact about
+this container at this moment — the cluster was started by hand and the role created by hand, and the probe
+database was created by hand with `su postgres`. None of that survives the container. CI's `supply-chain.yml`
+job, which brings its own service container, remains the only *durable* statement of the tier, and a fresh
+agent container will skip the tier again unless someone repeats these steps.
+
+## 2026-10-02 — the reachability walk never ran: a guard that died instead of reporting
+
+**Not my finding.** Recorded here because the ledger is where this repository's reasoning lives and the finding
+would otherwise exist only in a commit message. Found and fixed in
+[`35bfedc`](https://github.com/sdybiec/EMFStore-NG/commit/35bfedc) by a concurrent session
+(`session_01NzsHRbtaDuLUQ8j5m8rqke`), merged to this branch at `d5f0b23` and carried into `04b5285`. The
+measurement it rests on — a real EMF graph in Sonoteca's import tests, against that project's copy of this walk
+— **is theirs and was not reproduced here**; everything below marked *verified* was re-run on this tree before
+being written down, and the division matters because the two halves have different strength.
+
+### The defect
+
+`firstForbiddenReachableFrom`, the walk added two entries ago to prove a commit token reaches no model state,
+queued what it found with `queue.addAll(map.values())`. **`ArrayDeque` refuses null.** A map holding one null
+value therefore threw `NullPointerException` *out of the walk* — so the guard reported **nothing at all**,
+rather than reporting no finding.
+
+**Verified by injection on this tree.** Reverting the map branch to `addAll` and running the class:
+
+```
+Tests run: 6, Failures: 0, Errors: 1
+and_the_walk_can_actually_find_something_forbidden ... <<< ERROR!
+java.lang.NullPointerException at ...firstForbiddenReachableFrom:211
+```
+
+An **error**, not a failure — which is the whole shape of it. The walk did not judge its subject and return the
+wrong answer; it stopped existing partway through.
+
+### Why no fixture caught it, and the part worth stating more sharply
+
+The commit's own reason is right: a null *field* never showed the defect, because `queue.add(null)` threw
+inside the reflective `try`/`catch` and was swallowed there as "a field this JVM will not open". Two paths,
+same null, only one of them visible.
+
+**Verified, and there is a sharper version.** The loop head read `if (current == null || seen.put(...) != null)`
+— and that `current == null` test **could never fire**, because every path into the queue goes through
+`ArrayDeque.add`, which rejects null before the loop ever sees it. The guard was not merely absent; the code
+carried a null check that *looked* like null-safety and was dead on arrival. That is a worse failure mode than
+no check at all, because a reader auditing this walk for null handling would have found some and stopped.
+
+### The injection's own ordering is load-bearing, which is the part most likely to decay
+
+The commit states that without the map declared *before* the project in the fixture record, the mutant passes.
+**Verified, and it is exact.** With the `addAll` mutant in place and the record's fields swapped so the project
+comes first:
+
+```
+Tests run: 6, Failures: 0, Errors: 0 — BUILD SUCCESS
+```
+
+Green, with the bug present. The walk finds the project, returns, and never reaches the map. So this guard's
+strength depends on a **record component order** — a detail a later edit could reorder for tidiness, in good
+faith, with every test still green and the regression silent. The comment in the fixture says so; nothing
+enforces it. Named rather than fixed: enforcing it changes what a check asserts.
+
+### Scope, verified
+
+The walk exists in **exactly one source file** in this repository — `firstForbiddenReachableFrom` is a private
+static test helper, with no second copy outside `target/`. So in this tree the consequence was bounded to "the
+guard-on-the-guard could die silently"; the production consequence the fix's author measured was in another
+repository's copy, which is precisely the kind of claim this entry cannot make on its own evidence.
+
+Module green after the merge: **756 tests, 0 failures, 6 skipped.**
+
+### What this entry cannot say
+
+It cannot say the bug ever fired *here*. No fixture in this repository held a null-bearing map before the fix
+added one, so the walk's every recorded green was on input that could not have triggered it — which also means
+this is the fourth variant of the shape these entries keep finding, and the first where the instrument did not
+run at all rather than running against the wrong subject. Whether that ever mattered to a real Vellum result
+is unknown and, on this tree's evidence, unknowable.
+
+It also cannot say the fix is complete for nulls. `follow` guards every queueing path, but a **null root**
+passed to `firstForbiddenReachableFrom` still reaches `queue.add(root)` directly and throws — before and after
+the fix alike, since the dead `current == null` check never protected it either. No caller passes null, so this
+is a latent edge and not a defect, recorded so the next reader does not have to re-derive that the walk is
+null-safe *internally* and not *at its entry*.
+
+## 2026-10-02 — the seventeen shapes are positions in one chain, and the table found two more while being written
+
+`testing-the-apparatus.md` gains **§2.18**, which is the first section in that note that proposes no new shape.
+It argues the seventeen before it are **positions in one chain**, and that the chain is where the next surprise
+comes from.
+
+The claim: a run reports `PASS`, a reader takes that as a statement about the code under test, and it is
+actually a statement about the code under test *given* the tree that was read, the environment that was
+available, the subject the instrument was aimed at, whether the instrument ran at all, and the moment the
+reading was taken. **All but the first are invisible in the verdict, and the verdict has no field for them.**
+
+| # | Position | Instance on this branch | Cheap unconditional check? |
+|---|---|---|---|
+| 1 | the tree read | clone nine commits behind, stale `CLAUDE.md` with it | **yes**, now — `git rev-parse HEAD origin/<branch>` |
+| 2 | the environment available | dialect tier 5 run / **5 skipped**, inside 50 of 50 | **yes** — a TCP probe, already mandated over a flag read |
+| 3 | the subject aimed at | the retention leak; then V10, which `ensure` never names | **no** |
+| 4 | that the instrument ran | the walk that threw out of itself on a null | **partly** — a positive control, if its ordering holds |
+| 5 | the moment of the reading | `ls-remote` trusted twenty minutes on; a tag checked for existence, not target | **no** |
+
+### Why this was worth a section rather than a sixth entry
+
+Position 3 is the only one that **recurred after being written up**, which is the argument for naming the set
+rather than the instances. `finding-retention-defects.md` is a note *about* position 3; its own standing debt
+then named a run that could not settle the question it was about. And the immediate cause was positional
+confusion: having just fixed **position 2** for that tier — a real database, 5 run and 0 skipped — I read the
+fixed position as settling the open one. Independent positions, and clearing one is no evidence about another.
+
+The section also names what separates the positions that have a check from the ones that do not, and it is not
+difficulty. It is whether anyone wrote down a question answerable **without knowing what the answer should
+be**. "Does `HEAD` match the remote" and "does a TCP connect to 5432 succeed" are answerable in a second by
+someone with no idea what the run is about. "Is this instrument aimed at the thing that changed" is not.
+
+### Checking the table against §1 broke the table, which is the best thing that happened here
+
+The section's first draft claimed support from §1 of the same note, which sorts its instances by symptom and
+was written long before anyone was looking for a chain. The claim was that §1's classes land on the positions
+above. **Five of its eight do** — *the experiment did not run* and *the invocation could not work* are
+position 4; *the experiment ran somewhere else* and *the instrument counted the wrong corpus* are position 3;
+*the control was never installed* is position 3 at its limit, where the subject is absent rather than wrong.
+
+**Three do not, and I had written the supporting sentence before checking them.** *The instrument consumed its
+own output* and *the guard read the state it guarded* describe an instrument **perturbing its own subject** —
+prose counted as call sites, an anti-vacuity floor computed as `SOAK ? 43 : 34`. The subject is not wrong; it
+moves because it is measured. And *the criterion was undecidable* — criterion 5 firing on 63% where 33% was
+intended — is different again: right tree, right environment, right subject, instrument ran, reading current,
+**and the criterion asked a different question than the one put to it.**
+
+So the chain has at least seven positions and this fortnight populated five. Positions 6 and 7 are named in
+the note and deliberately left out of its table, because neither has an instance on this branch and both have
+instances in §1 — a table grown to fit its examples would be §2.6's own failure, where an instrument changes
+and only the count gets compared.
+
+Worth recording as a correction and not as a finding: the over-claim was mine, in a section whose subject is
+over-claiming, and it survived until the eight classes were enumerated one at a time. Four of eight had been
+checked and the sentence was written as though eight had.
+
+**The counting discipline is the one device that spans all five**, and it too was invented locally five times:
+corpus floors, skip counts, module-output floors, the positive-witness clause, the engine-bundle freshness
+refusal, `1247 / 33` against `1247 / 51`. Each places a count of *witnesses* beside a verdict, and a count is
+the one statement a verdict cannot absorb. `SerialVersionUidPinnedTest` refusing a 12-module scan when the
+reactor has more is position 1's check and position 3's check at once — the only guard in the tree covering two.
+
+### The twin lock, and why the hash moved without the rendering moving
+
+`docs/design/README.md` gained a clause on §2.18, which moves its row in `rendered/rendered.lock`. The pair was
+compared rather than re-locked blind, which is what that file's hash is a claim about: **the twin index carries
+77 cards and none of them is `testing-the-apparatus.md`**, and its two prose mentions of that note (in the
+`proving-a-test-earns-its-place` and `finding-retention-defects` cards) describe what the note catalogues and
+remain accurate. So the correct adaptation of this change is no change, and the row is re-locked on that basis.
+
+### What this cannot say
+
+**The positions are not exhaustive, and this is now known rather than predicted.** The five in the table are
+those with an instance on this branch, inside about two weeks, found by two sessions already looking for this
+shape. Two more came out of one pass over §1. An eighth is likely, and nothing here suggests where.
+
+**Naming them builds nothing.** Positions 3 and 5 have no check after this section and had none before it, and
+recording a gap is not closing one. The section is prose in a repository whose own §2.5 records prose being
+counted as evidence about code.
+
+**And it is a taxonomy of what was caught.** Every position is populated by instances that someone noticed. A
+position whose instances have all gone unnoticed would be invisible to exactly this method, and would look like
+an empty cell rather than a missing row.
+
+## 2026-10-02 — the runner dropped the step's env, and starting a database made the report worse
+
+The sweep's PostgreSQL check printed `PASS` over five tests that asserted nothing, and this is the entry where
+it stops. Fixed in `b408064`; the mechanism is narrower and more interesting than "the database was missing".
+
+### The defect: a probe and an in-process gate checking different things
+
+`run-ci-tiers.mjs` derives each check's command from the workflow YAML and spawned it with `process.env` alone,
+**dropping the step's `env:` block.** `PostgresStoreIntegrationTest` is gated inside the JVM on
+`@EnabledIfEnvironmentVariable(POSTGRES_URL)`, which `supply-chain.yml` sets in exactly that block. So all five
+cases self-skipped, Maven exited 0, and the check reported PASS.
+
+**Starting a database here made the report worse, not better.** Three states, and the middle one is the trap:
+
+| 5432 | `POSTGRES_URL` | the sweep says | the tier asserted |
+|---|---|---|---|
+| closed | unset | `SKIP — probed for a PostgreSQL service, not found` | nothing, **and says so** |
+| open | unset | **`PASS`** | **nothing** |
+| open | set | `PASS` | 5 cases |
+
+With the port closed the tier was honestly skipped. With it open the probe succeeded, the tier moved into the
+run set, and the identical five non-assertions were reported as a pass. **A passed probe is not evidence that a
+test ran** — the probe tests a port, the gate tests an environment variable, and nothing made them agree. This
+also defeats the rule CLAUDE.md states, that a skip must be earned by a probe rather than a flag read: the skip
+here happens inside the JVM, past anything a probe can see.
+
+### The fix, and what confirms it
+
+`ci-tiers.mjs` collects each named step's literal `env:` pairs onto the resolved tier; `envFor` merges them
+**under** the real environment, so an explicit export still points the tier wherever you say. A `${{ }}` value
+is recorded as wanted and left unset rather than exported verbatim — a command handed the literal string
+`"${{ secrets.X }}"` is worse off than one handed nothing, because an unset variable fails in the shape of what
+is missing.
+
+Confirmed by counts from the per-check log, never the summary line: **5 run / 0 skipped**, in the tier run alone
+and again inside a full `--all` sweep (**50 of 50**, the first whose total includes a dialect tier that asserted
+anything). Still exactly 50 checks and exactly one carrying env, which is the blast radius stated rather than
+assumed.
+
+### Two of my own guards were wrong, and falsifying them is what said so
+
+Both would have passed review. Neither survived an injection.
+
+- **The `${{ }}` test was vacuous.** It swept the real tiers, and **no tier carries unresolved env** — the gate
+  workflows' `${{ }}` env blocks all sit on steps that do not resolve to checks. The loop body never executed.
+  That is the anti-vacuity failure this repository catalogues, committed in the change that added the rule.
+  Replaced with a committed fixture holding the actual shapes, plus an explicit assertion that the subject is
+  non-empty — the positive-witness clause applied to a test of a scanner.
+- **The services-block test did not guard what its comment claimed.** Removing the "a named step only"
+  condition left all 18 tests green: reaching `- name:` already resets what was collected, so the condition is
+  unreachable on a *named* step. It bites only for an **unnamed** one, and the fixture had none. The same shape
+  as the forbidden set's `ModelElement` entry that could never match — a condition carried as coverage that
+  nothing could exercise.
+
+### Which surfaced a scanner gap worth fixing while it was free
+
+Adding an unnamed step to the fixture did not resolve it, because the `run:` regex required `run:` to start the
+line: **a `- run:` step was invisible to the scanner entirely.** `release.yml:61` uses that form and is not a
+gate, so no check is missed today. A gate workflow adopting it would lose a check silently, noticed only if the
+loss crossed that workflow's `minimum` floor.
+
+Widened, and **the count stayed 50** — which is the evidence it changes nothing about what runs now, and the
+reason it was safe to do here rather than raise. It also makes the condition above reachable, so the guard that
+could not fail now can.
+
+### Falsified, five injections, each reverted
+
+| injection | tests red |
+|---|---|
+| `envFor` returns `process.env` | 1 — the spawn half alone |
+| drop the `${{ }}` skip | 2 — including the subject assertion |
+| collect env from any block, not a named step | 1 |
+| `check()` discards the env it was handed | 5 |
+| narrow the `run:` regex back | 5 |
+
+The first is the one that matters: the scanner can carry a key correctly and the runner still drop it, which is
+precisely what the defect was, so `envFor` is asserted directly rather than inferred from a tier's shape.
+
+### No manifest rows, and why that is the rule rather than an omission
+
+The replayer injects into a file and runs a **Maven subject in a Maven module**; a vitest guard cannot be
+expressed as a row. The budget is also within a row or two of its ceiling — 356 rows at 15.01 s is 89.1 of 90
+minutes — and raising it is a decision to raise, not a step in a fix. CLAUDE.md's rule for a guard that does
+not fit a row is that it is guarded in its own test and recorded here, which is what this entry is.
+
+### What this cannot say
+
+**The tier still covers only the five store cases it always covered.** Nothing in it reaches commit tokens,
+projects, versions or change packages, so the V10 verification recorded two entries above remains a one-off
+probe and not a check in a roster. A real 5/0 is a better green than a vacuous one; it is not a wider one.
+
+**And it still depends on a database somebody started by hand.** The cluster died unprompted between two runs
+in this session — `pg_ctlcluster` reported "Removed stale pid file", not a clean stop — so a sweep here can
+still slide back to the middle row of the table above without anyone touching the code. The fix removes the
+case where the env is missing; it does not remove the case where the service is. **What would close that is the
+tier failing, rather than skipping, when the port is open and `POSTGRES_URL` is unset** — the two states that
+cannot both be true of a correctly invoked run. That changes what the check asserts and is deliberately left
+for a decision.
+
+## 2026-10-02 — the dialect tier now fails rather than skips, and narrowing it was the whole job
+
+`d822204` closes the debt the previous entry left open: the two states that cannot both be true of a correct run
+— a reachable PostgreSQL and nothing pointed at it — are a failure instead of a silent skip reported as a pass.
+`PostgresTierRunsWhenADatabaseIsReachableTest`, in `repository-server` beside the suite it is about, so it holds
+under a bare `mvn test` and under any runner written later rather than only inside the sweep.
+
+The previous entry fixed the **invocation** (the runner now carries the step's `env:` block). This fixes the
+**invariant**, which is the half that survives someone writing a second runner.
+
+### Four states, verified one at a time
+
+| `-Ppostgres-it` | 5432 | `POSTGRES_URL` | result |
+|---|---|---|---|
+| no | open | unset | PASS — driver absent, the suite *could not* have run |
+| **yes** | **open** | **unset** | **FAIL**, with the fix in the message |
+| yes | open | set | PASS, and the five cases run |
+| yes | closed | unset | PASS — no database, and a skip is the right answer |
+
+### The narrowing is the finding, and it is a correction to my own first version
+
+The first version keyed on the open port alone. **It would have turned the sweep red**, and not in a corner
+case: the sweep's own `mvn -B -e verify` runs no profile and carries no `POSTGRES_URL`, so with a database up on
+the machine — the state the previous entry worked to reach — the guard would have failed the full-reactor check
+and taken a 50-of-50 sweep down with it. A guard that breaks the configuration it exists to protect is worse
+than the gap.
+
+So the condition is **the PostgreSQL driver being on the test classpath**, not an open port. The driver is a
+`postgres-it` profile dependency and nothing else, so its presence *is* the statement "this run asked for the
+dialect tier" — the precondition itself rather than a flag describing one, which is the same reason the tier
+runner probes a port instead of reading `-Ppostgres-it` off a command line. Skipping with no driver is not a
+misconfiguration; it is the only possible outcome.
+
+**Confirmed in the sweep rather than argued.** With the cluster up, `mvn -B -e verify` ran the guard and stayed
+green — `Tests run: 1, Failures: 0` inside a reactor reporting 1247 / 0 / 51 — and the sweep closed at **50 of
+50** with the dialect tier at **5 run / 0 skipped**. Both halves of the risk tested in one run: the tier asserts,
+and the no-profile reactor is untouched.
+
+### Falsified, two injections, each reverted
+
+- **`listening()` forced false** → the failing state goes green. The probe is load-bearing.
+- **`driverPresent()` forced true** → the **no-profile** build goes red. The narrowing is load-bearing, and this
+  injection *reproduces the self-defeat above* rather than reasoning about it — the clearest evidence available
+  that the first version was wrong, produced by making the code wrong again on purpose.
+
+### The module's skip count is the real verdict
+
+**757 tests / 0 failures / 1 skipped**, against **756 / 0 / 6** before. The arithmetic is the point: one test
+added, and the skips fall by five because the five Postgres cases now run. The exit code was 0 in both cases and
+says nothing; `6 − 5 = 1` is what settles it. This is the counting discipline from §2.18 applied to the change
+that §2.18's position 2 is about.
+
+### No silencing variable, deliberately
+
+A flag that turns a guard off is the failure the guard is about. The escape hatch is
+`-Dtest='!PostgresTierRunsWhenADatabaseIsReachableTest'`, which leaves a trace in the command that a quiet
+default would not. The accepted cost is stated in the javadoc rather than hidden: someone running an unrelated
+PostgreSQL, a port-forward or a pgbouncer on 5432 *under the profile* now gets a red, and this repository has
+repeatedly chosen the alarm that argues with you over the skip that does not.
+
+### What this cannot say
+
+**It is vacuous unless the profile is active and the port is open** — silent in every CI job but one, in every
+reactor build, and on every machine without a database. Conditional properties are like that: the environment
+decides whether there is anything to check. Recorded in the javadoc so the next reader does not mistake its
+green for coverage.
+
+**A green here is never evidence the suite ran.** It is evidence that nothing is both reachable and
+unconfigured. Whether the suite executed is the count — 5 / 0 against 5 / 5 — and nothing else.
+
+**It carries no falsification-manifest row**, and that is the rule rather than an omission. A replay injects a
+defect and requires the run to fail; on any machine without a database this test passes injected, so a row would
+report "not caught" and read as a decayed guard rather than a missing service. The injections above were run by
+hand against a live cluster, which is what this section is for.
+
+**And the container still cannot hold a database.** The cluster died **three times** during this session, each
+time with normal checkpoints in its log and then nothing — no shutdown line, no crash line, `pg_ctlcluster`
+reporting "Removed stale pid file". That is a process killed outright, consistent with the container reaping
+background work rather than any PostgreSQL fault. So this machine can still slide into the second row of the
+table above with nobody touching the code, and the new guard's answer to that is to fail the next run that asks
+for the tier — which is the correct answer and not the same thing as a database that stays up. CI's
+`supply-chain.yml` job, with its own service container, remains the only durable statement of the tier.
+
+## 2026-10-02 — Windows green at `10a013e`, the first to reach the leak fix, V10 and two releases
+
+Reported green on the developer's Windows workstation at `10a013e`, **which is the current head** — the clone
+here matches it and the working tree is clean, so no transfer argument is needed and none is made.
+
+**It is a large span, and the first Windows coverage of most of it.** The previous confirmations stood at
+`a6a0996` for the reactor and `460050a` for Tycho. `460050a..10a013e` is 31 commits, and the reactor-visible
+source in it is not incidental:
+
+- **The memory-leak fix.** `CommitTokenStore`, `InMemoryCommitTokenStore`, `JdbcCommitTokenStore`,
+  `RepositoryService` — the change that stopped a token retaining a whole project. No Windows machine had
+  compiled or run any of it.
+- **Schema V10.** `VellumSchema`, with the nullable `version_id` column and its rolling-upgrade argument.
+- **The streaming digest.** `ProjectDigest`, `Sha256`, `Snapshot` and `ProjectDigestTest` — the 0.2.2 release,
+  whose whole claim is that the digest *values* do not move. That assertion has now been checked on a second
+  platform, which matters more for a hash than for most things: a byte-order or line-ending difference is
+  exactly the class of defect a single platform cannot see.
+- **The persistence and caching changes.** `CachingPersistenceProvider`, `JdbcPersistenceProvider`,
+  `PersistenceProvider`, `BinaryVersionCodec`, `VersionCodec`, and `SnapshotCacheUnderABulkImportTest`.
+- **Two version bumps' worth of structure**, including 13 `MANIFEST.MF` files and the `feature.xml`/`.product`
+  set now at 0.2.2, plus the EPL-2.0 licence commit.
+- **`ChildProcessLauncherTest`**, which is one of the sixteen files the bump profile's Ant half rewrites — it
+  pins the server jar's *filename*. A fixture naming a jar is the kind of thing that passes on the platform it
+  was written on; it has now run on the other one at the bumped name.
+
+### What it cannot say
+
+**No counts, for the fourth Windows report running.** The calibration reference remains 2026-09-16's
+1237 / 0 / 4 / 51. A bare "built and tested successfully" cannot be compared against it, cannot confirm the four
+known errors are still those four and still four, and does not say whether the run started from a fresh clone —
+the condition this ledger named for a release-grade Windows result. **This is a verdict, not a measurement**,
+and the gap between those two is the thing this file keeps being about.
+
+**Which halves ran is not stated and is not inferable.** The reactor and the Tycho tier are separate commands
+with separate reach — `mvn clean install` cannot touch `repository-rcp`, and the `windows-build` workflow runs
+the reactor only. "Built and tested" is consistent with the reactor alone, and the 13 `MANIFEST.MF` files and
+the feature/product set in this span are precisely the part only Tycho compiles. So **the RCP bundles at 0.2.2
+may or may not have been built on Windows**, and this entry cannot settle it. The routine was extended to ask
+for both halves; whether both ran here is unrecorded.
+
+**And nothing in a Windows reactor run reaches PostgreSQL.** The V10 verification recorded two entries above was
+a Linux probe against a local cluster. A green Windows build compiles `VellumSchema`; it does not execute the
+ladder. The dialect tier has never run on Windows, and `supply-chain.yml` runs it on `ubuntu-latest`.
+
+## 2026-10-02 — the torture tiers and the sweep at `cf14763`, and a count I reported from the wrong selector
+
+Both green at the current head, Linux. Recorded together because they were run back to back on one container and
+neither is a measurement of the other.
+
+### The torture tiers
+
+`mvn -B -ntp install -DskipTests` first — not optional, and the reason is in CLAUDE.md — then the gated run.
+**1247 tests / 0 failures / 33 skipped**, BUILD SUCCESS, 14 min 33 s.
+
+**33 and not 51 is what says the gate opened.** The ordinary sweep reports the same 1247 with 51 skipped, so the
+skip count is the only field that distinguishes a real torture run from the flag being read and ignored; the
+exit code is 0 either way. All **eleven** classes ran, 53 tests among them:
+
+| class | tests | time |
+|---|---|---|
+| `TortureContentionTest` | 6 | 213.1 s |
+| `HttpTortureTest` | 4 | 177.8 s |
+| `TierATortureTest` | 10 | 63.1 s |
+| `PowerCutTortureTest` | 5 | 33.8 s |
+| `JdbcTortureTest` | 9 | 22.2 s |
+| `LostAnswerTortureTest` | 5 | 21.0 s |
+| `HessianTortureTest` | 5 | 4.0 s |
+| `OrderedListConvergenceTest` | 1 | 2.9 s |
+| `TortureShrinkerTest` | 4 | 0.03 s |
+| `EmfDrivenConvergenceTest` | 3 | 0.03 s |
+| `SameValueAddConvergenceTest` | 1 | 0.003 s |
+
+`SerialVersionUidPinnedTest` passed 4/4 **with no module-count complaint**, which is the check that makes this a
+torture result at all: with a partial reactor that test refuses its own scan and `it.build` fails before a single
+torture class runs, and a red there reads exactly like a torture failure.
+
+### The count I first reported was eight, and it was my selector
+
+Worth recording because it is the smallest possible instance of the thing this ledger is about. Having run the
+tiers, I grepped the log for classes matching `Torture` and reported **eight classes**. CLAUDE.md says eleven.
+The run was right and the grep was wrong: three of the eleven are named `…ConvergenceTest`, so a selector keyed
+on the string `Torture` cannot see them. **The population was not what the pattern matched**, and the number I
+produced was a fact about my grep presented as a fact about the run.
+
+It cost nothing here because CLAUDE.md states the expected figure and the mismatch was visible immediately. That
+is the whole value of writing an expected count down: a derived number with nothing to disagree with is accepted,
+and this one had something to disagree with. The same argument as the skip count one paragraph up, one level
+smaller, and made against myself inside an hour of writing §2.18.
+
+### The sweep at the same head
+
+**50 of 50 pass**, and two counts inside it are the ones worth having:
+
+- **The dialect tier ran: 5 tests, 0 skipped.** Third real run of it, and the first inside a sweep that began
+  with a deliberately started cluster rather than one that happened to be up.
+- **`PostgresTierRunsWhenADatabaseIsReachableTest` was green inside `mvn -B -e verify`** — the full-reactor
+  check, with the cluster up and no `POSTGRES_URL` on that invocation, inside a reactor reporting 1247 / 0 / 51.
+  That is the second independent confirmation of the narrowing recorded two entries above: the port-only version
+  of that guard would have failed precisely this check and taken the sweep down with it.
+
+### What neither run can say
+
+**Linux only.** The Windows report at `10a013e` carries no counts and does not state which halves ran, so nothing
+here extends to that platform; the torture tiers have never run on Windows at all.
+
+**The cluster's survival was luck, not a property.** It died four times today at roughly 30–45 minute intervals —
+normal checkpoints in its log and then nothing, no shutdown line, killed outright. It happened to live through
+both of these runs. A later sweep on this container can still return an honest `SKIP` for the dialect tier
+instead of a 5/0, and the guard added two entries above does not prevent that: it converts the *false pass* into
+a failure, which is a different thing from keeping a database running.
+
+**And the torture tiers do not touch PostgreSQL.** `JdbcTortureTest` runs on H2. So the 1247 / 33 above says
+nothing about the dialect surface, and the two results in this entry are independent rather than corroborating.

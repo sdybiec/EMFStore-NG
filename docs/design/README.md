@@ -609,7 +609,12 @@ same six-point structural contract (identity, type, features, containment, order
   harness, the scans that pick what to probe, the doc guards, the freshness gates and the CI commands that invoke
   them are untested code whose output is a verdict about correctness. Records the classes of wrong verdict this
   repository's apparatus actually produced — the experiment that did not run, the detector that consumed its own
-  reports, the gate whose invocation could not work — and what formalizing the response would take.
+  reports, the gate whose invocation could not work — and what formalizing the response would take. §2.18 is the
+  one section to read if only one: the seventeen shapes before it are **positions in one chain** — the tree read,
+  the environment available, the subject aimed at, whether the instrument ran, the moment of the reading, whether
+  the instrument moved its own subject, and whether its criterion asks the question intended — of which a `PASS`
+  reports none. Five are populated by instances from one fortnight; the last two were found in the note's own
+  earlier table while that table was being written, which is the section's most useful result about itself.
 
 - **[finding-retention-defects.md](finding-retention-defects.md)** — a third failure class, from the
   out-of-memory failure that a 44,400-file import produced: a check that *could* fail, did its job, and whose

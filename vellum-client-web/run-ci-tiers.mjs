@@ -36,7 +36,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WORKFLOWS, ciTiers, partitionByAvailability } from "./ci-tiers.mjs";
+import { WORKFLOWS, ciTiers, envFor, partitionByAvailability } from "./ci-tiers.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -62,7 +62,10 @@ const skipped = everything ? [] : probed.skip;
 if (listOnly) {
   for (const t of resolved) {
     const want = t.requires ? `\t[wants ${t.requires.needs}]` : "";
-    console.log(`${t.workflow}\t${t.kind}\t${t.cwd}\t${t.label}${want}`);
+    const keys = Object.keys(t.env ?? {});
+    const carries = keys.length ? `\t[env ${keys.join(",")}]` : "";
+    const unresolved = (t.wantsEnv ?? []).length ? `\t[env unresolved ${t.wantsEnv.join(",")}]` : "";
+    console.log(`${t.workflow}\t${t.kind}\t${t.cwd}\t${t.label}${want}${carries}${unresolved}`);
   }
   console.log(`\n${resolved.length} check(s) across ${workflows.length} workflow(s); `
     + `${skipped.length} skipped — probed for, not found`);
@@ -119,7 +122,7 @@ function run(tier) {
     const [bin, argv] = argvFor(tier);
     const child = spawn(bin, argv, {
       cwd: join(REPO, tier.cwd),
-      env: process.env,
+      env: envFor(tier),
     });
     let output = "";
     child.stdout.on("data", (d) => { output += d; });

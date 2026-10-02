@@ -1,0 +1,34 @@
+# A fixture, not a workflow. It exists so the env-block rules are tested against a subject that HAS the shapes
+# they are about: the gate workflows happen to contain no ${{ }} env on a step that resolves to a check, so a
+# test that swept them would pass over an empty set. See ci-tiers.test.ts.
+name: env-forms
+on: workflow_dispatch
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    env:
+      # Job-level. Belongs to no command, and the step below is UNNAMED -- which is the only case where the
+      # scanner's "a named step only" rule is load-bearing, since a `- name:` would otherwise reset it away.
+      JOB_LEVEL: leaked
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Configures the CONTAINER. Shares two key names with the step below and is a different setting.
+          POSTGRES_DB: fixture_db
+          POSTGRES_USER: fixture_service_user
+        ports: ["5432:5432"]
+    steps:
+      - run: mvn -B -ntp -Dtest=Unnamed test
+
+      - name: A step whose env is all literals
+        env:
+          LITERAL_URL: jdbc:postgresql://localhost:5432/fixture
+          QUOTED: "1"
+        run: mvn -B -ntp -Dtest=Whatever test
+
+      - name: A step whose env Actions resolves
+        env:
+          FROM_SECRET: ${{ secrets.SOMETHING }}
+          ALSO_LITERAL: kept
+        run: mvn -B -ntp -Dtest=Whatever verify

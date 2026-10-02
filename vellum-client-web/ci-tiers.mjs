@@ -169,10 +169,10 @@ const MAVEN = /(?:^|\s)mvn\s+(.*)$/;
  * version dropped it, and the SWTBot tier that had just passed by hand went red inside the runner: **a command
  * you rewrote to understand is not the command you were asked to run.**
  */
-function check(workflow, step, kind, command, args, cwd, wrapper = []) {
+function check(workflow, step, kind, command, args, cwd, wrapper = [], env = {}, wantsEnv = []) {
   const label = `${wrapper.length ? wrapper.join(" ") + " " : ""}${command}${args.length ? " " + args.join(" ") : ""}`;
   const requires = REQUIREMENTS.find((r) => args.includes(r.flag)) ?? null;
-  return { workflow, step, kind, command, args, cwd, label, requires, wrapper };
+  return { workflow, step, kind, command, args, cwd, label, requires, wrapper, env, wantsEnv };
 }
 
 /** A package's `scripts`, for resolving `npm run <name>` without depending on npm being runnable. */
@@ -196,6 +196,8 @@ function steps(text) {
   const lines = text.split("\n");
   const found = [];
   let name = null;
+  let env = {};
+  let wantsEnv = [];
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -204,15 +206,43 @@ function steps(text) {
     const named = /^\s*-\s*name:\s*(.+?)\s*$/.exec(raw);
     if (named) {
       name = named[1].replace(/^['"]|['"]$/g, "");
+      env = {};
+      wantsEnv = [];
       continue;
     }
 
-    const run = /^(\s*)run:\s*(\|-?|>-?)?\s*(.*)$/.exec(raw);
+    // A step's `env:` block is part of its invocation, and dropping it is how a gated test reports PASS having
+    // asserted nothing. Scoped to a named step on purpose: the same key appears under `services:` before any
+    // step, where it configures the service container and not the command.
+    const envKey = /^(\s*)env:\s*$/.exec(raw);
+    if (envKey && name !== null) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const next = lines[j];
+        if (next.trim() === "" || next.trim().startsWith("#")) { i = j; continue; }
+        if (next.match(/^\s*/)[0].length <= envKey[1].length) break;
+        const pair = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$/.exec(next);
+        i = j;
+        if (!pair) continue;
+        const value = pair[2].replace(/^['"]|['"]$/g, "");
+        // A `${{ … }}` expression is resolved by Actions, not here. Exporting its literal text would be worse
+        // than leaving it unset, so it is recorded as wanted and left out.
+        if (value.includes("${{")) { wantsEnv.push(pair[1]); continue; }
+        env[pair[1]] = value;
+      }
+      continue;
+    }
+
+    // `- run:` is a step with no name. The first version of this regex required `run:` to start the line, so
+    // that form was invisible: the step did not exist as far as this scanner was concerned, and only the
+    // per-workflow `minimum` floor would have noticed, and only if the loss crossed it. No gate workflow uses
+    // the form today (`release.yml:61` does, and it is not a gate), so widening it changes nothing about what
+    // runs here -- which is exactly why it is worth doing before a gate workflow adopts it.
+    const run = /^(\s*)(?:-\s*)?run:\s*(\|-?|>-?)?\s*(.*)$/.exec(raw);
     if (!run) continue;
     const [, indent, scalar, inline] = run;
 
     if (!scalar) {
-      found.push({ name: name ?? "(unnamed)", command: inline });
+      found.push({ name: name ?? "(unnamed)", command: inline, env, wantsEnv });
       continue;
     }
     // A block scalar owns every following line indented past the `run:` key itself.
@@ -229,7 +259,7 @@ function steps(text) {
     const commands = scalar.startsWith("|") ? body : [body.join(" ")];
     for (const command of commands) {
       if (command.trim() !== "" && !command.trim().startsWith("#")) {
-        found.push({ name: name ?? "(unnamed)", command: command.trim() });
+        found.push({ name: name ?? "(unnamed)", command: command.trim(), env, wantsEnv });
       }
     }
   }
@@ -237,29 +267,29 @@ function steps(text) {
 }
 
 /** Classifies one command, or returns null when it builds, installs or publishes rather than verifying. */
-function classify(workflow, step, command) {
+function classify(workflow, step, command, env = {}, wantsEnv = []) {
   // `xvfb-run -a mvn …` is the same check with a display in front of it. Stripped to classify, kept to run.
   const wrapping = /^(xvfb-run(?:\s+-a)?)\s+/.exec(command);
   const wrapper = wrapping ? wrapping[1].split(/\s+/) : [];
   const bare = wrapping ? command.slice(wrapping[0].length).trim() : command.trim();
 
   const node = NODE.exec(bare);
-  if (node) return check(workflow, step, "node", node[1], flagsIn(node[2]), ".", wrapper);
+  if (node) return check(workflow, step, "node", node[1], flagsIn(node[2]), ".", wrapper, env, wantsEnv);
 
   const npm = NPM.exec(bare);
   if (npm) {
     const [, packageDir, script] = npm;
     const resolved = scriptsOf(packageDir)[script];
     const inner = resolved ? NODE.exec(resolved.trim()) : null;
-    if (inner) return check(workflow, step, "node", inner[1], flagsIn(inner[2]), packageDir, wrapper);
+    if (inner) return check(workflow, step, "node", inner[1], flagsIn(inner[2]), packageDir, wrapper, env, wantsEnv);
     if (resolved && VERIFYING.has(script)) {
-      return check(workflow, step, "npm", script, [], packageDir, wrapper);
+      return check(workflow, step, "npm", script, [], packageDir, wrapper, env, wantsEnv);
     }
     return null; // `ci` names no script; `build` names one that does not verify
   }
 
   const python = PYTHON.exec(bare);
-  if (python) return check(workflow, step, "python", python[1], flagsIn(python[2]), ".", wrapper);
+  if (python) return check(workflow, step, "python", python[1], flagsIn(python[2]), ".", wrapper, env, wantsEnv);
 
   const maven = MAVEN.exec(bare);
   if (maven) {
@@ -267,7 +297,7 @@ function classify(workflow, step, command) {
     // A goal is a bare token: not a flag, not a flag's value, not a plugin invocation like cyclonedx:makeAggregateBom.
     const goals = argv.filter((a, n) => !a.startsWith("-") && !(argv[n - 1] ?? "").match(/^-(pl|f|P|D)$/));
     if (!goals.some((g) => MAVEN_GOALS.has(g))) return null;
-    return check(workflow, step, "maven", "mvn", argv, ".", wrapper);
+    return check(workflow, step, "maven", "mvn", argv, ".", wrapper, env, wantsEnv);
   }
 
   return null;
@@ -277,14 +307,30 @@ function flagsIn(group) {
   return group.trim().length === 0 ? [] : group.trim().split(/\s+/);
 }
 
+/**
+ * The environment a check runs in: the step's own `env:` block, with the real environment on top.
+ *
+ * <p>Dropping the block is how this runner reported `PASS` over a test that asserted nothing. The PostgreSQL
+ * tier is gated inside the JVM on `@EnabledIfEnvironmentVariable(POSTGRES_URL)`, which `supply-chain.yml` sets
+ * in the step. Spawning with `process.env` alone left it unset, so all five tests self-skipped, Maven exited 0
+ * and the check printed PASS — and it printed PASS *more* confidently once a database was running here, because
+ * the port probe then succeeded and moved the tier out of the honest SKIP list. **A probe and an in-process gate
+ * can check different things, and a passed probe is not evidence that a test ran.**
+ *
+ * <p>The real environment wins, so exporting `POSTGRES_URL` by hand still points the tier wherever you say.
+ */
+export function envFor(tier) {
+  return { ...tier.env, ...process.env };
+}
+
 /** The checks one workflow runs, in the order it runs them. */
 export function tiersOf(workflow) {
   const text = readFileSync(join(REPO, workflow.file), "utf8");
   const found = [];
-  for (const { name, command } of steps(text)) {
+  for (const { name, command, env, wantsEnv } of steps(text)) {
     // A `&&` chain is several commands sharing a line, and the interesting half is rarely the first.
     for (const part of command.split("&&")) {
-      const one = classify(workflow.name, name, part.trim());
+      const one = classify(workflow.name, name, part.trim(), env, wantsEnv);
       if (one) found.push(one);
     }
   }
