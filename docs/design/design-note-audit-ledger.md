@@ -16095,3 +16095,142 @@ Windows-only class found here was handle lifetime, which a bump does not touch, 
 halves are owed: the reactor, and the Tycho pair now named in the CI routine.
 
 **And the published artifacts were built on Linux runners**, as 0.2.0's were.
+
+## 2026-10-01 — Vellum 0.2.2 is published, in two steps for the first time, and the rehearsal checked the wrong workflow
+
+`v0.2.2` → `05005aac515b760031bc0db81d9899aa426c8b02`, release id 400954209, **published 13:09:21 UTC by a
+person clicking Publish** on a draft the workflow created at 12:38:57. Seven assets, all `state: uploaded`, each
+with a sha256 digest; the p2 repository is `com.vellum.sdk.repository-0.2.2.zip`.
+
+**What it releases.** PR #19 streams the project digest instead of building the whole thing to hash it — an
+`OutOfMemoryError` reported from Sonoteca importing a 44,410-file music library, where `ProjectDigest.of` held
+four full representations of the project at once (boxed wire encoding, sorted canonical copy, JSON string, UTF-8
+bytes) and `prepareSnapshot` called it on every commit. Measured at 202 MB of transient heap for 40,000
+elements, about 5 KB per element, linear.
+
+**0.2.2 and not 0.3.0, on a checked claim rather than a read one.** The digest *values* do not move: the commit
+asserts its hand-written framing is byte-identical to what `Json.write` produced, because a digest that changed
+silently would invalidate every stored value at once. That assertion lives in `ProjectDigestTest` and passed on
+a cold runner in both the rehearsal and the release. Recorded but not decided: `Sha256.byteAt` was removed with
+the old loop, nothing in this repo calls it, and a consumer outside it would see a break.
+
+**The bump was one command.** `mvn -Pbump -Dnewversion=0.2.2 validate`, 72 files, 1 m 35 s, gate green. The
+sibling skip held and was verified rather than assumed — `emodel` 4.2.0 and `partitioning` 1.0.0 untouched. 42
+`target/` directories holding 176 files carrying 0.2.1 were cleared before committing.
+
+### New: the release object is a draft, and that is the point
+
+`05005aa` changed `gh release create` to `--draft`. Its argument: by the time that step runs, the irreversible
+half has already happened — the Maven artifacts are on GitHub Packages and a published version number cannot be
+withdrawn — so the release object is the **last point at which a person can read the asset list and decide**,
+and published directly, that decision had been made by a `git push origin <tag>` and nothing after it. It also
+makes the notes editable, which a fixed `--notes` string in a workflow file is not.
+
+So the publish is now two steps, and both ran here for the first time: the workflow's draft creation, and a
+human publishing it. The gate's long-standing citation of `RELEASING.md` — in the one message a blocked releaser
+reads — also stopped pointing at a file that did not exist.
+
+### Both errors are mine, and the second is the interesting one
+
+**The rehearsal validated a different workflow than the one that ran.** It was dispatched on `7b5bf05`; the tag
+names `05005aac`, which modified `release.yml` itself, `tools/release-gate.py`, and added `RELEASING.md`. A
+rehearsal exists to exercise that workflow, so changing the workflow afterwards invalidates precisely what was
+rehearsed. The real run went green, so nothing was lost — but the rehearsal was not evidence about it.
+
+**And the instruction given for the tag push was stale.** It said the push would publish. With `--draft` in
+place it publishes the artifacts and drafts the release, which is why "I don't see 0.2.2 published" was the
+correct observation and nothing was wrong.
+
+**The lesson generalises past where it was applied.** 0.2.1's entry recorded taking an `ls-remote` reading and
+trusting it twenty minutes later. This time the reading was taken immediately — and it answered *whether* the
+tag existed, not *what it pointed at*. The second question was the one with news in it: the tag was two commits
+further on than the commit that had been prepared and rehearsed. **A fact about a reference is not a fact about
+its target**, and checking the cheap half of a question is how the expensive half goes unasked.
+
+### What this release cannot say
+
+**No Windows run at `05005aac`, on either half**, and none at `7b5bf05` either. The published artifacts were
+built on Linux runners.
+
+**And it cannot extend the 0.2.1 observation about archive reproducibility.** That entry recorded a rehearsal
+and a release of *one commit* producing archives of different sizes. Here the rehearsal built `7b5bf05` and the
+release built `05005aac` — different commits, so a size difference is expected and says nothing. The open
+question from 0.2.1 stands exactly where it was: nothing claims the Tycho product archives are reproducible, and
+no guard notices that they are not.
+
+## 2026-10-02 — two ways a run can be about code that is not in the tree, both found in one turn
+
+Both findings in this entry are the same failure wearing different clothes, and it is the failure this whole
+apparatus exists to prevent: **a result that presents itself as being about the current tree, and is not.** The
+first was caught by luck as much as method; the second was caught by a guard doing exactly its job.
+
+### The clone came up nine commits behind, with a stale `CLAUDE.md`
+
+A fresh container's clone landed at `066854e` — the EPL-2.0 licensing commit — while the branch head was
+`e126bc9`. Nine commits missing: the version-bump profile, the streaming digest fix, both bump commits and both
+release records. A torture run started there would have exercised pre-0.2.2 code and been reported as 0.2.2.
+
+**The instruction file was stale with it, and that is the sharper half.** The `CLAUDE.md` injected at session
+start was the one from `066854e`: its Releasing section had no `mvn -Pbump` paragraph and still led with the
+`mvn versions:set` timestamp trap. Following it would have bumped the wrong way into a trap the bump profile
+exists to have already removed. **An injected instruction file is a fact about a checkout, not about the
+project.** It is read once, at a moment, from whatever the clone happens to be — the same shape as 0.2.1's
+`ls-remote` reading trusted twenty minutes on, and 0.2.2's reference checked for existence but not for target.
+
+What caught it was noticing the head did not match what had been pushed, with the `CLAUDE.md` discrepancy as
+corroboration. That is not a method anyone should rely on: had the clone landed one commit behind instead of
+nine, nothing would have looked wrong. **The check that would work is unconditional and cheap** — compare
+`HEAD` against the remote before doing anything in a container you have not used before — and it is now how
+this session starts.
+
+### `SerialVersionUidPinnedTest` refused a partial scan, and was right
+
+The torture command documented at `docs/design/the-torture-harness.md:40` —
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true` — went red in the fresh container with
+two failures, neither in a torture test:
+
+    only 12 modules have compiled output; this reactor has more, so the scan is
+    looking in the wrong place and its clean result means nothing
+
+    these supertypes are acknowledged as unresolvable but the scan resolved them
+    ==> was: <[org.eclipse.emf.common.EMFPlugin$EclipsePlugin]>
+
+`-am` builds 14 modules of 28, so the `it.build` scan — which reads compiled output across the whole reactor —
+had a third of the tree. It refused to call that clean. The second failure is the same cause in different
+clothes: a narrower classpath made an acknowledged-unresolvable supertype resolve. A full `install -DskipTests`
+took the module count from 12 to 18 and both assertions went green, which confirms the diagnosis rather than
+leaving it a plausible story.
+
+**The command is environment-dependent and nothing said so.** It passes wherever an earlier full build left
+`target/classes` behind — which is every container this project has used it in until now — and fails in a fresh
+one. That asymmetry is the whole finding: the green runs were green because of build residue from unrelated
+work, not because the scan was complete. This is the *good* failure: the alternative was a clean
+`SerialVersionUidPinnedTest` over a third of the code, which is precisely the vacuity this file catalogues.
+
+Also worth stating: a red here is easy to misread as a torture failure, because the torture tiers never run —
+`it.build` fails first. Eleven torture classes reported nothing at all on that run.
+
+### What was done, and what it does not cover
+
+`CLAUDE.md` gains a **"The gated torture tiers"** section with both commands, the precondition, the
+misreading, and the skip-count check that distinguishes a real torture run (1247 / 33) from the ordinary sweep
+(1247 / 51). CLAUDE.md did not mention the torture tiers at all before, which is its own gap given they are
+gated out of `--all`.
+
+**`docs/design/the-torture-harness.md:40` is deliberately left alone.** Restating the precondition beside the
+command would put the same fact in two files, and a restated fact is one this ledger has repeatedly recorded
+drifting. So a reader who reaches the command through that note rather than through `CLAUDE.md` can still hit
+the trap. That is a known, accepted gap rather than an oversight — and the honest alternative, a guard that
+fails when the two disagree, is not worth building for one sentence.
+
+**No test was changed.** Both assertions behaved correctly, and altering what a check asserts is a decision to
+raise rather than a fix to apply.
+
+### Verified
+
+Torture tiers green at `e126bc9` after the full install: `TORTURE_EXIT:0`, 14 m 29 s, eleven classes, module
+total **1247 / 0 failures / 33 skipped**, and `SerialVersionUidPinnedTest` 4/4. `TortureContentionTest` (208.5 s,
+real-thread barrier) and `HttpTortureTest` (174.8 s, Jetty loopback) are the first concurrent traffic over the
+streaming digest, since `prepareSnapshot` hashes on every commit.
+
+**What it cannot say:** Linux only, and still no Windows run at any commit since `a6a0996` — neither half.
