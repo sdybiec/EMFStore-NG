@@ -86,10 +86,20 @@ public final class VellumSchema {
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metamodel VARCHAR",   // ADR 0008
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS content_type VARCHAR",  // ADR 0014
                 "ALTER TABLE projects ADD COLUMN IF NOT EXISTS containment VARCHAR")); // published policy, §8.5
+        // The header columns (D-207) are a denormalised copy of six fields that are also inside `data`, and
+        // `data` stays authoritative. They exist because the commit path needs three of them and the blob can
+        // be hundreds of megabytes: reading it to learn a branch name is what exhausted a heap twice. A row
+        // written before the columns existed has them null, which JdbcPersistenceProvider.headerOf treats as
+        // "ask the blob" rather than as "no branch" — so there is no backfill and no migration window in which
+        // an old row reads wrong. HeaderColumnsAgreeWithTheBlobTest is what keeps the copy honest.
         ddl.put("versions", List.of(
                 "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BYTEA, "
                         + "PRIMARY KEY (project, id))",
-                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT"));
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT",
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS branch VARCHAR",
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS prev VARCHAR",
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS merged_from VARCHAR",
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS history_chain VARCHAR"));
         ddl.put("branches", List.of(
                 "CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
                         + "PRIMARY KEY (project, name))"));

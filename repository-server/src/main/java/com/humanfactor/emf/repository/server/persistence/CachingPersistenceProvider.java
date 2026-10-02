@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionHeader;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
@@ -114,6 +115,33 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
             }
         }
         return delegate.branchOf(projectId, id);
+    }
+
+    /**
+     * The header, from the cache when the version is already there and from the store otherwise (D-207).
+     *
+     * <p>{@link #branchOf}'s arrangement for six fields instead of one, and for the same reason: a hit is free
+     * because the version is already in hand, and a miss admits nothing — a caller asking for a branch and a
+     * history chain is not evidence that the whole version will be wanted, and admitting it would mean fetching
+     * and re-encoding a snapshot of the entire project to measure its cache weight.
+     *
+     * <p>This override exists because {@code CachingProviderDelegationTest} refused the build without it, which
+     * is the test working: {@code headerOf} is a {@code default} method, so the omission compiled, and the
+     * decorator would have answered the interface's default — {@code VersionHeader.of(version(...))} — which on
+     * a miss is the whole-project decode this change exists to remove.
+     */
+    @Override
+    public VersionHeader headerOf(String projectId, VersionId id) {
+        if (cacheableProject.test(projectId)) {
+            Version cached = cache.get(projectId, id);
+            if (cached != null) {
+                if (reuseProfiler != null) {
+                    reuseProfiler.access(key(projectId, id), -1);
+                }
+                return VersionHeader.of(cached);
+            }
+        }
+        return delegate.headerOf(projectId, id);
     }
 
     private static String key(String projectId, VersionId id) {

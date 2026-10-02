@@ -13,6 +13,7 @@ import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionHeader;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import org.slf4j.Logger;
@@ -179,7 +180,11 @@ public final class VersioningEngine {
                           PreparedSnapshot prepared) {
         return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
-            Version base = provider.version(projectId, branch.head());
+            // The header and not the version (D-207). append() reads the base's branch, id and history chain
+            // and nothing else; asking for the version decoded the whole project it carries, which measured
+            // 652 MB on a 2,663-album import and is what exhausted that heap. D-230 made the same correction
+            // for prepareSnapshot's one field; this is the commit path itself.
+            VersionHeader base = provider.headerOf(projectId, branch.head());
             return append(projectId, branch, base, null, changePackage, log, prepared);
         });
     }
@@ -456,23 +461,27 @@ public final class VersioningEngine {
                                ChangePackage changePackage, LogMessage log, PreparedSnapshot prepared) {
         return write(projectId, () -> {
             Branch branch = requireBranch(projectId, branchName);
-            Version base = provider.version(projectId, branch.head());
-            provider.version(projectId, mergedFromVersion); // validate the merged-in version exists
+            // Both headers, for commit()'s reason (D-207) — and the second one was the worse of the two: it
+            // decoded an entire project and threw the result away, because the only question was whether the
+            // row exists. headerOf answers that identically (it throws for an absent version) out of six
+            // scalars.
+            VersionHeader base = provider.headerOf(projectId, branch.head());
+            provider.headerOf(projectId, mergedFromVersion); // validate the merged-in version exists
             return append(projectId, branch, base, mergedFromVersion, changePackage, log, prepared);
         });
     }
 
-    private Version append(String projectId, Branch branch, Version base,
+    private Version append(String projectId, Branch branch, VersionHeader base,
                            ChangePackage changePackage, LogMessage log) {
         return append(projectId, branch, base, null, changePackage, log, null);
     }
 
-    private Version append(String projectId, Branch branch, Version base, VersionId mergedFrom,
+    private Version append(String projectId, Branch branch, VersionHeader base, VersionId mergedFrom,
                            ChangePackage changePackage, LogMessage log) {
         return append(projectId, branch, base, mergedFrom, changePackage, log, null);
     }
 
-    private Version append(String projectId, Branch branch, Version base, VersionId mergedFrom,
+    private Version append(String projectId, Branch branch, VersionHeader base, VersionId mergedFrom,
                            ChangePackage changePackage, LogMessage log, PreparedSnapshot prepared) {
         int seq = provider.versionCount(projectId);
         VersionId id = VersionId.of("v" + seq);

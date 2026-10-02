@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionHeader;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
@@ -122,6 +123,21 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
     public Version version(String projectId, VersionId id) {
         maybeFail(failReads, "version");
         return delegate.version(projectId, id);
+    }
+
+    /**
+     * And the header read, which is the one the commit path now takes (D-207).
+     *
+     * <p>Counted as a read like any other. Without this the inherited default would route through
+     * {@code version} above — so it would still fault, but by decoding a whole project to do it, and a harness
+     * that injects a different read from the one production performs is measuring the wrong path. The commit
+     * base read is the single most interesting read to be able to fail, because failing it is what the
+     * node-death and power-cut harnesses are for.
+     */
+    @Override
+    public VersionHeader headerOf(String projectId, VersionId id) {
+        maybeFail(failReads, "headerOf");
+        return delegate.headerOf(projectId, id);
     }
 
     @Override

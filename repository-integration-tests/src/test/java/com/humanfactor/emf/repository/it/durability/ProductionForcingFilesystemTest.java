@@ -172,7 +172,13 @@ class ProductionForcingFilesystemTest {
         int unforcedLosses = 0;
         StringBuilder forcedLosses = new StringBuilder();
 
-        for (int cutAfter = 4; cutAfter <= 64; cutAfter++) {
+        // Up to 96 writes and not 64 (D-207). The window is the number of *writes* swept, and how many
+        // commits fit inside it depends on how many writes a commit performs — which changed when the
+        // version INSERT gained five header columns, taking `positions with a commit at stake` from 10 to 9
+        // and tripping this test's own adequacy guard. The guard is right and is left alone at 10: raising it
+        // would be tuning the instrument until it agreed. The window is what was calibrated against an
+        // incidental write count, so the window is what moved.
+        for (int cutAfter = 4; cutAfter <= 96; cutAfter++) {
             PowerCutFileSystem.reset();
             PowerCutFileSystem.armCutAfterWrites(cutAfter);
             String plain = plainUrl("prod-f-" + DB.incrementAndGet());

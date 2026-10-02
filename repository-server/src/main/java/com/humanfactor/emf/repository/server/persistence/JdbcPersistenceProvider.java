@@ -8,6 +8,7 @@ import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionHeader;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.sql.DataSource;
@@ -229,6 +230,11 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     /** One version's stored bytes, or {@code IllegalArgumentException} if the project has no such version. */
+    /** A nullable id column as a {@link VersionId}: {@code previous} is null for the root, {@code mergedFrom} unless merged. */
+    private static VersionId versionId(String value) {
+        return value == null ? null : VersionId.of(value);
+    }
+
     private byte[] blobOf(String projectId, VersionId id) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
@@ -257,16 +263,86 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     }
 
     /**
-     * The branch, from the blob's header, with no version object built and no snapshot decoded.
+     * The header, from the row's own columns, with no blob fetched at all (D-207).
      *
-     * <p>Deliberately not read-repairing. {@code reencodeOnRead} upgrades a row's format when a read decodes
-     * it, and this read does not decode it — upgrading from a header sniff would mean decoding the whole blob
-     * to re-encode it, which is the cost this method exists to avoid. The next full read of the row still
-     * upgrades it.
+     * <p>Six scalars out of a {@code SELECT}. The predecessor of this method read the branch out of the blob's
+     * leading bytes, which skipped the <em>decode</em> and still paid the <em>fetch</em> — {@code rs.getBytes}
+     * materialises the whole BYTEA, so a 650 MB project crossed the JDBC boundary to answer a question about a
+     * string. D-230 removed one of those two costs; this removes both.
+     *
+     * <p><b>A null {@code branch} means the row predates the columns, not that it has no branch.</b> Every
+     * version has one, and the column is written in the same INSERT as the blob, so null can only mean a row
+     * written by an older build. Those fall back to the blob — which is why there is no backfill and no window
+     * during which an upgraded database answers wrong. {@code history_chain} is genuinely nullable (a version
+     * written before chains existed has none), so it cannot serve as the sentinel and {@code branch} does.
+     *
+     * <p>Deliberately not read-repairing, for the reason the branch read gave: {@code reencodeOnRead} upgrades a
+     * row's format when a read decodes it, and this read does not decode it. The next full read still upgrades.
+     */
+    @Override
+    public VersionHeader headerOf(String projectId, VersionId id) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT branch, seq, prev, merged_from, history_chain FROM versions "
+                             + "WHERE project = ? AND id = ?")) {
+            ps.setString(1, projectId);
+            ps.setString(2, id.value());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
+                }
+                String branch = rs.getString(1);
+                if (branch == null) {
+                    return headerFromBlob(projectId, id);
+                }
+                long seq = rs.getLong(2);
+                return new VersionHeader(id, branch, (int) seq, versionId(rs.getString(3)),
+                        versionId(rs.getString(4)), rs.getString(5));
+            }
+        } catch (SQLException e) {
+            throw fail("headerOf", e);
+        }
+    }
+
+    /**
+     * The header of a row written before the columns existed, out of the blob.
+     *
+     * <p>Decodes, because the sequence and the history chain are not reachable from the blob's leading bytes:
+     * {@code writeVersion} puts the chain last, after the change package and the snapshot. That is the cost this
+     * whole change avoids, and it is the right cost to pay here — it is what every build before D-207 paid on
+     * every commit, so an un-upgraded row is no worse off than it was, and it stops as soon as the row is
+     * rewritten. {@code branchOf} below still answers from the blob's header alone, which is cheaper and is all
+     * that caller needs.
+     */
+    private VersionHeader headerFromBlob(String projectId, VersionId id) {
+        return VersionHeader.of(version(projectId, id));
+    }
+
+    /**
+     * The branch, from the row's column, or from the blob's leading bytes when the column is not there yet.
+     *
+     * <p>Not simply {@code headerOf(...).branch()}: on a row without the columns that would decode the whole
+     * blob, and this question can be answered from its first two fields. So the fallback here is the narrower
+     * one the codec already has — the header sniff D-230 added — rather than the full decode {@link #headerOf}
+     * has to fall back to for the sequence and the chain.
      */
     @Override
     public String branchOf(String projectId, VersionId id) {
-        return codec.branchOf(projectId, blobOf(projectId, id));
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT branch FROM versions WHERE project = ? AND id = ?")) {
+            ps.setString(1, projectId);
+            ps.setString(2, id.value());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
+                }
+                String branch = rs.getString(1);
+                return branch != null ? branch : codec.branchOf(projectId, blobOf(projectId, id));
+            }
+        } catch (SQLException e) {
+            throw fail("branchOf", e);
+        }
     }
 
     @Override
@@ -401,11 +477,25 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     // ---- helpers ---------------------------------------------------------------
 
     private void insertVersion(Connection c, String projectId, Version version) throws SQLException {
+        // The header columns are written beside the blob, not instead of it (D-207). `data` stays
+        // authoritative and these are a denormalised copy, so that the commit path can read a branch name and a
+        // history chain without fetching and decoding a project that is hundreds of megabytes. They are set in
+        // the same INSERT as the blob they copy, so a row cannot exist with one and not the other.
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO versions (project, id, data) VALUES (?, ?, ?)")) {
+                "INSERT INTO versions (project, id, data, seq, branch, prev, merged_from, history_chain) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, version.id().value());
             ps.setBytes(3, codec.encode(projectId, version));
+            // seq had no writer at all before this (D-207). The column has been in the schema and in the
+            // migration list for some time, holding null on every row of every database this build has ever
+            // written — a migrated column nobody filled in, which is the "mechanism with no caller" shape this
+            // project keeps finding, one tier down. It is written here because headerOf reads it.
+            ps.setLong(4, version.sequence());
+            ps.setString(5, version.branch());
+            ps.setString(6, version.previous() == null ? null : version.previous().value());
+            ps.setString(7, version.mergedFrom() == null ? null : version.mergedFrom().value());
+            ps.setString(8, version.historyChain());
             ps.executeUpdate();
         }
     }

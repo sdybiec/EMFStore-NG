@@ -33,6 +33,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * admitted, and the cache fills with versions that will not be read. **A hit ratio of zero is not a
  * sizing problem; it is the cache paying rent on a working set of one.**
  *
+ * <p><b>Half of that is gone as of D-207, and this class is where the difference shows.</b> The
+ * engine's commit path no longer reads a version at all — it reads a
+ * {@link com.humanfactor.emf.repository.version.VersionHeader}, which the caching decorator answers
+ * without admitting anything. So the second test below now asserts that <em>nothing</em> is admitted,
+ * where it used to assert the opposite and was right to. The hit ratio of zero in the first test is
+ * unchanged and still means what it meant: the lookups that remain are header lookups, and they are
+ * misses that cost a scalar {@code SELECT} rather than a project.
+ *
  * <p>Two things make the cost worse than the budget suggests, and this test pins both:
  *
  * <ul>
@@ -89,11 +97,28 @@ class SnapshotCacheUnderABulkImportTest {
         assertTrue(stats.misses() > 0, "the commits did resolve through the cache: " + stats);
     }
 
+    /**
+     * And it now admits <b>nothing at all</b>, which is what D-207 changed about this workload.
+     *
+     * <p>This test used to assert the opposite, and that was right when it was written: the commit path read
+     * the base version through this cache, so every commit admitted a whole {@code Version} — snapshot,
+     * change package and all — that nothing would ever read back. The figures in this class's comment are
+     * what that cost looked like in a 2 GB heap.
+     *
+     * <p>{@code VersioningEngine.commit} no longer reads a version. It asks for a
+     * {@link com.humanfactor.emf.repository.version.VersionHeader}, and
+     * {@code CachingPersistenceProvider.headerOf} answers a hit from the cache and <b>admits nothing on a
+     * miss</b> — for the reason {@code branchOf} already gave: a caller that wants six scalars is not evidence
+     * that the whole version will be wanted. So the misses stay (something does ask) and the entries go to
+     * zero, which is the cache no longer paying rent on a working set of one.
+     *
+     * <p>The assertion is inverted rather than deleted, deliberately. A deleted test would leave nothing
+     * saying that a bulk import must not fill this cache, and the way that would come back is a future caller
+     * reaching for {@code version()} on the commit path again — which is precisely what happened between
+     * D-230 and D-207.
+     */
     @Test
-    void and_what_it_admits_is_whole_versions_change_packages_included() {
-        // Why the operations show up as their own MAT suspect: the cache holds Version objects, and
-        // a Version holds the ChangePackage that produced it as well as the state it produced. For
-        // an import the operations dominate, and none of them is read back.
+    void and_it_admits_nothing_at_all_because_the_commit_path_reads_no_version() {
         BoundedSnapshotCache cache = new BoundedSnapshotCache(64L * 1024 * 1024);
         CachingPersistenceProvider caching =
                 new CachingPersistenceProvider(new InMemoryPersistenceProvider(), cache);
@@ -104,12 +129,12 @@ class SnapshotCacheUnderABulkImportTest {
         }
 
         SnapshotCache.Stats stats = cache.stats();
-        assertTrue(stats.entries() > 0, "versions were admitted: " + stats);
-        assertTrue(stats.residentBytes() > 0, "and they weigh something: " + stats);
-        // Reported rather than asserted against a threshold: the absolute figure is a property of
-        // this fixture, and a test that pinned it would fail for every unrelated model change. What
-        // matters is that it grows with the commit count, which the previous test's hit ratio of
-        // zero already explains.
+        assertEquals(0, stats.entries(),
+                "a bulk import must admit no version into this cache (D-207): " + stats);
+        assertEquals(0L, stats.residentBytes(),
+                "and so it must weigh nothing: " + stats);
+        assertTrue(stats.misses() > 0,
+                "something still asks the cache — the header lookups do, and admit nothing: " + stats);
         System.out.printf(
                 "[vellum] snapshot cache after 50 linear commits: %d entries, %,d resident bytes, "
                         + "hit ratio %.2f%n",

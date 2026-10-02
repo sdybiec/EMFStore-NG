@@ -2,6 +2,7 @@ package com.humanfactor.emf.repository.server.persistence;
 
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionHeader;
 import com.humanfactor.emf.repository.version.VersionId;
 
 import java.util.List;
@@ -46,15 +47,31 @@ public interface PersistenceProvider {
     Version version(String projectId, VersionId id);
 
     /**
+     * A version's identity and lineage, without its change package or snapshot (D-207).
+     *
+     * <p>Separate from {@link #version} for {@link #branchOf}'s reason, generalised: a version that carries a
+     * snapshot carries the whole project, and a caller that wants the branch, the id and the history chain
+     * should not pay for that. {@code VersioningEngine.append} is such a caller, and before this existed its
+     * decoded snapshot measured 652 MB on a 2,663-album import that it then never read.
+     *
+     * <p>The default asks for the whole version, which is what every caller did before this existed and what
+     * an in-memory provider should keep doing — it has nothing to decode and no blob to fetch, so a second
+     * path would be a second thing to keep correct for no gain. A byte-backed provider overrides it.
+     */
+    default VersionHeader headerOf(String projectId, VersionId id) {
+        return VersionHeader.of(version(projectId, id));
+    }
+
+    /**
      * The branch a version was committed on.
      *
-     * <p>Separate from {@link #version} because a version that carries a snapshot carries the whole project,
-     * and a caller that wants one string should not pay for that. The default asks for the version, which is
-     * what every caller did before this existed; a byte-backed provider overrides it so its codec can read
-     * the branch out of the header.
+     * <p>Now a question {@link #headerOf} already answers, and expressed in terms of it so that a provider has
+     * one narrow read to override rather than two. Kept as its own method because callers ask for it by name
+     * and because an override that reads only two strings out of a blob header is still cheaper than one that
+     * reads six — {@code BinaryVersionCodec.branchOf} stops after the second field.
      */
     default String branchOf(String projectId, VersionId id) {
-        return version(projectId, id).branch();
+        return headerOf(projectId, id).branch();
     }
 
     /** All versions of a project (unordered). */
