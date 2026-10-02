@@ -87,9 +87,19 @@ class CommitTokensHoldNoProjectStateTest {
         // The guard on the guard. A reachability test that silently reaches nothing passes for the
         // wrong reason, which is the shape this project has been caught by repeatedly -- so this
         // hands the walk a holder of exactly what the store must not hold, and fails if it misses.
-        record Holder(com.humanfactor.emf.repository.model.InMemoryProject project) { }
+        // The null inside the map is deliberate. ArrayDeque refuses null, so queue.addAll(map.values())
+        // on a map holding one threw a NullPointerException out of the walk -- measured in another
+        // repository's copy of this code, on an EMF graph that had one. A null *field* was never the
+        // problem: queue.add(null) threw inside the reflective try/catch below and was swallowed
+        // there, which is why no fixture had caught this.
+        // The map comes first so that it is walked before the project is found: a walk that returned
+        // on the project would never reach it, and the null would prove nothing.
+        record Holder(Map<String, Object> withANull,
+                com.humanfactor.emf.repository.model.InMemoryProject project) { }
+        Map<String, Object> holdingNull = new java.util.HashMap<>();
+        holdingNull.put("nothing", null);
         String found = firstForbiddenReachableFrom(
-                new Holder(new com.humanfactor.emf.repository.model.InMemoryProject()));
+                new Holder(holdingNull, new com.humanfactor.emf.repository.model.InMemoryProject()));
 
         assertTrue(found != null && found.endsWith("InMemoryProject"),
                 "the walk must detect a project it can reach, but found " + found);
@@ -108,7 +118,7 @@ class CommitTokensHoldNoProjectStateTest {
         queue.add(root);
         while (!queue.isEmpty()) {
             Object current = queue.poll();
-            if (current == null || seen.put(current, Boolean.TRUE) != null) {
+            if (seen.put(current, Boolean.TRUE) != null) {
                 continue;
             }
             Class<?> type = current.getClass();
@@ -118,18 +128,20 @@ class CommitTokensHoldNoProjectStateTest {
             if (type.isArray()) {
                 if (!type.getComponentType().isPrimitive()) {
                     for (Object element : (Object[]) current) {
-                        queue.add(element);
+                        follow(queue, element);
                     }
                 }
                 continue;
             }
             if (current instanceof Map<?, ?> map) {
-                queue.addAll(map.keySet());
-                queue.addAll(map.values());
+                map.forEach((key, value) -> {
+                    follow(queue, key);
+                    follow(queue, value);
+                });
                 continue;
             }
             if (current instanceof Collection<?> collection) {
-                queue.addAll(collection);
+                collection.forEach(element -> follow(queue, element));
                 continue;
             }
             if (type.getName().startsWith("java.")) {
@@ -144,7 +156,7 @@ class CommitTokensHoldNoProjectStateTest {
                     }
                     try {
                         field.setAccessible(true);
-                        queue.add(field.get(current));
+                        follow(queue, field.get(current));
                     } catch (ReflectiveOperationException | RuntimeException notReadable) {
                         // A field this JVM will not open is a field this test cannot judge. Skipped
                         // rather than failed: a false alarm here would be worse than a missed edge,
@@ -154,5 +166,20 @@ class CommitTokensHoldNoProjectStateTest {
             }
         }
         return null;
+    }
+
+    /**
+     * Queues {@code next} unless it is null, which an {@code ArrayDeque} will not hold.
+     *
+     * <p>Not a nicety. {@code ArrayDeque} refuses null, so {@code queue.addAll(map.values())} on a
+     * map holding one threw a {@code NullPointerException} <em>out of the walk</em>, which reports
+     * nothing at all rather than reporting no finding. A null field was never the failure, because
+     * {@code queue.add(null)} threw inside the reflective catch below and was swallowed as an
+     * unreadable field -- so the two paths differed, and only the one with no catch could be seen.
+     */
+    private static void follow(Deque<Object> queue, Object next) {
+        if (next != null) {
+            queue.add(next);
+        }
     }
 }
