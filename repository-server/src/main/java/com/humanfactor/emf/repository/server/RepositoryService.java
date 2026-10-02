@@ -478,10 +478,14 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
             return commitCoordinator.inCriticalSection(projectId, () -> {
                 try (Span critical = tracer.start("commit.criticalSection")) {
                     if (token != null) {
-                        Version existing = commitTokens.find(projectId, token);
-                        if (existing != null) {
+                        VersionId already = commitTokens.find(projectId, token);
+                        if (already != null) {
                             critical.attribute("idempotent", "hit");
-                            return existing; // exactly-once: already committed
+                            // Fetched rather than remembered. The store keeps the id, because a
+                            // Version carries its whole-project Snapshot and keeping one per token
+                            // kept a copy of the project per commit for the life of the process --
+                            // 495 MB of a reported 2 GB heap. This read happens only on a retry.
+                            return engine.version(projectId, already); // exactly-once: already committed
                         }
                     }
                     if (locks.heldByOther(projectId, owner, System.currentTimeMillis())) {
@@ -556,7 +560,7 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                     }
                     if (metrics != null) metrics.recordCommit(); // successful optimistic commit (§13.3)
                     if (token != null) {
-                        commitTokens.record(projectId, token, created);
+                        commitTokens.record(projectId, token, created.id());
                     }
                     if (notifications != null) {
                         notifications.publish(new VersionEvent(projectId, branchName, created.id()));

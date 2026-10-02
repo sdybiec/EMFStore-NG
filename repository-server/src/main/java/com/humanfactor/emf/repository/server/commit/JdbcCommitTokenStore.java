@@ -1,15 +1,10 @@
 package com.humanfactor.emf.repository.server.commit;
 
-import com.humanfactor.emf.repository.server.persistence.PersistenceException;
 import com.humanfactor.emf.repository.protocol.CommitToken;
 import com.humanfactor.emf.repository.server.persistence.VellumSchema;
-import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 
 import javax.sql.DataSource;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -18,8 +13,14 @@ import java.sql.SQLException;
 /**
  * Shared, database-backed {@link CommitTokenStore} (spec §14.3) for horizontal scale: all nodes
  * point at one datasource, so a retried commit that lands on any node finds the token and returns
- * the original version — exactly-once fleet-wide. Uses only {@code java.sql}, no vendor lock-in;
- * the committed version is stored as a serialized blob (as {@link JdbcPersistenceProvider} does).
+ * the original version — exactly-once fleet-wide. Uses only {@code java.sql}, no vendor lock-in.
+ *
+ * <p><b>It stores the version's id, not the version.</b> It used to serialize the whole
+ * {@code Version} into {@code version_data}, and a {@code Version} carries its {@code Snapshot} —
+ * so every commit token wrote a complete copy of the project to the database, and the in-memory
+ * sibling kept one in the heap. That sibling was the largest retainer in a reported out-of-memory
+ * failure; this one was the same design costing disk instead. See {@link CommitTokenStore#find} and
+ * {@code VellumSchema}'s V10.
  */
 public final class JdbcCommitTokenStore implements CommitTokenStore {
 
@@ -31,14 +32,23 @@ public final class JdbcCommitTokenStore implements CommitTokenStore {
     }
 
     @Override
-    public Version find(String projectId, CommitToken token) {
+    public VersionId find(String projectId, CommitToken token) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT version_data FROM commit_tokens WHERE project = ? AND token = ?")) {
+                     "SELECT version_id FROM commit_tokens WHERE project = ? AND token = ?")) {
             ps.setString(1, projectId);
             ps.setString(2, token.value());
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? deserialize(rs.getBytes(1)) : null;
+                if (!rs.next()) {
+                    return null;
+                }
+                String id = rs.getString(1);
+                // Null for a row written by a pre-V10 node, which stored the serialized version and
+                // left this column empty. Reported as "no token" rather than guessed at: the cost is
+                // that one retry of one commit made across that upgrade boundary commits twice,
+                // which is the smaller wrong answer than deserializing a blob this version no longer
+                // writes. V10's comment in VellumSchema says the same thing from the schema's side.
+                return id == null ? null : VersionId.of(id);
             }
         } catch (SQLException e) {
             throw new IllegalStateException("jdbc commit-token find failed", e);
@@ -46,36 +56,16 @@ public final class JdbcCommitTokenStore implements CommitTokenStore {
     }
 
     @Override
-    public void record(String projectId, CommitToken token, Version version) {
+    public void record(String projectId, CommitToken token, VersionId versionId) {
         try (Connection c = dataSource.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "INSERT INTO commit_tokens (project, token, version_data) VALUES (?, ?, ?)")) {
+                     "INSERT INTO commit_tokens (project, token, version_id) VALUES (?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, token.value());
-            ps.setBytes(3, serialize(version));
+            ps.setString(3, versionId.value());
             ps.executeUpdate();
         } catch (SQLException duplicate) {
             // First record wins — a duplicate (project, token) means the version is already stored.
-        }
-    }
-
-    private static byte[] serialize(Version version) {
-        try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-                out.writeObject(version);
-            }
-            return bytes.toByteArray();
-        } catch (Exception e) {
-            throw new PersistenceException("serialize commit-token version", e);
-        }
-    }
-
-    private static Version deserialize(byte[] data) {
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data))) {
-            return (Version) in.readObject();
-        } catch (Exception e) {
-            throw new PersistenceException("deserialize commit-token version", e);
         }
     }
 }

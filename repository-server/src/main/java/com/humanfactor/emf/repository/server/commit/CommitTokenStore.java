@@ -1,7 +1,7 @@
 package com.humanfactor.emf.repository.server.commit;
 
 import com.humanfactor.emf.repository.protocol.CommitToken;
-import com.humanfactor.emf.repository.version.Version;
+import com.humanfactor.emf.repository.version.VersionId;
 
 /**
  * Remembers which {@link CommitToken}s have already committed, so a retried commit returns the
@@ -16,8 +16,23 @@ import com.humanfactor.emf.repository.version.Version;
 public interface CommitTokenStore {
 
     /** The version a prior commit with this token produced, or {@code null} if none. */
-    Version find(String projectId, CommitToken token);
+    /**
+     * The version a previous commit with {@code token} produced, or {@code null} if there was none.
+     *
+     * <p><b>An id, not the {@link com.humanfactor.emf.repository.version.Version}, and that is the
+     * whole of this type's memory behaviour.</b> A {@code Version} carries its {@code Snapshot},
+     * which carries the entire project state, so a store that kept one per token kept a complete
+     * copy of the project per commit, for the life of the process. Measured on a reported client
+     * failure: one {@code InMemoryCommitTokenStore} retaining 495 MB of a 2 GB heap, 378 MB of it a
+     * single {@code InMemoryProject}'s element map, reached as
+     * {@code commitTokens -> byProject -> ... -> Version -> snapshot -> state -> elements}.
+     *
+     * <p>Idempotency needs to know <em>that</em> a token committed and <em>which</em> version it
+     * produced. The caller fetches the version if it needs one, which is a datastore read on a
+     * retry path -- rare by construction, since the common case is a token nobody retries.
+     */
+    VersionId find(String projectId, CommitToken token);
 
-    /** Records that {@code token} committed {@code version} (first record wins). */
-    void record(String projectId, CommitToken token, Version version);
+    /** Records that {@code token} committed {@code versionId} (first record wins). */
+    void record(String projectId, CommitToken token, VersionId versionId);
 }

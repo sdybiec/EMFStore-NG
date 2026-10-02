@@ -100,7 +100,11 @@ public final class VellumSchema {
                         + "expires_at BIGINT, token_id BIGINT)"));
         ddl.put("commit_tokens", List.of(
                 "CREATE TABLE IF NOT EXISTS commit_tokens (project VARCHAR, token VARCHAR, "
-                        + "version_data BYTEA, PRIMARY KEY (project, token))"));
+                        + "version_data BYTEA, PRIMARY KEY (project, token))",
+                // V10. version_data stays declared because V1 created it and an applied migration is
+                // never edited; nothing writes it any more. The id is what idempotency needs, and the
+                // blob was a whole serialized project per token.
+                "ALTER TABLE commit_tokens ADD COLUMN IF NOT EXISTS version_id VARCHAR"));
         ddl.put("sessions", List.of(
                 "CREATE TABLE IF NOT EXISTS sessions (id VARCHAR PRIMARY KEY, username VARCHAR, "
                         + "issued_at BIGINT, expires_at BIGINT)"));
@@ -225,7 +229,17 @@ public final class VellumSchema {
             // InMemoryEscrowVault was the only vault and the recovery copies died with the process while the
             // seam's javadoc offered a durable one. Additive and unused by a default node.
             Migration.sql(9, "add escrow_vault so an escrowed key survives the process that wrapped it",
-                    TABLE_DDL.get("escrow_vault").toArray(new String[0])));
+                    TABLE_DDL.get("escrow_vault").toArray(new String[0])),
+            // V10: commit_tokens.version_id, the column that replaced a serialized Version per token.
+            // Additive and nullable on purpose, so a rolling upgrade is safe in both directions: an
+            // older node keeps writing version_data and ignores this, a newer one writes only this.
+            // The one behaviour that changes across the boundary is that a newer node reading a row an
+            // older node wrote finds version_id null and reports "no token" -- so a retry of a commit
+            // made just before the upgrade commits twice instead of being deduplicated. Named rather
+            // than papered over: deserializing a blob this version no longer writes, to save one
+            // duplicate commit in a window measured in seconds, is the worse trade.
+            Migration.sql(10, "add commit_tokens.version_id so a token stores an id, not a project",
+                    "ALTER TABLE commit_tokens ADD COLUMN IF NOT EXISTS version_id VARCHAR"));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();
