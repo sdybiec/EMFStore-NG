@@ -16744,3 +16744,86 @@ case where the env is missing; it does not remove the case where the service is.
 tier failing, rather than skipping, when the port is open and `POSTGRES_URL` is unset** — the two states that
 cannot both be true of a correctly invoked run. That changes what the check asserts and is deliberately left
 for a decision.
+
+## 2026-10-02 — the dialect tier now fails rather than skips, and narrowing it was the whole job
+
+`d822204` closes the debt the previous entry left open: the two states that cannot both be true of a correct run
+— a reachable PostgreSQL and nothing pointed at it — are a failure instead of a silent skip reported as a pass.
+`PostgresTierRunsWhenADatabaseIsReachableTest`, in `repository-server` beside the suite it is about, so it holds
+under a bare `mvn test` and under any runner written later rather than only inside the sweep.
+
+The previous entry fixed the **invocation** (the runner now carries the step's `env:` block). This fixes the
+**invariant**, which is the half that survives someone writing a second runner.
+
+### Four states, verified one at a time
+
+| `-Ppostgres-it` | 5432 | `POSTGRES_URL` | result |
+|---|---|---|---|
+| no | open | unset | PASS — driver absent, the suite *could not* have run |
+| **yes** | **open** | **unset** | **FAIL**, with the fix in the message |
+| yes | open | set | PASS, and the five cases run |
+| yes | closed | unset | PASS — no database, and a skip is the right answer |
+
+### The narrowing is the finding, and it is a correction to my own first version
+
+The first version keyed on the open port alone. **It would have turned the sweep red**, and not in a corner
+case: the sweep's own `mvn -B -e verify` runs no profile and carries no `POSTGRES_URL`, so with a database up on
+the machine — the state the previous entry worked to reach — the guard would have failed the full-reactor check
+and taken a 50-of-50 sweep down with it. A guard that breaks the configuration it exists to protect is worse
+than the gap.
+
+So the condition is **the PostgreSQL driver being on the test classpath**, not an open port. The driver is a
+`postgres-it` profile dependency and nothing else, so its presence *is* the statement "this run asked for the
+dialect tier" — the precondition itself rather than a flag describing one, which is the same reason the tier
+runner probes a port instead of reading `-Ppostgres-it` off a command line. Skipping with no driver is not a
+misconfiguration; it is the only possible outcome.
+
+**Confirmed in the sweep rather than argued.** With the cluster up, `mvn -B -e verify` ran the guard and stayed
+green — `Tests run: 1, Failures: 0` inside a reactor reporting 1247 / 0 / 51 — and the sweep closed at **50 of
+50** with the dialect tier at **5 run / 0 skipped**. Both halves of the risk tested in one run: the tier asserts,
+and the no-profile reactor is untouched.
+
+### Falsified, two injections, each reverted
+
+- **`listening()` forced false** → the failing state goes green. The probe is load-bearing.
+- **`driverPresent()` forced true** → the **no-profile** build goes red. The narrowing is load-bearing, and this
+  injection *reproduces the self-defeat above* rather than reasoning about it — the clearest evidence available
+  that the first version was wrong, produced by making the code wrong again on purpose.
+
+### The module's skip count is the real verdict
+
+**757 tests / 0 failures / 1 skipped**, against **756 / 0 / 6** before. The arithmetic is the point: one test
+added, and the skips fall by five because the five Postgres cases now run. The exit code was 0 in both cases and
+says nothing; `6 − 5 = 1` is what settles it. This is the counting discipline from §2.18 applied to the change
+that §2.18's position 2 is about.
+
+### No silencing variable, deliberately
+
+A flag that turns a guard off is the failure the guard is about. The escape hatch is
+`-Dtest='!PostgresTierRunsWhenADatabaseIsReachableTest'`, which leaves a trace in the command that a quiet
+default would not. The accepted cost is stated in the javadoc rather than hidden: someone running an unrelated
+PostgreSQL, a port-forward or a pgbouncer on 5432 *under the profile* now gets a red, and this repository has
+repeatedly chosen the alarm that argues with you over the skip that does not.
+
+### What this cannot say
+
+**It is vacuous unless the profile is active and the port is open** — silent in every CI job but one, in every
+reactor build, and on every machine without a database. Conditional properties are like that: the environment
+decides whether there is anything to check. Recorded in the javadoc so the next reader does not mistake its
+green for coverage.
+
+**A green here is never evidence the suite ran.** It is evidence that nothing is both reachable and
+unconfigured. Whether the suite executed is the count — 5 / 0 against 5 / 5 — and nothing else.
+
+**It carries no falsification-manifest row**, and that is the rule rather than an omission. A replay injects a
+defect and requires the run to fail; on any machine without a database this test passes injected, so a row would
+report "not caught" and read as a decayed guard rather than a missing service. The injections above were run by
+hand against a live cluster, which is what this section is for.
+
+**And the container still cannot hold a database.** The cluster died **three times** during this session, each
+time with normal checkpoints in its log and then nothing — no shutdown line, no crash line, `pg_ctlcluster`
+reporting "Removed stale pid file". That is a process killed outright, consistent with the container reaping
+background work rather than any PostgreSQL fault. So this machine can still slide into the second row of the
+table above with nobody touching the code, and the new guard's answer to that is to fail the next run that asks
+for the tier — which is the correct answer and not the same thing as a database that stays up. CI's
+`supply-chain.yml` job, with its own service container, remains the only durable statement of the tier.
