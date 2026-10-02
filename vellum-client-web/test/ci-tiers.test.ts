@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error — plain .mjs helpers with no type declarations, as the runners they serve are .mjs.
-import { WORKFLOWS, ciTiers, partitionByAvailability, tiersOf, unconditional } from "../ci-tiers.mjs";
+import { WORKFLOWS, ciTiers, envFor, partitionByAvailability, tiersOf, unconditional } from "../ci-tiers.mjs";
 // @ts-expect-error — see above.
 import { declaredCounts } from "../declared-count.mjs";
 
@@ -9,6 +9,7 @@ interface Tier {
   workflow: string; step: string; kind: string; command: string;
   args: string[]; cwd: string; label: string;
   requires: { flag: string; needs: string; probe: () => Promise<boolean> } | null;
+  env: Record<string, string>; wantsEnv: string[];
 }
 
 /**
@@ -95,6 +96,86 @@ describe("ci-tiers", () => {
     expect(unaffected.some((c) => c.includes("verify"))).toBe(true);
     expect(unaffected.some((c) => c.includes("replay-falsifications.py"))).toBe(true);
     expect(unaffected.some((c) => c.includes("release-gate.py"))).toBe(true);
+  });
+
+  it("carries a step's env block, because a probe and an in-process gate check different things", () => {
+    // The defect this replaces: the runner spawned with process.env alone, so the Postgres tier ran without the
+    // POSTGRES_URL that supply-chain.yml sets in the step. The test is gated inside the JVM on
+    // @EnabledIfEnvironmentVariable, so all five cases self-skipped, Maven exited 0, and the check printed PASS.
+    //
+    // Starting a database here made the REPORT worse rather than better. With the port closed the tier was
+    // honestly listed as "probed for a PostgreSQL service, not found". With it open the probe succeeded, the
+    // tier moved into the run set, and the same five non-assertions were printed as PASS. The probe tests a
+    // port; the gate tests an environment variable; nothing made them agree.
+    //
+    // Asserted by naming the keys, not by counting them, for the reason the test above gives.
+    const postgres = tiers.filter((t) => t.args.includes("-Ppostgres-it"));
+    expect(postgres).toHaveLength(1);
+    expect(postgres[0]?.env ?? {}).toMatchObject({
+      POSTGRES_URL: "jdbc:postgresql://localhost:5432/vellum",
+      POSTGRES_USER: "vellum",
+      POSTGRES_PASSWORD: "vellum",
+    });
+  });
+
+  describe("the env-block rules, against a fixture that has the shapes they are about", () => {
+    // Tested against a fixture rather than against the gate workflows, because the gate workflows carry no
+    // ${{ }} env on a step that resolves to a check. The first version of these two tests swept `tiers` and
+    // passed over an EMPTY SET -- the anti-vacuity failure this repository catalogues, written here by the
+    // same hand, in the change that added it. A corpus that happens to lack a shape cannot test a rule about
+    // that shape.
+    const fixture = () =>
+      tiersOf({ name: "env-forms", file: "vellum-client-web/test/fixtures/env-forms.yml", minimum: 3 }) as Tier[];
+
+    it("has a subject, which is the assertion the sweep version was missing", () => {
+      const all = fixture();
+      expect(all).toHaveLength(3);
+      expect(all.some((t) => t.wantsEnv.length > 0)).toBe(true);
+      expect(all.some((t) => t.step === "(unnamed)")).toBe(true);
+    });
+
+    it("leaves a ${{ }} expression unset rather than exporting its literal text", () => {
+      // Actions resolves these, not this file. `FROM_SECRET: ${{ secrets.SOMETHING }}` exported verbatim hands
+      // a command the string "${{ secrets.SOMETHING }}" -- worse than unset, because an unset variable fails in
+      // the shape of what is missing. Recorded as wanted and left out, so --list can say which checks cannot be
+      // fully reproduced here. The sibling literal in the same block proves the whole block was not discarded.
+      const resolved = fixture().find((t) => t.step === "A step whose env Actions resolves");
+      expect(resolved?.wantsEnv).toEqual(["FROM_SECRET"]);
+      expect(resolved?.env).toEqual({ ALSO_LITERAL: "kept" });
+    });
+
+    it("keeps a quoted literal without its quotes", () => {
+      const literal = fixture().find((t) => t.step === "A step whose env is all literals");
+      expect(literal?.env).toEqual({
+        LITERAL_URL: "jdbc:postgresql://localhost:5432/fixture",
+        QUOTED: "1",
+      });
+    });
+
+    it("takes env only from a named step, never from the job or the services block around it", () => {
+      // Two blocks that belong to no command: `services:` (configuring the container, sharing two key names with
+      // a real step) and the job-level `env:`. Neither is part of an invocation.
+      //
+      // The UNNAMED step is why this test needs one. Dropping the scanner's "a named step only" rule does not
+      // show up on a named step, because reaching `- name:` resets what was collected -- so a fixture of named
+      // steps passes with the rule gone, which is what the first version of this test did. The unnamed step has
+      // no reset in front of it, so it is the only place the job-level key can actually land.
+      for (const tier of fixture()) {
+        expect(Object.keys(tier.env)).not.toContain("POSTGRES_DB");
+        expect(Object.keys(tier.env)).not.toContain("POSTGRES_USER");
+        expect(Object.keys(tier.env)).not.toContain("JOB_LEVEL");
+      }
+      expect(fixture().find((t) => t.step === "(unnamed)")?.env).toEqual({});
+    });
+
+    it("merges the step's env under the real environment, so an explicit export still wins", () => {
+      // The spawn half. The scanner can carry a key correctly and the runner still drop it -- which is exactly
+      // what the defect was -- so envFor is asserted directly rather than inferred from the tier.
+      const literal = fixture().find((t) => t.step === "A step whose env is all literals")!;
+      const merged = envFor(literal) as Record<string, string>;
+      expect(merged.LITERAL_URL).toBe("jdbc:postgresql://localhost:5432/fixture");
+      expect(merged.PATH).toBe(process.env.PATH);
+    });
   });
 
   it("carries no requirement for -Ptycho, because running it proved there was none", () => {
