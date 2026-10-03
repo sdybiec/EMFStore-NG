@@ -76,6 +76,23 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
     private Tracer tracer = Tracer.NOOP;
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
+    /**
+     * How many commits fell back to computing their own snapshot instead of using the prepared one (D-212).
+     *
+     * <p>Delegates to {@link VersioningEngine#preparedSnapshotFallbacks()}, which had no production reader at
+     * all: the counter exists so that a silent fallback cannot stop the fast path working while every test
+     * passes, and nothing outside the test suite ever asked it. That is the mechanism-with-no-caller shape this
+     * project keeps finding, one tier up — the instrument was built and then not wired to anything that reads
+     * instruments.
+     *
+     * <p>A non-zero value means some commit resolved and digested a whole project inside the write lock, which
+     * on a large project is both the lock held across ~239 ms and a second whole copy of the library live at
+     * once. Worth surfacing wherever a deployment reports its own health.
+     */
+    public long preparedSnapshotFallbacks() {
+        return engine.preparedSnapshotFallbacks();
+    }
+
     public RepositoryService(VersioningEngine engine) {
         this.engine = engine;
     }

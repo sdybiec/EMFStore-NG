@@ -47,6 +47,25 @@ package com.humanfactor.emf.repository.drift;
  * landed — see {@code Sha256Test.theCostOfGivingUpTheIntrinsicIsBounded} and the design note — and it is
  * affordable because of <em>where</em> the digest is taken: at snapshots, which the snapshot policy has already
  * decided to materialise, and never on the per-commit path every node serialises on.
+ *
+ * <p><b>That sentence is still true and no longer settles the question.</b> Measured on the real workload
+ * rather than on the 256 KiB buffer the test uses — {@code WhereACommitsAllocationGoesTest}, 2026-10-03, a
+ * 4,601-element project fed element by element — this hash runs at <b>64–68 MB/s against the JDK's
+ * 190–250 MB/s</b>, a ratio of 3.0–3.6× that sits comfortably inside the test's bound of 25. What moved is not
+ * the ratio but the weight of the thing it multiplies: hashing is <b>about 45 % of the elapsed time of
+ * {@code ProjectDigest.of}</b>, and that method is 65 % of a snapshot commit's allocation on a library that
+ * grows with every import. "At snapshots" was offered as a place where cost does not matter; on a
+ * half-million-element project the snapshot commits are the pauses a user reports.
+ *
+ * <p>Note what the two measurements are measuring. {@code Sha256Test} hashes one 256 KiB array in a single
+ * call; this workload makes ~4,600 calls of ~270 bytes each, so per-call overhead is in it and the ratios are
+ * not the same number measured twice.
+ *
+ * <p>So the portability argument above is undisturbed — there is still one implementation and still nothing to
+ * drift — and the <em>performance</em> argument now has a load-bearing consequence it did not have when it was
+ * written. If this becomes the thing to fix, the fix that keeps the design is a block-oriented
+ * {@code Streaming.update(byte[], int, int)}: it copies one byte at a time into its 64-byte block with a
+ * bounds check and a branch per byte, which is portable but not the only portable shape available.
  */
 public final class Sha256 {
 

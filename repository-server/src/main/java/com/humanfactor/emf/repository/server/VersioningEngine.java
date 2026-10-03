@@ -487,7 +487,16 @@ public final class VersioningEngine {
             // this commit would produce. Everything expensive about option B — the resolve, the canonical form
             // and the hash — was then paid outside the exclusive section, which is the whole point of the
             // arrangement: a digest is a pure function of an immutable state, so mutual exclusion buys it nothing.
-            if (prepared != null && prepared.describes(projectId, branch.name(), base.id(), seq)) {
+            // `hasSnapshot` and not just `describes`, and the difference is a defect this condition used to
+            // have (D-212). `describes` compares the project, branch, base and sequence — not whether a
+            // snapshot is carried. So a prepared value built when the policy said no snapshot was due here,
+            // reaching an `append` whose own `snapshotDue` says one is, satisfied `describes` perfectly and
+            // handed over `null`: a version that was due a snapshot silently got none, with no warning and
+            // nothing counted. The only symptom is every later resolve replaying further, which nothing
+            // measures and no test asserted. `append` holds the write lock and its answer is the authoritative
+            // one, so a disagreement is resolved its way — by falling back, out loud, and counted.
+            if (prepared != null && prepared.describes(projectId, branch.name(), base.id(), seq)
+                    && prepared.hasSnapshot()) {
                 snapshot = prepared.snapshot();
             } else {
                 if (prepared != null) {
@@ -495,8 +504,11 @@ public final class VersioningEngine {
                     // fast path is an optimisation; a silent fallback would let it stop working while every test
                     // still passed, and the only symptom would be a latency somebody eventually profiles.
                     preparedSnapshotFallbacks.incrementAndGet();
-                    LOG.warn("prepared snapshot discarded project={} branch={} reason=stale prepared={} actual={}",
-                            projectId, branch.name(), prepared.describe(), base.id().value() + "@" + seq);
+                    String reason = prepared.describes(projectId, branch.name(), base.id(), seq)
+                            ? "carried-none" : "stale";
+                    LOG.warn("prepared snapshot discarded project={} branch={} reason={} prepared={} actual={}",
+                            projectId, branch.name(), reason, prepared.describe(),
+                            base.id().value() + "@" + seq);
                 }
                 Project state = resolve(projectId, base.id());
                 changePackage.apply(state);

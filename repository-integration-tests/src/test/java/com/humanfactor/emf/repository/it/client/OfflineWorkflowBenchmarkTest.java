@@ -193,6 +193,10 @@ class OfflineWorkflowBenchmarkTest {
         ps.flush(); // save point: one fsync makes the whole burst power-durable
         phases[1] = System.nanoTime() - t;
 
+        // Closed before the reopen, for the reason given in EndToEndScenarioBenchmarkTest: two spaces on one
+        // workspace directory, which `PendingLogHeldElsewhereException` refuses. Outside both timers.
+        ps.close();
+
         // Phase 2 — reopen: recover base + pending from the durable log.
         t = System.nanoTime();
         ProjectSpace recovered = ProjectSpace.recover(dir, baseProject.copy());
