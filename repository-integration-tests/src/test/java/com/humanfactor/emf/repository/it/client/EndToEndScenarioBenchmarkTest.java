@@ -164,6 +164,12 @@ class EndToEndScenarioBenchmarkTest {
         ps.flush(); // save point: one fsync makes the whole burst power-durable
         phases[1] = System.nanoTime() - t;
 
+        // Closed before the reopen, and outside both timers. Phase 2 claims to model reopening a workspace, and
+        // a reopen follows a close — leaving this space open left two of them on one directory, which is what
+        // `PendingLogHeldElsewhereException` exists to refuse. It refused this benchmark from the day it landed;
+        // see the gate-health note in docs/design/verification-map.md.
+        ps.close();
+
         // Phase 2 — reopen: recover base + pending from the durable log.
         t = System.nanoTime();
         ProjectSpace recovered = ProjectSpace.recover(dir, fx.copy());

@@ -113,11 +113,36 @@ public final class ProjectDigest {
      *
      * <p>It had to change because this method was the most expensive thing in a commit. {@link #canonicalForm}
      * holds four full representations of the project at once — the wire encoding, the canonical copy with its keys
-     * sorted, the JSON string and the UTF-8 bytes of it — and {@code VersioningEngine.prepareSnapshot} calls it on
-     * every commit. Measured on minimal elements that is about <b>5 KB of transient heap per element</b>: 6 MB at
-     * a thousand, 63 MB at ten thousand, 202 MB at forty thousand, and linear beyond. A client importing a
+     * sorted, the JSON string and the UTF-8 bytes of it — and every commit that stores a snapshot pays it.
+     * Measured on minimal elements that is about <b>5 KB of transient heap per element</b>: 6 MB at a thousand,
+     * 63 MB at ten thousand, 202 MB at forty thousand, and linear beyond. A client importing a
      * forty-thousand-file music library in batches ran a 2 GB heap out of memory part way through, and was
      * quadratic on the way there because every one of its two hundred commits digested the whole project again.
+     *
+     * <p><b>"On every commit" is what this paragraph used to say</b>, naming
+     * {@code VersioningEngine.prepareSnapshot}. That is wrong and was wrong in the direction that costs the most:
+     * all three prepare paths return a snapshotless decision before reaching here when the policy says none is
+     * due, so the digest runs on one commit in {@code interval}, not on all of them. The sentence survived
+     * because nothing reads a javadoc for a count — and it is exactly the sentence somebody measuring this method
+     * reads first.
+     *
+     * <h2>What it costs now, and which instrument says so</h2>
+     *
+     * <p>Re-measured by {@code WhereACommitsAllocationGoesTest} (2026-10-03), because streaming moved the peak
+     * and left the rate. On a 4,601-element project this method is <b>65 % of a snapshot commit's allocation</b>
+     * at ~7,100 bytes per element, against 848 bytes — flat, not per element — for applying the change package
+     * the commit exists to store. Inside it, split three ways:
+     *
+     * <ul>
+     *   <li><b>serialise</b> ({@link WireCodec#encodeElement} then {@link Json#write}) — 16.5 MB and 19.0 ms</li>
+     *   <li><b>canonicalise</b> — 14.6 MB and <b>0.3 ms</b></li>
+     *   <li><b>hash</b> ({@link Sha256}) — 1.3 MB and <b>19.5 ms</b></li>
+     * </ul>
+     *
+     * <p>The two instruments rank those differently and that is the finding rather than a curiosity:
+     * canonicalisation is 45 % of the bytes and 0.8 % of the time, the hash is 4 % of the bytes and 50 % of the
+     * time. A reading taken in bytes alone — which is what a garbage-collection symptom asks for — attributes
+     * nothing to the hash and would send the next change entirely at the serialiser.
      *
      * <p>Streaming makes the peak one element rather than one project. The framing is written by hand because it
      * is one key and one array — {@code Json.write(Map.of("elements", list))} is {@code {"elements":[} then each
