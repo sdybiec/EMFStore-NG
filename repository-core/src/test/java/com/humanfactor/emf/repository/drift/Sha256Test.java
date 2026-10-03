@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -153,6 +155,95 @@ class Sha256Test {
                     "unpaired surrogate handled differently from the JDK: " + describe(text));
         }
         assertArrayEquals(new byte[] {'?'}, Sha256.utf8("\ud83d"));
+    }
+
+    /**
+     * The character writer agrees with the array encoder, for every shape either has to handle.
+     *
+     * <p>{@link Sha256.Utf8Writer} exists so a caller writing a document a token at a time need not build the
+     * string first. It is therefore a <b>second entry point to UTF-8</b>, and the class javadoc's whole argument
+     * for hand-writing this is that UTF-8 has one owner — so the two have to be held against each other rather
+     * than both believed. {@link Sha256#utf8(String)} is the pinned one, tested against the JDK above; this
+     * pins the writer against {@link Sha256#ofUtf8}, which is built on it.
+     *
+     * <p>The corpus is chosen for the boundaries that matter to the writer and not to the array: the one, two,
+     * three and four-byte encodings, both halves of a surrogate pair, a lone half of each kind, and lengths
+     * that straddle the 64-byte compression block and the 256-byte staging buffer. An encoder that is right in
+     * the middle and wrong at a boundary is the normal way this goes wrong.
+     */
+    @Test
+    void theCharacterWriterAgreesWithTheArrayEncoder() {
+        for (String text : corpus()) {
+            assertEquals(Sha256.ofUtf8(text), Sha256.streaming().utf8Writer().put(text).hex(),
+                    "the writer and the array encoder disagree on " + describe(text));
+        }
+    }
+
+    /**
+     * The same, writing one character at a time — which is how {@code Json}'s writer actually drives it.
+     *
+     * <p>A separate test from the one above because {@code put(String)} and a loop of {@code put(char)} take
+     * different paths through the pending-surrogate state: writing a pair as one string never has to hold the
+     * high half across a call, and writing it as two chars always does. The second is the real production
+     * shape, since the sink receives a key, a colon and a value separately.
+     */
+    @Test
+    void theWriterIsIndifferentToWhereTheCallsFall() {
+        for (String text : corpus()) {
+            Sha256.Utf8Writer writer = Sha256.streaming().utf8Writer();
+            for (int i = 0; i < text.length(); i++) {
+                writer.put(text.charAt(i));
+            }
+            assertEquals(Sha256.ofUtf8(text), writer.hex(),
+                    "a pair or a boundary was mishandled when the calls were split per character: "
+                            + describe(text));
+        }
+    }
+
+    /**
+     * A high surrogate left at the end of a document is still written.
+     *
+     * <p>The one case where the writer could lose a byte rather than get one wrong: a high surrogate is held
+     * back because the next character decides what it means, and if nothing comes it is unpaired and the JDK
+     * writes {@code '?'}. {@link Sha256.Utf8Writer#hex()} is where that gets settled, which is why the writer
+     * offers {@code hex()} at all instead of letting callers take the digest off the {@code Streaming} —
+     * doing that would silently omit the last byte of such a document.
+     */
+    @Test
+    void aHighSurrogateLeftDanglingIsWrittenWhenTheDigestIsTaken() {
+        assertEquals(Sha256.ofUtf8("a\ud83d"), Sha256.streaming().utf8Writer().put("a\ud83d").hex(),
+                "a document ending on a high surrogate lost its last byte");
+        assertEquals(Sha256.ofUtf8("\ud83d"), Sha256.streaming().utf8Writer().put('\ud83d').hex(),
+                "a document that is nothing but a high surrogate hashed as empty");
+    }
+
+    /** The shapes both encoders have to agree on. See {@link #theCharacterWriterAgreesWithTheArrayEncoder}. */
+    private static List<String> corpus() {
+        List<String> corpus = new ArrayList<>(List.of(
+                "",
+                "a",
+                "{\"elements\":[]}",
+                cp(0x7f),                                   // one byte, top of the range
+                cp(0x80),                                   // two bytes, bottom
+                cp(0x7ff),                                  // two bytes, top
+                cp(0x800),                                  // three bytes, bottom
+                cp(0xffff - 0x800),                         // three bytes, mid
+                "\ud83d\ude00",                              // four bytes: a surrogate pair
+                "a\ud83d\ude00b",
+                "\ud83d",                                    // unpaired high
+                "\ude00",                                    // unpaired low
+                "\ud83d\ud83d",                              // high then high
+                "\ude00\ud83d",                              // low then high
+                "\ud83d\ude00\ud83d"));                      // a pair then a dangling high
+
+        // Lengths that straddle the 64-byte block and the 256-byte staging buffer, in one, two and four-byte
+        // characters, so a boundary cannot be crossed in only one encoding width.
+        for (int n : new int[] {1, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513}) {
+            corpus.add("x".repeat(n));
+            corpus.add(cp(0x80).repeat(n));
+            corpus.add("\ud83d\ude00".repeat(n));
+        }
+        return corpus;
     }
 
     /**

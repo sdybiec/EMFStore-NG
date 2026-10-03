@@ -146,14 +146,60 @@ public final class Sha256 {
             return update(bytes, 0, bytes.length);
         }
 
-        /** Adds {@code count} bytes from {@code offset}. */
+        /**
+         * A writer that encodes characters to UTF-8 straight into this digest, with nothing in between.
+         *
+         * <p>{@link #updateUtf8(String)} is fine for a caller that already holds the whole string. A caller
+         * writing a <em>document</em> a token at a time — {@code ProjectDigest} writing canonical JSON — does
+         * not hold one, and should not have to build one just to hash it. See {@link Utf8Writer}.
+         */
+        public Utf8Writer utf8Writer() {
+            return new Utf8Writer(this);
+        }
+
+        /** One byte into the running block. The bookkeeping {@link #update(byte[], int, int)} does, for one. */
+        private void updateByte(int b) {
+            block[filled++] = (byte) b;
+            if (filled == 64) {
+                compress(block, 0);
+                filled = 0;
+            }
+            length++;
+        }
+
+        /**
+         * Adds {@code count} bytes from {@code offset}.
+         *
+         * <p><b>A block at a time rather than a byte at a time</b>, which is three cases and not one: finish the
+         * partly-filled block if there is one, compress whole blocks <em>straight out of the caller's array</em>
+         * without copying them at all, and keep the remainder. The byte loop this replaces did a field read, a
+         * bounds-checked store, a comparison and an increment for every byte of every project digested — and the
+         * middle case here does none of those, because {@link #compress} already reads from an offset.
+         *
+         * <p>The bytes compressed and their order are untouched, so no digest changes; {@code Sha256Test}'s
+         * differential against {@code MessageDigest} sweeps every length around the block and padding boundaries,
+         * which is exactly where a mistake in the three-case split would live.
+         */
         public Streaming update(byte[] bytes, int offset, int count) {
-            for (int i = 0; i < count; i++) {
-                block[filled++] = bytes[offset + i];
+            int i = 0;
+            if (filled > 0) {
+                int room = 64 - filled;
+                int n = room < count ? room : count;
+                System.arraycopy(bytes, offset, block, filled, n);
+                filled += n;
+                i = n;
                 if (filled == 64) {
                     compress(block, 0);
                     filled = 0;
                 }
+            }
+            while (count - i >= 64) {
+                compress(bytes, offset + i);
+                i += 64;
+            }
+            if (i < count) {
+                System.arraycopy(bytes, offset + i, block, filled, count - i);
+                filled += count - i;
             }
             length += count;
             return this;
@@ -213,30 +259,85 @@ public final class Sha256 {
         }
 
         /** One 64-byte block into the state. The only copy of the round function in this class. */
+        /**
+         * The compression function: one 64-byte block folded into the eight-word state.
+         *
+         * <h2>Why the rounds are written out eight at a time</h2>
+         * The textbook round ends by shifting all eight working words along one place — {@code hh = g; g = f;
+         * …} — which is seven assignments per round, 448 per block, and they compute nothing. SHA-256's state
+         * has a period of eight, so unrolling a group of eight <b>renames</b> the registers instead of moving
+         * them: round 0 treats them as (a…hh), round 1 as (hh, a…g), and after the eighth every name is back
+         * where it started. The arithmetic is identical and the moves are gone.
+         *
+         * <p>Measured, not assumed — the digest had become about half the elapsed time of
+         * {@code ProjectDigest.of} and this is the only place that time is spent.
+         *
+         * <p><b>This is a rewrite of a cryptographic primitive, which is normally a bad trade</b>, and the
+         * reason it is an acceptable one here is the reason the class javadoc gives for hand-writing SHA-256 at
+         * all: it is <em>decidable</em>. {@code Sha256Test} pins the three FIPS 180-4 vectors and the
+         * million-{@code a} vector by their published digests, and cross-examines this implementation against
+         * {@code MessageDigest} over thousands of random inputs at every length around the block and padding
+         * boundaries. A misplaced register in the unrolled group cannot survive that, and the unrolled text was
+         * generated from the rotation rather than typed out eight times.
+         *
+         * <p>{@code w} and the state are hoisted into locals because both are fields, and a field read inside
+         * a 64-round loop is a load the compiler is not always free to hoist for itself.
+         */
         private void compress(byte[] from, int at) {
+            int[] w = schedule;
             for (int t = 0; t < 16; t++) {
                 int i = at + t * 4;
-                schedule[t] = ((from[i] & 0xFF) << 24)
+                w[t] = ((from[i] & 0xFF) << 24)
                         | ((from[i + 1] & 0xFF) << 16)
                         | ((from[i + 2] & 0xFF) << 8)
                         | (from[i + 3] & 0xFF);
             }
             for (int t = 16; t < 64; t++) {
-                schedule[t] = ssig1(schedule[t - 2]) + schedule[t - 7]
-                        + ssig0(schedule[t - 15]) + schedule[t - 16];
+                w[t] = ssig1(w[t - 2]) + w[t - 7] + ssig0(w[t - 15]) + w[t - 16];
             }
 
             int a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-            for (int t = 0; t < 64; t++) {
-                int t1 = hh + bsig1(e) + ((e & f) ^ (~e & g)) + K[t] + schedule[t];
-                int t2 = bsig0(a) + ((a & b) ^ (a & c) ^ (b & c));
-                hh = g;
-                g = f;
-                f = e;
-                e = d + t1;
-                d = c;
-                c = b;
-                b = a;
+            int t1;
+            int t2;
+            for (int t = 0; t < 64; t += 8) {
+                t1 = hh + bsig1(e) + ((e & f) ^ (~e & g)) + K[t + 0] + w[t + 0];
+                t2 = bsig0(a) + ((a & b) ^ (a & c) ^ (b & c));
+                d += t1;
+                hh = t1 + t2;
+
+                t1 = g + bsig1(d) + ((d & e) ^ (~d & f)) + K[t + 1] + w[t + 1];
+                t2 = bsig0(hh) + ((hh & a) ^ (hh & b) ^ (a & b));
+                c += t1;
+                g = t1 + t2;
+
+                t1 = f + bsig1(c) + ((c & d) ^ (~c & e)) + K[t + 2] + w[t + 2];
+                t2 = bsig0(g) + ((g & hh) ^ (g & a) ^ (hh & a));
+                b += t1;
+                f = t1 + t2;
+
+                t1 = e + bsig1(b) + ((b & c) ^ (~b & d)) + K[t + 3] + w[t + 3];
+                t2 = bsig0(f) + ((f & g) ^ (f & hh) ^ (g & hh));
+                a += t1;
+                e = t1 + t2;
+
+                t1 = d + bsig1(a) + ((a & b) ^ (~a & c)) + K[t + 4] + w[t + 4];
+                t2 = bsig0(e) + ((e & f) ^ (e & g) ^ (f & g));
+                hh += t1;
+                d = t1 + t2;
+
+                t1 = c + bsig1(hh) + ((hh & a) ^ (~hh & b)) + K[t + 5] + w[t + 5];
+                t2 = bsig0(d) + ((d & e) ^ (d & f) ^ (e & f));
+                g += t1;
+                c = t1 + t2;
+
+                t1 = b + bsig1(g) + ((g & hh) ^ (~g & a)) + K[t + 6] + w[t + 6];
+                t2 = bsig0(c) + ((c & d) ^ (c & e) ^ (d & e));
+                f += t1;
+                b = t1 + t2;
+
+                t1 = a + bsig1(f) + ((f & g) ^ (~f & hh)) + K[t + 7] + w[t + 7];
+                t2 = bsig0(b) + ((b & c) ^ (b & d) ^ (c & d));
+                e += t1;
                 a = t1 + t2;
             }
             h[0] += a;
@@ -268,6 +369,118 @@ public final class Sha256 {
 
     private static int rotr(int x, int n) {
         return (x >>> n) | (x << (32 - n));
+    }
+
+    /**
+     * <b>Characters into a digest, UTF-8, with no array in between.</b>
+     *
+     * <h2>Why this is here and not in the caller</h2>
+     * Because UTF-8 should have one owner. {@link Sha256#utf8(String)} is that owner — it exists at all because
+     * {@code String.getBytes(UTF_8)} is a JRE emulation in the browser, and it is pinned differentially against
+     * the JDK including the unpaired surrogate the JDK writes as {@code '?'}. A caller that encoded characters
+     * itself to avoid the array would be a second encoder, and {@code ProjectDigest}'s javadoc explains at
+     * length why a second answer to "what are these bytes?" is the defect this package exists to detect. So the
+     * streaming encoder lives beside the array one, and {@code Sha256Test} pins them against each other.
+     *
+     * <h2>The surrogate pair is the whole difficulty</h2>
+     * A code point above U+FFFF is two Java {@code char}s, and a caller writing a token at a time can hand over
+     * the high half and the low half in separate calls. So a high surrogate is <b>held</b> rather than encoded,
+     * and resolved by whatever comes next: a low surrogate completes it into one four-byte sequence, anything
+     * else means it was unpaired and it is written as {@code '?'}.
+     *
+     * <p><b>{@link #hex()} is therefore not optional.</b> A document ending on a high surrogate has a byte still
+     * owed, and taking the digest off the {@link Streaming} directly would silently omit it. That is why this
+     * class offers {@code hex()} at all rather than letting callers reach past it.
+     *
+     * <p>This is a real difference from {@link #updateUtf8(String)}, which encodes each call independently and
+     * so writes two {@code '?'} for a pair split across two calls. Neither is wrong; they answer different
+     * questions, and a caller writing one logical document wants this one.
+     */
+    public static final class Utf8Writer {
+
+        private final Streaming digest;
+
+        /**
+         * Bytes encoded but not yet handed over, so the digest is fed in blocks rather than one byte per call.
+         *
+         * <p>Four blocks' worth. It is a field, allocated once per digest rather than once per element, so this
+         * buys the block path in {@link Streaming#update(byte[], int, int)} without putting back any of the
+         * per-element allocation the streaming digest exists to remove.
+         */
+        private final byte[] staging = new byte[256];
+
+        private int staged;
+
+        /** A high surrogate seen but not yet resolved, or 0 for none. */
+        private char pendingHigh;
+
+        private Utf8Writer(Streaming digest) {
+            this.digest = digest;
+        }
+
+        /** One encoded byte into the staging buffer, flushing it when full. */
+        private void emit(int b) {
+            if (staged == staging.length) {
+                digest.update(staging, 0, staged);
+                staged = 0;
+            }
+            staging[staged++] = (byte) b;
+        }
+
+        /** Adds one character, which may be half of a code point. */
+        public Utf8Writer put(char c) {
+            if (pendingHigh != 0) {
+                char high = pendingHigh;
+                pendingHigh = 0;
+                if (isLowSurrogate(c)) {
+                    int codePoint = 0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00);
+                    emit(0xF0 | (codePoint >>> 18));
+                    emit(0x80 | ((codePoint >>> 12) & 0x3F));
+                    emit(0x80 | ((codePoint >>> 6) & 0x3F));
+                    emit(0x80 | (codePoint & 0x3F));
+                    return this;
+                }
+                emit('?');                     // the held high half was unpaired
+            }
+            if (isHighSurrogate(c)) {
+                pendingHigh = c;                            // resolved by the next char, or by hex()
+                return this;
+            }
+            if (isLowSurrogate(c)) {
+                emit('?');
+            } else if (c < 0x80) {
+                emit(c);
+            } else if (c < 0x800) {
+                emit(0xC0 | (c >>> 6));
+                emit(0x80 | (c & 0x3F));
+            } else {
+                emit(0xE0 | (c >>> 12));
+                emit(0x80 | ((c >>> 6) & 0x3F));
+                emit(0x80 | (c & 0x3F));
+            }
+            return this;
+        }
+
+        /** Adds every character of {@code text}, through {@link #put(char)} so the rules stay in one place. */
+        public Utf8Writer put(String text) {
+            for (int i = 0; i < text.length(); i++) {
+                put(text.charAt(i));
+            }
+            return this;
+        }
+
+        /** The digest as lowercase hex, with any character still owed written and the staging buffer drained. */
+        public String hex() {
+            if (pendingHigh != 0) {
+                pendingHigh = 0;
+                emit('?');
+            }
+            if (staged > 0) {
+                digest.update(staging, 0, staged);
+                staged = 0;
+            }
+            return digest.hex();
+        }
     }
 
     /**

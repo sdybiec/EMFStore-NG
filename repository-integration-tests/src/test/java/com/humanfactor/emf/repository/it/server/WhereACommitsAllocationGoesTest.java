@@ -249,20 +249,22 @@ class WhereACommitsAllocationGoesTest {
         long[] ours = weighAndTime(() -> hashOurs(texts));
         long[] jdk = weighAndTime(() -> hashJdk(texts));
         long[] whole = weighAndTime(() -> ProjectDigest.of(project));
-        long remainder = whole[1] - serialise[1] - ours[1];
+        long viaStrings = serialise[0] + ours[0];
 
         System.out.printf("%n==== inside ProjectDigest.of — %,d elements, %,d bytes of canonical text ====%n",
                 elements, text);
-        report("serialise", serialise, elements);
+        report("serialise to strings", serialise, elements);
         report("hash (Sha256)", ours, elements);
         report("hash (MessageDigest)", jdk, elements);
-        System.out.printf("  %-24s %14s bytes  %,11d ns  %,8d ns/element   (derived)%n",
-                "canonicalise + framing", "—", remainder, remainder / elements);
+        System.out.printf("  %-24s %,14d bytes  %11s ns  %8s ns/element   (the two above)%n",
+                "= string route", viaStrings, "—", "—");
         report("ProjectDigest.of", whole, elements);
         System.out.printf("  the portable hash is %.1fx the JDK's on this workload, and %.0f%% of the digest%n",
                 (double) ours[1] / jdk[1], 100.0 * ours[1] / whole[1]);
         System.out.printf("  throughput: %,d MB/s ours, %,d MB/s the JDK's%n",
                 text / Math.max(1, ours[1] / 1_000), text / Math.max(1, jdk[1] / 1_000));
+        System.out.printf("  the digest allocates %,d bytes against the string route's %,d — %.0f%% of it%n",
+                whole[0], viaStrings, 100.0 * whole[0] / viaStrings);
 
         // What makes the reading above a measurement rather than arithmetic on noise. None of these is a timing
         // bound — a tight bound on a shared machine is a flaky test that teaches people to ignore it — and none
@@ -282,14 +284,77 @@ class WhereACommitsAllocationGoesTest {
         assertTrue(ours[0] > 32L * elements,
             "the Sha256 arm allocated only " + ours[0] + " bytes over " + elements + " elements, so it is not "
                 + "encoding the text it hashes and this is not the production path's cost");
-        assertTrue(remainder > 0,
-            "the digest measured faster (" + whole[1] + " ns) than serialising (" + serialise[1]
-                + ") and hashing (" + ours[1] + ") its elements, which cannot be: it does both and "
-                + "canonicalises as well. This machine is too noisy for the remainder term — raise REPETITIONS "
-                + "or run it somewhere quieter. It is not a statement about production");
+        // The optimisation, asserted in bytes. `of` writes each element's canonical JSON straight into the hash,
+        // so it must cost less than building that JSON as a string and hashing the string — and by a margin
+        // worth the code, not by a hair. Allocation is counted exactly, so this can be a real bound.
+        //
+        // This assertion replaces one that derived a canonicalisation term by subtracting these two arms from
+        // the digest. **That one fired here, correctly, and for a reason worth recording:** once `of` stopped
+        // building the string the remainder went NEGATIVE, because the digest now does less than the sum of the
+        // parts it used to be made of. The assertion was describing a structure the code no longer had. A guard
+        // that goes red when its subject is improved is a guard aimed at the implementation rather than the
+        // claim, which is what this one tries not to be.
+        assertTrue(whole[0] < viaStrings * 3 / 4,
+            "the streaming digest allocated " + whole[0] + " bytes where building the strings and hashing them "
+                + "costs " + viaStrings + ". It is supposed to be substantially cheaper than the route it "
+                + "replaced; at this margin the sink is probably materialising something per element again");
         assertTrue(text > elements,
             "the canonical text is shorter than one byte per element, so the serialise loop is not doing the "
                 + "work this attributes to it");
+    }
+
+    /**
+     * Which of the digest's three representations is the big one — asked before building a remedy, because the
+     * obvious answer and the measured one need not agree.
+     *
+     * <p>{@code of} holds the wire map ({@link WireCodec#encodeElement}), the canonical copy with its keys
+     * sorted ({@code CanonicalForm}), and the JSON string ({@link Json#write}). A streaming canonical writer
+     * can remove the second and the third; it cannot remove the first without writing a second answer to "what
+     * is this element?", which {@code ProjectDigest}'s own javadoc rules out — a second answer to that question
+     * is the drift this whole package exists to detect. So what decides whether the remedy is worth building is
+     * how much of the cost lives in the two that are removable.
+     */
+    @Test
+    void whichRepresentationIsTheBigOne() throws Exception {
+        GutenbergFixture fx = GutenbergFixture.small(4_000);
+        Project project = fx.baseProject();
+        int elements = fx.elementCount();
+        List<ModelElementId> ids = new ArrayList<>();
+        for (ModelElementId id : project.elementIds()) {
+            ids.add(id);
+        }
+
+        for (int i = 0; i < 2; i++) {
+            encodeOnly(project, ids);
+            serialise(project, ids);
+            ProjectDigest.of(project);
+        }
+
+        long[] encode = weighAndTime(() -> encodeOnly(project, ids));
+        long[] serialised = weighAndTime(() -> serialise(project, ids));
+        long[] whole = weighAndTime(() -> ProjectDigest.of(project));
+
+        System.out.printf("%n==== the digest's three representations — %,d elements ====%n", elements);
+        report("encodeElement only", encode, elements);
+        report("+ Json.write", serialised, elements);
+        report("ProjectDigest.of (all)", whole, elements);
+        System.out.printf("  the wire map is %.0f%% of the digest's bytes and cannot be removed; "
+                + "the other %.0f%% can%n",
+                100.0 * encode[0] / whole[0], 100.0 * (whole[0] - encode[0]) / whole[0]);
+
+        assertTrue(encode[0] > 0, "the encode arm allocated nothing, so it is not encoding");
+        assertTrue(whole[0] > encode[0],
+            "the whole digest allocated no more than encoding alone, so there is nothing for the other two "
+                + "representations and this split is measuring one thing twice");
+    }
+
+    /** The one representation a streaming writer cannot remove: the wire map, per element. */
+    private long encodeOnly(Project project, List<ModelElementId> ids) {
+        long n = 0;
+        for (ModelElementId id : ids) {
+            n += WireCodec.encodeElement(project.element(id)).size();
+        }
+        return n;
     }
 
     private static void report(String name, long[] weighed, int elements) {

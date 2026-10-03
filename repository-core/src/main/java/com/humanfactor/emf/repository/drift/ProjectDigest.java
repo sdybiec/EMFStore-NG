@@ -162,20 +162,41 @@ public final class ProjectDigest {
      * itself — {@link #differences} and an operator asking what the digest saw — and neither is on a commit path.
      */
     public static String of(Project project) {
-        Sha256.Streaming digest = Sha256.streaming();
-        digest.updateUtf8("{\"elements\":[");
+        Sha256.Utf8Writer out = Sha256.streaming().utf8Writer();
+        out.put("{\"elements\":[");
         boolean first = true;
         for (Map.Entry<String, ModelElementId> element : idsInCanonicalOrder(project).entrySet()) {
             if (!first) {
-                digest.updateUtf8(",");
+                out.put(',');
             }
             first = false;
-            // Encoded, canonicalised, written and then dropped, so the next element starts from nothing. This is
-            // the line the whole change is for.
-            digest.updateUtf8(Json.write(canonical(WireCodec.encodeElement(project.element(element.getValue())))));
+            // The wire map is built, written straight through to the hash in canonical key order, and dropped.
+            // No sorted copy of it and no string of it: this is the line the whole change is for.
+            Json.write(new DigestSink(out), WireCodec.encodeElement(project.element(element.getValue())), true);
         }
-        digest.updateUtf8("]}");
-        return PREFIX + digest.hex();
+        out.put("]}");
+        return PREFIX + out.hex();
+    }
+
+    /**
+     * The {@link Json.Sink} that puts the writer's characters into a digest instead of a string.
+     *
+     * <p>All of two methods, and the reason it is this small is the point: the escaping, the number format and
+     * the canonical key order are all {@code Json}'s, unchanged, so there is still exactly one answer to "what
+     * are these bytes?" and the streaming path cannot drift from the string {@link #canonicalForm} returns.
+     * {@code ProjectDigestTest} holds the two against each other for every shape it can build.
+     */
+    private record DigestSink(Sha256.Utf8Writer out) implements Json.Sink {
+
+        @Override
+        public void put(char c) {
+            out.put(c);
+        }
+
+        @Override
+        public void put(String text) {
+            out.put(text);
+        }
     }
 
     /**

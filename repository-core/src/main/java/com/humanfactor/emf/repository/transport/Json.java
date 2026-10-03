@@ -31,8 +31,65 @@ public final class Json {
 
     public static String write(Object value) {
         StringBuilder sb = new StringBuilder();
-        writeValue(sb, value);
+        writeValue(new StringBuilderSink(sb), value, false);
         return sb.toString();
+    }
+
+    /**
+     * Somewhere for the writer to put characters, so one writer can serve a string and a hash alike.
+     *
+     * <p>Added because {@code ProjectDigest} was building a JSON string per model element purely to feed it to a
+     * digest — measured at 19 % of that digest's allocation, on top of the 47 % spent on a sorted deep copy of
+     * the element made only so the string would come out in canonical order. Both exist to get bytes into a
+     * hash, and a hash does not need them.
+     *
+     * <p>It is an interface and not {@link Appendable} on purpose: {@code Appendable} throws {@code IOException}
+     * from every method, which would put a checked exception on the writer and on every caller of it for the
+     * sake of a sink that cannot fail.
+     */
+    public interface Sink {
+
+        /** Adds one character. */
+        void put(char c);
+
+        /** Adds every character of {@code text}. */
+        void put(String text);
+    }
+
+    /**
+     * Writes {@code value} into {@code sink}, optionally in canonical key order.
+     *
+     * <p><b>The same writer {@link #write(Object)} uses</b>, which is the point: a second JSON writer for the
+     * digest would be a second answer to "what are these bytes?", and two answers to that drifting apart is the
+     * defect the drift package exists to detect. There is one escaping rule and one number format here, and both
+     * paths go through them.
+     *
+     * @param canonicalKeyOrder when true, each object's keys are written in sorted order rather than the map's
+     *     own. This is the rule {@code CanonicalForm} applies by building a sorted copy; applying it <em>as the
+     *     bytes are written</em> is what lets the copy go. The two are pinned against each other by
+     *     {@code ProjectDigestTest} rather than trusted to stay equal
+     */
+    public static void write(Sink sink, Object value, boolean canonicalKeyOrder) {
+        writeValue(sink, value, canonicalKeyOrder);
+    }
+
+    /** The sink {@link #write(Object)} writes through, so the string path and the streaming path share code. */
+    private static final class StringBuilderSink implements Sink {
+        private final StringBuilder sb;
+
+        StringBuilderSink(StringBuilder sb) {
+            this.sb = sb;
+        }
+
+        @Override
+        public void put(char c) {
+            sb.append(c);
+        }
+
+        @Override
+        public void put(String text) {
+            sb.append(text);
+        }
     }
 
     public static Object parse(String text) {
@@ -56,89 +113,153 @@ public final class Json {
 
     // ---- writer ----------------------------------------------------------------
 
-    private static void writeValue(StringBuilder sb, Object v) {
+    private static void writeValue(Sink sink, Object v, boolean canonicalKeyOrder) {
         if (v == null) {
-            sb.append("null");
+            sink.put("null");
         } else if (v instanceof String s) {
-            writeString(sb, s);
+            writeString(sink, s);
         } else if (v instanceof Boolean b) {
-            sb.append(b.booleanValue());
+            sink.put(b.booleanValue() ? "true" : "false");
         } else if (v instanceof Map<?, ?> m) {
-            writeObject(sb, m);
+            writeObject(sink, m, canonicalKeyOrder);
         } else if (v instanceof List<?> l) {
-            writeArray(sb, l);
+            writeArray(sink, l, canonicalKeyOrder);
         } else if (v instanceof Number n) {
-            writeNumber(sb, n);
+            writeNumber(sink, n);
         } else {
             throw new IllegalArgumentException("JSON: unsupported value " + v.getClass());
         }
     }
 
-    private static void writeNumber(StringBuilder sb, Number n) {
+    private static void writeNumber(Sink sink, Number n) {
         if (n instanceof Double || n instanceof Float) {
             double d = n.doubleValue();
             if (Double.isNaN(d) || Double.isInfinite(d)) {
                 throw new IllegalArgumentException("JSON: non-finite number");
             }
-            sb.append(d);
+            // String.valueOf is what StringBuilder.append(double) is specified to append, so moving to a sink
+            // cannot change a rendered number. Same for the long below.
+            sink.put(String.valueOf(d));
         } else {
-            sb.append(n.longValue());
+            sink.put(String.valueOf(n.longValue()));
         }
     }
 
-    private static void writeObject(StringBuilder sb, Map<?, ?> m) {
-        sb.append('{');
+    private static void writeObject(Sink sink, Map<?, ?> m, boolean canonicalKeyOrder) {
+        sink.put('{');
+        if (canonicalKeyOrder) {
+            writeSortedEntries(sink, m);
+            return;
+        }
         boolean first = true;
         for (Map.Entry<?, ?> e : m.entrySet()) {
             if (!first) {
-                sb.append(',');
+                sink.put(',');
             }
             first = false;
-            writeString(sb, String.valueOf(e.getKey()));
-            sb.append(':');
-            writeValue(sb, e.getValue());
+            writeString(sink, String.valueOf(e.getKey()));
+            sink.put(':');
+            writeValue(sink, e.getValue(), false);
         }
-        sb.append('}');
+        sink.put('}');
     }
 
-    private static void writeArray(StringBuilder sb, List<?> l) {
-        sb.append('[');
+    /**
+     * One object's entries in sorted key order, sorting only <em>this</em> object's keys.
+     *
+     * <p>A {@code String[]} of keys rather than a sorted copy of the map: the array is this node's width and is
+     * released as soon as the node is written, where a copy is the whole subtree and lives until the document
+     * does. {@link java.util.Arrays#sort} on strings orders by {@code compareTo}, which is the order a
+     * {@code TreeMap} keeps, so the bytes are the same ones a sorted copy would have produced.
+     *
+     * <p><b>A duplicate key is refused rather than resolved.</b> Keys are stringified, so two different keys can
+     * collide — and a sorted copy built with {@code put} would keep one of them, this would write both, and the
+     * two canonical forms would disagree. No wire map can reach it ({@code Map<String, Object>} cannot hold the
+     * same key twice) and the throw is here so that if one ever does, it says so instead of producing a digest
+     * that depends on which path computed it.
+     */
+    private static void writeSortedEntries(Sink sink, Map<?, ?> m) {
+        String[] keys = new String[m.size()];
+        int n = 0;
+        for (Object key : m.keySet()) {
+            keys[n++] = String.valueOf(key);
+        }
+        java.util.Arrays.sort(keys);
+        for (int i = 0; i < keys.length; i++) {
+            if (i > 0) {
+                if (keys[i].equals(keys[i - 1])) {
+                    throw new IllegalArgumentException(
+                            "JSON: two keys stringify to \"" + keys[i] + "\", so this object has no single "
+                                    + "canonical form");
+                }
+                sink.put(',');
+            }
+            writeString(sink, keys[i]);
+            sink.put(':');
+            writeValue(sink, valueOf(m, keys[i]), true);
+        }
+        sink.put('}');
+    }
+
+    /**
+     * The value under the entry whose key stringifies to {@code key}.
+     *
+     * <p>{@code containsKey} first, so a string-keyed map — which every wire map is — costs a hash lookup.
+     * The scan behind it is for a map whose keys are something else, where {@code get} would miss; without it
+     * this method would be a linear search per key and so quadratic in an object's width, which is a poor
+     * trade for a method that exists to make writing cheaper. A null value is a legitimate JSON {@code null},
+     * which is why the test is {@code containsKey} and not {@code get(key) != null}.
+     */
+    private static Object valueOf(Map<?, ?> m, String key) {
+        if (m.containsKey(key)) {
+            return m.get(key);
+        }
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            if (key.equals(String.valueOf(e.getKey()))) {
+                return e.getValue();
+            }
+        }
+        throw new IllegalStateException("JSON: key vanished between sorting and writing: " + key);
+    }
+
+    private static void writeArray(Sink sink, List<?> l, boolean canonicalKeyOrder) {
+        sink.put('[');
         for (int i = 0; i < l.size(); i++) {
             if (i > 0) {
-                sb.append(',');
+                sink.put(',');
             }
-            writeValue(sb, l.get(i));
+            writeValue(sink, l.get(i), canonicalKeyOrder);
         }
-        sb.append(']');
+        sink.put(']');
     }
 
-    private static void writeString(StringBuilder sb, String s) {
-        sb.append('"');
+    private static void writeString(Sink sink, String s) {
+        sink.put('"');
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                case '\b' -> sb.append("\\b");
-                case '\f' -> sb.append("\\f");
+                case '"' -> sink.put("\\\"");
+                case '\\' -> sink.put("\\\\");
+                case '\n' -> sink.put("\\n");
+                case '\r' -> sink.put("\\r");
+                case '\t' -> sink.put("\\t");
+                case '\b' -> sink.put("\\b");
+                case '\f' -> sink.put("\\f");
                 default -> {
                     if (c < 0x20) {
                         String hex = Integer.toHexString(c);
-                        sb.append("\\u");
+                        sink.put("\\u");
                         for (int pad = hex.length(); pad < 4; pad++) {
-                            sb.append('0');
+                            sink.put('0');
                         }
-                        sb.append(hex);
+                        sink.put(hex);
                     } else {
-                        sb.append(c);
+                        sink.put(c);
                     }
                 }
             }
         }
-        sb.append('"');
+        sink.put('"');
     }
 
     // ---- parser ----------------------------------------------------------------
