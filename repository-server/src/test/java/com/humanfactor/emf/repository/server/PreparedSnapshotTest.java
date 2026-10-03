@@ -18,6 +18,7 @@ import com.humanfactor.emf.repository.version.VersionId;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.InvocationTargetException;
+import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
 import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
@@ -531,6 +532,53 @@ class PreparedSnapshotTest {
     }
 
     /** Runs a hook on the first version read after arming — the seam that shows which lock is held. */
+    /**
+     * The interval changes between the prepare and the append, and the version still gets its snapshot (D-212).
+     *
+     * <p>The two sides compute "is a snapshot due here" independently — {@code pendingFor} outside the write
+     * lock and {@code snapshotDue} inside it — and {@code PreparedSnapshot.describes} compares the project,
+     * branch, base and sequence but <b>not whether a snapshot is carried</b>. So when they disagree at the same
+     * sequence, {@code describes} is satisfied and the commit took {@code prepared.snapshot()}, which was
+     * {@code null}: a version that was due a snapshot got none, with no warning logged and nothing counted.
+     *
+     * <p>The disagreement is reachable rather than theoretical: the interval is per-project and an operator can
+     * change it at runtime through {@code AdminControlApi.snapshotInterval}, so a change landing between the two
+     * reads is exactly this. It is simulated here by a policy that answers 3 then 1, which is the smallest thing
+     * that puts the two sides in disagreement at one sequence.
+     *
+     * <p><b>The symptom is silence</b>, which is why this needed a test rather than a review: every later
+     * resolve replays further than it should, and nothing in the system measures replay depth against what the
+     * policy asked for. Reverting {@code append}'s {@code hasSnapshot()} condition fails the two assertions
+     * below and nothing else in this suite.
+     */
+    @Test
+    void aPreparedValueThatCarriesNoSnapshotWhenOneIsDueFallsBackRatherThanStoringNothing() {
+        InMemoryPersistenceProvider store = new InMemoryPersistenceProvider();
+        AtomicInteger asked = new AtomicInteger();
+        // First answer 3 (the prepare: seq 1 % 3 != 0, so nothing is due); then 1 (the append: always due).
+        SnapshotPolicy changingUnderneath = projectId -> asked.getAndIncrement() == 0 ? 3 : 1;
+        VersioningEngine engine = new VersioningEngine(store, changingUnderneath);
+        engine.share("p", library("Dune"), LOG);
+
+        VersionId head = engine.requireBranch("p", Branch.DEFAULT).head();
+        Project base = engine.resolve("p", head);
+        ChangePackage cp = retitle("Dune", "Dune 2");
+        VersioningEngine.PreparedSnapshot prepared = engine.prepareSnapshot("p", Branch.DEFAULT, head, base, cp);
+        assertFalse(prepared.hasSnapshot(),
+                "the fixture is only meaningful if the prepare decided no snapshot was due");
+
+        Version v1 = engine.commit("p", Branch.DEFAULT, cp, LOG, prepared);
+
+        assertNotNull(v1.snapshot(),
+                "append said a snapshot was due here, so one must be stored — taking the prepared null would "
+                        + "lose it silently");
+        assertEquals(ProjectDigest.of(library("Dune 2")), v1.snapshot().stateDigest(),
+                "and the snapshot stored must describe this commit's state");
+        assertEquals(1, engine.preparedSnapshotFallbacks(),
+                "a prepared value that could not be used is a fallback, and the counter is the only thing that "
+                        + "would ever say so");
+    }
+
     private static final class GateProvider extends CountingProvider {
 
         private Runnable hook;
