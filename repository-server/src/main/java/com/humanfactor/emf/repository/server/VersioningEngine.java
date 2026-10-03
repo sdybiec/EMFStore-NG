@@ -8,8 +8,13 @@ import com.humanfactor.emf.repository.server.snapshot.ConfigurableSnapshotPolicy
 import com.humanfactor.emf.repository.server.snapshot.SnapshotPolicy;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.drift.ProjectDigest;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
@@ -21,8 +26,11 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReadWriteLock;
@@ -59,6 +67,11 @@ public final class VersioningEngine {
     private final SnapshotPolicy snapshotPolicy;
     private final ConcurrentHashMap<String, ReadWriteLock> projectLocks = new ConcurrentHashMap<>();
     private final AtomicLong preparedSnapshotFallbacks = new AtomicLong();
+
+    /** One element-id set per project, at the version the commits are landing on. See {@link #elementIdsAt}. */
+    private final Map<String, IdIndex> idIndex = new ConcurrentHashMap<>();
+
+    private final AtomicLong elementIdIndexMisses = new AtomicLong();
     private com.humanfactor.emf.repository.observability.PerformanceMetrics metrics; // optional (spec §13.3)
 
     public VersioningEngine(PersistenceProvider provider) {
@@ -369,6 +382,147 @@ public final class VersioningEngine {
                 Snapshot.capturing(resulting, ProjectDigest.of(resulting)));
     }
 
+    /**
+     * {@link #prepareSnapshot} for a caller that has <b>no base state at all</b> — the engine resolves one, and
+     * only if a snapshot is actually due.
+     *
+     * <h2>Why this exists: the laziness was claimed and then defeated</h2>
+     * {@link #prepareSnapshotAdvancing}'s javadoc says a commit that stores no snapshot "needs no state at all",
+     * and that was true of the engine and false of the system, because {@code RepositoryService} resolved the
+     * base unconditionally anyway — for §14.1's validation, which wants an id set and nothing else. So on four
+     * commits in five the whole project was decoded and deep-copied to produce a set of ids and then handed to a
+     * method that was documented not to look at it.
+     *
+     * <p>With {@link #elementIdsAt} answering the validator, nothing upstream needs the state, and the decision
+     * about whether to materialise one belongs here — beside {@code due()}, which is the only thing that knows.
+     *
+     * @param changePackage applied to the resolved state when a snapshot is due; untouched otherwise
+     */
+    public PreparedSnapshot prepareSnapshotResolving(String projectId, String branchName, VersionId base,
+                                                     ChangePackage changePackage) {
+        Pending pending = pendingFor(projectId, branchName, base);
+        if (!pending.due()) {
+            return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(), null);
+        }
+        Project state = resolve(projectId, base);
+        changePackage.apply(state);
+        return new PreparedSnapshot(projectId, pending.branch(), base, pending.seq(),
+                Snapshot.capturing(state, ProjectDigest.of(state)));
+    }
+
+    /**
+     * Every element id in the state at {@code version} — §14.1's structural validation, without the state.
+     *
+     * <h2>What this replaces, and what it costs</h2>
+     * {@code CommitValidator} reads one thing from the base it is given: which ids are in it. Producing that by
+     * {@link #resolve} costs a blob decode and a deep copy, measured at <b>2,303 bytes per element</b> against
+     * the 54 the set itself needs — on a half-million-element library, about 1.2 GB of transient heap per commit
+     * for a question about ids. This answers it from an index instead.
+     *
+     * <h2>Why an index can be exact here, which is the whole reason this is safe</h2>
+     * <b>{@code CreateDeleteOperation} is the only operation in the tree that adds or removes an element</b> —
+     * the only caller of {@code Project.addElement} or {@code removeElement} outside the codecs and the client's
+     * own mappers — and it does not cascade: {@code apply} adds or removes exactly the ids it lists. So the ids
+     * a change package changes are a <em>pure function of the package</em>, independent of the state it is
+     * applied to, and advancing the index after a commit is arithmetic rather than inference. Had delete
+     * cascaded over containment, an index advanced from the package alone would have under-deleted, left stale
+     * ids in the set, and weakened a trust boundary — which is why that was checked before this was written
+     * rather than after.
+     *
+     * <h2>A miss is correct, counted, and expensive</h2>
+     * One entry per project, at one version: the branch head the commits are landing on. Anything else — a
+     * restart, a second branch, a resolve of an older version — misses and pays the full resolve, which is the
+     * behaviour that was there before. {@link #elementIdIndexMisses()} counts them, because an index that
+     * silently stops hitting is a 1.2-GB-per-commit regression with no symptom but a latency, and D-212 is this
+     * project's entry about an instrument nobody read.
+     *
+     * <p><b>Not a cache of convenience: it is sized by the model.</b> One set of ids for the largest project a
+     * node serves, which at half a million elements is tens of megabytes resident. That is a deliberate trade of
+     * steady resident memory against gigabytes of per-commit garbage, and it is the opposite trade from the one
+     * {@code SnapshotCache} makes, so it is stated here rather than discovered from a heap dump.
+     */
+    public Set<ModelElementId> elementIdsAt(String projectId, VersionId version) {
+        IdIndex entry = idIndex.get(projectId);
+        if (entry != null && version.equals(entry.at)) {
+            return entry.ids;
+        }
+        elementIdIndexMisses.incrementAndGet();
+        Set<ModelElementId> ids = new HashSet<>();
+        for (ModelElementId id : resolve(projectId, version).elementIds()) {
+            ids.add(id);
+        }
+        idIndex.put(projectId, new IdIndex(version, ids));
+        return ids;
+    }
+
+    /**
+     * How many times {@link #elementIdsAt} had to resolve a whole project to answer a question about ids.
+     *
+     * <p>Expect one per project per process — the first commit after a start. A number that climbs with the
+     * commit count means the index is not being hit and every commit is paying a blob decode and a deep copy
+     * again; see {@link #elementIdsAt} for the two ways that happens.
+     */
+    public long elementIdIndexMisses() {
+        return elementIdIndexMisses.get();
+    }
+
+    /**
+     * Moves the index to {@code to}, by the ids {@code changePackage} creates and deletes.
+     *
+     * <p>Called from {@link #append} under the write lock, once the version is stored and the branch head moved,
+     * so the index advances exactly when the head it tracks does. An entry that was not at this commit's base is
+     * <b>dropped rather than advanced</b>: it describes some other version, and a wrong id set here is a wrong
+     * trust boundary, so the only safe thing to do with one is to make the next read a miss.
+     */
+    private void advanceIdIndex(String projectId, VersionId from, VersionId to, ChangePackage changePackage) {
+        IdIndex entry = idIndex.get(projectId);
+        if (entry == null) {
+            return;
+        }
+        if (!from.equals(entry.at)) {
+            idIndex.remove(projectId);
+            return;
+        }
+        applyIdDelta(changePackage.operations(), entry.ids);
+        entry.at = to;
+    }
+
+    /**
+     * Adds every id the operations create and removes every id they delete.
+     *
+     * <p>The one place this engine decides what a package does to a set of ids, and it is the same decision
+     * {@code CreateDeleteOperation.apply} makes, reached by the same type test. If another operation ever gains
+     * the ability to add or remove an element, this is wrong and {@code TheIdIndexAgreesWithAResolveTest} is
+     * what says so — it compares the index against a full resolve after every commit of a long run rather than
+     * trusting this method to have kept up.
+     */
+    private static void applyIdDelta(List<AbstractOperation> ops, Set<ModelElementId> ids) {
+        for (AbstractOperation op : ops) {
+            if (op instanceof CompositeOperation composite) {
+                applyIdDelta(composite.subOperations(), ids);
+            } else if (op instanceof CreateDeleteOperation cd) {
+                for (ModelElement element : cd.elements()) {
+                    if (cd.isDelete()) {
+                        ids.remove(element.id());
+                    } else {
+                        ids.add(element.id());
+                    }
+                }
+            }
+        }
+    }
+
+    /** The ids at one version, mutated in place as the head advances. See {@link #elementIdsAt}. */
+    private static final class IdIndex {
+        private VersionId at;
+        private final Set<ModelElementId> ids;
+
+        IdIndex(VersionId at, Set<ModelElementId> ids) {
+            this.at = at;
+            this.ids = ids;
+        }
+    }
+
     /** What the lock-held half of {@link #prepareSnapshot} reads, so the expensive half can run unlocked. */
     private record Pending(String branch, int seq, boolean due) {
     }
@@ -531,6 +685,7 @@ public final class VersioningEngine {
                 changePackage, snapshot, historyChain);
         provider.append(projectId, version);
         provider.setBranchHead(projectId, branch.name(), id);
+        advanceIdIndex(projectId, base.id(), id, changePackage);
         return version;
     }
 

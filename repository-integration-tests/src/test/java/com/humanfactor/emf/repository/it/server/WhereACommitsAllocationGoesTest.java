@@ -10,7 +10,10 @@ import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.it.client.GutenbergFixture;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.VersioningEngine;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
 import com.humanfactor.emf.repository.drift.Sha256;
 import com.humanfactor.emf.repository.transport.Json;
@@ -355,6 +358,77 @@ class WhereACommitsAllocationGoesTest {
             n += WireCodec.encodeElement(project.element(id)).size();
         }
         return n;
+    }
+
+    /**
+     * What §14.1's validation costs now, against what it cost — the two routes to the same id set (D-215).
+     *
+     * <h2>Why this measures the two routes and not two whole commits</h2>
+     * Because the change is one substitution, and a whole commit buries it. {@code CommitValidator} wants the
+     * ids in the base; it used to get them by resolving the project and walking {@code elementIds()}, and it now
+     * gets them from the engine's index. Both arms are run here, on the same project at the same version, so the
+     * figure is the substitution itself rather than a difference between two runs of everything.
+     *
+     * <h2>What this harness understates, said plainly</h2>
+     * {@code InMemoryPersistenceProvider} holds {@code Version} objects, so its resolve is a deep copy and a
+     * replay with <b>no blob decode in it at all</b>. Production stores blobs, and the phase table above
+     * measures that decode separately at ~1,629 bytes per element. So the "resolve" arm below is the deep copy
+     * and the replay only, and the production saving is this plus that decode — which is also why the first
+     * version of this test, which compared a whole commit against a resolve and asserted the commit was
+     * smaller, was comparing two things neither of which was the change.
+     */
+    @Test
+    void whatValidationsIdSetCostsBothWays() throws Exception {
+        GutenbergFixture fx = GutenbergFixture.small(4_000);
+        int elements = fx.elementCount();
+        VersioningEngine engine = new VersioningEngine(new InMemoryPersistenceProvider(), 5);
+        RepositoryService service = new RepositoryService(engine);
+        VersionId head = service.share("lib", fx.copy(), LOG).id();
+        for (int i = 0; i < 2; i++) {
+            head = service.commit("lib", "trunk", head, oneCommitsWorth(fx), LOG).id();
+        }
+        VersionId at = head;
+
+        for (int i = 0; i < 2; i++) {                       // steady state before either arm is read
+            engine.elementIdsAt("lib", at);
+            idsByResolving(engine, at);
+        }
+
+        long misses = engine.elementIdIndexMisses();
+        long[] indexed = weighAndTime(() -> engine.elementIdsAt("lib", at));
+        long[] resolved = weighAndTime(() -> idsByResolving(engine, at));
+        long missesDuring = engine.elementIdIndexMisses() - misses;
+
+        long warmMark = allocated();
+        service.commit("lib", "trunk", at, oneCommitsWorth(fx), LOG);
+        long wholeCommit = allocated() - warmMark;
+
+        System.out.printf("%n==== §14.1's id set, both routes — %,d elements ====%n", elements);
+        report("from the index", indexed, elements);
+        report("by resolving (the old way)", resolved, elements);
+        System.out.printf("  %-26s %,14d bytes  %,8d per element%n",
+                "a whole warm commit", wholeCommit, wholeCommit / elements);
+        System.out.printf("  the index answers in %.1f%% of the bytes%s%n",
+                100.0 * indexed[0] / Math.max(1, resolved[0]),
+                ", and production adds a blob decode to the resolve arm only");
+
+        assertEquals(0, missesDuring,
+            "the index arm missed " + missesDuring + " time(s), so it measured the resolve it is supposed to "
+                + "be replacing");
+        assertTrue(indexed[0] * 10 < resolved[0],
+            "reading the id set from the index cost " + indexed[0] + " bytes against the resolve's "
+                + resolved[0] + " — the index is supposed to be an order of magnitude cheaper, so either it is "
+                + "copying the set or it is not being hit");
+        assertEquals(idsByResolving(engine, at).size(), engine.elementIdsAt("lib", at).size(),
+            "the two routes disagree about how many ids there are, so the cheap one is cheap and wrong");
+    }
+
+    private static Set<ModelElementId> idsByResolving(VersioningEngine engine, VersionId at) {
+        Set<ModelElementId> ids = new HashSet<>();
+        for (ModelElementId id : engine.resolve("lib", at).elementIds()) {
+            ids.add(id);
+        }
+        return ids;
     }
 
     private static void report(String name, long[] weighed, int elements) {

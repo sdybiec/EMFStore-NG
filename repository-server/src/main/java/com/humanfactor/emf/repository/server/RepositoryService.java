@@ -93,6 +93,17 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
         return engine.preparedSnapshotFallbacks();
     }
 
+    /**
+     * How many times §14.1's validation had to resolve a whole project to learn which ids exist.
+     *
+     * <p>Exposed for the same reason {@link #preparedSnapshotFallbacks()} is: the index that answers it is an
+     * optimisation, and an optimisation that stops working leaves no trace but a latency. Expect one per project
+     * per process. See {@code VersioningEngine.elementIdsAt}.
+     */
+    public long elementIdIndexMisses() {
+        return engine.elementIdIndexMisses();
+    }
+
     public RepositoryService(VersioningEngine engine) {
         this.engine = engine;
     }
@@ -521,15 +532,23 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         throw CommitRejectedException.staleBase(projectId, branchName, expectedBase, branch.head());
                     }
                     Optional<ModelValidator> schema;
-                    Project base;
                     // The state this commit will store, when something above has already had to compute it.
                     // Null when nothing has: see the prepare below.
                     Project resulting = null;
                     try (Span ignored = tracer.start("commit.validate")) {
-                        base = engine.resolve(projectId, expectedBase);
-                        validator.validate(base, cp); // structural trust boundary (§14.1), on the UNADVANCED base
+                        // §14.1's structural trust boundary, on the UNADVANCED base, from the engine's id index
+                        // rather than from a materialised project. The validator reads exactly one thing from a
+                        // base state -- which ids are in it -- and resolving one to supply that cost a blob
+                        // decode and a deep copy: 2,303 bytes per element against the 54 the set needs, which on
+                        // a half-million-element library was about 1.2 GB of transient heap per commit. See
+                        // VersioningEngine.elementIdsAt for why an index can answer this exactly.
+                        validator.validate(engine.elementIdsAt(projectId, expectedBase), cp);
                         schema = conformanceValidator(projectId);
                         if (schema.isPresent()) {
+                            // Resolved only here, and only for the metamodel: enforcing conformance means
+                            // validating the state the change would produce, so a governed commit genuinely
+                            // needs the whole project. An ungoverned one never materialises it at all now.
+                            Project base = engine.resolve(projectId, expectedBase);
                             // Advanced in place and kept. Enforcing the metamodel means validating the state the
                             // change would produce, so this copy-and-apply has to happen -- and the prepare below
                             // then computed the same state, from the same base, with the same change package, all
@@ -546,21 +565,23 @@ public final class RepositoryService implements RepositoryEndpoint, SnapshotSour
                         }
                     }
                     // Capture and digest the snapshot this commit will store — if one is due — before the engine
-                    // takes the project's write lock. The state is already in hand from the validation resolve
-                    // above, and a digest is a pure function of it, so nothing here needs the exclusive section
+                    // takes the project's write lock. A governed commit already has the state in hand from the
+                    // conformance resolve above; an ungoverned one has none, and the engine resolves one only if
+                    // a snapshot is actually due. Either way a digest is a pure function of the state, so
+                    // nothing here needs the exclusive section
                     // that `append` would otherwise hold across ~239 ms of canonicalise-and-hash on a large
                     // project, blocking every checkout, update and history walk of it. Placed after validation
                     // deliberately: a commit that is about to be refused should not pay for a snapshot.
                     VersioningEngine.PreparedSnapshot prepared;
                     try (Span ignored = tracer.start("commit.prepareSnapshot")) {
                         // Whichever of the two the state is in. A governed commit computed it above to
-                        // validate it and hands that very object over; an ungoverned one has nothing yet, so
-                        // the engine advances the base itself -- lazily, because a commit that stores no
-                        // snapshot needs no state at all. Either way the base is advanced in place and not
-                        // copied: it is not read again after this.
+                        // validate it and hands that very object over; an ungoverned one has nothing at all, so
+                        // the engine resolves one -- and only when a snapshot is due. That laziness used to be
+                        // claimed by the engine and defeated here, because this method resolved the base
+                        // unconditionally for a validator that wanted a set of ids.
                         prepared = resulting == null
-                                ? engine.prepareSnapshotAdvancing(
-                                        projectId, branchName, expectedBase, base, cp)
+                                ? engine.prepareSnapshotResolving(
+                                        projectId, branchName, expectedBase, cp)
                                 : engine.prepareSnapshotOf(
                                         projectId, branchName, expectedBase, resulting);
                     }
