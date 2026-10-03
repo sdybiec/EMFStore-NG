@@ -184,14 +184,14 @@ class WhereACommitsAllocationGoesTest {
 
 
     /**
-     * Inside the digest: what the 64 % is actually spent on, in bytes <em>and</em> in time.
+     * Inside the digest: what the 65 % is actually spent on, in bytes <em>and</em> in time.
      *
      * <h2>Why both instruments, when the question was allocation</h2>
      *
      * <p>Because here they disagree, and the disagreement is the finding. {@code ProjectDigest.of} does two
      * things per element — build the element's canonical text, and feed that text to {@link Sha256} — and only
-     * the first allocates. The hash is a {@code byte[64]} block reused for the life of the digest and a loop of
-     * 32-bit integer arithmetic, so a reading taken in bytes attributes <b>none</b> of its cost to it and would
+     * the first allocates much. The hash reuses one 64-byte block for the life of the digest and runs a loop of
+     * 32-bit integer arithmetic, so a reading taken in bytes attributes almost none of its cost to it and would
      * send the next change at the serialiser whatever the truth was.
      *
      * <p>That matters for this particular hash. {@link Sha256} is hand-written rather than
@@ -203,23 +203,20 @@ class WhereACommitsAllocationGoesTest {
      * this measures is whether it is still <em>sufficient</em>, now that a snapshot commit on a
      * half-million-element library is the thing that freezes.
      *
-     * <h2>How each term is isolated</h2>
+     * <h2>Each term is timed directly, and that is the second thing this test had to learn</h2>
      *
-     * <p>Every number below is a difference between two loops over the same elements, so nothing rests on my
-     * reading of the code:
+     * <p>The first version derived every term by <b>subtracting one whole loop from another</b> — hash = (
+     * serialise and hash) − (serialise) — which is the obvious way to isolate a phase and does not work here.
+     * The serialise loop takes tens of milliseconds and varies by tens of percent between runs; the JDK's hash
+     * over the same data takes about two. The difference of two such measurements is noise with a plausible
+     * magnitude. It printed <em>serialise alone slower than serialise-plus-hash</em>, a negative
+     * canonicalisation term, a throughput of 1,236,648 MB/s and a ratio of 22 million — and across four runs it
+     * reported the hash as 0.3 ms, 19.5 ms, 17.1 ms and 21.8 ms of a digest it put at 38.8 ms, 48.9 ms and
+     * 42.2 ms. Four runs, four stories.
      *
-     * <ul>
-     *   <li><b>serialise</b> — {@code WireCodec.encodeElement} then {@code Json.write}, the text thrown away.
-     *       This is the whole of the digest's work except canonicalisation and hashing.</li>
-     *   <li><b>hash (Sha256)</b> — the same loop, each string additionally fed to a streaming {@code Sha256},
-     *       minus the loop above.</li>
-     *   <li><b>hash (MessageDigest)</b> — the same again through the JDK, minus the same loop. The ratio of
-     *       these two is what adopting the portable hash costs <em>on this workload</em>, as opposed to on the
-     *       256 KiB buffer {@code Sha256Test} uses.</li>
-     *   <li><b>canonicalise</b> — {@code ProjectDigest.of} minus the serialise-and-hash loop. {@code
-     *       CanonicalForm} is package-private and this test is not in its package, which is correct and is why
-     *       this term is derived rather than called.</li>
-     * </ul>
+     * <p>So the texts are built once and the hashes are timed over <em>them</em>, each phase measured on its own
+     * rather than inferred from a subtraction. What remains derived is the canonicalisation-and-framing
+     * remainder, which is reported as a remainder and asserted on only for its sign.
      *
      * <p>The serialise loop drops {@code canonical}, so its text is not byte-identical to what the digest
      * hashes — key order differs, length does not. It is a cost probe, not an oracle; {@code ProjectDigestTest}
@@ -235,88 +232,124 @@ class WhereACommitsAllocationGoesTest {
         for (ModelElementId id : project.elementIds()) {
             ids.add(id);
         }
+        List<String> texts = serialise(project, ids);
+        long text = 0;
+        for (String each : texts) {
+            text += each.length();
+        }
 
         for (int i = 0; i < 2; i++) {                   // steady state before either instrument reads
-            serialiseOnly(project, ids);
-            serialiseAndHashOurs(project, ids);
-            serialiseAndHashJdk(project, ids);
+            serialise(project, ids);
+            hashOurs(texts);
+            hashJdk(texts);
             ProjectDigest.of(project);
         }
 
-        long[] serialise = weighAndTime(() -> serialiseOnly(project, ids));
-        long[] ours = weighAndTime(() -> serialiseAndHashOurs(project, ids));
-        long[] jdk = weighAndTime(() -> serialiseAndHashJdk(project, ids));
+        long[] serialise = weighAndTime(() -> serialise(project, ids));
+        long[] ours = weighAndTime(() -> hashOurs(texts));
+        long[] jdk = weighAndTime(() -> hashJdk(texts));
         long[] whole = weighAndTime(() -> ProjectDigest.of(project));
-
-        long text = serialiseOnly(project, ids);
-        long hashOurs = ours[1] - serialise[1];
-        long hashJdk = Math.max(1, jdk[1] - serialise[1]);
-        long canonicalise = whole[1] - ours[1];
+        long remainder = whole[1] - serialise[1] - ours[1];
 
         System.out.printf("%n==== inside ProjectDigest.of — %,d elements, %,d bytes of canonical text ====%n",
                 elements, text);
-        System.out.printf("  %-24s %,14d bytes  %,11d ns  %,8d ns/element%n",
-                "serialise", serialise[0], serialise[1], serialise[1] / elements);
-        System.out.printf("  %-24s %,14d bytes  %,11d ns  %,8d ns/element%n",
-                "hash (Sha256)", ours[0] - serialise[0], hashOurs, hashOurs / elements);
-        System.out.printf("  %-24s %,14d bytes  %,11d ns  %,8d ns/element%n",
-                "hash (MessageDigest)", jdk[0] - serialise[0], hashJdk, hashJdk / elements);
-        System.out.printf("  %-24s %,14d bytes  %,11d ns  %,8d ns/element%n",
-                "canonicalise (derived)", whole[0] - ours[0], canonicalise, canonicalise / elements);
-        System.out.printf("  %-24s %,14d bytes  %,11d ns%n", "ProjectDigest.of", whole[0], whole[1]);
-        System.out.printf("  the portable hash is %.1fx the JDK's on this workload, and %.1f%% of the digest%n",
-                (double) hashOurs / hashJdk, 100.0 * hashOurs / whole[1]);
+        report("serialise", serialise, elements);
+        report("hash (Sha256)", ours, elements);
+        report("hash (MessageDigest)", jdk, elements);
+        System.out.printf("  %-24s %14s bytes  %,11d ns  %,8d ns/element   (derived)%n",
+                "canonicalise + framing", "—", remainder, remainder / elements);
+        report("ProjectDigest.of", whole, elements);
+        System.out.printf("  the portable hash is %.1fx the JDK's on this workload, and %.0f%% of the digest%n",
+                (double) ours[1] / jdk[1], 100.0 * ours[1] / whole[1]);
         System.out.printf("  throughput: %,d MB/s ours, %,d MB/s the JDK's%n",
-                text / Math.max(1, hashOurs / 1_000), text / Math.max(1, hashJdk / 1_000));
+                text / Math.max(1, ours[1] / 1_000), text / Math.max(1, jdk[1] / 1_000));
 
-        assertTrue(hashOurs > 0,
-            "the hash measured as free, which means the two loops are not differing by the hash — the "
-                + "decomposition below is then arithmetic on noise");
+        // What makes the reading above a measurement rather than arithmetic on noise. None of these is a timing
+        // bound — a tight bound on a shared machine is a flaky test that teaches people to ignore it — and none
+        // of them is a claim about production. They say the three arms are what the table calls them.
+        //
+        // NOT `hashOurs > 0` over a subtraction, which is where this started: a mutant that removed the hashing
+        // from the Sha256 arm altogether **passed** that, because a difference between two timings of
+        // near-identical loops is positive about half the time by chance. The assertion claiming to rule out
+        // noise was satisfied by noise.
+        assertEquals(hashJdk(texts), hashOurs(texts),
+            "the two hash arms disagree, so at least one of them is not hashing the bytes the other is — and "
+                + "the ratio printed above is then between two different workloads");
+        assertTrue(jdk[1] < ours[1],
+            "MessageDigest (" + jdk[1] + " ns) did not beat the pure-Java hash (" + ours[1] + " ns) over the "
+                + "same bytes. Either the JVM has grown an intrinsic for this code or the arms are mixed up; "
+                + "either way the ratio above means nothing");
+        assertTrue(ours[0] > 32L * elements,
+            "the Sha256 arm allocated only " + ours[0] + " bytes over " + elements + " elements, so it is not "
+                + "encoding the text it hashes and this is not the production path's cost");
+        assertTrue(remainder > 0,
+            "the digest measured faster (" + whole[1] + " ns) than serialising (" + serialise[1]
+                + ") and hashing (" + ours[1] + ") its elements, which cannot be: it does both and "
+                + "canonicalises as well. This machine is too noisy for the remainder term — raise REPETITIONS "
+                + "or run it somewhere quieter. It is not a statement about production");
         assertTrue(text > elements,
             "the canonical text is shorter than one byte per element, so the serialise loop is not doing the "
                 + "work this attributes to it");
     }
 
-    /** {@code of}'s per-element work with the hash and the canonicaliser removed; returns the bytes of text. */
-    private long serialiseOnly(Project project, List<ModelElementId> ids) {
-        long bytes = 0;
-        for (ModelElementId id : ids) {
-            bytes += Json.write(WireCodec.encodeElement(project.element(id))).length();
-        }
-        return bytes;
+    private static void report(String name, long[] weighed, int elements) {
+        System.out.printf("  %-24s %,14d bytes  %,11d ns  %,8d ns/element%n",
+                name, weighed[0], weighed[1], weighed[1] / elements);
     }
 
-    /** As above, plus the hash this project ships. The difference is the hash. */
-    private long serialiseAndHashOurs(Project project, List<ModelElementId> ids) {
-        Sha256.Streaming digest = Sha256.streaming();
-        long bytes = 0;
+    /** {@code of}'s per-element work with the hash and the canonicaliser removed, kept so the hash can be timed
+     * over it rather than inferred by subtracting it. */
+    private List<String> serialise(Project project, List<ModelElementId> ids) {
+        List<String> texts = new ArrayList<>(ids.size());
         for (ModelElementId id : ids) {
-            String text = Json.write(WireCodec.encodeElement(project.element(id)));
-            bytes += text.length();
+            texts.add(Json.write(WireCodec.encodeElement(project.element(id))));
+        }
+        return texts;
+    }
+
+    /** The hash this project ships, over text already built. */
+    private String hashOurs(List<String> texts) {
+        Sha256.Streaming digest = Sha256.streaming();
+        for (String text : texts) {
             digest.updateUtf8(text);
         }
-        return digest.hex().length() + bytes;
+        return digest.hex();
     }
 
-    /** As above, through {@code MessageDigest}. The control for what the portable hash costs. */
-    private long serialiseAndHashJdk(Project project, List<ModelElementId> ids) throws Exception {
+    /** The same bytes through {@code MessageDigest}. The control for what the portable hash costs. */
+    private String hashJdk(List<String> texts) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        long bytes = 0;
-        for (ModelElementId id : ids) {
-            String text = Json.write(WireCodec.encodeElement(project.element(id)));
-            bytes += text.length();
+        for (String text : texts) {
             digest.update(text.getBytes(StandardCharsets.UTF_8));
         }
-        return digest.digest().length + bytes;
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) {
+            hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+        }
+        return hex.toString();
     }
 
-    /** Allocation and elapsed nanoseconds for one run of {@code work}, in that order. */
+    /** How many times each arm runs before its cost is divided out. See {@link #weighAndTime}. */
+    private static final int REPETITIONS = 10;
+
+    /**
+     * Allocation and elapsed nanoseconds for one run of {@code work}, in that order — each averaged over
+     * {@link #REPETITIONS} runs.
+     *
+     * <p>Averaged because this benchmark's whole method is <b>subtracting one arm from another</b>, and a
+     * difference of two single measurements that are within noise of each other is noise. Allocation does not
+     * need it — {@code getThreadAllocatedBytes} is a counter, and the per-run figure came out identical to the
+     * byte on repeated runs — but it divides cleanly, so both come back on the same footing rather than one
+     * averaged and one not.
+     */
     private static long[] weighAndTime(Work work) throws Exception {
         long bytesBefore = allocated();
         long start = System.nanoTime();
-        work.run();
+        for (int i = 0; i < REPETITIONS; i++) {
+            work.run();
+        }
         long nanos = System.nanoTime() - start;
-        return new long[] {allocated() - bytesBefore, nanos};
+        return new long[] {(allocated() - bytesBefore) / REPETITIONS, nanos / REPETITIONS};
     }
 
     /** {@link Runnable} that may throw, so the JDK arm needs no wrapper. */
