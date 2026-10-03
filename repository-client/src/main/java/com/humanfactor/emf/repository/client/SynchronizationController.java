@@ -7,7 +7,6 @@ import java.util.concurrent.Executors;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 import java.util.Objects;
 import java.time.Duration;
-import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.ModelElementId;

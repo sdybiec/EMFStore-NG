@@ -10,7 +10,6 @@ import com.humanfactor.emf.repository.clientkit.files.HttpBlobTransport;
 import com.humanfactor.emf.repository.clientkit.files.ProjectSpaceFileNodeStore;
 import com.humanfactor.emf.repository.clientkit.net.ConnectivityMonitor;
 import com.humanfactor.emf.repository.clientkit.sync.CommitViewModel;
-import com.humanfactor.emf.repository.clientkit.sync.ControllerSyncGateway;
 import com.humanfactor.emf.repository.clientkit.sync.SyncGateway;
 import com.vellum.workbench.ui.actions.BackgroundWork;
 import com.vellum.workbench.ui.actions.BlobActions;

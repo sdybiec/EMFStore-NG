@@ -471,16 +471,6 @@ public final class VersioningEngine {
         });
     }
 
-    private Version append(String projectId, Branch branch, VersionHeader base,
-                           ChangePackage changePackage, LogMessage log) {
-        return append(projectId, branch, base, null, changePackage, log, null);
-    }
-
-    private Version append(String projectId, Branch branch, VersionHeader base, VersionId mergedFrom,
-                           ChangePackage changePackage, LogMessage log) {
-        return append(projectId, branch, base, mergedFrom, changePackage, log, null);
-    }
-
     private Version append(String projectId, Branch branch, VersionHeader base, VersionId mergedFrom,
                            ChangePackage changePackage, LogMessage log, PreparedSnapshot prepared) {
         int seq = provider.versionCount(projectId);

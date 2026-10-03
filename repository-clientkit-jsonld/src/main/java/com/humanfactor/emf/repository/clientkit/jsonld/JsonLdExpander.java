@@ -41,12 +41,10 @@ import java.util.Map;
 public final class JsonLdExpander {
 
     private final Context context;
-    private final String metamodelId;
     private int blankCounter;
 
-    private JsonLdExpander(Context context, String metamodelId) {
+    private JsonLdExpander(Context context) {
         this.context = context;
-        this.metamodelId = metamodelId;
     }
 
     /**
@@ -62,7 +60,7 @@ public final class JsonLdExpander {
         @SuppressWarnings("unchecked")
         Map<String, Object> root = (Map<String, Object>) top;
         Context context = Context.from(root.get("@context"));
-        JsonLdExpander expander = new JsonLdExpander(context, metamodelId);
+        JsonLdExpander expander = new JsonLdExpander(context);
         return new JsonLdDocument(metamodelId, expander.expandTopLevel(root));
     }
 

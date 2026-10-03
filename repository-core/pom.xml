@@ -21,6 +21,18 @@
     nothing but SLF4J; the Hessian codec keeps its Caucho dependency 'provided' so the JDK-only core stays
     Eclipse- and container-free.</description>
 
+  <properties>
+    <!--
+      The only bundle with optional OSGi imports: `com.sun.net.httpserver` (the JDK's own HTTP server) and
+      `ch.qos.logback.classic` (reached only when a host supplies it). Both must be `resolution:=optional`
+      or this bundle refuses to resolve in a runtime that has neither, which is most of them.
+
+      Declared here rather than in the parent's shared bnd block because the other four bundles reference
+      neither package, and a bnd clause matching nothing is an "Unused Import-Package instructions" WARNING
+      on every build. The trailing comma is load-bearing: the shared line appends `*` directly after this.
+    -->
+    <bnd.optional.imports>com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,</bnd.optional.imports>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>org.slf4j</groupId>

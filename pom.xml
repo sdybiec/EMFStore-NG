@@ -74,6 +74,24 @@
     <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
     <maven-clean-plugin.version>3.2.0</maven-clean-plugin.version>
     <bnd-maven-plugin.version>7.0.0</bnd-maven-plugin.version>
+
+    <!--
+      Optional OSGi imports, per module. Empty here and set by the one module that needs any.
+
+      bnd warns "Unused Import-Package instructions" for a clause that matches nothing the bundle
+      references, and this block is shared by five bundles with different dependencies, so a clause
+      naming one module's optional imports is dead weight in the other four. It printed five WARNINGs
+      on every build — `repository-core` carrying one dead clause and the other four carrying three —
+      which nothing read, and which Eclipse's Problems view is what finally surfaced.
+
+      Measured rather than reasoned: `com.sun.net.httpserver` and `ch.qos.logback.classic` appear in
+      repository-core's generated manifest and in no other bundle's, and
+      `com.humanfactor.emf.repository.server*` appears in none of the five — which is ADR 0001 holding
+      (a client never links the server), so that clause was guarding against an import nobody makes.
+
+      A trailing comma belongs in the override, because the shared line appends `*` after it.
+    -->
+    <bnd.optional.imports/>
     <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
 
     <!--
@@ -496,7 +514,7 @@
 Bundle-SymbolicName:  ${project.groupId}.${project.artifactId}
 Bundle-Vendor:        Human Factor
 -exportcontents:      com.humanfactor.emf.repository.*;version="${Bundle-Version}"
-Import-Package:       com.humanfactor.emf.repository.server*;resolution:=optional,com.sun.*;resolution:=optional,ch.qos.logback.*;resolution:=optional,*
+Import-Package:       ${bnd.optional.imports}*
 -noextraheaders:      true
 ]]></bnd>
           </configuration>

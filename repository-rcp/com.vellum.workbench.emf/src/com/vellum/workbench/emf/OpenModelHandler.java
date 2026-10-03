@@ -1,6 +1,5 @@
 package com.vellum.workbench.emf;
 
-import com.humanfactor.emf.repository.clientkit.emf.MetamodelResolver;
 
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;

@@ -1,7 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.sync;
 
 import com.humanfactor.emf.repository.client.PendingUpdate;
-import com.humanfactor.emf.repository.client.SynchronizationController;
 import com.humanfactor.emf.repository.client.progress.ProgressSink;
 
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;

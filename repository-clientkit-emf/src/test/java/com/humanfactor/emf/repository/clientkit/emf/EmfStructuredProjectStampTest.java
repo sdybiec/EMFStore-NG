@@ -1,7 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.humanfactor.emf.repository.client.workspace.directory.Structure;
 import com.humanfactor.emf.repository.clientkit.mapping.ContentType;
