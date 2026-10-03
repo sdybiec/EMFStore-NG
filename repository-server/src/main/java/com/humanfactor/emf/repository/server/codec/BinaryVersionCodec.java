@@ -34,12 +34,13 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.OutputStream;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
+import java.util.zip.CheckedOutputStream;
 
 /**
  * The <b>explicit, class-shape-independent</b> {@link VersionCodec} (spec §12; production-readiness PROD-01).
@@ -137,15 +138,47 @@ public final class BinaryVersionCodec implements VersionCodec {
     @Override
     public byte[] encode(String projectId, Version version) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.writeByte(MAGIC_0);
-            out.writeByte(MAGIC_1);
-            out.writeByte(FORMAT_4);
-            writeVersion(out, version);
+        try {
+            encodeTo(bytes, projectId, version);
         } catch (IOException e) {
             throw new PersistenceException("encode version (binary)", e);
         }
-        return appendChecksum(bytes.toByteArray());
+        return bytes.toByteArray();
+    }
+
+    /**
+     * One forward pass, which is all this format ever needed (D-210).
+     *
+     * <p>The trailer is a CRC32 of everything before it, and {@link CheckedOutputStream} computes that as the
+     * bytes go past rather than from a finished array — so the four bytes are written at the end instead of
+     * being appended by copying the whole blob to add them. {@code appendChecksum} is gone and
+     * {@link #verifyChecksum} is untouched, because the bytes are identical: a blob written before this change
+     * and one written after it are the same blob, which is what lets this ship without a format bump or a
+     * re-encode.
+     *
+     * <p>The CRC is written to {@code out} directly and not through {@code checked}, since it must not be part
+     * of what it checksums. That is the one ordering this method has to get right, and
+     * {@code TheBlobIsWrittenWithoutBuildingItTest} is what holds it: it compares these bytes to
+     * {@link #encode}'s for every fixture and requires them equal.
+     *
+     * <p>{@code encode} is built on this, so the copy that used to append the checksum is gone and the array
+     * path costs two copies rather than three. Removing the last two needs a sink that is not an array, and
+     * {@link VersionCodec#encodeTo} records why the obvious one — a JDBC blob — was measured and refused.
+     */
+    @Override
+    public void encodeTo(OutputStream sink, String projectId, Version version) throws IOException {
+        CheckedOutputStream checked = new CheckedOutputStream(sink, new CRC32());
+        DataOutputStream out = new DataOutputStream(checked);
+        out.writeByte(MAGIC_0);
+        out.writeByte(MAGIC_1);
+        out.writeByte(FORMAT_4);
+        writeVersion(out, version);
+        out.flush();
+        long crc = checked.getChecksum().getValue();
+        sink.write((int) (crc >>> 24) & 0xFF);
+        sink.write((int) (crc >>> 16) & 0xFF);
+        sink.write((int) (crc >>> 8) & 0xFF);
+        sink.write((int) crc & 0xFF);
     }
 
     @Override
@@ -228,19 +261,6 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     // ---- FORMAT_2 integrity trailer ------------------------------------------
-
-    /** Appends a big-endian CRC32 taken over the whole {@code FORMAT_2} blob so far (header + body). */
-    private static byte[] appendChecksum(byte[] blob) {
-        CRC32 crc = new CRC32();
-        crc.update(blob, 0, blob.length);
-        long v = crc.getValue();
-        byte[] out = Arrays.copyOf(blob, blob.length + 4);
-        out[blob.length]     = (byte) (v >>> 24);
-        out[blob.length + 1] = (byte) (v >>> 16);
-        out[blob.length + 2] = (byte) (v >>> 8);
-        out[blob.length + 3] = (byte) v;
-        return out;
-    }
 
     /** Validates a {@code FORMAT_2} trailer and returns the body end (exclusive); throws if truncated or corrupt. */
     private static int verifyChecksum(byte[] data) {

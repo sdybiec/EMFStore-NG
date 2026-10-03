@@ -189,7 +189,15 @@ class ForcingFilesystemDurabilityTest {
         int unforcedLosses = 0;
         StringBuilder forcedLosses = new StringBuilder();
 
-        for (int cutAfter = 4; cutAfter <= 64; cutAfter++) {
+        // 160 and not 64, and the reason is a measurement rather than a preference (D-210). The window is
+        // a count of *writes*, and what the floor below needs is a count of *commits* inside it: making
+        // `versions.data` a LOB raised the writes per commit — 4.7 fsyncs per commit as the cost arm of this
+        // same class reports — so the old window reached 5 positions with a commit at stake against a floor of
+        // 10, while losing nothing. The instrument was right and the calibration was stale, which is the same
+        // call D-207 made about ProductionForcingFilesystemTest's window for the same kind of reason. The
+        // floor is deliberately left alone: it is what says the sweep is discriminating, and moving it to fit
+        // an observation is how an adequacy guard stops being one.
+        for (int cutAfter = 4; cutAfter <= 160; cutAfter++) {
             PowerCutFileSystem.reset();
             PowerCutFileSystem.forceEveryWrite();
             PowerCutFileSystem.armCutAfterWrites(cutAfter);
