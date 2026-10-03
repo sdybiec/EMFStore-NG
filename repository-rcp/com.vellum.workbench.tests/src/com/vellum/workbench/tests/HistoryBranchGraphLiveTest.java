@@ -25,7 +25,6 @@ import com.humanfactor.emf.repository.server.SecuredRepositoryService;
 import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
 import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
 import com.humanfactor.emf.repository.version.Version;
-import com.humanfactor.emf.repository.version.VersionId;
 import com.vellum.workbench.ui.actions.ShareActions;
 import com.vellum.workbench.ui.session.RepositoryConnector;
 import com.vellum.workbench.ui.session.RepositorySession;

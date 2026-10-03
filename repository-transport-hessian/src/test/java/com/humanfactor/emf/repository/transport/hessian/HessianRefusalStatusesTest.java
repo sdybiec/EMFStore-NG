@@ -15,7 +15,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerFactory;
 import com.humanfactor.emf.repository.transport.hessian.server.VellumHessianServlet;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.Server;

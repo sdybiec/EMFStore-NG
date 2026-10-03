@@ -1,6 +1,5 @@
 package com.humanfactor.emf.repository.transport.hessian.client;
 
-import com.humanfactor.emf.repository.transport.TransportException;
 import com.humanfactor.emf.repository.change.ChangePackage;
 import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -15,7 +14,6 @@ import com.humanfactor.emf.repository.transport.hessian.HessianDomainSerializerF
 
 import com.caucho.hessian.client.HessianProxyFactory;
 import com.caucho.hessian.io.SerializerFactory;
-import java.net.MalformedURLException;
 import java.net.URI;
 import com.humanfactor.emf.repository.transport.TransportHeaders;
 import java.net.http.HttpClient;

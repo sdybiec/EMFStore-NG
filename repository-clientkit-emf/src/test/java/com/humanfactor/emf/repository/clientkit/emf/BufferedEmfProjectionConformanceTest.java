@@ -2,7 +2,6 @@ package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.clientkit.projection.ProjectionCache;
 import com.humanfactor.emf.repository.clientkit.projection.ReadGuard;
-import com.humanfactor.emf.repository.clientkit.testkit.ProjectionCacheContract;
 import com.humanfactor.emf.repository.model.Project;
 
 import org.eclipse.emf.ecore.xmi.XMIResource;

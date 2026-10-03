@@ -3,7 +3,6 @@ package com.humanfactor.emf.repository.clientkit.jsonld.json;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Embedded;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Literal;
 import com.humanfactor.emf.repository.clientkit.jsonld.JsonLdDocument.Node;

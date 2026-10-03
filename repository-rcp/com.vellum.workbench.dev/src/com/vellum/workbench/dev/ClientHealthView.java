@@ -7,7 +7,6 @@ import com.humanfactor.emf.repository.client.health.FileIncidentSink;
 import com.humanfactor.emf.repository.client.health.IncidentRecord;
 import com.humanfactor.emf.repository.client.health.IncidentRecorder;
 import com.humanfactor.emf.repository.client.health.IncidentSink;
-import com.humanfactor.emf.repository.clientkit.diag.DiagnosticBundle;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
 import java.nio.file.Path;

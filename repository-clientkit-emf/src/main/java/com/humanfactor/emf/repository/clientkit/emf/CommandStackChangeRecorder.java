@@ -215,14 +215,6 @@ public final class CommandStackChangeRecorder implements ChangeRecorder, Command
     private boolean failureEcho;
 
     /**
-     * The kind of the action that just failed, set between {@code commandFailed} and the notification it precedes.
-     *
-     * <p>Null whenever no failure is in flight, which is almost always: the notification for an ordinary execute,
-     * undo or redo finds it null and takes the branch it always took.
-     */
-    private Kind failed;
-
-    /**
      * Delegates to the wrapped notification recorder, which is what makes this recorder bracketable at all.
      *
      * <p>It was not, and the gap was invisible: this class calls itself "the notification recorder's intended

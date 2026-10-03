@@ -3,7 +3,6 @@ package com.humanfactor.emf.swt.editor;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.WorkspaceView;
 import com.humanfactor.emf.repository.clientkit.host.UiExecutor;
-import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateManager;
 import com.humanfactor.emf.repository.clientkit.realtime.AutoUpdateReactions;
 import com.humanfactor.emf.repository.clientkit.realtime.DeferWhileDirtyGuard;
 import com.humanfactor.emf.repository.clientkit.realtime.PresenceManager;
