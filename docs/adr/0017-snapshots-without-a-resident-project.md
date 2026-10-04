@@ -8,7 +8,8 @@
   cannot be built as it was first described.** **Amended 2026-10-04**: §7's measurement has been made, and it
   changed two things in this record — the overlay is **4.2× smaller** than the illustration it replaced, and §6's
   projection turns out to be **conditional**, worth nothing at the one commit that matters most. §5.4 is the
-  decision that follows.
+  decision that follows, and §7.1's swept bulk-edit curve is why it is the only one needed: the import is the only
+  measured case where the overlay is the whole project.
 - **Date:** 2026-10-04
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the `core` / `server` split this must not breach —
@@ -395,12 +396,45 @@ reported 44,400-file library predicts **524,000 elements** against the **503,497
    library. **At that one commit the lazy project buys nothing**, which is §5.4's subject and the correction §6's
    table now carries.
 
-**Still owed.** The bulk-edit case is bounded but not swept: retagging 100 existing releases cost 101 operations and
-touched exactly 100 elements — **1 element per operation, the worst ratio there is** — so a bulk edit's overlay is
-the size of its selection. Where that selection is most of the library (retag every audio file: ~44,400 elements,
-~65 MB), the overlay is a tenth of the project rather than a thousandth, which is still a win and is not the
-hundredth the steady-state figure suggests. A sweep over selection sizes would turn that sentence into a curve;
-nothing in this ADR's design depends on which it is, so it is recorded as a gap rather than taken as a blocker.
+### 7.1 The bulk-edit curve, swept
+
+The third case — a bulk edit over an existing library — was left as a sentence: *a bulk edit's overlay is the size
+of its selection*. `TheBulkEditCurveTest` sweeps it, over real `BulkEdit` runs through the same server. At 2,000
+files and 23,665 elements:
+
+| Arm | Targets | Commits | Operations | Elements | Per target | % of project |
+|---|---:|---:|---:|---:|---:|---:|
+| scalar on an audio file | 1 → 2,000 | 1 | targets + 1 | **= targets** | **1.000** at every size | 0.00% → **8.45%** |
+| scalar on a release | 1 → 200 | 1 | targets + 1 | **= targets** | **1.000** at every size | 0.00% → 0.85% |
+| the same 1,000 targets, chunked | 1,000 | **10** | 1,010 | **1,000** | 1.000 | 4.23% |
+| each target also creates an element | 50 | 1 | 151 | 101 | **2.020** | 0.43% |
+| each target shares one element | 50 | 1 | 51 | 50 | **1.000** | 0.21% |
+
+**The slope is exactly 1.000 across three decades**, so the sentence was right and is now a line rather than an
+anecdote: a bulk edit's overlay is its selection. A selection that *creates* an element each doubles it; one that
+*shares* an element across the selection does not, because the reference is stored on the selected side only.
+
+**Chunking does not reduce the overlay, and that is the row to read twice.** `BulkEdit` cuts 1,000 targets into ten
+composites and commits each separately, which is what REQ-VEL-84 asks of it — and the overlay is still 1,000, every
+target. A snapshot's replay window spans every chunk, and the overlay is the **union over the window**, not the
+largest commit in it. Chunking bounds the change package; it does nothing for residency. A reading of the chunking
+decision that expects both is the one mistake this measurement forecloses.
+
+**And the bound turns out to be the metamodel's, not the user's.** The element-type histogram is the denominator,
+and it says the library is **wide and shallow**: 17 types at the measured size, the largest (`MetadataSourceRecord`)
+**17.6%** of the project, and the largest a user selects from (`AudioFile`) **8.45%**. So a single-type bulk edit of
+slope *k* has an overlay of at most ~17.6% × *k*, and the realistic worst case — retag every audio file — is
+**8.45%**, about 65 MB on the reported library. There is no selection reachable through the bulk-edit surface that
+approaches the project.
+
+> Which settles the shape of §6's table. **The import is the only measured case where the overlay is the project.**
+> Ordinary editing is 0.84%, the worst bulk edit 8.45%, a cascading one perhaps a quarter — and the post-import
+> snapshot 100%. §5.4 is therefore not one mitigation among several; it is the whole of what this ADR still needs.
+
+**Still owed.** Whether a bulk edit can *cascade* past one type — a retag that also rewrites each file's source
+records would be 8.45% + 17.75% ≈ 26% — is arithmetic here rather than a measurement, because no production path
+currently does it. The histogram assertion is the tripwire: if a later slice makes one type dominate the library, a
+bulk edit over it would approach the project, and the test names the type.
 
 ## 8. Phasing
 
