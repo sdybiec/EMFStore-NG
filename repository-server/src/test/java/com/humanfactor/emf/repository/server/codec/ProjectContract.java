@@ -135,22 +135,26 @@ abstract class ProjectContract {
     }
 
     @Test
-    void for_each_element_visits_every_element_once() {
-        List<String> seen = new ArrayList<>();
-        three().forEachElement(element -> seen.add(element.id().value()));
-        assertEquals(Set.of("a", "b", "c"), new LinkedHashSet<>(seen), "seen: " + seen);
-        assertEquals(3, seen.size(), "seen: " + seen);
+    void element_for_reading_answers_the_same_values_as_element() {
+        Project project = three();
+        for (ModelElementId each : idsOf(project)) {
+            assertEquals(canonical(project.element(each)), canonical(project.elementForReading(each)),
+                    each + " reads differently than it resolves");
+        }
+        assertNull(project.elementForReading(id("zz")));
     }
 
     @Test
-    void for_each_element_sees_the_overlay_rather_than_the_base_for_a_changed_element() {
+    void element_for_reading_sees_the_current_value_of_a_changed_element() {
         Project project = three();
         project.element(id("b")).setAttribute("title", "Renamed");
         project.addElement(element("d", "Delta"));
         project.removeElement(id("a"));
-        List<String> titles = new ArrayList<>();
-        project.forEachElement(element -> titles.add(element.getAttribute("title") + ""));
-        assertEquals(Set.of("Renamed", "Gamma", "Delta"), new LinkedHashSet<>(titles), "titles: " + titles);
+
+        assertEquals("Renamed", project.elementForReading(id("b")).getAttribute("title"),
+                "a read that returned the stored value would digest a library that is not there");
+        assertEquals("Delta", project.elementForReading(id("d")).getAttribute("title"));
+        assertNull(project.elementForReading(id("a")), "a removed element reads as absent");
     }
 
     // ---- writing ------------------------------------------------------------------------------
@@ -259,8 +263,6 @@ abstract class ProjectContract {
         assertEquals(0, idsOf(empty).size());
         assertFalse(empty.contains(id("a")));
         assertNull(empty.element(id("a")));
-        empty.forEachElement(element -> {
-            throw new AssertionError("there is nothing to visit");
-        });
+        assertNull(empty.elementForReading(id("a")));
     }
 }

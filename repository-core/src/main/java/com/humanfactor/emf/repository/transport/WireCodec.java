@@ -62,7 +62,9 @@ public final class WireCodec {
     public static Map<String, Object> encodeProject(Project project) {
         List<Object> elements = new ArrayList<>();
         for (ModelElementId id : project.elementIds()) {
-            elements.add(encodeElement(project.element(id)));
+            // For reading: this encodes a whole project and never edits one, and a lazy project keeps whatever
+            // `element` hands out (ADR 0017 §4.4).
+            elements.add(encodeElement(project.elementForReading(id)));
         }
         return Json.obj("elements", elements);
     }

@@ -358,21 +358,22 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
 
         SnapshotIndex build(byte[] blob) {
+            // The offsets and lengths stay in BLOB order, which is load-bearing: a lazy project walks these
+            // slots to enumerate its ids, so re-ordering them re-orders a copy-forward encode's output and an
+            // untouched project stops reproducing its base blob exactly. Only the lookup is sorted.
             long[] order = new long[size];
             for (int i = 0; i < size; i++) {
                 order[i] = ((long) hashes[i] << 32) | (i & 0xFFFFFFFFL);
             }
             java.util.Arrays.sort(order);
             int[] sortedHashes = new int[size];
-            int[] sortedOffsets = new int[size];
-            int[] sortedLengths = new int[size];
+            int[] sortedSlots = new int[size];
             for (int i = 0; i < size; i++) {
-                int from = (int) order[i];
-                sortedHashes[i] = hashes[from];
-                sortedOffsets[i] = offsets[from];
-                sortedLengths[i] = lengths[from];
+                sortedSlots[i] = (int) order[i];
+                sortedHashes[i] = (int) (order[i] >> 32);
             }
-            return new SnapshotIndex(blob, sortedHashes, sortedOffsets, sortedLengths, sawSnapshot);
+            return new SnapshotIndex(blob, java.util.Arrays.copyOf(offsets, size),
+                    java.util.Arrays.copyOf(lengths, size), sortedHashes, sortedSlots, sawSnapshot);
         }
     }
 
@@ -782,12 +783,39 @@ public final class BinaryVersionCodec implements VersionCodec {
 
     // ---- Project / ModelElement (for snapshots and create/delete) ------------
 
+    /**
+     * Writes a snapshot's project, copying unchanged elements' bytes forward where the project offers them.
+     *
+     * <p>Three things here are deliberate and each was a choice.
+     *
+     * <p><b>The count is taken by a first pass over the ids</b>, not by building a list of them. The format puts
+     * the element count before the first element (fact 2 of ADR 0017 §2), so the count has to be known first —
+     * and a {@code List<ModelElementId>} of half a million ids is tens of megabytes held for the length of the
+     * write, on the one path whose whole purpose is not to hold the project. {@code elementIds()} is documented as
+     * a snapshot, so iterating it twice sees the same set both times.
+     *
+     * <p><b>The copy-forward path is optional.</b> The codec probes for {@link ByteBackedProject} and falls back
+     * to {@code writeElement} for any project that does not offer it, so an eager project encodes exactly as it
+     * always did and correctness never depends on the fast path existing.
+     *
+     * <p><b>The generic path reads for reading.</b> {@code elementForReading} rather than {@code element},
+     * because encoding a project is not editing one and a lazy project keeps whatever {@code element} hands out —
+     * so encoding through it would make the library resident to write it, which is the cost being removed.
+     */
     private static void writeProject(DataOutputStream out, Project project) throws IOException {
-        List<ModelElementId> ids = new ArrayList<>();
-        project.elementIds().forEach(ids::add);
-        out.writeInt(ids.size());
+        Iterable<ModelElementId> ids = project.elementIds();
+        int count = 0;
+        for (ModelElementId ignored : ids) {
+            count++;
+        }
+        out.writeInt(count);
+        ByteBackedProject backed = project instanceof ByteBackedProject ? (ByteBackedProject) project : null;
         for (ModelElementId id : ids) {
-            writeElement(out, project.element(id));
+            if (backed != null && backed.unchangedFromBase(id)) {
+                out.write(backed.bytes(), backed.baseOffsetOf(id), backed.baseLengthOf(id));
+            } else {
+                writeElement(out, project.elementForReading(id));
+            }
         }
     }
 

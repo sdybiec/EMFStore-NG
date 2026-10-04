@@ -37,23 +37,27 @@ public interface Project {
     long structuralVersion();
 
     /**
-     * Visits every element <b>for reading</b>, in unspecified order. The visitor must not retain or mutate what
-     * it is handed.
+     * The element for an id <b>for reading</b>: the caller must not retain it or mutate it.
      *
-     * <p>Exists for the two consumers that want every element and no lookups — the state digest and the version
-     * encoder — and for one implementation that cannot serve them through {@link #element} without undoing
-     * itself. A project backed by a stored snapshot's bytes decodes an element on demand and has to <em>keep</em>
-     * the one it hands out, because an operation mutates the element it is given in place; so a whole-project walk
-     * through {@code element} would make the whole project resident, which is the cost such a project exists to
-     * avoid (ADR 0017 §4.4).
+     * <p>Exists for the consumers that walk a whole project without editing it — the state digest, and the
+     * encoder's generic path — and for one implementation that cannot serve them through {@link #element}
+     * without undoing itself. A project backed by a stored snapshot's bytes decodes an element on demand and has
+     * to <em>keep</em> the one it hands out, because an operation mutates the element it is given in place; so a
+     * whole-project walk through {@code element} would make the whole project resident, which is the cost such a
+     * project exists to avoid (ADR 0017 §4.4).
      *
-     * <p>The default is the obvious walk and is correct for every eager implementation. An implementation that
-     * decodes on demand overrides it so that a read-only walk stays read-only.
+     * <p><b>By id, and not a visitor over all of them</b>, because the one order that matters here is canonical
+     * (by id) order and only the caller knows it wants that: {@code ProjectDigest} sorts the ids and then asks for
+     * each in turn. A {@code forEachElement(Consumer)} was built first, in unspecified order, and turned out to
+     * have no caller — the digest could not use it and the encoder did not want it — which is the
+     * mechanism-with-no-production-caller shape this codebase has a standing sweep for.
+     *
+     * <p>The default is {@link #element} and is correct for every eager implementation, where handing out the
+     * live element costs nothing. An implementation that decodes on demand overrides it so that a read stays a
+     * read.
      */
-    default void forEachElement(java.util.function.Consumer<ModelElement> visitor) {
-        for (ModelElementId id : elementIds()) {
-            visitor.accept(element(id));
-        }
+    default ModelElement elementForReading(ModelElementId id) {
+        return element(id);
     }
 
     /** A deep, independent copy of the whole project state (for snapshots, §4.3). */

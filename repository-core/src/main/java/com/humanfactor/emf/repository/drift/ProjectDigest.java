@@ -171,7 +171,13 @@ public final class ProjectDigest {
             first = false;
             // The wire map is built, written straight through to the hash in canonical key order, and dropped.
             // No sorted copy of it and no string of it: this is the line the whole change is for.
-            Json.write(new DigestSink(out), WireCodec.encodeElement(project.element(element.getValue())), true);
+            //
+            // `elementForReading` and not `element`, because this walk visits every element of the project and a
+            // project backed by a stored snapshot's bytes has to keep what `element` hands out (ADR 0017 §4.4).
+            // Digesting through `element` would make the whole library resident to hash it, which is the shape
+            // of the cost this digest already avoided once by streaming instead of building a string.
+            Json.write(new DigestSink(out),
+                    WireCodec.encodeElement(project.elementForReading(element.getValue())), true);
         }
         out.put("]}");
         return PREFIX + out.hex();

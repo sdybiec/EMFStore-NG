@@ -61,15 +61,47 @@ class BlobBackedProjectContractTest extends ProjectContract {
     void a_read_only_walk_leaves_nothing_resident() {
         BlobBackedProject project = new BlobBackedProject(indexOf(List.of(
                 element("a", "Alpha"), element("b", "Beta"), element("c", "Gamma"))));
-        project.forEachElement(element -> assertTrue(element.id() != null));
+        for (ModelElementId id : project.elementIds()) {
+            assertTrue(project.elementForReading(id) != null);
+        }
         assertEquals(0, project.residentElements(),
-                "forEachElement is the method that makes the whole design work; promoting here undoes it");
+                "elementForReading is the method that makes the whole design work; promoting here undoes it");
 
         // Where element() is the walk, everything is resident, which is the cost being avoided.
         for (ModelElementId id : project.elementIds()) {
             project.element(id);
         }
         assertEquals(3, project.residentElements(), "the counter-arm: a walk through element() promotes");
+    }
+
+    @Test
+    void the_digest_of_a_lazy_project_leaves_nothing_resident() {
+        List<ModelElement> elements =
+                List.of(element("a", "Alpha"), element("b", "Beta"), element("c", "Gamma"));
+        InMemoryProject eager = new InMemoryProject();
+        elements.forEach(eager::addElement);
+        BlobBackedProject lazy = new BlobBackedProject(indexOf(elements));
+
+        assertEquals(ProjectDigest.of(eager), ProjectDigest.of(lazy),
+                "the same model must hash the same whether it is resident or read from bytes");
+        assertEquals(0, lazy.residentElements(),
+                "the digest walks every element; if it promoted, hashing a library would materialise it");
+    }
+
+    @Test
+    void the_digest_sees_an_edit_made_through_the_overlay() {
+        List<ModelElement> elements = List.of(element("a", "Alpha"), element("b", "Beta"));
+        BlobBackedProject lazy = new BlobBackedProject(indexOf(elements));
+        String before = ProjectDigest.of(lazy);
+        lazy.element(id("b")).setAttribute("title", "Renamed");
+
+        InMemoryProject eager = new InMemoryProject();
+        elements.forEach(each -> eager.addElement(each.deepCopy()));
+        eager.element(id("b")).setAttribute("title", "Renamed");
+
+        assertTrue(!before.equals(ProjectDigest.of(lazy)), "an edit must move the digest");
+        assertEquals(ProjectDigest.of(eager), ProjectDigest.of(lazy),
+                "and must move it to where the resident project's digest is");
     }
 
     @Test

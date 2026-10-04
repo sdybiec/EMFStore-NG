@@ -17,40 +17,52 @@ import java.util.Arrays;
  * a 36-character UUID, something like 110 bytes rather than 40. Half a million of those is <b>~56&nbsp;MB</b>, and
  * the ids are the bulk of it.
  *
- * <p>So this holds <b>three parallel {@code int} arrays and no objects at all</b>: the id's hash, the element's
- * offset, and its length, sorted by hash. A lookup binary-searches the hash, then <b>verifies the id by reading
- * it back out of the blob</b> at the candidate offset — which is sound because an element's first field is its id
- * and a stored blob is immutable. Equal hashes are a run, scanned in order, so collisions are correctness-neutral
- * rather than merely unlikely. Three {@code int[500_000]} is <b>6&nbsp;MB</b>, and §6's row is corrected
- * downwards.
+ * <p>So this holds <b>four parallel {@code int} arrays and no objects at all</b>. {@code offsets} and
+ * {@code lengths} are in <b>blob order</b>, indexed by slot; {@code sortedHashes} and {@code sortedSlots} are the
+ * lookup, ascending by id hash. A lookup binary-searches the hash, then <b>verifies the id by reading it back out
+ * of the blob</b> at the candidate offset — which is sound because an element's first field is its id and a stored
+ * blob is immutable. Equal hashes are a run, scanned in order, so collisions are correctness-neutral rather than
+ * merely unlikely. Four {@code int[500_000]} is <b>8&nbsp;MB</b> against §6's projected 21.
  *
- * <p>The sort is by hash and <em>not</em> by id, which is worth stating because {@code ProjectDigest} needs
- * canonical (id) order and cannot get it from here. That is deliberate: a hash order costs nothing to build and
- * is all a lookup needs, and the digest walks the blob in <em>blob</em> order and sorts separately. An index
- * sorted by id string would have to hold the strings to sort them, which is the 56 MB again.
+ * <h2>Blob order is load-bearing, and the first version of this got it wrong</h2>
+ *
+ * The offsets were originally stored in hash order, because that was the order the sort produced and nothing
+ * seemed to care. It cost an afternoon: a lazy project enumerates its ids by walking these slots, so a
+ * hash-ordered index made a copy-forward encode write the elements in hash order — and an untouched project then
+ * re-encoded to a blob that was <em>equivalent</em> to its base and not <em>equal</em> to it, which is the one
+ * guard the copy-forward path has. Blob order restores it: copying every element forward reproduces the base
+ * blob byte for byte.
+ *
+ * <p>The sort is by hash and not by id, which is worth stating because {@code ProjectDigest} needs canonical (id)
+ * order and cannot get it from here. That is deliberate: a hash order costs nothing to build and is all a lookup
+ * needs, and the digest sorts the ids itself. An index sorted by id string would have to hold the strings to sort
+ * them, which is the 56 MB again.
  */
 public final class SnapshotIndex {
 
     /** What {@link #offsetOf} and {@link #lengthOf} answer for an id this index does not hold. */
     public static final int ABSENT = -1;
 
-    private final int[] hashes;
-    private final int[] offsets;
-    private final int[] lengths;
+    private final int[] offsets;      // blob order
+    private final int[] lengths;      // blob order
+    private final int[] sortedHashes; // ascending
+    private final int[] sortedSlots;  // parallel to sortedHashes, into offsets/lengths
     private final boolean hasSnapshot;
     private final byte[] blob;
 
-    SnapshotIndex(byte[] blob, int[] hashes, int[] offsets, int[] lengths, boolean hasSnapshot) {
+    SnapshotIndex(byte[] blob, int[] offsets, int[] lengths, int[] sortedHashes, int[] sortedSlots,
+            boolean hasSnapshot) {
         this.blob = blob;
-        this.hashes = hashes;
         this.offsets = offsets;
         this.lengths = lengths;
+        this.sortedHashes = sortedHashes;
+        this.sortedSlots = sortedSlots;
         this.hasSnapshot = hasSnapshot;
     }
 
     /** How many elements the snapshot holds. */
     public int size() {
-        return hashes.length;
+        return offsets.length;
     }
 
     /** The blob this index describes, which the index does not copy and must not be allowed to change. */
@@ -122,7 +134,7 @@ public final class SnapshotIndex {
 
     /** What this index costs in bytes of its own, which is the number ADR 0017 §6 reports. */
     public long footprint() {
-        return 3L * 4 * hashes.length; // three int arrays; the ids are not held
+        return 4L * 4 * offsets.length; // four int arrays; the ids are not held
     }
 
     /**
@@ -135,15 +147,16 @@ public final class SnapshotIndex {
      */
     private int slotOf(ModelElementId id) {
         int hash = id.hashCode();
-        int found = Arrays.binarySearch(hashes, hash);
+        int found = Arrays.binarySearch(sortedHashes, hash);
         if (found < 0) {
             return -1;
         }
         int first = found;
-        while (first > 0 && hashes[first - 1] == hash) {
+        while (first > 0 && sortedHashes[first - 1] == hash) {
             first--;
         }
-        for (int slot = first; slot < hashes.length && hashes[slot] == hash; slot++) {
+        for (int at = first; at < sortedHashes.length && sortedHashes[at] == hash; at++) {
+            int slot = sortedSlots[at];
             if (idStringAt(slot).equals(id.value())) {
                 return slot;
             }

@@ -280,9 +280,11 @@ class SnapshotIndexTest {
          * would be several times this, which is why the index holds no ids.
          */
         @Test
-        void the_index_costs_twelve_bytes_an_element() {
+        void the_index_costs_sixteen_bytes_an_element() {
             SnapshotIndex index = CODEC.indexSnapshot("p", CODEC.encode("p", versionWith(5_000, 0)));
-            assertEquals(12L * 5_000, index.footprint());
+            // Four int arrays: offset and length in blob order, and the hash/slot pair of the lookup. It was
+            // three until a copy-forward encode needed blob order back -- see the class note on SnapshotIndex.
+            assertEquals(16L * 5_000, index.footprint());
             assertTrue(index.footprint() < index.bodyLength() / 4,
                     "the index is " + index.footprint() + " bytes against an element body of " + index.bodyLength());
         }

@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
-import java.util.function.Consumer;
 
 /**
  * A {@link Project} answered from a stored snapshot's bytes plus an overlay of what has changed since
@@ -39,8 +38,8 @@ import java.util.function.Consumer;
  * {@code apply} mutates the element it is handed, in place. So an element decoded from the base and handed back
  * without being recorded would take the mutation into a detached copy and lose it. {@link #element} therefore
  * <b>promotes into the overlay</b>, and the cost is that a whole-project walk through {@code element} would
- * promote the whole project — which is what {@link #forEachElement} exists to avoid, and why its contract says
- * the visitor must not retain or mutate.
+ * promote the whole project — which is what {@link #elementForReading} exists to avoid, and why its contract says
+ * the caller must not retain or mutate what it is handed.
  *
  * <h2>What it does not do</h2>
  *
@@ -50,7 +49,7 @@ import java.util.function.Consumer;
  * graph. For the snapshot cache that is a four-fold improvement; for anything that assumed a decoded array was
  * free to drop, it is a change, and {@code Snapshot}'s javadoc says so.
  */
-public final class BlobBackedProject implements Project {
+public final class BlobBackedProject implements Project, ByteBackedProject {
 
     private final SnapshotIndex base;
     private final Map<ModelElementId, ModelElement> overlay = new LinkedHashMap<>();
@@ -173,22 +172,24 @@ public final class BlobBackedProject implements Project {
     }
 
     /**
-     * Visits every element without promoting any of them — the read-only walk of ADR 0017 §4.4.
+     * Reads an element without promoting it — the read-only access of ADR 0017 §4.4.
      *
-     * <p>This is the method the design turns on. {@link #element} has to promote, so a digest or an encode that
-     * walked the project through it would make the whole project resident and undo the point. Here each base
-     * element is decoded, handed to the visitor, and dropped.
+     * <p>This is the method the design turns on. {@link #element} has to promote, so a digest that walked the
+     * project through it would make the whole project resident and undo the point. Here a base element is
+     * decoded, handed over, and not kept; an element already in the overlay is handed over as it is, because the
+     * overlay <em>is</em> the current value and copying it would hide an edit from the digest.
      */
     @Override
-    public void forEachElement(Consumer<ModelElement> visitor) {
-        for (int slot = 0; slot < base.size(); slot++) {
-            ModelElementId id = base.idAt(slot);
-            if (tombstones.contains(id) || overlay.containsKey(id)) {
-                continue;
-            }
-            visitor.accept(decode(base.offsetAt(slot), base.lengthAt(slot)));
+    public ModelElement elementForReading(ModelElementId id) {
+        ModelElement promoted = overlay.get(id);
+        if (promoted != null) {
+            return promoted;
         }
-        overlay.values().forEach(visitor);
+        if (tombstones.contains(id)) {
+            return null;
+        }
+        int offset = base.offsetOf(id);
+        return offset == SnapshotIndex.ABSENT ? null : decode(offset, base.lengthOf(id));
     }
 
     @Override
@@ -211,9 +212,32 @@ public final class BlobBackedProject implements Project {
         return base;
     }
 
-    /** Whether {@code id}'s bytes in the base are still the element's current value. */
+    @Override
+    public byte[] bytes() {
+        return base.blob();
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>An element in the overlay is <b>not</b> unchanged, even if nothing has actually been written to it: it
+     * has been handed out, and this cannot know whether the caller mutated it. That direction of error costs a
+     * re-encode of an element that did not need one; the other direction would store last version's bytes for an
+     * element that was edited, and would do it silently.
+     */
+    @Override
     public boolean unchangedFromBase(ModelElementId id) {
         return !overlay.containsKey(id) && !tombstones.contains(id) && base.contains(id);
+    }
+
+    @Override
+    public int baseOffsetOf(ModelElementId id) {
+        return base.offsetOf(id);
+    }
+
+    @Override
+    public int baseLengthOf(ModelElementId id) {
+        return base.lengthOf(id);
     }
 
     private ModelElement decode(int offset, int length) {
