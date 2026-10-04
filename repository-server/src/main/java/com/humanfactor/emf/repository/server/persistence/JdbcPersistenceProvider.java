@@ -36,13 +36,13 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
     private VersionCodec codec = new BinaryVersionCodec();
 
     /**
-     * How big the last blob written to this store was, so the next buffer starts near the right size.
+     * The largest blob a {@code BINARY VARYING} column will take here, which is what an array can address.
      *
-     * <p>A hint, never a limit: {@link BlobBuffer} grows if it is short. Volatile because two threads may
-     * insert into different projects of one store, and a hint read from the wrong project costs at most one
-     * growth -- there is nothing to synchronise, because there is nothing to get wrong.
+     * <p>A version above this cannot be stored at all, and saying so is better than an
+     * {@code OutOfMemoryError} or a truncated row. It is not a tuning knob: a project whose single snapshot
+     * exceeds two gigabytes needs a different storage shape, not a bigger buffer.
      */
-    private volatile int blobSizeHint = BlobBuffer.DEFAULT;
+    private static final long MAX_BLOB = Integer.MAX_VALUE - 8L;
     private boolean reencodeOnRead = false;
 
     public JdbcPersistenceProvider(DataSource dataSource) {
@@ -496,19 +496,43 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, version.id().value());
-            // The blob, written once and handed over as it stands (D-216). `encode` would have grown a
-            // buffer by doubling -- every growth copying everything written so far -- and then copied the
-            // whole finished thing again so that `setBytes` could have an array: measured at 8.1x the blob's
-            // own size, of which 2.8x is those two copies. Sized from the last blob written to this store,
-            // which is a hint and not a limit: a project's blob changes by a few percent per commit.
-            BlobBuffer blob = new BlobBuffer(blobSizeHint);
+            // The blob, encoded once into a buffer sized exactly and handed over without a copy (D-219,
+            // correcting D-216). Two measurements decide the shape of these four lines.
+            //
+            // `setBytes` and not `setBinaryStream`, because `data` is a BYTEA -- a BINARY VARYING -- and H2
+            // given a stream for that column spools it into its own LOB storage and then reads the entire LOB
+            // back to build the VARBINARY value. Measured on this statement: 4.14x the blob in allocation at
+            // 4 MB and 4.73x at 12 MB, against 1.00x for an array, plus a .mv.db three times the blob because
+            // the spool stays in the file. D-216 claimed the opposite from the reasoning that "H2 still
+            // materialises one array per row, and that array is H2's business"; it does not, and the cost of
+            // that sentence was a client's 2 GB heap, where MAT found 266 MB in H2's background writer and
+            // 134 MB in the read-back on top of this buffer's own 195 MB.
+            //
+            // Sized from `sizeOf` and not from the last blob, because the hint is wrong in exactly the
+            // workload that matters. A first import grows the project every commit, so each snapshot is bigger
+            // than the one the hint came from and every one paid a growth that holds the old array and the new
+            // one at once. `sizeOf` encodes to a counting sink that keeps nothing: 0.4-1.0x the cost of the
+            // real encode, about a second on a 490,000-element project, for a buffer that never grows.
+            long exact;
+            try {
+                exact = codec.sizeOf(projectId, version);
+            } catch (IOException e) {
+                throw new PersistenceException("size version for insert", e);
+            }
+            if (exact > MAX_BLOB) {
+                throw new PersistenceException("version " + version.id().value() + " of project " + projectId
+                        + " encodes to " + exact + " bytes, which no single column can hold (the limit is "
+                        + MAX_BLOB + "). The project needs more snapshots or fewer elements per version.", null);
+            }
+            BlobBuffer blob = new BlobBuffer((int) exact);
             try {
                 codec.encodeTo(blob, projectId, version);
             } catch (IOException e) {
                 throw new PersistenceException("encode version for insert", e);
             }
-            ps.setBinaryStream(3, blob.asInputStream(), blob.size());
-            blobSizeHint = blob.size();
+            // array() refuses a buffer that is not exactly full, so a sizeOf that disagreed with encodeTo
+            // fails here loudly rather than storing a blob with zeros on the end -- which would still decode.
+            ps.setBytes(3, blob.array());
             // seq had no writer at all before this (D-207). The column has been in the schema and in the
             // migration list for some time, holding null on every row of every database this build has ever
             // written — a migrated column nobody filled in, which is the "mechanism with no caller" shape this

@@ -22,21 +22,27 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The blob reaches the database without being copied twice on the way (D-216).
+ * {@link BlobBuffer} holds the bytes the encode wrote, and grows correctly when it has to (D-216, D-219).
  *
- * <h2>What this is guarding</h2>
+ * <h2>What this is guarding, and what it turned out not to guard</h2>
  *
  * <p>{@code encode} grew a {@link ByteArrayOutputStream} by doubling — every growth copying everything written
- * so far — and then returned {@code toByteArray()}, an exact second copy, because {@code setBytes} wants an
- * array. Measured on a 746,447-byte blob, that is <b>8.1× the blob's own size in allocation</b>, of which 2.8×
- * is the two copies. {@link BlobBuffer} is sized from a hint and hands {@code setBinaryStream} a stream over
- * its own bytes.
+ * so far — and then returned {@code toByteArray()}, an exact second copy. Measured on a 746,447-byte blob, that
+ * is <b>8.1× the blob's own size in allocation</b>, of which 2.8× is the two copies. {@code BlobBuffer}
+ * replaces it with one buffer, sized up front.
  *
- * <p>So there are two claims to hold, and the first matters far more than the second: <b>the bytes stored must
- * be the same bytes</b>, and the allocation must actually be lower. A faster encode that writes a different
- * blob is a corrupt repository, and D-210 is this project's record of a storage change that worked, was tested,
- * and lost acknowledged commits anyway — which is why {@code ForcingFilesystemDurabilityTest} is part of this
- * change's evidence and not an afterthought.
+ * <p><b>This class was the whole of D-216's evidence, and it was not enough.</b> It compares bytes and counts
+ * growths against a {@code ByteArrayOutputStream}, in memory, and it never starts a database — so it had
+ * nothing to say about the part of D-216 that mattered: handing the buffer to {@code setBinaryStream} rather
+ * than {@code setBytes}. On a {@code BYTEA} column H2 answers a stream by spooling it to LOB storage and
+ * reading the whole LOB back, which cost a client's import 4.1–4.7× the blob in allocation and a store three
+ * times the blob on disk. {@code TheBlobGoesInAsAnArrayTest} is the test that was missing; it runs against real
+ * H2 and it holds both arms against each other.
+ *
+ * <p>What is left here is still worth having, and it is now scoped to what it can actually see: <b>the bytes
+ * the buffer holds are the bytes the encode wrote</b>, at every size and every mix of writes, and the growth
+ * path is correct when a caller does not know the size up front. A faster encode that writes a different blob
+ * is a corrupt repository, which is why the byte-for-byte arm comes first and always did.
  */
 class TheBlobIsHandedOverWithoutCopyingItTest {
 
@@ -69,7 +75,7 @@ class TheBlobIsHandedOverWithoutCopyingItTest {
                     "the bytes differ from encode's at " + elements + " elements with a hint of " + hint
                         + ", so this blob would not be the blob every other writer produces");
                 assertArrayEquals(viaEncode, drain(buffer.asInputStream(), buffer.size()),
-                    "the stream handed to setBinaryStream does not carry the bytes the buffer holds at "
+                    "asInputStream does not carry the bytes the buffer holds at "
                         + elements + " elements with a hint of " + hint);
             }
         }
