@@ -308,10 +308,16 @@ public final class BinaryVersionCodec implements VersionCodec {
      * Collects element spans into three growable {@code int} arrays, then sorts them by id hash.
      *
      * <p>The sort is a single {@code long[]} of {@code (hash, slot)} pairs rather than three parallel sorts: one
-     * {@code Arrays.sort} over packed longs orders by the signed high word, which is exactly the order
-     * {@code Arrays.binarySearch(int[], int)} expects on the way back out. Getting that wrong would make the
-     * search miss present ids with negative hashes — half of them — so it is pinned by a test over ids whose
-     * hashes straddle zero.
+     * {@code Arrays.sort} over packed longs, then one permutation.
+     *
+     * <p><b>The packing is sign-safe by construction, and the first version of this comment claimed otherwise.</b>
+     * It warned that a sign mistake here would lose every id with a negative hash, and a mutant written to prove
+     * that — zero-extending the hash before the shift — turned out to be <em>the same instruction</em>: either way
+     * the hash's 32 bits land in the long's high word, so the signed comparison of the longs agrees with the
+     * signed comparison of the hashes, which is what {@code Arrays.binarySearch(int[], int)} expects. A comment
+     * asserting a hazard the code cannot have is worse than no comment, because the next reader defends against
+     * it twice. What <em>would</em> break the invariant is an <b>unsigned</b> order — {@code Long.compareUnsigned}
+     * in place of the natural sort — and that is the mutant the straddling-hashes test actually refuses.
      */
     private static final class Collector implements ElementSpans {
 
