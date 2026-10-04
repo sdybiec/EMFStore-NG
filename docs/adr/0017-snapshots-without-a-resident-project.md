@@ -1,12 +1,14 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8 and 9 built**; phase 4 deliberately dropped, and phase 7's
+- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8, 9 and 10 built**; phase 4 deliberately dropped, and phase 7's
   end-to-end verification is owed rather than done (§8). Phase 8 is the `has_snapshot` column §9 recorded as a
   decision left open, taken after acceptance because it turned out to be load-bearing rather than incremental:
   without it phase 6's lazy base read happened *after* the walk had already materialised the project. Phase 9
   is the other half of the same correction — the walk's **allocation rate**, which phase 1 chose to pay and
   nobody had counted. It was **1.02× a full decode**, so the lazy path had moved the peak and left the garbage
-  exactly where it was. It is written before the code for the same reason
+  exactly where it was. Phase 10 closes §6's last open number, the ~3.5 MB per encode D-216 left unexplained:
+  it was not in the writes at all, it was a deep copy of the whole project, taken so that the encoder could
+  read it. It is written before the code for the same reason
   ADR 0014 preceded the content-type seam: it changes what a `Project` *is* for every caller of
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
@@ -355,10 +357,13 @@ Three things it does not fix, stated plainly because an ADR that only lists wins
 2. **The replay still applies every operation.** Deep replay was measured cheap (1.6× the allocation and time of a
    5-deep replay, because materialising dominated) — and once materialising stops dominating, that ratio changes
    and will need re-measuring. A number that was reassuring for the old shape is not evidence about the new one.
-3. **It says nothing about the embedder's own ~199 MB of client-side model**, or about the ~3.5 MB per encode
-   already measured in the writes themselves and still unexplained — the walk over an element's accessors costs
-   0.05× the blob, the two buffer copies cost ~2.5 MB, and the remaining ~3.5 MB is in `DataOutputStream`'s writes
-   somewhere that three refuted hypotheses did not find.
+3. **It says nothing about the embedder's own ~199 MB of client-side model.** It used to name a second gap here
+   — "~3.5 MB per encode already measured in the writes themselves and still unexplained" — and that gap is
+   closed, by phase 10, which also retracts the sentence: the remainder was never in the writes.
+   `writeVersion` asked the snapshot for `state()`, and `Snapshot.state()` deep-copies the whole project, so
+   every encode built a second complete object graph in order to read it — **twice per insert**, since `sizeOf`
+   runs the same writer to count the bytes before `encodeTo` writes them. Which also corrects caveat 1 above:
+   the floor was never "one blob-sized array", it was that plus a project.
 
 ## 7. The measurement, made
 
@@ -457,11 +462,12 @@ bulk edit over it would approach the project, and the test names the type.
 | 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
 | 8 | A `has_snapshot` column, so the walk finds the nearest snapshot without decoding it (added after acceptance; §9's open decision) | a counted resolve decodes exactly the versions whose change packages it replays, and **not** the one carrying the snapshot; both walks agree on the state; and a column that disagrees with its blob costs a fetch rather than an answer |
 | 9 | The index walk skips what it will not keep, on the same traversal (added after acceptance; phase 1's unpriced cost) | indexing a snapshot behind 10,000 operations costs the same as indexing one behind a single operation, **to the byte**; the per-element figure is a small multiple of the index that is kept rather than a multiple of the project; and every skip lands exactly where the reader would, for every string shape and every block an element can carry |
+| 10 | The encode reads the project instead of copying it (added after acceptance; §6's last open number) | the encode copies the project **zero** times and the size count that precedes it zero times, with the counter-arm that the instrument can see a copy; the blob is byte-for-byte what the copying encoder produced; and the encode costs less than the copy it dropped, measured on one project in one JVM |
 
-**Built: 1, 2, 3, 5, 6, 7, 8, 9.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming
+**Built: 1, 2, 3, 5, 6, 7, 8, 9, 10.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming
 digest, the copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, the bound of
-§5.4, a walk that asks a column, and a walk that skips what it drops — 3,867 tests green across the 20 modules,
-up 90. **Phase 4 is dropped** rather than built, for the reason §9 gives.
+§5.4, a walk that asks a column, a walk that skips what it drops, and an encode that reads the project where it
+lies — 3,875 tests green across the 20 modules, up 98. **Phase 4 is dropped** rather than built, for the reason §9 gives.
 
 Phase 7 is three pieces: `SnapshotPolicy.bounded(interval, operations)`, a count `VersioningEngine` keeps per
 project and resets when a snapshot is stored, and `JdbcPersistenceProvider.withEagerSnapshotReads()` — the way
@@ -477,7 +483,7 @@ this document saying they differ.
 
 ## 9. What the building changed in this document
 
-An ADR that survived its own implementation unchanged would be suspicious. Twelve things moved, and the first
+An ADR that survived its own implementation unchanged would be suspicious. Thirteen things moved, and the first
 two are corrections to designs this record asked for by name.
 
 **§4.4's `forEachElement` would have had no caller.** It was specified as a visitor over every element in
@@ -572,6 +578,34 @@ import — which is a test asking the same question that prompted the switch.
 > dependency. This is the §4.3 gap — two implementations and no shared contract — showing up exactly where it was
 > predicted to.
 
+**§6's last open number was a sentence about the wrong place.** D-216 had measured a 746,447-byte blob's encode,
+removed ~2.5 MB of buffer copies, shown the walk over an element's accessors to be free, and recorded the
+remaining **~3.5 MB as "in the writes themselves" and unexplained** — after three refuted hypotheses, and
+explicitly rather than guess a fourth time. Stopping was right. The sentence was wrong: the remainder was never
+in the writes. `writeVersion` asked the snapshot for `state()`, and `Snapshot.state()` deep-copies the whole
+project — so every encode built a second complete object graph in order to read it, **838 bytes an element, 5.2×
+the blob, 91% of the encode's allocation**, and did it **twice per insert**, because `sizeOf` runs the same
+writer into a counting sink to get the length before `encodeTo` writes the bytes. Not a rate cost only: a second
+whole project resident while the blob is built, which on the library that started this work is another 743 MB,
+twice, per snapshot insert — and which makes caveat 1 of §6 wrong in the same direction it was conservative
+about everything else.
+
+The fix is `stateOwned()`. It is sound because nothing below it mutates, and the copy exists to protect a caller
+that will — which is why the resolve keeps it. `Snapshot.stateOwned()` now says the precondition is that the
+caller **only reads**; "exclusive ownership" was one way to have that, and describing it that way is what kept
+the encoder paying for a copy it had no use for. After: **131 bytes an element, 0.8× the blob**, with every
+remaining byte accounted for — the map and list iterators `writeElement` opens, and the id list `elementIds()`
+snapshots once.
+
+> **Four hypotheses and one instrument.** The three D-216 refuted were all guesses about where allocation
+> *might* be, and so was the framing it inherited from me. What found this was a JFR allocation histogram in a
+> JVM with 2 KiB fixed TLABs — the trick D-216's attempt lacked, since the event fires once per TLAB and small
+> TLABs turn 3.5 MB into some 1,700 samples instead of ten — and it named
+> `InMemoryModelElement.deepCopy` in its first run, at 91%. The lesson is not that guessing is bad; it is that
+> **a measurement with no attribution funds any number of guesses**, and D-216's own figures were an
+> attribution problem described as a mystery. The driver is kept as `spikes/s01-encode-allocation`, because the
+> next unexplained number will want it.
+
 **Phase 1 priced its own choice in a sentence, and the sentence was wrong by a factor of ten.** It found element
 spans with the real readers — every element decoded by the same code a decode uses, then dropped — so that there
 would be one answer to "what are these bytes?" rather than two. Right about duplication. The cost was
@@ -620,6 +654,17 @@ field off by one; the copy-forward path used for an element that *is* in the ove
 creates; and the capability probe matching a project whose base has been superseded. For phase 7, the one that
 matters is a snapshot at the end of a bulk load that does **not** reset the overlay, which would leave the next
 snapshot paying the whole project while every other number looked right.
+
+Phase 10's were run, and four of five are red: the copy returning to `writeVersion`; `stateOwned()` copying
+too, so the two accessors stop differing; `state()` <em>not</em> copying, which removes the resolve's protection
+and makes the counter-arm vacuous; and `InMemoryProject.copy()` going shallow, which is what the differential
+rests on. **The survivor is the interesting one**: swapping `elementForReading` for `element` in `writeProject`
+left the whole codec suite green. Not a gap in the usual sense — on a `BlobBackedProject` the generic branch is
+unreachable for a base element, because `unchangedFromBase` is true for exactly the elements that would be
+promoted, so they all take the copy-forward path, and the two accessors are indistinguishable on every
+implementation that exists. Which is an argument for testing the **call** rather than the state: a project that
+is not `ByteBackedProject` makes the capability probe miss, every element goes through the branch, and a double
+that counts which accessor was reached says what no assertion about residency can. It is red now.
 
 Phase 9's were run, and **two of eight survived, which is where the work was.** One was unkillable and is now
 declared so: `skipFully`'s short-skip check cannot fail, because the body is always a `ByteArrayInputStream`
