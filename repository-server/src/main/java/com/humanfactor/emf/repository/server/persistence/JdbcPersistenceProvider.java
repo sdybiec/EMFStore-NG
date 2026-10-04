@@ -45,6 +45,12 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
     private static final long MAX_BLOB = Integer.MAX_VALUE - 8L;
     private boolean reencodeOnRead = false;
 
+    /**
+     * Whether a resolve may read its base state out of the stored bytes instead of materialising it
+     * (ADR 0017 phase 6). On by default, and {@link #withEagerSnapshotReads()} turns it off.
+     */
+    private boolean lazySnapshotReads = true;
+
     public JdbcPersistenceProvider(DataSource dataSource) {
         this.dataSource = dataSource;
         init();
@@ -57,6 +63,35 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
     public JdbcPersistenceProvider withCodec(VersionCodec codec) {
         this.codec = codec;
         return this;
+    }
+
+    /**
+     * Makes a resolve materialise its base snapshot the way every build before ADR 0017 did.
+     *
+     * <h2>Why there is a switch at all, and why it is not a feature flag</h2>
+     *
+     * <p>Reading a project out of bytes is the deepest change this store has had: {@code resolve} hands back a
+     * different implementation of {@code Project} to every caller — merge, conformance, checkout, the digest, the
+     * torture harness. The contract says they cannot tell, and {@code ProjectContract} is what holds that; but a
+     * claim that broad wants a way to be checked rather than only asserted. <b>This switch exists because the
+     * measurement needs two arms</b>: "the lazy path holds the overlay and the eager path holds the project" is
+     * not a statement you can make by running one of them, and ADR 0017 §8's phase 7 is finished only when the
+     * two are compared. It is also the way back if something downstream turns out to depend on the old
+     * implementation, which is exactly what the torture oracle's {@code equals} did.
+     *
+     * <p>It is <b>not</b> a long-lived configuration knob, and should not become one: two live paths through a
+     * storage layer is two things to keep right, and the one nobody selects is the one that rots. Both arms are
+     * exercised by {@code TheLazyAndEagerArmsAreComparedTest} so that neither can quietly stop working, and the
+     * switch should be removed once the lazy path has run against a real import.
+     */
+    public JdbcPersistenceProvider withEagerSnapshotReads() {
+        this.lazySnapshotReads = false;
+        return this;
+    }
+
+    /** Whether this provider will answer {@link #versionWithLazySnapshot}. */
+    public boolean readsSnapshotsLazily() {
+        return lazySnapshotReads;
     }
 
     /**
@@ -279,6 +314,9 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      * this one, and its bytes are not the format the index understands, so the {@code instanceof} is the check
      * that cannot go stale when the wiring changes.
      *
+     * <p>Answers empty when {@link #withEagerSnapshotReads()} has turned it off, which is how the eager arm of the
+     * comparison is obtained: the engine's probe then misses and it resolves as every build before ADR 0017 did.
+     *
      * <p><b>Deliberately not read-repairing</b>, for the reason {@code branchOf} and {@code headerOf} give:
      * {@code reencodeOnRead} upgrades a row's format when a read decodes it, and this read does not decode the
      * snapshot. The next full read still upgrades. And deliberately not cached — see
@@ -286,7 +324,8 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      */
     @Override
     public java.util.Optional<Version> versionWithLazySnapshot(String projectId, VersionId id) {
-        if (!(codec instanceof com.humanfactor.emf.repository.server.codec.BinaryVersionCodec)) {
+        if (!lazySnapshotReads
+                || !(codec instanceof com.humanfactor.emf.repository.server.codec.BinaryVersionCodec)) {
             return java.util.Optional.empty();
         }
         com.humanfactor.emf.repository.server.codec.BinaryVersionCodec binary =

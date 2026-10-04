@@ -97,6 +97,15 @@ class CompositionSurfaceTest {
                 "set by CachingProviderFactory from vellum.cache.disabled-tenants");
         put("CachingPersistenceProvider#withReuseProfiler", Kind.BY_DESIGN,
                 "set by CachingProviderFactory from vellum.cache.reuse-profiler.sample-rate");
+        put("JdbcPersistenceProvider#withEagerSnapshotReads", Kind.BY_DESIGN,
+                "the way back from ADR 0017's lazy snapshot reads, and the second arm of the comparison that "
+                        + "proves they do something -- deliberately NOT reachable from a deployment. This test "
+                        + "asked the right question of it: a switch no deployment can select is a switch nobody "
+                        + "finds out is broken, which is exactly why it is not offered as a config key. Its one "
+                        + "caller is TheLazyAndEagerArmsAreComparedTest, which runs both arms over the same "
+                        + "history on every build and requires them to agree on the model and disagree on the "
+                        + "residency. It should be DELETED, not keyed, once the lazy path has run against a real "
+                        + "import -- so this declaration is a debt with a discharge condition, not an exemption");
         put("PresenceWebSocketServlet#withReauthorizationInterval", Kind.BY_DESIGN,
                 "set by JettyHttpServer.withPresence, which the launcher calls with the interval from "
                         + "vellum.events.reauthorization-interval -- the same value the SSE stream gate gets, "

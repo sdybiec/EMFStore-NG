@@ -578,12 +578,63 @@ public final class VersioningEngine {
     }
 
     /**
-     * Whether sequence {@code seq} snapshots — the one copy of the interval arithmetic, consulted by both the
-     * in-lock path and {@link #prepareSnapshot}. Two copies would eventually disagree, and the way that shows up
-     * is a version whose stored digest belongs to a different state.
+     * Whether sequence {@code seq} snapshots — the one copy of the arithmetic, consulted by both the in-lock path
+     * and {@link #prepareSnapshot}. Two copies would eventually disagree, and the way that shows up is a version
+     * whose stored digest belongs to a different state.
+     *
+     * <h2>The operation bound, and why it arms the <em>next</em> commit (ADR 0017 §5.4)</h2>
+     *
+     * <p>The third clause is the cost bound: once a project has accumulated more than
+     * {@code SnapshotPolicy.operationBoundFor} operations since its last snapshot, the next commit takes one. An
+     * interval counts commits and so says nothing about how much work is between them — a measured import makes
+     * commits of 42,226 operations where an edit makes two — and what a snapshot costs is the work in its window,
+     * not the number of commits in it.
+     *
+     * <p><b>It deliberately does not include the committing package.</b> The counter changes only inside
+     * {@code append}, after this decision, which is what lets {@link #prepareSnapshot} outside the lock and
+     * {@code append} inside it reach the same answer. Including the pending package would need its size threaded
+     * through every prepare overload, and a prepare that guessed differently from the append would be resolved by
+     * the loud fallback below — paying the resolve and the digest <em>inside</em> the write lock, which is the one
+     * thing that arrangement exists to avoid.
+     *
+     * <p>So the rule is: a commit that crosses the bound does not snapshot itself, it arms the one after it. A
+     * window therefore holds at most the bound plus one commit's worth of operations, which is a bound and not a
+     * guess — and for the import that means a snapshot every second commit instead of none at all until version
+     * 100.
      */
     private boolean snapshotDue(String projectId, int seq, boolean branchPoint) {
-        return branchPoint || seq % snapshotPolicy.intervalFor(projectId) == 0;
+        if (branchPoint || seq % snapshotPolicy.intervalFor(projectId) == 0) {
+            return true;
+        }
+        long since = operationsSinceSnapshot.getOrDefault(projectId, 0L);
+        return since >= snapshotPolicy.operationBoundFor(projectId);
+    }
+
+    /**
+     * Operations committed since each project's last stored snapshot — the quantity the operation bound reads.
+     *
+     * <p>In memory, so a restart re-arms it from zero and the first snapshot after a restart can fall later than
+     * it otherwise would. {@code SnapshotPolicy} says in so many words that cadence is never a correctness
+     * setting, and the interval remains the backstop. The alternative — deriving the count from storage — means
+     * walking back to the last snapshot, which is the walk this whole design exists not to pay.
+     */
+    private final java.util.Map<String, Long> operationsSinceSnapshot = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Operations including nested ones, which is how the commit cap and the bound both count them. */
+    private static long operationCount(java.util.List<AbstractOperation> operations) {
+        long total = 0;
+        for (AbstractOperation operation : operations) {
+            total += 1 + operationCount(operation.subOperations());
+        }
+        return total;
+    }
+
+    /**
+     * What this project has accumulated since its last snapshot, for the operator surface and for tests that
+     * would otherwise have to infer the bound's state from where snapshots landed.
+     */
+    public long operationsSinceSnapshot(String projectId) {
+        return operationsSinceSnapshot.getOrDefault(projectId, 0L);
     }
 
     /** Creates a new branch whose head starts at an existing version (the branch point). */
@@ -635,6 +686,14 @@ public final class VersioningEngine {
         // per-project (a runtime override or the global default), consulted here on the commit path.
         boolean branchPoint = !base.branch().equals(branch.name());
         boolean snapshotHere = snapshotDue(projectId, seq, branchPoint);
+
+        // The counter the bound reads, updated after the decision above and before the row is written: a commit
+        // that stores a snapshot resets it, because the snapshot it stores is the state after this commit.
+        if (snapshotHere) {
+            operationsSinceSnapshot.put(projectId, 0L);
+        } else {
+            operationsSinceSnapshot.merge(projectId, operationCount(changePackage.operations()), Long::sum);
+        }
 
         Snapshot snapshot = null;
         if (snapshotHere) {
