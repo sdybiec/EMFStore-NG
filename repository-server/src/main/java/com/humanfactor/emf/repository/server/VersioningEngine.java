@@ -792,15 +792,49 @@ public final class VersioningEngine {
     /**
      * Materializes the project state at a version: starts from the nearest ancestor
      * snapshot and replays the intervening change packages forward (spec §6.2).
+     *
+     * <h2>The walk asks a column, not a blob (ADR 0017 phase 8)</h2>
+     *
+     * <p>The loop below asks {@code carriesSnapshot} <b>before</b> fetching a version, and so never fetches
+     * the one it stops on. That ordering is the whole of phase 8, and without it phase 6 bought much less than
+     * it looked like it did: the predecessor of this loop held a {@code Version cursor} and tested
+     * {@code cursor.hasSnapshot()}, which means the cursor it stopped on had already been decoded — and a
+     * version that carries a snapshot carries the whole project. So a resolve materialised the project to
+     * discover that it need not, threw it away, and then read the same bytes lazily. The lazy read was real
+     * and the peak was unchanged.
+     *
+     * <p>Every version that <em>is</em> fetched here is fetched because its change package is about to be
+     * replayed, which is the irreducible cost of a resolve. Nothing is decoded that is not used.
+     *
+     * <h2>And the blob stays the authority</h2>
+     *
+     * <p>{@code carriesSnapshot} is a <b>shortcut, not a source of truth</b>: the second test in the loop reads
+     * {@code hasSnapshot()} off the version that was fetched anyway, so a column that disagrees with its blob
+     * costs one fetch and never a wrong answer. That is not defensiveness for its own sake. The first version
+     * of this loop trusted the column alone, and a provider double whose {@code carriesSnapshot} answered
+     * {@code false} for a snapshot-bearing root sent it walking off the end of history, appending the same
+     * version to {@code replay} until the heap gave out. The guard that caught it was
+     * {@code WhoTheResolvedBaseIsCopiedForTest}, which is about something else entirely.
+     *
+     * <p>The other half of that lesson is the explicit refusal below. A history that reaches a parentless
+     * version without finding a snapshot is corrupt — {@code share} always snapshots the root — and the useful
+     * behaviour is to say so with the version's id in the message, not to loop.
      */
     public Project resolve(String projectId, VersionId versionId) {
         return read(projectId, () -> {
-            Version target = provider.version(projectId, versionId);
             List<Version> replay = new ArrayList<>();
-            Version cursor = target;
-            while (!cursor.hasSnapshot()) {
-                replay.add(cursor);
-                cursor = provider.version(projectId, cursor.previous());
+            VersionId cursor = versionId;
+            while (!provider.carriesSnapshot(projectId, cursor)) {
+                Version v = provider.version(projectId, cursor); // its package is replayed below, so this is used
+                if (v.hasSnapshot()) {
+                    break; // the column said otherwise and the blob wins; v is the base, not part of the replay
+                }
+                replay.add(v);
+                if (v.previous() == null) {
+                    throw new IllegalStateException("cannot resolve " + versionId + " of project " + projectId
+                            + ": the history reaches " + v.id() + ", which has no parent and no snapshot");
+                }
+                cursor = v.previous();
             }
             Project state = baseStateOf(projectId, cursor);
             if (metrics != null) {
@@ -818,26 +852,26 @@ public final class VersioningEngine {
      * The state a resolve replays onto: read from the snapshot's stored bytes where the provider can, and
      * deep-copied out of a decoded snapshot where it cannot (ADR 0017 phase 6).
      *
-     * <p>The walk above has already decoded {@code cursor} to learn that it carries a snapshot, so this re-reads
-     * its row. That is the one cost this seam adds and it is the right trade: the re-read is a blob fetch and a
-     * byte walk, and what it replaces is <b>materialising the whole project</b> — 743 MB of it on the library
-     * that started this work. Making the walk itself lazy needs a {@code has_snapshot} column, because nothing in
-     * a row's existing columns says whether its blob carries one; that is noted in the ADR rather than smuggled
-     * in here.
+     * <p>Takes an id rather than a {@code Version}, which is phase 8's doing. While the walk above tested
+     * {@code cursor.hasSnapshot()} it had to hold a decoded version to get here, so the blob was fetched and
+     * the project materialised before this method could decide anything; now the walk stops on an id and the
+     * first and only read of that row is the one made here. On the lazy path that read is a blob fetch and a
+     * byte walk instead of <b>materialising the whole project</b> — 743 MB of it on the library that started
+     * this work — and on the eager path it is the single decode that build always did.
      *
      * <p>The copy is kept on the eager path. {@code Snapshot.state()} copies because a snapshot may be shared —
      * a cached version is — and a resolve hands its state to a caller that will mutate it. On the lazy path there
      * is nothing to copy: the project is created for this resolve and the bytes under it are immutable.
      */
-    private Project baseStateOf(String projectId, Version cursor) {
+    private Project baseStateOf(String projectId, VersionId cursor) {
         if (provider instanceof LazySnapshotReads) {
             java.util.Optional<Version> lazily =
-                    ((LazySnapshotReads) provider).versionWithLazySnapshot(projectId, cursor.id());
+                    ((LazySnapshotReads) provider).versionWithLazySnapshot(projectId, cursor);
             if (lazily.isPresent() && lazily.get().hasSnapshot()) {
                 return lazily.get().snapshot().stateOwned();
             }
         }
-        return cursor.snapshot().state();
+        return provider.version(projectId, cursor).snapshot().state();
     }
 
     /**

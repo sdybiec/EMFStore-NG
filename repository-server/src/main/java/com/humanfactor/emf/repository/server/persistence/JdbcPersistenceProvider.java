@@ -416,6 +416,47 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         }
     }
 
+    /**
+     * Whether a version carries a snapshot, from its column, or by decoding when the column is not there yet
+     * (ADR 0017 phase 8).
+     *
+     * <p>This is the read that makes the resolve's walk lazy. Without it the walk asks {@code version(...)} of
+     * every candidate, and the candidate it stops on is by definition the one carrying the snapshot — so the
+     * walk materialised the whole project to discover that it did not have to.
+     *
+     * <p><b>{@code null} is the sentinel and {@code false} is an answer</b>, which is the one way this column
+     * differs from the five D-207 added. {@code rs.getBoolean} cannot tell them apart — it returns false for
+     * SQL NULL — so this reads the object and asks {@code wasNull}. Getting that wrong would be invisible on a
+     * fresh database and wrong on every upgraded one, in the quiet direction: a row whose snapshot the walk
+     * then skipped, resolving from an ancestor and replaying further than it needed to. Still correct, still
+     * slower, and only the no-longer-lazy path would show it.
+     *
+     * <p>Deliberately not read-repairing, and deliberately no backfill, for the reason {@code headerOf} gives.
+     * An un-upgraded row pays exactly what every build before this paid, once, and stops as soon as it is
+     * rewritten.
+     */
+    @Override
+    public boolean carriesSnapshot(String projectId, VersionId id) {
+        try (Connection c = dataSource.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT has_snapshot FROM versions WHERE project = ? AND id = ?")) {
+            ps.setString(1, projectId);
+            ps.setString(2, id.value());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("no such version: " + id + " in " + projectId);
+                }
+                boolean stored = rs.getBoolean(1);
+                if (rs.wasNull()) {
+                    return version(projectId, id).hasSnapshot(); // written before the column existed
+                }
+                return stored;
+            }
+        } catch (SQLException e) {
+            throw fail("carriesSnapshot", e);
+        }
+    }
+
     @Override
     public List<Version> versions(String projectId) {
         List<Version> out = new ArrayList<>();
@@ -553,8 +594,8 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         // history chain without fetching and decoding a project that is hundreds of megabytes. They are set in
         // the same INSERT as the blob they copy, so a row cannot exist with one and not the other.
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO versions (project, id, data, seq, branch, prev, merged_from, history_chain) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO versions (project, id, data, seq, branch, prev, merged_from, history_chain, "
+                        + "has_snapshot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, version.id().value());
             // The blob, encoded once into a buffer sized exactly and handed over without a copy (D-219,
@@ -603,6 +644,10 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
             ps.setString(6, version.previous() == null ? null : version.previous().value());
             ps.setString(7, version.mergedFrom() == null ? null : version.mergedFrom().value());
             ps.setString(8, version.historyChain());
+            // ADR 0017 phase 8. The one header column whose false is meaningful, which is why it is written
+            // here and not derived: a row with has_snapshot = false says "no snapshot, and this build wrote
+            // that down", while null says "ask the blob".
+            ps.setBoolean(9, version.hasSnapshot());
             ps.executeUpdate();
         }
     }

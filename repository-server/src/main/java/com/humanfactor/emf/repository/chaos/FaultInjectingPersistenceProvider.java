@@ -140,6 +140,20 @@ public final class FaultInjectingPersistenceProvider implements PersistenceProvi
         return delegate.headerOf(projectId, id);
     }
 
+    /**
+     * And the snapshot-presence read, which is the one every resolve now takes once per step (ADR 0017 phase 8).
+     *
+     * <p>Here for {@link #headerOf}'s reason, and the reason is sharper: the inherited default routes through
+     * {@code version} above, so a harness without this override would fail the walk by decoding the project the
+     * walk exists to avoid decoding — and would count one read where production makes two different ones. The
+     * read worth being able to fail is the cheap one, because a resolve now depends on it.
+     */
+    @Override
+    public boolean carriesSnapshot(String projectId, VersionId id) {
+        maybeFail(failReads, "carriesSnapshot");
+        return delegate.carriesSnapshot(projectId, id);
+    }
+
     @Override
     public List<Version> versions(String projectId) {
         maybeFail(failReads, "versions");

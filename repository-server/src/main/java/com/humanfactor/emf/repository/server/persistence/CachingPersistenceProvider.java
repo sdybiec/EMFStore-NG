@@ -147,6 +147,33 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         return delegate.headerOf(projectId, id);
     }
 
+    /**
+     * Whether a version carries a snapshot, from the cache when it is resident and from the store otherwise
+     * (ADR 0017 phase 8).
+     *
+     * <p>{@link #headerOf}'s arrangement for one boolean, and the third time the same reasoning applies: the
+     * inherited default would call {@link #version}, and on a miss that fetches, decodes and re-encodes the
+     * very project the walk is trying not to materialise. Here it is worse than for the other two, because the
+     * version this is asked about on the walk's last step is <em>always</em> the one carrying the snapshot.
+     *
+     * <p>A miss admits nothing, for {@code branchOf}'s reason — and with one extra: the walk asks this of every
+     * version between its target and the snapshot, so admitting on this question would fill the cache with the
+     * replay chain on the way to a project that the resolve then reads out of bytes.
+     */
+    @Override
+    public boolean carriesSnapshot(String projectId, VersionId id) {
+        if (cacheableProject.test(projectId)) {
+            Version cached = cache.get(projectId, id);
+            if (cached != null) {
+                if (reuseProfiler != null) {
+                    reuseProfiler.access(key(projectId, id), -1);
+                }
+                return cached.hasSnapshot();
+            }
+        }
+        return delegate.carriesSnapshot(projectId, id);
+    }
+
     private static String key(String projectId, VersionId id) {
         return projectId + ':' + id.value();
     }

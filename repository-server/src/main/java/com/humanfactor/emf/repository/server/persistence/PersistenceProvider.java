@@ -74,6 +74,29 @@ public interface PersistenceProvider {
         return headerOf(projectId, id).branch();
     }
 
+    /**
+     * Whether this version's stored form carries a whole-project snapshot — <b>without decoding it</b> (ADR
+     * 0017 phase 8).
+     *
+     * <p>The question {@code VersioningEngine.resolve}'s walk asks of every version between its target and the
+     * nearest snapshot. It was asked by decoding, which is sound and was the one place the lazy snapshot of
+     * phase 6 could not reach: the walk's <em>last</em> step is the version that carries the snapshot, so
+     * asking it by decoding materialises the whole project — and then throws it away and reads it lazily. The
+     * expensive thing happened before the cheap path ran.
+     *
+     * <p><b>The default decodes, which is what every caller did before this existed.</b> That is deliberate and
+     * is the difference between this and a capability that answers "no" cheaply: a provider that has not
+     * overridden it still gives the <em>right</em> answer, only slowly, so a wrapper or a new implementation
+     * that forgets this method is slow rather than wrong. The shape to avoid is the catalog defaults, which
+     * returned empty and let a durable node serve nothing while every test passed.
+     *
+     * <p>A delegating provider should override it to forward, rather than inherit a default that calls its own
+     * {@link #version} — inheriting it is correct but re-fetches the blob it was trying not to fetch.
+     */
+    default boolean carriesSnapshot(String projectId, VersionId id) {
+        return version(projectId, id).hasSnapshot();
+    }
+
     /** All versions of a project (unordered). */
     List<Version> versions(String projectId);
 

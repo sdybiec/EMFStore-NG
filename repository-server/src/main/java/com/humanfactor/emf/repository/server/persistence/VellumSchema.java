@@ -99,7 +99,11 @@ public final class VellumSchema {
                 "ALTER TABLE versions ADD COLUMN IF NOT EXISTS branch VARCHAR",
                 "ALTER TABLE versions ADD COLUMN IF NOT EXISTS prev VARCHAR",
                 "ALTER TABLE versions ADD COLUMN IF NOT EXISTS merged_from VARCHAR",
-                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS history_chain VARCHAR"));
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS history_chain VARCHAR",
+                // V11, ADR 0017 phase 8. Unlike the five above, `false` is a real value here, so NULL is the
+                // "written before this column" sentinel and `branch` cannot stand in for it — a row written
+                // between D-207 and phase 8 has a branch and no has_snapshot.
+                "ALTER TABLE versions ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN"));
         ddl.put("branches", List.of(
                 "CREATE TABLE IF NOT EXISTS branches (project VARCHAR, name VARCHAR, head VARCHAR, "
                         + "PRIMARY KEY (project, name))"));
@@ -249,7 +253,15 @@ public final class VellumSchema {
             // than papered over: deserializing a blob this version no longer writes, to save one
             // duplicate commit in a window measured in seconds, is the worse trade.
             Migration.sql(10, "add commit_tokens.version_id so a token stores an id, not a project",
-                    "ALTER TABLE commit_tokens ADD COLUMN IF NOT EXISTS version_id VARCHAR"));
+                    "ALTER TABLE commit_tokens ADD COLUMN IF NOT EXISTS version_id VARCHAR"),
+            // V11: versions.has_snapshot, so that finding the nearest snapshot does not decode the project it
+            // is looking for (ADR 0017 phase 8). Additive and nullable, and the null means "ask the blob", so
+            // a rolling upgrade is safe in both directions and there is no backfill: an older node ignores the
+            // column, a newer one writes it on every insert and falls back to decoding for a row that has it
+            // null. The one thing that changes across the boundary is speed, never the answer -- which is why
+            // the fallback is a decode rather than a false.
+            Migration.sql(11, "add versions.has_snapshot so the resolve's walk need not decode to ask",
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN"));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();
