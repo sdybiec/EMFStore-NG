@@ -494,7 +494,20 @@ public final class BinaryVersionCodec implements VersionCodec {
         boolean hasSnapshot = v.snapshot() != null;
         out.writeBoolean(hasSnapshot);
         if (hasSnapshot) {
-            writeProject(out, v.snapshot().state());
+            // stateOwned(), not state(): the encoder is a reader. `state()` deep-copies the whole project,
+            // and measured that copy was 91% of the encode's allocation -- 838 bytes an element, 5.2x the
+            // blob -- and a second complete object graph resident while the blob is built. Twice per insert,
+            // because `sizeOf` runs this same writer to count the bytes before `encodeTo` writes them.
+            //
+            // This is the ~3.5 MB D-216 measured "in the writes themselves" and left unexplained after three
+            // refuted hypotheses. It was never in the writes. Found by a JFR allocation histogram naming
+            // InMemoryModelElement.deepCopy, which is what asking an instrument instead of guessing a fourth
+            // time buys.
+            //
+            // Sound because nothing below mutates: writeProject reads elementIds() and elementForReading(),
+            // and elementForReading is documented as a read that does not promote. The copy protects a caller
+            // that will mutate, which is why the resolve keeps it (VersioningEngine.baseStateOf).
+            writeProject(out, v.snapshot().stateOwned());
             writeStr(out, v.snapshot().stateDigest()); // FORMAT_3; null for a snapshot restored from an older blob
         }
         writeStr(out, v.historyChain()); // FORMAT_4; unconditional — every version has one, snapshot or not

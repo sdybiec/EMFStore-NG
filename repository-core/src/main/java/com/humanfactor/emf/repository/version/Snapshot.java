@@ -115,10 +115,21 @@ public final class Snapshot implements Serializable {
     }
 
     /**
-     * The captured state <em>without</em> copying — valid only when the caller owns this snapshot exclusively, e.g. a
-     * just-deserialized snapshot that is discarded immediately afterwards. Skips the deep copy {@link #state()} makes,
-     * which for a large project (tens of thousands of elements) is a second full graph allocation. Prefer
-     * {@link #state()} anywhere the snapshot may be shared or reused.
+     * The captured state <em>without</em> copying.
+     *
+     * <p>Skips the deep copy {@link #state()} makes, which for a large project is a second full graph —
+     * measured at 91% of a blob encode's allocation, 838 bytes an element, 5.2× the blob it produces.
+     *
+     * <p><b>The precondition is that the caller only reads.</b> Exclusive ownership is one way to have that and
+     * was the way this method was first described — a just-deserialized snapshot discarded immediately
+     * afterwards — but it is not the only way, and describing it that way kept the encoder paying for a copy it
+     * had no use for. A reader that will not mutate the project, and will not retain it past the snapshot, may
+     * take this whatever else holds the snapshot: {@code BinaryVersionCodec.writeVersion} is the canonical
+     * such caller, and it is why this method's cost matters.
+     *
+     * <p>Prefer {@link #state()} anywhere the state is handed to something that will change it — a resolve
+     * does, which is why {@code VersioningEngine.baseStateOf} keeps the copy on its eager path and
+     * {@code SnapshotCache} depends on it.
      */
     public Project stateOwned() {
         return state;
