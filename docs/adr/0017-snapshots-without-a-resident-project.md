@@ -1,7 +1,9 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Accepted — phases 1, 2, 3, 5, 6 and 7 built**; phase 4 deliberately dropped, and phase 7's
-  end-to-end verification is owed rather than done (§8). It is written before the code for the same reason
+- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7 and 8 built**; phase 4 deliberately dropped, and phase 7's
+  end-to-end verification is owed rather than done (§8). Phase 8 is the `has_snapshot` column §9 recorded as a
+  decision left open, taken after acceptance because it turned out to be load-bearing rather than incremental:
+  without it phase 6's lazy base read happened *after* the walk had already materialised the project. It is written before the code for the same reason
   ADR 0014 preceded the content-type seam: it changes what a `Project` *is* for every caller of
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
@@ -450,10 +452,11 @@ bulk edit over it would approach the project, and the test names the type.
 | 5 | The copy-forward `writeProject` behind the capability probe | **byte-identical** blobs from the two paths over a seeded differential; and a blob written by the fast path decodes to a project with the same digest |
 | 6 | `resolve` returns a lazy project | the peak-residency measurement of §6, re-run; the replay-depth ratio of §6's second caveat re-measured rather than carried over |
 | 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
+| 8 | A `has_snapshot` column, so the walk finds the nearest snapshot without decoding it (added after acceptance; §9's open decision) | a counted resolve decodes exactly the versions whose change packages it replays, and **not** the one carrying the snapshot; both walks agree on the state; and a column that disagrees with its blob costs a fetch rather than an answer |
 
-**Built: 1, 2, 3, 5, 6, 7.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming digest, the
-copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, and the bound of §5.4 —
-3,849 tests green across the 20 modules, up 72. **Phase 4 is dropped** rather than built, for the reason §9 gives.
+**Built: 1, 2, 3, 5, 6, 7, 8.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming digest,
+the copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, the bound of §5.4, and
+a walk that asks a column — 3,857 tests green across the 20 modules, up 80. **Phase 4 is dropped** rather than built, for the reason §9 gives.
 
 Phase 7 is three pieces: `SnapshotPolicy.bounded(interval, operations)`, a count `VersioningEngine` keeps per
 project and resets when a snapshot is stored, and `JdbcPersistenceProvider.withEagerSnapshotReads()` — the way
@@ -469,7 +472,7 @@ this document saying they differ.
 
 ## 9. What the building changed in this document
 
-An ADR that survived its own implementation unchanged would be suspicious. Seven things moved, and the first two
+An ADR that survived its own implementation unchanged would be suspicious. Nine things moved, and the first two
 are corrections to designs this record asked for by name.
 
 **§4.4's `forEachElement` would have had no caller.** It was specified as a visitor over every element in
@@ -498,10 +501,40 @@ an id string, a long and an int" counted fields and not objects: a real `Map<Mod
 candidate's id verified by reading it back out of the immutable blob — which is **8 MB** where this record
 projected 21.
 
-**Phase 6 does not make the walk lazy, and cannot yet.** Nothing in a version row's columns says whether its blob
-carries a snapshot, so finding the nearest one still decodes change packages to ask. Those decodes are not waste —
-the replay needs those packages — so the cost is one re-read of the snapshot-bearing row, against materialising the
-project. A `has_snapshot` column would remove even that, and is left as a decision rather than taken quietly.
+**Phase 6 did not make the walk lazy, and the sentence that said so was too kind to it.** This record used to
+read: "the cost is one re-read of the snapshot-bearing row, against materialising the project." That is the wrong
+way round. The walk held a decoded `Version` as its cursor and tested `hasSnapshot()` on it, so the row it stopped
+on — the one carrying the snapshot, every time, by definition — **had already been fetched and decoded**. The
+project was materialised, found unnecessary, dropped, and then read again out of bytes. The lazy read was real and
+the peak was untouched; the re-read was the cheap half of the cost, not the whole of it.
+
+So phase 8: `versions.has_snapshot`, nullable, with null meaning "ask the blob" — D-207's arrangement, except
+that here `false` is a real value, so NULL has to be the sentinel and `wasNull` is what tells them apart. The
+question is `PersistenceProvider.carriesSnapshot`, and **its default decodes**: a provider that has not
+overridden it is slow rather than wrong, which is the opposite of the catalog defaults that returned empty and let
+a durable node serve nothing. It is overridden in three places, and each override is load-bearing: the JDBC store
+(the column), the caching decorator (the structural delegation guard refused the build without it), and the chaos
+harness (so the read a fault-injection test fails is the read production makes). Measured over a 4,000-element
+project with a replay depth of 3: asking allocates 2,588,048 bytes against 5,047,848 for decoding to ask, and the
+difference is one decoded project. That figure is allocation **rate**; the peak claim is that no whole-project
+`InMemoryProject` is built at all, which is asserted by watching which rows get decoded rather than by weighing
+anything.
+
+**And the first version of phase 8 could loop until the heap gave out.** It trusted the column as the authority:
+ask, and on "no" fetch, append to the replay, step to the parent. Handed a provider whose `carriesSnapshot`
+answered `false` for a snapshot-bearing root — a test double that answers `false` to every boolean it has no
+opinion about, written three slices before this method existed — it stepped to a null parent, asked again, got
+`false` again, fetched the same row again, and appended it to the replay list until the fork died of `Java heap
+space`. A resolve exhausting a heap because a column disagreed with its blob, in the ADR about not exhausting
+heaps. The fix is that **the blob stays the authority**: the loop reads `hasSnapshot()` off the version it fetched
+anyway, so a wrong column costs one fetch and never an answer, and a parentless version with no snapshot is
+refused by name instead of walked past. `carriesSnapshot` is a shortcut, not a source of truth.
+
+> That was found by `WhoTheResolvedBaseIsCopiedForTest`, which is about deep-copying a snapshot and has nothing to
+> do with any of this. **Second time in this ADR**, after the torture oracle in phase 6, and both times for the
+> same underlying reason: a seam added to an interface that other code already implements is tested by whatever
+> already implements it, whether or not that code was written with the seam in mind. The lesson is not "add more
+> defensiveness" — it is that the cheap new answer must never become the authority over the expensive old one.
 
 **§5.4's bound could not be a version count, and choosing its unit inverts the tuning.** What a snapshot costs is
 elements; what the engine has in hand when it decides is operations. Measured, operations bound elements from
@@ -540,6 +573,11 @@ field off by one; the copy-forward path used for an element that *is* in the ove
 creates; and the capability probe matching a project whose base has been superseded. For phase 7, the one that
 matters is a snapshot at the end of a bulk load that does **not** reset the overlay, which would leave the next
 snapshot paying the whole project while every other number looked right.
+
+Phase 8's, named the same way: the `wasNull` check dropped, so a pre-upgrade row reads as "no snapshot"; the
+column not written on insert; the walk fetching before it asks; the blob's `hasSnapshot()` no longer overruling
+the column; the caching decorator's override removed; and the migration left out of `MIGRATIONS` while staying in
+the DDL.
 
 Phase 7's were run, that one among them, and all six are red: the bound clause removed from `snapshotDue` (4 of
 the suite's 6 tests fail), a snapshot that does not reset the window (2), the counter moved *before* the decision
