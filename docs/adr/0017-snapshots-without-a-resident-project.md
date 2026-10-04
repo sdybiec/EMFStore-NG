@@ -1,6 +1,6 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Proposed** — nothing here is built. It is written before the code for the same reason
+- **Status:** **Accepted — phases 1, 2, 3, 5 and 6 built**; phase 4 deliberately dropped and phase 7 open (§8). It is written before the code for the same reason
   ADR 0014 preceded the content-type seam: it changes what a `Project` *is* for every caller of
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
@@ -9,7 +9,9 @@
   changed two things in this record — the overlay is **4.2× smaller** than the illustration it replaced, and §6's
   projection turns out to be **conditional**, worth nothing at the one commit that matters most. §5.4 is the
   decision that follows, and §7.1's swept bulk-edit curve is why it is the only one needed: the import is the only
-  measured case where the overlay is the whole project.
+  measured case where the overlay is the whole project. **Amended again on building it**: §9 records the five
+  things the code changed in this document, including two methods this record asked for that turned out to be the
+  wrong ones.
 - **Date:** 2026-10-04
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the `core` / `server` split this must not breach —
@@ -447,6 +449,56 @@ bulk edit over it would approach the project, and the test names the type.
 | 5 | The copy-forward `writeProject` behind the capability probe | **byte-identical** blobs from the two paths over a seeded differential; and a blob written by the fast path decodes to a project with the same digest |
 | 6 | `resolve` returns a lazy project | the peak-residency measurement of §6, re-run; the replay-depth ratio of §6's second caveat re-measured rather than carried over |
 | 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
+
+**Built: 1, 2, 3, 5, 6.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming digest, the
+copy-forward encode behind its probe, and a `resolve` that reads its base out of the blob — 3,841 tests green
+across the 20 modules, up 64. **Phase 4 is dropped** rather than built, for the reason §9 gives. **Phase 7 is
+open**: it is a policy decision (when a bulk load should snapshot, and what bounds an overlay) that reaches into
+the embedder's cadence, and §7's measurement says it is now the whole of what remains.
+
+## 9. What the building changed in this document
+
+An ADR that survived its own implementation unchanged would be suspicious. Five things moved, and the first two are
+corrections to designs this record asked for by name.
+
+**§4.4's `forEachElement` would have had no caller.** It was specified as a visitor over every element in
+unspecified order; the digest needs *canonical* (id) order and so could not use it, and the encoder did not want
+it. The method the design actually needs is a non-promoting read **by id** — `Project.elementForReading` — because
+only the caller knows which order it wants. Built, found callerless, replaced: the
+mechanism-with-no-production-caller shape this codebase sweeps for, caught before it shipped rather than by a later
+audit.
+
+**§5.1's `O(changed)` `sizeOf` is dropped deliberately.** `sizeOf` runs `encodeTo` into a counting sink, so once
+the encode copies bytes instead of decoding them the count is *already* cheap — and it is still the writer's own
+byte count rather than a second answer that could disagree with it. D-216 and D-219 are both about a size that had
+to agree with its blob; trading that guarantee for a constant factor is the wrong way round.
+
+**§4.1's "byte-identical blobs from the two paths" holds only for a project nothing has touched.** Element order is
+not part of a project's value, and the two implementations order differently once edited — a replaced element keeps
+its place in a `LinkedHashMap` and moves to the end of a lazy project's overlay. The differential is therefore per
+element: the same ids, and for every id the same bytes. Whole-blob identity is kept as its own test for the
+untouched case, and getting *that* to hold changed the index — the offsets were stored in hash order because that
+was the order the sort produced, and a lazy project walks those slots to enumerate its ids, so an untouched project
+re-encoded to a blob equivalent to its base rather than equal to it.
+
+**§6's index row was wrong in the expensive direction, then came out better anyway.** "Roughly 500,000 entries of
+an id string, a long and an int" counted fields and not objects: a real `Map<ModelElementId, long[]>` is nearer
+**56 MB**, and the ids are the bulk of it. So the index holds no ids at all — four parallel `int` arrays, with a
+candidate's id verified by reading it back out of the immutable blob — which is **8 MB** where this record
+projected 21.
+
+**Phase 6 does not make the walk lazy, and cannot yet.** Nothing in a version row's columns says whether its blob
+carries a snapshot, so finding the nearest one still decodes change packages to ask. Those decodes are not waste —
+the replay needs those packages — so the cost is one re-read of the snapshot-bearing row, against materialising the
+project. A `has_snapshot` column would remove even that, and is left as a decision rather than taken quietly.
+
+> And the thing that found the most: **the torture harness**. Four `JdbcTortureTest` scenarios went red while every
+> digest agreed perfectly, because the oracle's value cross-check was `assertEquals(head, actor.project())` — which
+> worked only because `InMemoryProject` happens to implement `equals`. That is not on the `Project` interface, is
+> documented nowhere, and the other two implementations do not have it, so the assertion had been comparing
+> identities for any other substrate all along. A lazy resolve exposed it; three more sites had the same latent
+> dependency. This is the §4.3 gap — two implementations and no shared contract — showing up exactly where it was
+> predicted to.
 
 Falsification mutants this must survive, named now so they are not invented after the fact to fit: the index's length
 field off by one; the copy-forward path used for an element that *is* in the overlay; `forEachElement` promoting;
