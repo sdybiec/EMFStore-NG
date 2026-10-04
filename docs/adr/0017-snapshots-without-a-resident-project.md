@@ -1,6 +1,7 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Accepted — phases 1, 2, 3, 5 and 6 built**; phase 4 deliberately dropped and phase 7 open (§8). It is written before the code for the same reason
+- **Status:** **Accepted — phases 1, 2, 3, 5, 6 and 7 built**; phase 4 deliberately dropped, and phase 7's
+  end-to-end verification is owed rather than done (§8). It is written before the code for the same reason
   ADR 0014 preceded the content-type seam: it changes what a `Project` *is* for every caller of
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
@@ -450,16 +451,26 @@ bulk edit over it would approach the project, and the test names the type.
 | 6 | `resolve` returns a lazy project | the peak-residency measurement of §6, re-run; the replay-depth ratio of §6's second caveat re-measured rather than carried over |
 | 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
 
-**Built: 1, 2, 3, 5, 6.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming digest, the
-copy-forward encode behind its probe, and a `resolve` that reads its base out of the blob — 3,841 tests green
-across the 20 modules, up 64. **Phase 4 is dropped** rather than built, for the reason §9 gives. **Phase 7 is
-open**: it is a policy decision (when a bulk load should snapshot, and what bounds an overlay) that reaches into
-the embedder's cadence, and §7's measurement says it is now the whole of what remains.
+**Built: 1, 2, 3, 5, 6, 7.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming digest, the
+copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, and the bound of §5.4 —
+3,849 tests green across the 20 modules, up 72. **Phase 4 is dropped** rather than built, for the reason §9 gives.
+
+Phase 7 is three pieces: `SnapshotPolicy.bounded(interval, operations)`, a count `VersioningEngine` keeps per
+project and resets when a snapshot is stored, and `JdbcPersistenceProvider.withEagerSnapshotReads()` — the way
+back to the materialising read. **Its "done when" is not closed, and is not closeable here.** It asks for the
+embedder's import re-run end to end against its own 44,400-file library, which is the embedder's to run on its own
+machine; what this repository can pin, and does, is the arithmetic at every scale (`TheOperationBoundTest`: the
+crossing commit arms the next, a snapshot resets the window, small commits accumulate, the interval still fires,
+and the worst window stays at 901 operations where unbounded it reaches 4,010) and the differential between the
+two arms (`TheLazyAndEagerArmsAreComparedTest`: the same digest both ways, and **5 resident elements of 200**
+against a project materialised whole). Until that import runs, the switch is the honest form of the claim: the
+peaks can be *compared* rather than asserted, and §6's two columns can be told apart by measurement instead of by
+this document saying they differ.
 
 ## 9. What the building changed in this document
 
-An ADR that survived its own implementation unchanged would be suspicious. Five things moved, and the first two are
-corrections to designs this record asked for by name.
+An ADR that survived its own implementation unchanged would be suspicious. Seven things moved, and the first two
+are corrections to designs this record asked for by name.
 
 **§4.4's `forEachElement` would have had no caller.** It was specified as a visitor over every element in
 unspecified order; the digest needs *canonical* (id) order and so could not use it, and the encoder did not want
@@ -492,6 +503,29 @@ carries a snapshot, so finding the nearest one still decodes change packages to 
 the replay needs those packages — so the cost is one re-read of the snapshot-bearing row, against materialising the
 project. A `has_snapshot` column would remove even that, and is left as a decision rather than taken quietly.
 
+**§5.4's bound could not be a version count, and choosing its unit inverts the tuning.** What a snapshot costs is
+elements; what the engine has in hand when it decides is operations. Measured, operations bound elements from
+above — 0.559 per operation on the import, 1.000 on the worst reachable bulk edit, and never more than one, since
+no operation touches two elements (§7, §7.1) — so operations are a *sound* upper bound on the cost, which a count
+of versions is not at any ratio. The consequence is the part this record did not see: the two levers tune in
+opposite directions. While a snapshot cost the whole project, making snapshots **rare** was the only lever worth
+pulling, and the embedder had just chosen an interval of 100 for exactly that reason. Now that one costs the work
+in its window, rare is what lets the window grow — so the interval becomes the backstop and the bound becomes the
+number you set. And the bound arms the **next** commit rather than the committing one, because the counter has to
+move after the decision for `prepareSnapshot` outside the write lock and `append` inside it to reach the same
+answer; a window therefore holds the bound plus one commit, which is still a bound and not a guess.
+
+**Phase 7 needed a way back, and the composition ledger asked for it by name.** §4.3 chose two implementations
+behind one interface with no shared contract; what it never said is how a deployment *chooses* between them.
+Nothing did. The lazy path is taken whenever the provider is a `JdbcPersistenceProvider` carrying the binary
+codec, so the only way to reach the eager path was an encrypting codec or the in-memory provider — by accident
+rather than by choice. That is not enough for phase 7's own "done when", which compares two peaks, so
+`JdbcPersistenceProvider.withEagerSnapshotReads()` exists and `TheLazyAndEagerArmsAreComparedTest` drives both
+arms. `CompositionSurfaceTest` then refused it: this repository requires every `withX` builder to be wired to a
+deployment or declared, and this one is deliberately **not** reachable from a deployment. It is declared with its
+one caller and with a discharge condition — delete it, do not key it, once the lazy path has run against a real
+import — which is a test asking the same question that prompted the switch.
+
 > And the thing that found the most: **the torture harness**. Four `JdbcTortureTest` scenarios went red while every
 > digest agreed perfectly, because the oracle's value cross-check was `assertEquals(head, actor.project())` — which
 > worked only because `InMemoryProject` happens to implement `equals`. That is not on the `Project` interface, is
@@ -506,6 +540,14 @@ field off by one; the copy-forward path used for an element that *is* in the ove
 creates; and the capability probe matching a project whose base has been superseded. For phase 7, the one that
 matters is a snapshot at the end of a bulk load that does **not** reset the overlay, which would leave the next
 snapshot paying the whole project while every other number looked right.
+
+Phase 7's were run, that one among them, and all six are red: the bound clause removed from `snapshotDue` (4 of
+the suite's 6 tests fail), a snapshot that does not reset the window (2), the counter moved *before* the decision
+so that a crossing commit snapshots itself (4), `operationCount` not recursing into sub-operations (4),
+`withEagerSnapshotReads` no longer gating the lazy read (2 of 2), and the embedder's launcher wiring the interval
+without the bound (1 of its 4). Two tests survive every mutant by design — `the_interval_still_fires_on_its_own`
+and `no_bound_is_the_default_and_behaves_as_it_always_did` are the counter-arms, and a mutant to the bound ought
+not to move them.
 
 [^register]: The insert-path findings cited here — the `BYTEA`/LOB regression, the exact-size buffer, the snapshot
 interval, and the heap-dump budget of §1 — were investigated from the embedding project and are recorded in its
