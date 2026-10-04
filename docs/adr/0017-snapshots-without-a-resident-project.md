@@ -5,7 +5,10 @@
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
   missing state. §3 is the part to read first: it records the design the measurements pointed at, **and why it
-  cannot be built as it was first described.**
+  cannot be built as it was first described.** **Amended 2026-10-04**: §7's measurement has been made, and it
+  changed two things in this record — the overlay is **4.2× smaller** than the illustration it replaced, and §6's
+  projection turns out to be **conditional**, worth nothing at the one commit that matters most. §5.4 is the
+  decision that follows.
 - **Date:** 2026-10-04
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the `core` / `server` split this must not breach —
@@ -138,6 +141,25 @@ And then the failure mode, which is why this is a refusal and not a preference:
 A design whose correctness rests on a prefetch set being complete, over an `apply` that cannot complain when it is
 not, is not a design. **The fix has to be one that needs no claim about operations at all.**
 
+### 3.1 The measurement looked for that corruption and did not find it
+
+§7's instrument reports both sets, so the gap is now a number rather than an argument. On a real 42,226-operation
+import commit, `involvedModelElements()` named **19,014 of the 23,614** elements the apply asked for — **19.5%
+short** — and the mechanism is exact: `CreateDeleteOperation` overrides `involvedFeatures()` to name *every* element
+it carries (its javadoc says the inherited default "would therefore account for a deep delete's first element and
+silently ignore the rest") and leaves `involvedModelElements()` on that default, which names `elements.get(0)` alone.
+
+**But of the 6,404 ids that commit's apply actually *resolved*, zero were unnamed.** Every short id is an element a
+deep create *adds*, and `addElement` adds it whether or not anything made it resident first. So a prefetch set built
+from the declared set would have survived this workload intact.
+
+> That is weaker than this section reads like, and saying so is the point. **The refusal above stands on the
+> contract, not on a demonstrated corruption.** An import is almost all creates, which makes it the *easiest*
+> workload for a declared set to survive; a delete- or reference-heavy one is where the shortfall would be expected
+> to bite. What the measurement adds is a **tripwire**: the day an operation type resolves an element it does not
+> declare, the fifth assertion in the embedder's `WhatACohortTouchesTest` goes red and names it. Until then this is
+> a contract that happens to hold, which is exactly the thing a design should not rest on.
+
 ## 4. Decision: a lazy, blob-backed `Project`
 
 Add an implementation of `Project` that is backed by **(a stored blob + an offset index + an overlay)** instead of a
@@ -267,28 +289,60 @@ The remaining hazard is the inverse one and it is handled in §4.4: an element d
 is a detached copy, so a caller that mutated it would lose the mutation. `element(id)` promotes; `forEachElement` is
 documented as read-only; those are the only two ways in.
 
+### 5.4 The snapshot interval becomes a bound on the overlay, not a count of versions
+
+§7 measured the overlay at a real snapshot and found it was **the entire project**, because the replay window
+contained a bulk import. That is not a flaw in the lazy project; it is the lazy project working correctly over a
+base blob that predates 23,613 creates. And it inverts a tuning decision the embedder has already taken.
+
+The embedder raised its interval from 5 to 100 so that snapshots would be **rare**, because each one cost ~250 MB
+whatever the interval was. Once a snapshot's cost is *overlay + blob* rather than *whole project + blob*, rare is
+the wrong goal: a long interval is precisely what lets the overlay grow. The two levers swap places.
+
+> **So the policy should bound the overlay, not count versions.** `SnapshotPolicy.intervalFor(projectId)` is already
+> per-project, `JdbcSnapshotPolicy` already reads overrides from the database, and `AdminControlApi.snapshotInterval`
+> already exposes them — so the seam exists. What is missing is a policy that says *snapshot when the elements
+> touched since the last one exceed N*, which is a number the engine can carry cheaply because the lazy project is
+> already holding exactly that set.
+
+Two consequences worth naming now, because they are cheap and they are what the measurement bought:
+
+- **A bulk load should snapshot when it finishes.** At that moment the state is already resident and already
+  digested, so the snapshot is nearly free — and it resets the overlay to zero for every commit after it. Without
+  it, the first snapshot after an import pays the full project no matter what else this ADR does.
+- **An interval far smaller than 100 becomes attractive**, since a cheap snapshot taken often is what keeps the
+  overlay small. The number is not chosen here; it needs the replay-depth measurement of §6 re-run against the new
+  shape, which that section already says is owed.
+
 ## 6. What this is worth, and what it does not fix
 
 The peak of a snapshot commit on the measured 500,000-element shape, before and after:
 
-| | Today | With this |
-|---|---:|---:|
-| Materialised project graph | **743 MB** (measured) | **0** — the overlay only, which is the cohort |
-| Base blob, resident | 0 | ~195 MB, or ~0 read through a channel |
-| Offset index | 0 | ~20 MB |
-| New blob — one array, required by `setBytes` | 195 MB (measured) | 195 MB |
-| **Snapshot commit peak** | **~938 MB** | **~410 MB**, or **~215 MB** with a channel-read base |
+| | Today | Steady state | First snapshot after a bulk import |
+|---|---:|---:|---:|
+| Materialised project graph | **743 MB** (measured) | **0** | **0** |
+| Overlay — the elements the replay promotes | 0 | ~6 MB (0.84%, measured) | **743 MB** (100%, measured) |
+| Base blob, resident | 0 | ~195 MB, or ~0 through a channel | ~0 (it predates the import) |
+| Offset index | 0 | ~21 MB | ~0 |
+| New blob — one array, required by `setBytes` | 195 MB (measured) | 195 MB | 195 MB |
+| **Snapshot commit peak** | **~938 MB** | **~416 MB**, or **~222 MB** | **~938 MB — unchanged** |
 
-The two measured rows are the heap dump's; the index is arithmetic (500,000 entries of an id string, a long and an
-int); the overlay is the thing §7 says is not yet measured. So the ratio below is a **projection with one unmeasured
-term**, and the term is the one that decides it.
+**§7's measurement split this table in two, and the right-hand column is the one that matters.** A snapshot whose
+replay window contains a bulk import holds every element that import created, so the overlay *is* the project and
+this ADR buys nothing at that one commit. §5.4 is what to do about it; the lazy project is not it.
+
+The 743 MB and 195 MB rows are the heap dump's. The overlay percentages are §7's, measured. The index is arithmetic
+(roughly 500,000 entries of an id string, a long and an int); the per-element conversions come from the same dump —
+**1,476 bytes per element resident** (743,253,336 over 503,497) against **372 bytes encoded** (195,306,528 over
+~524,000), which is the 4× between the two representations stated once as a number.
 
 Three things it does not fix, stated plainly because an ADR that only lists wins is an advertisement:
 
 1. **A version row still holds the whole project.** One blob-sized array is the floor while that is true, because
    `setBytes` needs a contiguous array and `setBinaryStream` on a `BYTEA` is the LOB trap §1 describes. The end
    of this road is **element-addressed snapshot storage** — rows per element, or a chunked blob — which is a
-   different ADR and a migration. This one projects a 2.3–4.4× peak reduction without touching the storage schema.
+   different ADR and a migration. In the steady state this one projects a **2.3–4.2×** peak reduction without
+   touching the storage schema, and at the first snapshot after an import, **1.0×**.
 2. **The replay still applies every operation.** Deep replay was measured cheap (1.6× the allocation and time of a
    5-deep replay, because materialising dominated) — and once materialising stops dominating, that ratio changes
    and will need re-measuring. A number that was reassuring for the old shape is not evidence about the new one.
@@ -297,21 +351,56 @@ Three things it does not fix, stated plainly because an ADR that only lists wins
    0.05× the blob, the two buffer copies cost ~2.5 MB, and the remaining ~3.5 MB is in `DataOutputStream`'s writes
    somewhere that three refuted hypotheses did not find.
 
-## 7. The measurement this is owed before it is built
+## 7. The measurement, made
 
-**How many elements does a commit's cohort actually touch?** The win in §6 is "the overlay, not the project", and the
-overlay's size is the union of the elements the replayed change packages touch. I have used ~100,000 for a
-40,000-operation cohort as an **illustration, and it is not a measurement** — it decides whether the gain is 2.7× or
-10×, so it should not be quoted as though it were one.
+**How many elements does a commit's operations actually touch?** §6's win is "the overlay, not the project", and
+this record first went out saying the overlay had never been measured and that ~100,000 for a 40,000-operation
+cohort was an illustration. It has now been measured, on real import cohorts committed through a real embedded
+server: `WhatACohortTouchesTest` in the embedding project.
 
-What can be argued now, without measuring: during a **first import** nearly every operation is a create, so the
-touched set is the newly-created elements plus a handful of containers, and the lazy project's advantage is close to
-total — the base contributes almost nothing to the overlay. During **ordinary editing** the cohort is small in
-absolute terms, so the overlay is small either way. The uncomfortable case is a **bulk edit across an existing
-library** (retag 50,000 files), where the overlay approaches the project and the lazy project degenerates to the
-resident one plus an index. That case needs the measurement, and it is the one that would justify evicting promoted
-elements whose operations have already been applied — which is possible precisely because the base is immutable, and
-is deliberately **not** designed here.
+**The instrument is a counting `Project`, not `involvedModelElements()`** — for the reason §3 gives, and because an
+instrument that used the proxy would have been measuring the proxy. It wraps the project the operations are applied
+to and records every id they reach for. Both numbers are reported; §3.1 is what the gap between them turned out to
+mean.
+
+| | 200 files | 2,000 files |
+|---|---:|---:|
+| Operations in the import commit | 4,228 | **42,226** |
+| Distinct elements the apply touched | 2,365 | **23,614** |
+| …of which created | 2,364 | 23,613 |
+| …of which resolved through `element`/`contains` | 644 | 6,404 |
+| Named by `involvedModelElements()` | 1,905 | 19,014 (**19.5% short**) |
+| Resolved but never named | **0** | **0** |
+| Operations per imported file | 21.14 | **21.11** |
+| Elements per imported file | 11.83 | **11.81** |
+| **Elements per operation** | 0.559 | **0.559** |
+| Overlay at a snapshot whose window holds the import | 2,366 of 2,365 (**100%**) | 23,615 of 23,614 (**100%**) |
+| Overlay over one interval of ordinary editing | 18 of 2,365 (0.76%) | 198 of 23,614 (**0.84%**) |
+
+Linear to three figures across a tenfold change in size, which is what makes the per-file numbers usable rather
+than anecdotal. Two cross-checks fall out and both hold: 21.11 operations per file is the **21** an independent test
+measured when the embedder's 40,000-operation commit ceiling was chosen, and 11.81 elements per file over the
+reported 44,400-file library predicts **524,000 elements** against the **503,497** the heap dump counted.
+
+**Three answers, and the third is the one that changed this record.**
+
+1. **The illustration was 4.2× too high.** A commit at the 40,000-operation ceiling touches about **22,400**
+   elements, not 100,000 — measured at 23,614 for 42,226. At 1,476 bytes per resident element that is ~33 MB, not
+   ~148 MB.
+2. **Ordinary editing is nothing at all.** One snapshot interval of it accumulated **0.84%** of the project. This is
+   the steady state, and in it the lazy project removes essentially the whole 743 MB.
+3. **The overlay at a real snapshot was 100% of the project.** Not reasoned — the run crossed version 100, the
+   interval-100 snapshot landed, and the union of what the 100 packages before it touched was 23,615 of 23,614
+   elements. Because the import was inside the replay window, and a replay that recreates the library holds the
+   library. **At that one commit the lazy project buys nothing**, which is §5.4's subject and the correction §6's
+   table now carries.
+
+**Still owed.** The bulk-edit case is bounded but not swept: retagging 100 existing releases cost 101 operations and
+touched exactly 100 elements — **1 element per operation, the worst ratio there is** — so a bulk edit's overlay is
+the size of its selection. Where that selection is most of the library (retag every audio file: ~44,400 elements,
+~65 MB), the overlay is a tenth of the project rather than a thousandth, which is still a win and is not the
+hundredth the steady-state figure suggests. A sweep over selection sizes would turn that sentence into a curve;
+nothing in this ADR's design depends on which it is, so it is recorded as a gap rather than taken as a blocker.
 
 ## 8. Phasing
 
@@ -323,11 +412,14 @@ is deliberately **not** designed here.
 | 4 | `sizeOf` from the index | exact against `encodeTo`, to the byte, including an overlay that replaces a larger element with a smaller one |
 | 5 | The copy-forward `writeProject` behind the capability probe | **byte-identical** blobs from the two paths over a seeded differential; and a blob written by the fast path decodes to a project with the same digest |
 | 6 | `resolve` returns a lazy project | the peak-residency measurement of §6, re-run; the replay-depth ratio of §6's second caveat re-measured rather than carried over |
+| 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
 
 Falsification mutants this must survive, named now so they are not invented after the fact to fit: the index's length
 field off by one; the copy-forward path used for an element that *is* in the overlay; `forEachElement` promoting;
 `copy()` sharing the overlay instead of copying it; the count prefix computed from the base's count without the
-creates; and the capability probe matching a project whose base has been superseded.
+creates; and the capability probe matching a project whose base has been superseded. For phase 7, the one that
+matters is a snapshot at the end of a bulk load that does **not** reset the overlay, which would leave the next
+snapshot paying the whole project while every other number looked right.
 
 [^register]: The insert-path findings cited here — the `BYTEA`/LOB regression, the exact-size buffer, the snapshot
 interval, and the heap-dump budget of §1 — were investigated from the embedding project and are recorded in its
