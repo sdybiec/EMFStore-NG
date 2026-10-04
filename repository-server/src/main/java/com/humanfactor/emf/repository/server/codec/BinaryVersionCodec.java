@@ -265,6 +265,46 @@ public final class BinaryVersionCodec implements VersionCodec {
         return collector.build(data);
     }
 
+    /**
+     * Decodes a version whose snapshot is a {@link BlobBackedProject} over the blob, rather than a graph
+     * (ADR 0017 phase 6).
+     *
+     * <p>One pass, and the same pass {@link #indexSnapshot} makes: the change package is decoded for real,
+     * because a resolve replays it, and the snapshot's elements are measured and dropped. What comes back is an
+     * ordinary {@link Version} — the snapshot is a real {@code Snapshot} carrying its stored digest — whose state
+     * happens to be read from bytes. Callers cannot tell, which is what {@code ProjectContract} is for.
+     *
+     * <p><b>It retains {@code data}.</b> That is what a lazy snapshot is, and {@code Snapshot}'s javadoc says so.
+     * A caller that decoded many versions this way and kept them would hold each one's bytes — which is about a
+     * quarter of what keeping each one's graph costs, but is not nothing.
+     *
+     * <p>Returns the eagerly-decoded version for a blob with no snapshot: there is nothing to be lazy about, and
+     * a {@code BlobBackedProject} over an index with no snapshot is refused rather than silently empty.
+     */
+    public Version decodeLazily(String projectId, byte[] data) {
+        if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            return legacy.decode(projectId, data); // an older Java-serialized blob has no spans to point at
+        }
+        int format = data[2] & 0xFF;
+        int end = bodyEnd(data, format);
+        Counting counting = new Counting(new ByteArrayInputStream(data, 3, end - 3));
+        Collector collector = new Collector(counting, true);
+        Version withoutState;
+        try (DataInputStream in = new DataInputStream(counting)) {
+            withoutState = readVersion(in, format, collector);
+        } catch (IOException e) {
+            throw new PersistenceException("decode version lazily (binary)", e);
+        }
+        SnapshotIndex index = collector.build(data);
+        if (!index.hasSnapshot()) {
+            return withoutState;
+        }
+        return new Version(withoutState.id(), withoutState.branch(), withoutState.sequence(),
+                withoutState.previous(), withoutState.mergedFrom(), withoutState.changePackage(),
+                Snapshot.restored(new BlobBackedProject(index), collector.digest()),
+                withoutState.historyChain());
+    }
+
     /** Counts the body bytes consumed, so an element's start and end are known as the reader passes them. */
     private static final class Counting extends java.io.FilterInputStream {
 
@@ -331,7 +371,12 @@ public final class BinaryVersionCodec implements VersionCodec {
         private boolean sawSnapshot;
 
         Collector(Counting counting) {
+            this(counting, false);
+        }
+
+        Collector(Counting counting, boolean collectOperations) {
             this.counting = counting;
+            this.collectOperations = collectOperations;
         }
 
         @Override
@@ -339,9 +384,26 @@ public final class BinaryVersionCodec implements VersionCodec {
             return BODY_BASE + counting.count();
         }
 
+        private String digest;
+        private final boolean collectOperations;
+
+        @Override
+        public boolean collectOperations() {
+            return collectOperations;
+        }
+
         @Override
         public void snapshot() {
             sawSnapshot = true;
+        }
+
+        @Override
+        public void snapshotDigest(String digest) {
+            this.digest = digest;
+        }
+
+        String digest() {
+            return digest;
         }
 
         @Override
@@ -463,6 +525,17 @@ public final class BinaryVersionCodec implements VersionCodec {
 
         /** Called when the version turns out to carry a snapshot, before any element. */
         void snapshot();
+
+        /** The digest stored beside the snapshot, read after its elements; {@code null} on an older blob. */
+        void snapshotDigest(String digest);
+
+        /**
+         * Whether the change package should be kept.
+         *
+         * <p>An index build wants only the spans and drops every operation as it reads it; a lazy decode needs
+         * the package, because a resolve replays it. Same walk, one difference.
+         */
+        boolean collectOperations();
     }
 
     private static Version readVersion(DataInputStream in, int format) throws IOException {
@@ -476,7 +549,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         int sequence = in.readInt();
         VersionId previous = versionId(readStr(in));
         VersionId mergedFrom = versionId(readStr(in));
-        ChangePackage cp = readChangePackage(in, spans == null);
+        ChangePackage cp = readChangePackage(in, spans == null || spans.collectOperations());
         Snapshot snapshot = null;
         if (in.readBoolean()) {
             if (spans != null) {
@@ -486,6 +559,9 @@ public final class BinaryVersionCodec implements VersionCodec {
             // FORMAT_3 stores the digest; older blobs have none, and `restored` keeps that distinction rather
             // than recomputing — see Snapshot.restored for why this path must not pay for a hash.
             String digest = format >= FORMAT_3 ? readStr(in) : null;
+            if (spans != null) {
+                spans.snapshotDigest(digest);
+            }
             snapshot = state == null ? null : Snapshot.restored(state, digest);
         }
         // FORMAT_4 stores the history chain; older blobs have none, and null is kept rather than folded here.

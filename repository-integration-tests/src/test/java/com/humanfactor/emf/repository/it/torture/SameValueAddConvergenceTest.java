@@ -79,7 +79,7 @@ class SameValueAddConvergenceTest {
         Project head = service.checkout("p").project();
         assertEquals(List.of(id("x")), head.element(id("e")).references("refs"),
                 "concurrent same-value adds converge to one occurrence -> [x] (references are unique)");
-        assertEquals(head, a.space().project(), "client a converged to head");
-        assertEquals(head, b.space().project(), "client b converged to head");
+        ConvergenceOracle.assertEqualByValue(head, a.space().project(), "client a converged to head");
+        ConvergenceOracle.assertEqualByValue(head, b.space().project(), "client b converged to head");
     }
 }

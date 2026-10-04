@@ -1,6 +1,7 @@
 package com.humanfactor.emf.repository.server;
 
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
+import com.humanfactor.emf.repository.server.persistence.LazySnapshotReads;
 import com.humanfactor.emf.repository.server.persistence.PersistenceProvider;
 import com.humanfactor.emf.repository.drift.HistoryChain;
 import com.humanfactor.emf.repository.drift.ProjectDigest;
@@ -742,7 +743,7 @@ public final class VersioningEngine {
                 replay.add(cursor);
                 cursor = provider.version(projectId, cursor.previous());
             }
-            Project state = cursor.snapshot().state();
+            Project state = baseStateOf(projectId, cursor);
             if (metrics != null) {
                 metrics.recordResolveReplayDepth(replay.size()); // replay cost for snapshot-interval tuning (§13.3)
             }
@@ -752,6 +753,32 @@ public final class VersioningEngine {
             }
             return state;
         });
+    }
+
+    /**
+     * The state a resolve replays onto: read from the snapshot's stored bytes where the provider can, and
+     * deep-copied out of a decoded snapshot where it cannot (ADR 0017 phase 6).
+     *
+     * <p>The walk above has already decoded {@code cursor} to learn that it carries a snapshot, so this re-reads
+     * its row. That is the one cost this seam adds and it is the right trade: the re-read is a blob fetch and a
+     * byte walk, and what it replaces is <b>materialising the whole project</b> — 743 MB of it on the library
+     * that started this work. Making the walk itself lazy needs a {@code has_snapshot} column, because nothing in
+     * a row's existing columns says whether its blob carries one; that is noted in the ADR rather than smuggled
+     * in here.
+     *
+     * <p>The copy is kept on the eager path. {@code Snapshot.state()} copies because a snapshot may be shared —
+     * a cached version is — and a resolve hands its state to a caller that will mutate it. On the lazy path there
+     * is nothing to copy: the project is created for this resolve and the bytes under it are immutable.
+     */
+    private Project baseStateOf(String projectId, Version cursor) {
+        if (provider instanceof LazySnapshotReads) {
+            java.util.Optional<Version> lazily =
+                    ((LazySnapshotReads) provider).versionWithLazySnapshot(projectId, cursor.id());
+            if (lazily.isPresent() && lazily.get().hasSnapshot()) {
+                return lazily.get().snapshot().stateOwned();
+            }
+        }
+        return cursor.snapshot().state();
     }
 
     /**

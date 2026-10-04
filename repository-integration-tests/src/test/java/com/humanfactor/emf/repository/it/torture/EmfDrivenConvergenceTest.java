@@ -197,8 +197,8 @@ class EmfDrivenConvergenceTest {
         b.drain();
 
         Project head = service.checkout(PROJECT).project();
-        assertEquals(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
-        assertEquals(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
         assertTrue(head.contains(ModelElementId.fromString("na")), "a's created node reached head");
         assertTrue(head.contains(ModelElementId.fromString("nb")), "b's created node reached head");
 
@@ -243,8 +243,8 @@ class EmfDrivenConvergenceTest {
         b.drain();
 
         Project head = service.checkout(PROJECT).project();
-        assertEquals(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
-        assertEquals(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
         ConvergenceOracle.assertReferentiallyConsistent(head);
         ConvergenceOracle.assertSerialReplayReproducesHead(service, PROJECT, baseVersion.id(), head);
         ConvergenceOracle.assertHistoryReversesToBase(service, PROJECT, baseVersion.id());
@@ -291,8 +291,8 @@ class EmfDrivenConvergenceTest {
         b.drain();
 
         Project head = service.checkout(PROJECT).project();
-        assertEquals(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
-        assertEquals(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, a.mappedState(mapper), "client a's EMF model did not converge to head");
+        ConvergenceOracle.assertEqualByValue(head, b.mappedState(mapper), "client b's EMF model did not converge to head");
         assertEquals(3, head.element(ModelElementId.fromString("n0")).references("manyRef").size(),
                 "n0.manyRef is the set-union {n1, n2, n3} — the shared n2 appears once, no duplicate");
         ConvergenceOracle.assertReferentiallyConsistent(head);

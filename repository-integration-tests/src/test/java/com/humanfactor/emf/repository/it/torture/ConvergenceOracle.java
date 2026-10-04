@@ -96,9 +96,22 @@ final class ConvergenceOracle {
      * stop failing here, and the second is what makes the first survivable.
      *
      * <p>Value equality is still asserted, and is no longer the primary check: it is a cross-examination of the
-     * digest. {@code InMemoryProject} has value equality, so two definitions of sameness now run over the same
-     * pair, and a disagreement between them is a finding in its own right — exactly one of them would be wrong,
-     * and neither could be trusted until somebody found out which.
+     * digest. Two definitions of sameness run over the same pair, and a disagreement between them is a finding in
+     * its own right — exactly one of them would be wrong, and neither could be trusted until somebody found out
+     * which.
+     *
+     * <h2>The comparison goes through {@code Project}, and it used to go through one implementation</h2>
+     *
+     * <p>It was {@code assertEquals(head, actor.project())}, which worked because <b>{@code InMemoryProject}
+     * happens to implement {@code equals}</b> — behaviour that is not on the {@code Project} interface, is not
+     * documented anywhere, and that the other implementations do not have. The moment a resolve started handing
+     * back a project read from stored bytes (ADR 0017 phase 6), the assertion compared two identities and failed
+     * on four scenarios while the digests agreed perfectly. <b>This harness caught it, which is what it is for.</b>
+     *
+     * <p>{@link #assertEqualByValue} is the same comparison reached through the interface: the id sets, then each
+     * element by {@code ModelElement.equals} — the same {@code equals} the map comparison was using, since that is
+     * what comparing two maps of elements does. So the cross-examination keeps exactly its old strength and stops
+     * depending on which implementation the server happens to hand back.
      */
     private static void assertReplicasMatchHead(Project head, List<ClientActor> actors) {
         String expected = ProjectDigest.of(head);
@@ -111,10 +124,33 @@ final class ConvergenceOracle {
                         + "\n  local  " + actual + "\n  "
                         + String.join("\n  ", ProjectDigest.differences(head, actor.project(), 20)));
             }
-            assertEquals(head, actor.project(), actor.name()
+            assertEqualByValue(head, actor.project(), actor.name()
                     + " digests identically to the server head but is not equal to it by value. Two definitions "
                     + "of 'the same model' disagree, so one of them is wrong and neither can be trusted until it "
-                    + "is known which: compare ProjectDigest.canonicalForm against InMemoryProject.equals");
+                    + "is known which: compare ProjectDigest.canonicalForm against element-by-element equality");
+        }
+    }
+
+    /**
+     * Two projects hold the same elements, compared through {@link Project} rather than through any one
+     * implementation's {@code equals}.
+     *
+     * <p>Independent of {@link ProjectDigest} on purpose: it compares Java objects, where the digest compares
+     * canonical JSON. A comparison built on the digest would agree with it by construction and the
+     * cross-examination above would be circular.
+     *
+     * <p>Reads through {@code elementForReading}, because this walks every element of both projects and edits
+     * neither — and a project backed by stored bytes keeps whatever {@code element} hands out.
+     */
+    static void assertEqualByValue(Project expected, Project actual, String message) {
+        java.util.Set<ModelElementId> expectedIds = new java.util.LinkedHashSet<>();
+        expected.elementIds().forEach(expectedIds::add);
+        java.util.Set<ModelElementId> actualIds = new java.util.LinkedHashSet<>();
+        actual.elementIds().forEach(actualIds::add);
+        assertEquals(expectedIds, actualIds, message + " (the id sets differ)");
+        for (ModelElementId id : expectedIds) {
+            assertEquals(expected.elementForReading(id), actual.elementForReading(id),
+                    message + " (element " + id + " differs)");
         }
     }
 
@@ -217,9 +253,9 @@ final class ConvergenceOracle {
         for (int i = history.size() - 1; i >= 0; i--) {
             history.get(i).reverse().apply(rebuilt); // head -> base, undoing each op in its recorded context
         }
-        if (!base.equals(rebuilt)) {
-        }
-        assertEquals(base, rebuilt,
+        // An empty `if (!base.equals(rebuilt)) { }` stood here, left over from somebody's debugger breakpoint.
+        // Removed rather than kept: it read as a guard and did nothing, and the comparison below is the check.
+        assertEqualByValue(base, rebuilt,
                 "reversing the accepted commit history did not restore the base state — a reverse-fidelity defect");
     }
 
@@ -237,7 +273,7 @@ final class ConvergenceOracle {
         for (AbstractOperation op : service.getChanges(projectId, baseVersion, headVersion)) {
             op.apply(replay);
         }
-        assertEquals(head, replay,
+        assertEqualByValue(head, replay,
                 "server head is not the serial replay of the accepted change packages from the base version");
     }
 

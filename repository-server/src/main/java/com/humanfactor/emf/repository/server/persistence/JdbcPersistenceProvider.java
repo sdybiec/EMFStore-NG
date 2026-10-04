@@ -30,7 +30,7 @@ import java.util.List;
  * <p>Validates that persistence is a genuine extension point: the same
  * {@link VersioningEngine} runs unchanged over this provider or the in-memory one.
  */
-public final class JdbcPersistenceProvider implements PersistenceProvider {
+public final class JdbcPersistenceProvider implements PersistenceProvider, LazySnapshotReads {
 
     private final DataSource dataSource;
     private VersionCodec codec = new BinaryVersionCodec();
@@ -270,6 +270,28 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
             rewriteOnRead(projectId, List.of(id.value()), List.of(codec.encode(projectId, v)));
         }
         return v;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Answers only for the binary codec, by asking the field rather than a flag: an encrypting codec wraps
+     * this one, and its bytes are not the format the index understands, so the {@code instanceof} is the check
+     * that cannot go stale when the wiring changes.
+     *
+     * <p><b>Deliberately not read-repairing</b>, for the reason {@code branchOf} and {@code headerOf} give:
+     * {@code reencodeOnRead} upgrades a row's format when a read decodes it, and this read does not decode the
+     * snapshot. The next full read still upgrades. And deliberately not cached — see
+     * {@code CachingPersistenceProvider}, which does not implement this capability at all.
+     */
+    @Override
+    public java.util.Optional<Version> versionWithLazySnapshot(String projectId, VersionId id) {
+        if (!(codec instanceof com.humanfactor.emf.repository.server.codec.BinaryVersionCodec)) {
+            return java.util.Optional.empty();
+        }
+        com.humanfactor.emf.repository.server.codec.BinaryVersionCodec binary =
+                (com.humanfactor.emf.repository.server.codec.BinaryVersionCodec) codec;
+        return java.util.Optional.of(binary.decodeLazily(projectId, blobOf(projectId, id)));
     }
 
     /**
