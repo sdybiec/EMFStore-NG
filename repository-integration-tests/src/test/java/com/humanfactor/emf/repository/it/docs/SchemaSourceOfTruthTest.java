@@ -1,8 +1,20 @@
 package com.humanfactor.emf.repository.it.docs;
 
+import com.humanfactor.emf.repository.server.persistence.SchemaMigrator;
+import com.humanfactor.emf.repository.server.persistence.VellumSchema;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +44,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code WiredProductionControlsTest#aMigratedSchemaNeedsNothingFurtherFromTheStores}, which boots a node
  * against a migrator-built schema and names any table a store still creates that the migrator did not — it
  * catches DDL that this text scan cannot see, such as a table name assembled at runtime.
+ *
+ * <h2>And the half that was missing: columns</h2>
+ *
+ * <p>Both halves above check <b>tables</b>. Neither looks at a column, and the two definitions can disagree
+ * about one just as easily — more easily, in fact, because adding a column to {@code TABLE_DDL} is one line and
+ * the matching {@code Migration} is three. <b>Found by a falsification mutant, not by reasoning:</b> ADR 0017
+ * phase 8's {@code versions.has_snapshot} was gutted out of {@code MIGRATIONS} while left in {@code TABLE_DDL},
+ * and the whole suite stayed green — 42 tests including the expensive half. A {@code vellum.db.migrate=verify}
+ * deployment would then have had a {@code versions} table with no {@code has_snapshot}, and every resolve would
+ * have failed on the {@code SELECT}. Loud rather than silent, and still a broken deployment that the guard
+ * written for exactly this was blind to.
+ *
+ * <p>{@link #everyColumnAMigratedSchemaLacksIsNamed} closes it by building the schema both ways and comparing
+ * {@code INFORMATION_SCHEMA} — which is the only comparison that cannot be fooled by how the DDL is written.
  */
 class SchemaSourceOfTruthTest {
 
@@ -46,6 +72,86 @@ class SchemaSourceOfTruthTest {
      */
     private static final String LEDGER =
             "repository-server/src/main/java/com/humanfactor/emf/repository/server/persistence/SchemaMigrator.java";
+
+    /**
+     * A schema built by migration alone has every column a schema built by the stores has.
+     *
+     * <p>Both are built, for real, against two fresh H2 databases, and compared through
+     * {@code INFORMATION_SCHEMA} rather than by reading the source: a text comparison would have to parse SQL
+     * and would still miss a column added by a statement assembled at runtime. What the database ended up with
+     * is the only answer that counts.
+     *
+     * <p>The comparison is one-directional on purpose. A column the migrations create and the current
+     * {@code TABLE_DDL} no longer mentions is legitimate — {@code commit_tokens.version_data} is exactly that,
+     * created by the frozen V1 baseline and written by nothing since — so the claim is that migration is not
+     * <em>behind</em>, not that the two are identical.
+     */
+    @Test
+    void everyColumnAMigratedSchemaLacksIsNamed() throws SQLException {
+        Map<String, Set<String>> byMigration = columnsOf(migrated());
+        Map<String, Set<String>> byTheStores = columnsOf(ensured());
+
+        // The same claim-of-absence trap as below: an empty `missing` list means nothing until both schemas are
+        // known to have been built. A typo in a URL, or an `ensure` that threw and was swallowed, gives two
+        // empty maps and a green test.
+        assertTrue(byTheStores.size() >= VellumSchema.TABLES.size(),
+                "the stores' schema has " + byTheStores.size() + " tables for "
+                        + VellumSchema.TABLES.size() + " defined, so this comparison was not built");
+        assertTrue(byMigration.containsKey("VERSIONS") && byMigration.get("VERSIONS").contains("DATA"),
+                "the migrated schema has no versions.data, so the migrations did not run");
+
+        List<String> missing = new ArrayList<>();
+        for (Map.Entry<String, Set<String>> table : byTheStores.entrySet()) {
+            for (String column : table.getValue()) {
+                if (!byMigration.getOrDefault(table.getKey(), Set.of()).contains(column)) {
+                    missing.add(table.getKey().toLowerCase() + "." + column.toLowerCase());
+                }
+            }
+        }
+        Collections.sort(missing);
+
+        assertEquals(List.of(), missing,
+                "these columns exist in a schema the stores built and not in one the migrations built, so a "
+                        + "deployment on the vellum.db.migrate=verify path would not have them: " + missing
+                        + ". Add the ALTER to a new numbered Migration in VellumSchema.MIGRATIONS -- never to "
+                        + "an applied one.");
+    }
+
+    private static DataSource migrated() {
+        DataSource ds = freshDatabase("migrated");
+        new SchemaMigrator(ds).migrate();
+        return ds;
+    }
+
+    private static DataSource ensured() {
+        DataSource ds = freshDatabase("ensured");
+        VellumSchema.ensure(ds, VellumSchema.TABLES.toArray(new String[0]));
+        return ds;
+    }
+
+    /** Table name to column names, as the database reports them, uppercase because H2 reports them so. */
+    private static Map<String, Set<String>> columnsOf(DataSource dataSource) throws SQLException {
+        Map<String, Set<String>> columns = new TreeMap<>();
+        try (Connection c = dataSource.getConnection();
+             Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery(
+                     "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
+                             + "WHERE TABLE_SCHEMA = 'PUBLIC'")) {
+            while (rs.next()) {
+                columns.computeIfAbsent(rs.getString(1).toUpperCase(java.util.Locale.ROOT),
+                        k -> new TreeSet<>()).add(rs.getString(2).toUpperCase(java.util.Locale.ROOT));
+            }
+        }
+        return columns;
+    }
+
+    private static int dbSeq;
+
+    private static DataSource freshDatabase(String name) {
+        org.h2.jdbcx.JdbcDataSource ds = new org.h2.jdbcx.JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:schema-" + name + "-" + (++dbSeq) + ";DB_CLOSE_DELAY=-1");
+        return ds;
+    }
 
     @Test
     void onlyVellumSchemaContainsTableDdl() throws IOException {

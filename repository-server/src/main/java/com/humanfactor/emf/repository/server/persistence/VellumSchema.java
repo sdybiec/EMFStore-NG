@@ -261,7 +261,26 @@ public final class VellumSchema {
             // null. The one thing that changes across the boundary is speed, never the answer -- which is why
             // the fallback is a decode rather than a false.
             Migration.sql(11, "add versions.has_snapshot so the resolve's walk need not decode to ask",
-                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN"));
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN"),
+            // V12: the four header columns D-207 added to TABLE_DDL and never gave a migration. This is the
+            // defect this class's javadoc is about, one level down from the one it describes: there the
+            // migrator was missing eight *tables*, here it was missing four *columns* of a table it does
+            // create. Nothing caught it, because both guards compare tables -- and it surfaced only when a
+            // falsification mutant for V11 stayed green and the column-level comparison written to catch that
+            // named these four as well.
+            //
+            // What it would have cost: on the vellum.db.migrate=verify path, `versions` has `data` and `seq`
+            // and nothing else, so `insertVersion`'s INSERT names columns that are not there and no commit
+            // succeeds at all. Loud, immediate, and only on the deployment shape PROD-02 exists for -- which
+            // is precisely why no test saw it.
+            //
+            // Additive and idempotent, so this is a no-op against every database that already got these from
+            // a store, which is every database any build has ever written.
+            Migration.sql(12, "add the versions header columns D-207 never migrated",
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS branch VARCHAR",
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS prev VARCHAR",
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS merged_from VARCHAR",
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS history_chain VARCHAR"));
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();

@@ -472,7 +472,7 @@ this document saying they differ.
 
 ## 9. What the building changed in this document
 
-An ADR that survived its own implementation unchanged would be suspicious. Nine things moved, and the first two
+An ADR that survived its own implementation unchanged would be suspicious. Ten things moved, and the first two
 are corrections to designs this record asked for by name.
 
 **§4.4's `forEachElement` would have had no caller.** It was specified as a visitor over every element in
@@ -567,6 +567,19 @@ import — which is a test asking the same question that prompted the switch.
 > dependency. This is the §4.3 gap — two implementations and no shared contract — showing up exactly where it was
 > predicted to.
 
+**And phase 8's falsification found a defect that was not phase 8's.** The mutant that deletes V11's statement
+from `MIGRATIONS` while leaving it in `TABLE_DDL` **stayed green** — all 42 tests, including the "expensive half"
+guard that boots a node against a migrator-built schema. Because both schema guards compare *tables*, and neither
+looks at a column. The comparison written to close that (build the schema both ways, compare
+`INFORMATION_SCHEMA`) then named **four columns that were already missing**: `versions.branch`, `prev`,
+`merged_from` and `history_chain` — D-207's own header columns, added to `TABLE_DDL` and never given a migration.
+On the `vellum.db.migrate=verify` path that `versions` table has `data` and `seq` and nothing else, so
+`insertVersion` names columns that are not there and **no commit succeeds at all**. Loud, immediate, and visible
+only on the deployment shape the row exists for — which is why nothing saw it for as long as it has been there.
+Fixed as V12, and the guard is what keeps it fixed. This is `VellumSchema`'s own javadoc one level down: it was
+written because the migrator described eight fewer *tables* than the server writes to, and it had the same hole
+for columns.
+
 Falsification mutants this must survive, named now so they are not invented after the fact to fit: the index's length
 field off by one; the copy-forward path used for an element that *is* in the overlay; `forEachElement` promoting;
 `copy()` sharing the overlay instead of copying it; the count prefix computed from the base's count without the
@@ -574,10 +587,13 @@ creates; and the capability probe matching a project whose base has been superse
 matters is a snapshot at the end of a bulk load that does **not** reset the overlay, which would leave the next
 snapshot paying the whole project while every other number looked right.
 
-Phase 8's, named the same way: the `wasNull` check dropped, so a pre-upgrade row reads as "no snapshot"; the
-column not written on insert; the walk fetching before it asks; the blob's `hasSnapshot()` no longer overruling
-the column; the caching decorator's override removed; and the migration left out of `MIGRATIONS` while staying in
-the DDL.
+Phase 8's were run, and all seven are red: the `wasNull` check dropped, so a pre-upgrade row reads as "no
+snapshot"; the column not written on insert; the walk fetching before it asks (it decodes `[v8, v7, v6, v5]`
+instead of `[v8, v7, v6]`); the blob's `hasSnapshot()` no longer overruling the column; the caching decorator's
+override removed; V11's statement removed; and V12's removed. Two of those were red only after the sweep was
+re-run against the right guard — the decorator's is enforced in `repository-server` and the migrations' by the
+column comparison that did not exist until the first sweep showed it was needed. Worth saying plainly: **the
+mutant that found the most was the one that passed.**
 
 Phase 7's were run, that one among them, and all six are red: the bound clause removed from `snapshotDue` (4 of
 the suite's 6 tests fail), a snapshot that does not reset the window (2), the counter moved *before* the decision
