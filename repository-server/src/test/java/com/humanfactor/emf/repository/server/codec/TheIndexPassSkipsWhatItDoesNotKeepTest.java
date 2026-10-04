@@ -154,6 +154,48 @@ class TheIndexPassSkipsWhatItDoesNotKeepTest {
     }
 
     @Nested
+    class A_blob_whose_body_is_short {
+
+        /**
+         * Is refused by the trailer checksum, before a single span is built.
+         *
+         * <p>Written to test something else, and worth keeping for what it found. The intent was to make a skip
+         * fall short and see it named; a truncated blob never gets that far, because {@code FORMAT_2} onwards
+         * carries a CRC32 of the body and the mismatch is noticed before the walk starts.
+         *
+         * <p>That is the better defence, and it is <em>why</em> the walk may trust the lengths it skips by — so
+         * this test now pins the ordering: a blob whose body does not match its checksum produces an error and
+         * not an index. {@code skipFully}'s own check is documented as an assertion about this invariant rather
+         * than as a path a test can reach, which is the honest description of it.
+         */
+        @Test
+        void is_refused_before_a_single_span_is_built() {
+            InMemoryProject project = new InMemoryProject();
+            project.addElement(withEverything("first", "x".repeat(400)));
+            project.addElement(withEverything("second", "y".repeat(400)));
+            byte[] blob = CODEC.encode("p", snapshotOf(project));
+
+            byte[] cut = java.util.Arrays.copyOf(blob, blob.length - 300);
+            Throwable refused = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> CODEC.indexSnapshot("p", cut),
+                    "a blob that stops in the middle of a value must not produce an index");
+
+            String trail = trailOf(refused);
+            assertTrue(trail.contains("checksum"),
+                    "a truncated body is caught by the trailer, which is what lets the walk trust its "
+                            + "lengths: " + trail);
+        }
+
+        private String trailOf(Throwable t) {
+            StringBuilder trail = new StringBuilder();
+            for (Throwable at = t; at != null; at = at.getCause()) {
+                trail.append(at.getClass().getSimpleName()).append(": ").append(at.getMessage()).append(" | ");
+            }
+            return trail.toString();
+        }
+    }
+
+    @Nested
     class The_id_hash_read_from_the_blob {
 
         /**
@@ -208,6 +250,10 @@ class TheIndexPassSkipsWhatItDoesNotKeepTest {
         e.setAttribute("title" + shape, shape);
         e.setAttribute("count", 7);
         e.setAttribute("flag", true);
+        // An "escaped" value: anything the format has no tag for is Java-serialized behind a length, and its
+        // skip arm has to jump the payload and not the length. Without one of these in the fixture, a mutant
+        // that skipped four bytes too many went undetected -- which is how this line came to be here.
+        e.setAttribute("price", new java.math.BigDecimal("12.34"));
         e.references("tracks").add(ModelElementId.fromString("target" + shape));
         e.mapValues("byKey").put(shape, MapValue.datatype(shape));
         e.featureMap("mixed").add(new FeatureMapEntry("member" + shape, MapValue.datatype(shape)));

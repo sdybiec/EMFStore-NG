@@ -1,9 +1,12 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7 and 8 built**; phase 4 deliberately dropped, and phase 7's
+- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8 and 9 built**; phase 4 deliberately dropped, and phase 7's
   end-to-end verification is owed rather than done (§8). Phase 8 is the `has_snapshot` column §9 recorded as a
   decision left open, taken after acceptance because it turned out to be load-bearing rather than incremental:
-  without it phase 6's lazy base read happened *after* the walk had already materialised the project. It is written before the code for the same reason
+  without it phase 6's lazy base read happened *after* the walk had already materialised the project. Phase 9
+  is the other half of the same correction — the walk's **allocation rate**, which phase 1 chose to pay and
+  nobody had counted. It was **1.02× a full decode**, so the lazy path had moved the peak and left the garbage
+  exactly where it was. It is written before the code for the same reason
   ADR 0014 preceded the content-type seam: it changes what a `Project` *is* for every caller of
   `VersioningEngine.resolve`, it changes the input path of the state digest, and **the failure mode of getting it
   wrong is silent** — a project state missing an operation's effect, certified by a digest computed over that same
@@ -453,10 +456,12 @@ bulk edit over it would approach the project, and the test names the type.
 | 6 | `resolve` returns a lazy project | the peak-residency measurement of §6, re-run; the replay-depth ratio of §6's second caveat re-measured rather than carried over |
 | 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
 | 8 | A `has_snapshot` column, so the walk finds the nearest snapshot without decoding it (added after acceptance; §9's open decision) | a counted resolve decodes exactly the versions whose change packages it replays, and **not** the one carrying the snapshot; both walks agree on the state; and a column that disagrees with its blob costs a fetch rather than an answer |
+| 9 | The index walk skips what it will not keep, on the same traversal (added after acceptance; phase 1's unpriced cost) | indexing a snapshot behind 10,000 operations costs the same as indexing one behind a single operation, **to the byte**; the per-element figure is a small multiple of the index that is kept rather than a multiple of the project; and every skip lands exactly where the reader would, for every string shape and every block an element can carry |
 
-**Built: 1, 2, 3, 5, 6, 7, 8.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming digest,
-the copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, the bound of §5.4, and
-a walk that asks a column — 3,857 tests green across the 20 modules, up 80. **Phase 4 is dropped** rather than built, for the reason §9 gives.
+**Built: 1, 2, 3, 5, 6, 7, 8, 9.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming
+digest, the copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, the bound of
+§5.4, a walk that asks a column, and a walk that skips what it drops — 3,867 tests green across the 20 modules,
+up 90. **Phase 4 is dropped** rather than built, for the reason §9 gives.
 
 Phase 7 is three pieces: `SnapshotPolicy.bounded(interval, operations)`, a count `VersioningEngine` keeps per
 project and resets when a snapshot is stored, and `JdbcPersistenceProvider.withEagerSnapshotReads()` — the way
@@ -472,8 +477,8 @@ this document saying they differ.
 
 ## 9. What the building changed in this document
 
-An ADR that survived its own implementation unchanged would be suspicious. Ten things moved, and the first two
-are corrections to designs this record asked for by name.
+An ADR that survived its own implementation unchanged would be suspicious. Twelve things moved, and the first
+two are corrections to designs this record asked for by name.
 
 **§4.4's `forEachElement` would have had no caller.** It was specified as a visitor over every element in
 unspecified order; the digest needs *canonical* (id) order and so could not use it, and the encoder did not want
@@ -567,6 +572,35 @@ import — which is a test asking the same question that prompted the switch.
 > dependency. This is the §4.3 gap — two implementations and no shared contract — showing up exactly where it was
 > predicted to.
 
+**Phase 1 priced its own choice in a sentence, and the sentence was wrong by a factor of ten.** It found element
+spans with the real readers — every element decoded by the same code a decode uses, then dropped — so that there
+would be one answer to "what are these bytes?" rather than two. Right about duplication. The cost was
+acknowledged and never counted, and counted it is **535 bytes per element and 199 per operation, which is 1.02×
+what a full decode of the same blob allocates.** The index pass cost marginally *more* garbage than the decode it
+replaced. So phase 6 moved the peak and left the rate where it was, and that is why phase 8's two arms differed
+by 2× when their residency differs by a factor of forty.
+
+The fix keeps the property phase 1 wanted. Every leaf reader takes a `keep` arm: when it is false the reader
+advances past the value instead of building it. There is still **one traversal** — one description of the field
+order, the block counts and the framing — and only the leaves vary, so nothing can drift. A skipping *reader*
+would have been a second traversal; a skipping *leaf* cannot be. The same arm goes through `readOperation`,
+whose javadoc had said a real skip "would need a parallel implementation of the operation framing, which is the
+one thing this format must not have two of" — a premise that was simply false. And the id's hash now comes out of
+the blob rather than a decoded `String`, with an ASCII arm that is not an approximation: modified UTF-8 encodes
+every character below 0x80 as itself, so the chars *are* the bytes and `31 * h + c` is the same arithmetic.
+**After: 50 bytes per element, 0 per operation, 0.10× a decode** — indexing a snapshot behind 10,000 operations
+costs the same as indexing one behind a single operation, to the byte.
+
+**Measuring it found two things it was not looking for.** `indexSnapshot` has **no production caller** — the
+resolve goes through the lazy read — so it was a test seam published as API, which is the
+mechanism-with-no-caller shape this project sweeps for; it is package-private now, because the question "which
+of these two paths does production take?" had to be answered before the measurement meant anything. And the
+answer was the second finding: the resolve's own path still paid **211 bytes per operation**, because it returned
+a whole `Version` and a `Version` needs its change package. It does not need *that* package — a resolve replays
+the versions *after* the snapshot and fetches those itself — so `LazySnapshotReads` returns an
+`Optional<Snapshot>`, which removes the cost and the trap together: there is no longer a `Version` with a
+conspicuously absent change package to hand anybody.
+
 **And phase 8's falsification found a defect that was not phase 8's.** The mutant that deletes V11's statement
 from `MIGRATIONS` while leaving it in `TABLE_DDL` **stayed green** — all 42 tests, including the "expensive half"
 guard that boots a node against a migrator-built schema. Because both schema guards compare *tables*, and neither
@@ -586,6 +620,19 @@ field off by one; the copy-forward path used for an element that *is* in the ove
 creates; and the capability probe matching a project whose base has been superseded. For phase 7, the one that
 matters is a snapshot at the end of a bulk load that does **not** reset the overlay, which would leave the next
 snapshot paying the whole project while every other number looked right.
+
+Phase 9's were run, and **two of eight survived, which is where the work was.** One was unkillable and is now
+declared so: `skipFully`'s short-skip check cannot fail, because the body is always a `ByteArrayInputStream`
+whose `skip` is exact and a truncated body has already been refused by the `FORMAT_2` trailer checksum — written
+down in the method as an assertion about an invariant held elsewhere, rather than left looking tested. (The test
+written to kill it found that ordering, and now pins it: a short body is refused before a single span is built.)
+The other was a real gap: a mutant that skipped four bytes too many past an *escaped* value — anything the
+format has no tag for, Java-serialized behind a length — stayed green, because no fixture had one. Two now do,
+and with them a mutant that merely *deserializes* the escaped value in order to discard it also dies, on the
+allocation figure, since the bytes are consumed either way and nothing else can tell those apart. The six that
+were red first time: the string skip one byte short, a block walked only when it is being built, the hash
+ignoring non-ASCII bytes instead of decoding them, the hash read one byte off, the walk fetching before it asks,
+and the operations collected again.
 
 Phase 8's were run, and all seven are red: the `wasNull` check dropped, so a pre-upgrade row reads as "no
 snapshot"; the column not written on insert; the walk fetching before it asks (it decodes `[v8, v7, v6, v5]`

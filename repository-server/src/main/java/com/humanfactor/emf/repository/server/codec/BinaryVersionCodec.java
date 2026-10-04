@@ -1194,16 +1194,26 @@ public final class BinaryVersionCodec implements VersionCodec {
         return null;
     }
 
-    /** Skips {@code n} bytes or fails: a short skip would silently shift every span after it. */
+    /**
+     * Skips {@code n} bytes, or refuses: a short skip is the one way this walk could go wrong quietly.
+     *
+     * <p>A read that falls short throws. A <em>skip</em> that falls short simply leaves the stream somewhere
+     * else, and then every span after it is measured from the wrong place — an index that describes byte ranges
+     * which decode to something, for a lazy project to serve as the wrong element.
+     *
+     * <p><b>Declared as unreachable rather than claimed as tested.</b> Two things make it so today, and neither
+     * is a property of this method: the body is always a {@code ByteArrayInputStream}, whose {@code skip} is
+     * exact within its bounds, and a blob whose body is shorter than its header says has already been refused
+     * by the {@code FORMAT_2} trailer checksum before the walk starts. A falsification mutant replacing this
+     * with a bare {@code skipBytes} therefore stays green, and that is the honest state of it: this is an
+     * assertion about an invariant held elsewhere, not a recovery path. If either of those two things changes,
+     * this is what turns a silent wrong answer into a refusal.
+     */
     private static void skipFully(DataInputStream in, int n) throws IOException {
-        int skipped = 0;
-        while (skipped < n) {
-            int step = in.skipBytes(n - skipped);
-            if (step <= 0) {
-                throw new java.io.EOFException(
-                        "blob ends " + (n - skipped) + " bytes into a value the index pass was skipping");
-            }
-            skipped += step;
+        int skipped = in.skipBytes(n);
+        if (skipped != n) {
+            throw new java.io.EOFException("blob ends " + (n - skipped)
+                    + " bytes into a value the index pass was skipping");
         }
     }
 

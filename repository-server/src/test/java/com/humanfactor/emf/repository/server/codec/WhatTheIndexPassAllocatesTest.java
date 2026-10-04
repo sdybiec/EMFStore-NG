@@ -167,12 +167,56 @@ class WhatTheIndexPassAllocatesTest {
                 "and it must actually be returning a snapshot, or the zero above is a zero about nothing");
     }
 
+    /**
+     * And an escaped value is skipped rather than deserialized.
+     *
+     * <p>Its own test with its own fixture, because one Java-serialized value costs about 7 KB to decode and
+     * would swamp the figures above while describing no library anyone has.
+     *
+     * <p><b>Here because a mutant survived.</b> Deserializing the value and then discarding it consumes exactly
+     * the same bytes, so every correctness test stayed green — only an allocation figure can tell "skipped" from
+     * "decoded and dropped", and before this there was no figure over a blob that had one.
+     */
+    @Test
+    void and_an_escaped_value_is_skipped_rather_than_deserialized() {
+        int elements = 2_000;
+        byte[] withEscaped = encoded(elements, 1, true);
+        for (int i = 0; i < 2; i++) {
+            codec.indexSnapshot("p", withEscaped);
+            codec.decode("p", withEscaped);
+        }
+
+        long indexing = allocatedBy(() -> codec.indexSnapshot("p", withEscaped));
+        long decoding = allocatedBy(() -> codec.decode("p", withEscaped));
+
+        System.out.printf("%n==== a snapshot whose elements carry an escaped value, %,d elements ====%n"
+                        + "  index   %,12d bytes  (%,d per element)%n"
+                        + "  decode  %,12d bytes  (%,d per element)%n",
+                elements, indexing, indexing / elements, decoding, decoding / elements);
+
+        assertTrue(decoding / elements > 1_000,
+                "deserializing one escaped value an element is expensive, which is the premise: "
+                        + decoding / elements + " bytes an element");
+        assertTrue(indexing / elements < 100,
+                "and the index pass must not pay it: " + indexing / elements + " bytes an element");
+    }
+
     /** A version carrying a snapshot of {@code elements} elements behind a package of {@code operations}. */
     private byte[] encoded(int elements, int operations) {
+        return encoded(elements, operations, false);
+    }
+
+    private byte[] encoded(int elements, int operations, boolean escaped) {
         InMemoryProject project = new InMemoryProject();
         for (int i = 0; i < elements; i++) {
             ModelElement e = ModelElement.create(ModelElementId.fromString("e" + i), "Track");
             e.setAttribute("title", "A track title of a realistic length, number " + i);
+            if (escaped) {
+                // A value the format has no tag for, Java-serialized behind a length. Kept out of the
+                // headline fixture because one of these costs about 7 KB to deserialize, which would swamp
+                // every other figure and describe no real library.
+                e.setAttribute("price", new java.math.BigDecimal("12.34"));
+            }
             project.addElement(e);
         }
         List<AbstractOperation> ops = new ArrayList<>(operations);
