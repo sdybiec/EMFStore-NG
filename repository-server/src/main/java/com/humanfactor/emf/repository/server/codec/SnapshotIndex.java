@@ -99,6 +99,18 @@ public final class SnapshotIndex {
         return slot < 0 ? ABSENT : lengths[slot];
     }
 
+    /**
+     * The id of the element at {@code slot}, read out of the blob rather than held.
+     *
+     * <p>The cost of holding no ids: a walk over every id pays a short read per element instead of a field
+     * access. That is the right trade — a lookup never needs it, and the two walks that do (the digest and the
+     * generic encode) go one element at a time anyway, so the ids are transient there too. The alternative was
+     * ~56 MB of resident ids to save this.
+     */
+    public ModelElementId idAt(int slot) {
+        return ModelElementId.fromString(idStringAt(slot));
+    }
+
     /** The element at a slot, in blob order — for the walks that want every element and no lookups. */
     public int offsetAt(int slot) {
         return offsets[slot];
@@ -132,7 +144,7 @@ public final class SnapshotIndex {
             first--;
         }
         for (int slot = first; slot < hashes.length && hashes[slot] == hash; slot++) {
-            if (idAt(slot).equals(id.value())) {
+            if (idStringAt(slot).equals(id.value())) {
                 return slot;
             }
         }
@@ -147,7 +159,7 @@ public final class SnapshotIndex {
      * byte is always 1 — asserted rather than assumed, because a wrong guess here would silently compare the
      * wrong bytes.
      */
-    private String idAt(int slot) {
+    private String idStringAt(int slot) {
         int at = offsets[slot];
         if (blob[at] != 1) {
             throw new IllegalStateException(

@@ -128,7 +128,7 @@ class SnapshotIndexTest {
                 int length = index.lengthOf(elementId);
                 ByteArrayInputStream bytes = new ByteArrayInputStream(blob, offset, length);
                 try (DataInputStream in = new DataInputStream(bytes)) {
-                    BinaryVersionCodec.readElementForTest(in);
+                    BinaryVersionCodec.readElementAt(in);
                     assertEquals(0, bytes.available(),
                             elementId + "'s span has " + bytes.available() + " bytes left over, so it is too long");
                 }
@@ -137,7 +137,7 @@ class SnapshotIndexTest {
                     assertThrows(IOException.class, () -> {
                         try (DataInputStream in = new DataInputStream(
                                 new ByteArrayInputStream(blob, offset, length - 1))) {
-                            BinaryVersionCodec.readElementForTest(in);
+                            BinaryVersionCodec.readElementAt(in);
                         }
                     }, elementId + " read from a span one byte short should not succeed");
                 }
@@ -298,7 +298,7 @@ class SnapshotIndexTest {
 
     private static ModelElement fromSpan(byte[] blob, int offset, int length) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(blob, offset, length))) {
-            return BinaryVersionCodec.readElementForTest(in);
+            return BinaryVersionCodec.readElementAt(in);
         }
     }
 }

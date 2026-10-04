@@ -872,13 +872,13 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     /**
-     * {@link #readElement} for {@code SnapshotIndexTest}, which has to read one element from one span.
+     * Reads one element from a stream positioned at its span — the production read behind
+     * {@link BlobBackedProject}, and the reason fact 1 of ADR 0017 §2 matters.
      *
-     * <p>Package-private and named for its caller rather than made public: the span-reading production path is
-     * {@code BlobBackedProject}, phase 2, and until that exists the only caller is the test that proves the spans
-     * are right. A test that read elements its own way would be proving its own reader.
+     * <p>It is the same {@link #readElement} a whole-blob decode uses, which is the point: an element's bytes
+     * depend on nothing outside the element, so reading one in isolation is reading it, not approximating it.
      */
-    static ModelElement readElementForTest(DataInputStream in) throws IOException {
+    static ModelElement readElementAt(DataInputStream in) throws IOException {
         return readElement(in);
     }
 
