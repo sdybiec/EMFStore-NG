@@ -111,6 +111,43 @@ class TheEncodeCopiesNothingTest {
     }
 
     @Nested
+    class And_it_reads_rather_than_fetches {
+
+        /**
+         * The encoder asks {@code elementForReading}, never {@code element}.
+         *
+         * <p>The distinction is the whole licence for aliasing a project the encoder does not own:
+         * {@code element} is the accessor an editor uses and a lazy project <em>promotes</em> on it, so an
+         * encode that used it would make the library resident in order to write it — the cost this ADR exists
+         * to remove, reintroduced by one word.
+         *
+         * <p><b>This test exists because a mutant proved nothing else catches it.</b> Swapping the call for
+         * {@code element(id)} left the whole codec suite green, because on a {@code BlobBackedProject} the
+         * generic branch is unreachable for a base element: {@code unchangedFromBase} is true for exactly the
+         * elements that would be promoted, so they all take the copy-forward path instead. The two accessors
+         * are therefore indistinguishable on every implementation that exists — which is an argument for
+         * testing the <em>call</em>, since no state can tell them apart.
+         *
+         * <p>A project that is not {@code ByteBackedProject} is what reaches the branch: the capability probe
+         * misses, so every element goes through it.
+         */
+        @Test
+        void which_is_the_only_thing_that_makes_aliasing_a_project_it_does_not_own_sound() {
+            AtomicInteger forEditing = new AtomicInteger();
+            AtomicInteger forReading = new AtomicInteger();
+            Project watched = watching(withElements(50), forEditing, forReading);
+
+            codec.encode("library", snapshotOf(watched));
+
+            assertEquals(0, forEditing.get(),
+                    "the encoder called element(), which a lazy project promotes on — so encoding one would "
+                            + "make it resident to write it");
+            assertEquals(50, forReading.get(),
+                    "and it should have read every element through elementForReading: " + forReading.get());
+        }
+    }
+
+    @Nested
     class And_the_bytes_did_not_change {
 
         /**
@@ -237,6 +274,53 @@ class TheEncodeCopiesNothingTest {
             project.addElement(e);
         }
         return project;
+    }
+
+    /** Records which accessor the encoder reaches for, since no state distinguishes them. */
+    private static Project watching(Project delegate, AtomicInteger forEditing, AtomicInteger forReading) {
+        return new Project() {
+            @Override
+            public boolean contains(ModelElementId id) {
+                return delegate.contains(id);
+            }
+
+            @Override
+            public ModelElement element(ModelElementId id) {
+                forEditing.incrementAndGet();
+                return delegate.element(id);
+            }
+
+            @Override
+            public ModelElement elementForReading(ModelElementId id) {
+                forReading.incrementAndGet();
+                return delegate.elementForReading(id);
+            }
+
+            @Override
+            public void addElement(ModelElement element) {
+                delegate.addElement(element);
+            }
+
+            @Override
+            public void removeElement(ModelElementId id) {
+                delegate.removeElement(id);
+            }
+
+            @Override
+            public Iterable<ModelElementId> elementIds() {
+                return delegate.elementIds();
+            }
+
+            @Override
+            public long structuralVersion() {
+                return delegate.structuralVersion();
+            }
+
+            @Override
+            public Project copy() {
+                return delegate.copy();
+            }
+        };
     }
 
     private static Project counting(Project delegate, AtomicInteger copies) {
