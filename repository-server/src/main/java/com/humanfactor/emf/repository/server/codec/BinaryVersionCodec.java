@@ -190,19 +190,7 @@ public final class BinaryVersionCodec implements VersionCodec {
             throw new PersistenceException("truncated binary version blob (no format byte)", null);
         }
         int format = data[2] & 0xFF;
-        int bodyEnd;                                   // exclusive end of the version body within data
-        switch (format) {
-            case FORMAT_1:
-                bodyEnd = data.length;                 // no trailer
-                break;
-            case FORMAT_2:
-            case FORMAT_3:
-            case FORMAT_4:
-                bodyEnd = verifyChecksum(data);        // validates + strips the CRC32 trailer
-                break;
-            default:
-                throw new PersistenceException("unknown binary version format: " + format, null);
-        }
+        int bodyEnd = bodyEnd(data, format);           // validates + strips any CRC32 trailer
         // FORMAT_1 and FORMAT_2 share a body layout and differ only in framing; FORMAT_3 adds one trailing field
         // inside the snapshot. So the reader takes the format rather than the body being assumed uniform — the
         // shape the original comment here prescribed for exactly this change.
@@ -246,6 +234,142 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
     }
 
+    /**
+     * Indexes a stored snapshot without materialising its project (ADR 0017 phase 1).
+     *
+     * <p>One forward pass with the <b>real readers</b>: every operation and every element is decoded by the same
+     * code a {@link #decode} uses, measured, and dropped. So the pass costs allocation and keeps only the three
+     * {@code int} arrays {@link SnapshotIndex} holds — which is the distinction D-219 was taught the hard way,
+     * where a change that improved allocation was measured as a win and the symptom was peak residency.
+     *
+     * <p>Only this format can be indexed. A legacy Java-serialized blob cannot: its layout is the object graph's,
+     * so there is no element boundary to point at. Such a blob is reported rather than quietly treated as empty,
+     * because an empty index for a snapshot that has elements is the one failure here that would be silent.
+     */
+    public SnapshotIndex indexSnapshot(String projectId, byte[] data) {
+        if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
+            throw new PersistenceException(
+                    "only a binary version blob can be indexed; this one is not ours (first bytes "
+                            + Integer.toHexString(data.length > 0 ? data[0] & 0xFF : 0) + " "
+                            + Integer.toHexString(data.length > 1 ? data[1] & 0xFF : 0) + ")", null);
+        }
+        int format = data[2] & 0xFF;
+        int end = bodyEnd(data, format);
+        Counting counting = new Counting(new ByteArrayInputStream(data, 3, end - 3));
+        Collector collector = new Collector(counting);
+        try (DataInputStream in = new DataInputStream(counting)) {
+            readVersion(in, format, collector);
+        } catch (IOException e) {
+            throw new PersistenceException("index version (binary)", e);
+        }
+        return collector.build(data);
+    }
+
+    /** Counts the body bytes consumed, so an element's start and end are known as the reader passes them. */
+    private static final class Counting extends java.io.FilterInputStream {
+
+        private int count;
+
+        Counting(java.io.InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) {
+                count++;
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) {
+                count += n;
+            }
+            return n;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            long skipped = super.skip(n);
+            count += (int) skipped;
+            return skipped;
+        }
+
+        int count() {
+            return count;
+        }
+    }
+
+    /**
+     * Collects element spans into three growable {@code int} arrays, then sorts them by id hash.
+     *
+     * <p>The sort is a single {@code long[]} of {@code (hash, slot)} pairs rather than three parallel sorts: one
+     * {@code Arrays.sort} over packed longs orders by the signed high word, which is exactly the order
+     * {@code Arrays.binarySearch(int[], int)} expects on the way back out. Getting that wrong would make the
+     * search miss present ids with negative hashes — half of them — so it is pinned by a test over ids whose
+     * hashes straddle zero.
+     */
+    private static final class Collector implements ElementSpans {
+
+        private static final int BODY_BASE = 3; // the body starts after the two magic bytes and the format byte
+
+        private final Counting counting;
+        private int[] hashes = new int[64];
+        private int[] offsets = new int[64];
+        private int[] lengths = new int[64];
+        private int size;
+        private boolean sawSnapshot;
+
+        Collector(Counting counting) {
+            this.counting = counting;
+        }
+
+        @Override
+        public int position() {
+            return BODY_BASE + counting.count();
+        }
+
+        @Override
+        public void snapshot() {
+            sawSnapshot = true;
+        }
+
+        @Override
+        public void element(ModelElementId id, int offset, int length) {
+            if (size == hashes.length) {
+                hashes = java.util.Arrays.copyOf(hashes, size * 2);
+                offsets = java.util.Arrays.copyOf(offsets, size * 2);
+                lengths = java.util.Arrays.copyOf(lengths, size * 2);
+            }
+            hashes[size] = id.hashCode();
+            offsets[size] = offset;
+            lengths[size] = length;
+            size++;
+        }
+
+        SnapshotIndex build(byte[] blob) {
+            long[] order = new long[size];
+            for (int i = 0; i < size; i++) {
+                order[i] = ((long) hashes[i] << 32) | (i & 0xFFFFFFFFL);
+            }
+            java.util.Arrays.sort(order);
+            int[] sortedHashes = new int[size];
+            int[] sortedOffsets = new int[size];
+            int[] sortedLengths = new int[size];
+            for (int i = 0; i < size; i++) {
+                int from = (int) order[i];
+                sortedHashes[i] = hashes[from];
+                sortedOffsets[i] = offsets[from];
+                sortedLengths[i] = lengths[from];
+            }
+            return new SnapshotIndex(blob, sortedHashes, sortedOffsets, sortedLengths, sawSnapshot);
+        }
+    }
+
     @Override
     public boolean shouldReencode(String projectId, byte[] data) {
         // Cheap header sniff: anything not already FORMAT_4 (an older binary blob, or a legacy Java-serialized
@@ -258,6 +382,20 @@ public final class BinaryVersionCodec implements VersionCodec {
         // been computed at capture, which is precisely the claim a drift detector must not make about itself.
         return !(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1
                 && data[2] == FORMAT_4);
+    }
+
+    /** The exclusive end of the version body within {@code data}, per format. */
+    private static int bodyEnd(byte[] data, int format) {
+        switch (format) {
+            case FORMAT_1:
+                return data.length;                    // no trailer
+            case FORMAT_2:
+            case FORMAT_3:
+            case FORMAT_4:
+                return verifyChecksum(data);           // validates + strips the CRC32 trailer
+            default:
+                throw new PersistenceException("unknown binary version format: " + format, null);
+        }
     }
 
     // ---- FORMAT_2 integrity trailer ------------------------------------------
@@ -299,20 +437,49 @@ public final class BinaryVersionCodec implements VersionCodec {
         writeStr(out, v.historyChain()); // FORMAT_4; unconditional — every version has one, snapshot or not
     }
 
+    /**
+     * Told where each of a snapshot's elements lies in the blob, as the reader walks past it.
+     *
+     * <p>The alternative was a second reader that skips the format without decoding it, and a second reader is a
+     * second answer to "what are these bytes?" — the drift this codec's whole shape exists to prevent. So the
+     * index is built by <b>the real reader</b>, with a position hook: each element is constructed, measured and
+     * dropped, so the walk costs allocation churn and keeps nothing. {@code peak}, not {@code allocated}, is what
+     * exhausts a heap.
+     */
+    interface ElementSpans {
+
+        /** How many body bytes the reader has consumed, counting from the format byte's successor. */
+        int position();
+
+        /** Where an element began and how long it was, called once per element in blob order. */
+        void element(ModelElementId id, int offset, int length);
+
+        /** Called when the version turns out to carry a snapshot, before any element. */
+        void snapshot();
+    }
+
     private static Version readVersion(DataInputStream in, int format) throws IOException {
+        return readVersion(in, format, null);
+    }
+
+    private static Version readVersion(DataInputStream in, int format, ElementSpans spans)
+            throws IOException {
         VersionId id = versionId(readStr(in));
         String branch = readStr(in);
         int sequence = in.readInt();
         VersionId previous = versionId(readStr(in));
         VersionId mergedFrom = versionId(readStr(in));
-        ChangePackage cp = readChangePackage(in);
+        ChangePackage cp = readChangePackage(in, spans == null);
         Snapshot snapshot = null;
         if (in.readBoolean()) {
-            Project state = readProject(in);
+            if (spans != null) {
+                spans.snapshot();
+            }
+            Project state = readProject(in, spans);
             // FORMAT_3 stores the digest; older blobs have none, and `restored` keeps that distinction rather
             // than recomputing — see Snapshot.restored for why this path must not pay for a hash.
             String digest = format >= FORMAT_3 ? readStr(in) : null;
-            snapshot = Snapshot.restored(state, digest);
+            snapshot = state == null ? null : Snapshot.restored(state, digest);
         }
         // FORMAT_4 stores the history chain; older blobs have none, and null is kept rather than folded here.
         // Recomputing would need the whole ancestry, and would store this build's answer as though it had been
@@ -332,13 +499,28 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static ChangePackage readChangePackage(DataInputStream in) throws IOException {
+        return readChangePackage(in, true);
+    }
+
+    /**
+     * {@code collect == false} reads the package and keeps none of it, for the index walk.
+     *
+     * <p>Not a skip: every operation is decoded by the same reader a decode uses, and then dropped. A real skip
+     * would need a parallel implementation of the operation framing, which is the one thing this format must not
+     * have two of. A 40,000-operation package is a real transient cost on this path and no residency at all.
+     */
+    private static ChangePackage readChangePackage(DataInputStream in, boolean collect)
+            throws IOException {
         LogMessage log = readLogMessage(in);
         int n = in.readInt();
-        List<AbstractOperation> ops = new ArrayList<>(n);
+        List<AbstractOperation> ops = collect ? new ArrayList<>(n) : null;
         for (int i = 0; i < n; i++) {
-            ops.add(readOperation(in));
+            AbstractOperation operation = readOperation(in);
+            if (ops != null) {
+                ops.add(operation);
+            }
         }
-        return new ChangePackage(ops, log);
+        return ops == null ? null : new ChangePackage(ops, log);
     }
 
     private static void writeLogMessage(DataOutputStream out, LogMessage log) throws IOException {
@@ -604,10 +786,27 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static Project readProject(DataInputStream in) throws IOException {
+        return readProject(in, null);
+    }
+
+    /**
+     * Reads a snapshot's project, or — when {@code spans} is given — walks it without building one.
+     *
+     * <p>The second mode is the index build, and the thing it must not do is exactly what the first does: adding
+     * every element to a project is the 743 MB this work exists to remove, so an index built that way would have
+     * measured its own problem.
+     */
+    private static Project readProject(DataInputStream in, ElementSpans spans) throws IOException {
         int n = in.readInt();
-        InMemoryProject project = new InMemoryProject();
+        InMemoryProject project = spans == null ? new InMemoryProject() : null;
         for (int i = 0; i < n; i++) {
-            project.addElement(readElement(in));
+            int start = spans == null ? 0 : spans.position();
+            ModelElement element = readElement(in);
+            if (project != null) {
+                project.addElement(element);
+            } else {
+                spans.element(element.id(), start, spans.position() - start);
+            }
         }
         return project;
     }
@@ -664,6 +863,17 @@ public final class BinaryVersionCodec implements VersionCodec {
                 writeValue(out, value);
             }
         }
+    }
+
+    /**
+     * {@link #readElement} for {@code SnapshotIndexTest}, which has to read one element from one span.
+     *
+     * <p>Package-private and named for its caller rather than made public: the span-reading production path is
+     * {@code BlobBackedProject}, phase 2, and until that exists the only caller is the test that proves the spans
+     * are right. A test that read elements its own way would be proving its own reader.
+     */
+    static ModelElement readElementForTest(DataInputStream in) throws IOException {
+        return readElement(in);
     }
 
     private static ModelElement readElement(DataInputStream in) throws IOException {
