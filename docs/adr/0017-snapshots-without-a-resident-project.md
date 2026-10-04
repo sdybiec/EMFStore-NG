@@ -357,7 +357,25 @@ Three things it does not fix, stated plainly because an ADR that only lists wins
 2. **The replay still applies every operation.** Deep replay was measured cheap (1.6× the allocation and time of a
    5-deep replay, because materialising dominated) — and once materialising stops dominating, that ratio changes
    and will need re-measuring. A number that was reassuring for the old shape is not evidence about the new one.
-3. **It says nothing about the embedder's own ~199 MB of client-side model.** It used to name a second gap here
+3. **It says nothing about the embedder's own ~199 MB of client-side model** — and the embedder has now measured
+   it, which is worth recording here because this table is where the figure came from. Its client-side EMF model
+   costs **362 bytes an object**, linear across three sizes, which reproduces MAT's 199 MB to within 13% when
+   multiplied by the dump's own object count. Projected at the 11.3 objects per file the dump implies (and D-222
+   corroborates at 11.81 on the repository side): **392 MB at 100,000 tracks** and **3,920 MB at a million** —
+   a tenth of that embedder's steady-state budget at its reference size, and **64% of its whole budget at its
+   upper scenario**. So this row is the one that scales worst of all of them, and it is not Vellum's to fix:
+   what it would take is a client-side model that is not whole-library, which is the embedder's own decision
+   (recorded in its register). Vellum's part is already here — the partitioning that makes such a model possible
+   is `TesseraPartitioningStrategy`, and nothing in this ADR obstructs it.
+
+   One piece of it *is* Vellum's, and is named rather than left implied: the client-side change recorder observes
+   through an `EContentAdapter`, which EMF propagates to every object in the tree, so every object acquires an
+   `eAdapters` list it would not otherwise have — measured at **73 bytes an object, 16.7%** of that model's
+   resident total. That is the cost of the observation mechanism rather than of the data, and the alternative —
+   deriving operations from the command stack, which `CommandStackChangeRecorder` already brackets — is an ADR
+   nobody has written.
+
+   It used to name a second gap here
    — "~3.5 MB per encode already measured in the writes themselves and still unexplained" — and that gap is
    closed, by phase 10, which also retracts the sentence: the remainder was never in the writes.
    `writeVersion` asked the snapshot for `state()`, and `Snapshot.state()` deep-copies the whole project, so
