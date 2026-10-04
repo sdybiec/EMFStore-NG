@@ -431,10 +431,10 @@ class TheWalkAsksAColumnTest {
         }
         Project state = null;
         if (provider instanceof LazySnapshotReads) {
-            java.util.Optional<Version> lazily =
-                    ((LazySnapshotReads) provider).versionWithLazySnapshot(projectId, cursor.id());
-            if (lazily.isPresent() && lazily.get().hasSnapshot()) {
-                state = lazily.get().snapshot().stateOwned();
+            java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazily =
+                    ((LazySnapshotReads) provider).lazySnapshotAt(projectId, cursor.id());
+            if (lazily.isPresent()) {
+                state = lazily.get().stateOwned();
             }
         }
         if (state == null) {

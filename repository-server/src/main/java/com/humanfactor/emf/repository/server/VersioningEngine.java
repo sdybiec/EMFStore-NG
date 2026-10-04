@@ -865,10 +865,10 @@ public final class VersioningEngine {
      */
     private Project baseStateOf(String projectId, VersionId cursor) {
         if (provider instanceof LazySnapshotReads) {
-            java.util.Optional<Version> lazily =
-                    ((LazySnapshotReads) provider).versionWithLazySnapshot(projectId, cursor);
-            if (lazily.isPresent() && lazily.get().hasSnapshot()) {
-                return lazily.get().snapshot().stateOwned();
+            java.util.Optional<Snapshot> lazily =
+                    ((LazySnapshotReads) provider).lazySnapshotAt(projectId, cursor);
+            if (lazily.isPresent()) {
+                return lazily.get().stateOwned();
             }
         }
         return provider.version(projectId, cursor).snapshot().state();

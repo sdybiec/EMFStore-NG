@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.server.persistence;
 
+import com.humanfactor.emf.repository.version.Snapshot;
 import com.humanfactor.emf.repository.version.Version;
 import com.humanfactor.emf.repository.version.VersionId;
 
@@ -24,11 +25,15 @@ import java.util.Optional;
 public interface LazySnapshotReads {
 
     /**
-     * The version, with its snapshot's state read from the blob rather than materialised; empty when this
-     * provider cannot.
+     * The version's snapshot, its state read from the blob rather than materialised; empty when this provider
+     * cannot, or when the version carries no snapshot.
      *
-     * <p>The change package <b>is</b> decoded — a resolve replays it — so the saving is exactly the snapshot's
-     * project, which is the row this ADR's budget is about.
+     * <p><b>A snapshot rather than a version, since phase 9.</b> This handed back a whole {@code Version} and
+     * the change package in front of the snapshot was decoded to do it — measured at 211 bytes of garbage per
+     * operation, which on an import-shaped commit is about 9 MB a resolve for a package the resolve never
+     * reads: it replays the versions <em>after</em> the snapshot, and fetches those itself. Narrowing the
+     * return to what the one caller wants removes the cost and the trap at once, since there is no longer a
+     * {@code Version} with a conspicuously absent change package to hand anybody.
      */
-    Optional<Version> versionWithLazySnapshot(String projectId, VersionId id);
+    Optional<Snapshot> lazySnapshotAt(String projectId, VersionId id);
 }

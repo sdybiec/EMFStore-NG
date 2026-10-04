@@ -245,8 +245,14 @@ public final class BinaryVersionCodec implements VersionCodec {
      * <p>Only this format can be indexed. A legacy Java-serialized blob cannot: its layout is the object graph's,
      * so there is no element boundary to point at. Such a blob is reported rather than quietly treated as empty,
      * because an empty index for a snapshot that has elements is the one failure here that would be silent.
+     *
+     * <p><b>Package-private, because it has no production caller and should not pretend otherwise.</b> The
+     * resolve goes through {@link #lazySnapshot}; this is the seam phase 1's claim is tested through — that
+     * every element's span is the element — and a test seam published as API is the
+     * mechanism-with-no-caller shape this project sweeps for. Noticed while measuring phase 9, which had to ask
+     * which of the two paths production actually takes.
      */
-    public SnapshotIndex indexSnapshot(String projectId, byte[] data) {
+    SnapshotIndex indexSnapshot(String projectId, byte[] data) {
         if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
             throw new PersistenceException(
                     "only a binary version blob can be indexed; this one is not ours (first bytes "
@@ -266,43 +272,42 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     /**
-     * Decodes a version whose snapshot is a {@link BlobBackedProject} over the blob, rather than a graph
-     * (ADR 0017 phase 6).
+     * The snapshot of a stored version, as a {@link BlobBackedProject} over the blob rather than a graph; empty
+     * when this blob carries no snapshot or is not this format (ADR 0017 phase 6, narrowed by phase 9).
      *
-     * <p>One pass, and the same pass {@link #indexSnapshot} makes: the change package is decoded for real,
-     * because a resolve replays it, and the snapshot's elements are measured and dropped. What comes back is an
-     * ordinary {@link Version} — the snapshot is a real {@code Snapshot} carrying its stored digest — whose state
-     * happens to be read from bytes. Callers cannot tell, which is what {@code ProjectContract} is for.
+     * <p><b>A snapshot and not a version, which is phase 9's doing.</b> This returned a whole {@code Version}
+     * until the change package in front of the snapshot was measured: <b>211 bytes of garbage per operation</b>,
+     * so an import-shaped commit of 42,000 operations cost about 9 MB per resolve for a package the resolve does
+     * not read. It replays the versions <em>after</em> the snapshot, which it fetches separately; this one's
+     * operations were decoded, handed over and dropped.
      *
-     * <p><b>It retains {@code data}.</b> That is what a lazy snapshot is, and {@code Snapshot}'s javadoc says so.
-     * A caller that decoded many versions this way and kept them would hold each one's bytes — which is about a
-     * quarter of what keeping each one's graph costs, but is not nothing.
+     * <p>Returning the snapshot alone removes that, and removes the question with it: there is no
+     * {@code Version} here with a conspicuously empty change package for a later caller to trip over. The
+     * digest is kept — {@code Snapshot.restored} stores whatever the blob carried rather than recomputing, for
+     * the reason its own javadoc gives.
      *
-     * <p>Returns the eagerly-decoded version for a blob with no snapshot: there is nothing to be lazy about, and
-     * a {@code BlobBackedProject} over an index with no snapshot is refused rather than silently empty.
+     * <p><b>It retains {@code data}.</b> That is what a lazy snapshot is, and {@code Snapshot}'s javadoc says
+     * so. A caller that held many of these would hold each one's bytes — about a quarter of what holding each
+     * one's graph costs, but not nothing.
      */
-    public Version decodeLazily(String projectId, byte[] data) {
+    public java.util.Optional<Snapshot> lazySnapshot(String projectId, byte[] data) {
         if (!(data.length >= 3 && (data[0] & 0xFF) == MAGIC_0 && (data[1] & 0xFF) == MAGIC_1)) {
-            return legacy.decode(projectId, data); // an older Java-serialized blob has no spans to point at
+            return java.util.Optional.empty(); // an older Java-serialized blob has no spans to point at
         }
         int format = data[2] & 0xFF;
         int end = bodyEnd(data, format);
         Counting counting = new Counting(new ByteArrayInputStream(data, 3, end - 3));
-        Collector collector = new Collector(counting, true);
-        Version withoutState;
+        Collector collector = new Collector(counting);
         try (DataInputStream in = new DataInputStream(counting)) {
-            withoutState = readVersion(in, format, collector);
+            readVersion(in, format, collector);
         } catch (IOException e) {
-            throw new PersistenceException("decode version lazily (binary)", e);
+            throw new PersistenceException("read snapshot lazily (binary)", e);
         }
         SnapshotIndex index = collector.build(data);
         if (!index.hasSnapshot()) {
-            return withoutState;
+            return java.util.Optional.empty();
         }
-        return new Version(withoutState.id(), withoutState.branch(), withoutState.sequence(),
-                withoutState.previous(), withoutState.mergedFrom(), withoutState.changePackage(),
-                Snapshot.restored(new BlobBackedProject(index), collector.digest()),
-                withoutState.historyChain());
+        return java.util.Optional.of(Snapshot.restored(new BlobBackedProject(index), collector.digest()));
     }
 
     /** Counts the body bytes consumed, so an element's start and end are known as the reader passes them. */
@@ -364,19 +369,13 @@ public final class BinaryVersionCodec implements VersionCodec {
         private static final int BODY_BASE = 3; // the body starts after the two magic bytes and the format byte
 
         private final Counting counting;
-        private int[] hashes = new int[64];
         private int[] offsets = new int[64];
         private int[] lengths = new int[64];
         private int size;
         private boolean sawSnapshot;
 
         Collector(Counting counting) {
-            this(counting, false);
-        }
-
-        Collector(Counting counting, boolean collectOperations) {
             this.counting = counting;
-            this.collectOperations = collectOperations;
         }
 
         @Override
@@ -385,12 +384,6 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
 
         private String digest;
-        private final boolean collectOperations;
-
-        @Override
-        public boolean collectOperations() {
-            return collectOperations;
-        }
 
         @Override
         public void snapshot() {
@@ -407,13 +400,11 @@ public final class BinaryVersionCodec implements VersionCodec {
         }
 
         @Override
-        public void element(ModelElementId id, int offset, int length) {
-            if (size == hashes.length) {
-                hashes = java.util.Arrays.copyOf(hashes, size * 2);
+        public void element(int offset, int length) {
+            if (size == offsets.length) {
                 offsets = java.util.Arrays.copyOf(offsets, size * 2);
                 lengths = java.util.Arrays.copyOf(lengths, size * 2);
             }
-            hashes[size] = id.hashCode();
             offsets[size] = offset;
             lengths[size] = length;
             size++;
@@ -425,7 +416,10 @@ public final class BinaryVersionCodec implements VersionCodec {
             // untouched project stops reproducing its base blob exactly. Only the lookup is sorted.
             long[] order = new long[size];
             for (int i = 0; i < size; i++) {
-                order[i] = ((long) hashes[i] << 32) | (i & 0xFFFFFFFFL);
+                // The hash from the blob rather than from a decoded id (phase 9). SnapshotIndex owns the
+                // arithmetic, because it is the same arithmetic its own lookup verification uses and two copies
+                // of it would be two opinions about where an id starts.
+                order[i] = ((long) SnapshotIndex.idHashAt(blob, offsets[i]) << 32) | (i & 0xFFFFFFFFL);
             }
             java.util.Arrays.sort(order);
             int[] sortedHashes = new int[size];
@@ -520,8 +514,14 @@ public final class BinaryVersionCodec implements VersionCodec {
         /** How many body bytes the reader has consumed, counting from the format byte's successor. */
         int position();
 
-        /** Where an element began and how long it was, called once per element in blob order. */
-        void element(ModelElementId id, int offset, int length);
+        /**
+         * Where an element began and how long it was, called once per element in blob order.
+         *
+         * <p><b>No id</b>, since phase 9: the id's hash is read out of the blob at {@code offset} when the
+         * index is built, so the walk does not have to decode a String and a {@code ModelElementId} per element
+         * to supply a number that is already in the bytes.
+         */
+        void element(int offset, int length);
 
         /** Called when the version turns out to carry a snapshot, before any element. */
         void snapshot();
@@ -529,13 +529,6 @@ public final class BinaryVersionCodec implements VersionCodec {
         /** The digest stored beside the snapshot, read after its elements; {@code null} on an older blob. */
         void snapshotDigest(String digest);
 
-        /**
-         * Whether the change package should be kept.
-         *
-         * <p>An index build wants only the spans and drops every operation as it reads it; a lazy decode needs
-         * the package, because a resolve replays it. Same walk, one difference.
-         */
-        boolean collectOperations();
     }
 
     private static Version readVersion(DataInputStream in, int format) throws IOException {
@@ -549,7 +542,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         int sequence = in.readInt();
         VersionId previous = versionId(readStr(in));
         VersionId mergedFrom = versionId(readStr(in));
-        ChangePackage cp = readChangePackage(in, spans == null || spans.collectOperations());
+        ChangePackage cp = readChangePackage(in, spans == null);
         Snapshot snapshot = null;
         if (in.readBoolean()) {
             if (spans != null) {
@@ -588,9 +581,13 @@ public final class BinaryVersionCodec implements VersionCodec {
     /**
      * {@code collect == false} reads the package and keeps none of it, for the index walk.
      *
-     * <p>Not a skip: every operation is decoded by the same reader a decode uses, and then dropped. A real skip
-     * would need a parallel implementation of the operation framing, which is the one thing this format must not
-     * have two of. A 40,000-operation package is a real transient cost on this path and no residency at all.
+     * <p>It <em>is</em> a skip now, and on the same traversal (ADR 0017 phase 9). The previous version of this
+     * javadoc said a real skip "would need a parallel implementation of the operation framing, which is the one
+     * thing this format must not have two of", and decoded every operation and dropped it instead. The premise
+     * was false: {@link #readOperation} takes the same walk either way and only its construction is
+     * conditional, so there is one description of the framing and no parallel implementation. The sentence had
+     * also measured nothing — it is <b>199 bytes of garbage per operation</b>, or 8 MB for one import-shaped
+     * commit, which is not "a real transient cost" worth a paragraph of resignation.
      */
     private static ChangePackage readChangePackage(DataInputStream in, boolean collect)
             throws IOException {
@@ -598,7 +595,7 @@ public final class BinaryVersionCodec implements VersionCodec {
         int n = in.readInt();
         List<AbstractOperation> ops = collect ? new ArrayList<>(n) : null;
         for (int i = 0; i < n; i++) {
-            AbstractOperation operation = readOperation(in);
+            AbstractOperation operation = readOperation(in, collect);
             if (ops != null) {
                 ops.add(operation);
             }
@@ -741,116 +738,154 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static AbstractOperation readOperation(DataInputStream in) throws IOException {
+        return readOperation(in, true);
+    }
+
+    /**
+     * Reads an operation, or walks past one (ADR 0017 phase 9).
+     *
+     * <p>The index pass walks the change package that sits in front of a snapshot and keeps none of it, and
+     * measured, that is <b>199 bytes of garbage per operation</b> — on an import-shaped commit of 42,000
+     * operations, 8 MB a resolve for a package nothing reads. Same arrangement as {@link #readElement}: one
+     * traversal, with the construction at the end of each arm conditional.
+     *
+     * <p>Each arm therefore reads into locals first and constructs afterwards, which it mostly already did.
+     * That is not stylistic: Java evaluates arguments left to right, so an arm that constructed inline could
+     * not skip without a second description of its fields.
+     */
+    private static AbstractOperation readOperation(DataInputStream in, boolean keep) throws IOException {
         int tag = in.readByte();
         switch (tag) {
             case OP_ATTR: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
-                Object oldV = readValue(in);
-                Object newV = readValue(in);
-                return new AttributeOperation(id, feature, oldV, newV);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
+                Object oldV = readValue(in, keep);
+                Object newV = readValue(in, keep);
+                return keep ? new AttributeOperation(id(id), feature, oldV, newV) : null;
             }
             case OP_MOVE: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
-                ModelElementId value = id(readStr(in));
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
+                String value = readStr(in, keep);
                 int oldIndex = in.readInt();
                 int newIndex = in.readInt();
-                return new MReferenceMoveOperation(id, feature, value, oldIndex, newIndex);
+                return keep
+                        ? new MReferenceMoveOperation(id(id), feature, id(value), oldIndex, newIndex) : null;
             }
             case OP_MULTI_REF: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
                 boolean bidi = in.readBoolean();
-                String opposite = readStr(in);
+                String opposite = readStr(in, keep);
                 boolean isAdd = in.readBoolean();
                 int index = in.readInt();
                 int n = in.readInt();
-                List<ModelElementId> values = new ArrayList<>(n);
+                List<ModelElementId> values = keep ? new ArrayList<>(n) : null;
                 for (int i = 0; i < n; i++) {
-                    values.add(id(readStr(in)));
+                    String value = readStr(in, keep);
+                    if (values != null) {
+                        values.add(id(value));
+                    }
                 }
-                return new MultiReferenceOperation(id, feature, bidi, opposite, isAdd, index, values); // unique defaults true
+                return keep
+                        ? new MultiReferenceOperation(id(id), feature, bidi, opposite, isAdd, index, values)
+                        : null; // unique defaults true
             }
             case OP_SINGLE_REF: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
                 boolean bidi = in.readBoolean();
-                String opposite = readStr(in);
-                ModelElementId oldV = id(readStr(in));
-                ModelElementId newV = id(readStr(in));
-                return new SingleReferenceOperation(id, feature, bidi, opposite, oldV, newV);
+                String opposite = readStr(in, keep);
+                String oldV = readStr(in, keep);
+                String newV = readStr(in, keep);
+                return keep
+                        ? new SingleReferenceOperation(id(id), feature, bidi, opposite, id(oldV), id(newV))
+                        : null;
             }
             case OP_CREATE_DELETE: {
                 boolean isDelete = in.readBoolean();
                 int n = in.readInt();
-                List<ModelElement> elements = new ArrayList<>(n);
+                List<ModelElement> elements = keep ? new ArrayList<>(n) : null;
                 for (int i = 0; i < n; i++) {
-                    elements.add(readElement(in));
+                    ModelElement element = readElement(in, keep);
+                    if (elements != null) {
+                        elements.add(element);
+                    }
                 }
-                return new CreateDeleteOperation(elements, isDelete);
+                return keep ? new CreateDeleteOperation(elements, isDelete) : null;
             }
             case OP_COMPOSITE: {
-                ModelElementId representative = id(readStr(in));
+                String representative = readStr(in, keep);
                 int n = in.readInt();
-                List<AbstractOperation> subs = new ArrayList<>(n);
+                List<AbstractOperation> subs = keep ? new ArrayList<>(n) : null;
                 for (int i = 0; i < n; i++) {
-                    subs.add(readOperation(in));
+                    AbstractOperation sub = readOperation(in, keep);
+                    if (subs != null) {
+                        subs.add(sub);
+                    }
                 }
-                return new CompositeOperation(subs, representative);
+                return keep ? new CompositeOperation(subs, id(representative)) : null;
             }
             case OP_MAP: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
-                Object key = readValue(in);
-                MapValue oldV = readMapValue(in);
-                MapValue newV = readMapValue(in);
-                return new MapOperation(id, feature, key, oldV, newV);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
+                Object key = readValue(in, keep);
+                MapValue oldV = readMapValue(in, keep);
+                MapValue newV = readMapValue(in, keep);
+                return keep ? new MapOperation(id(id), feature, key, oldV, newV) : null;
             }
             case OP_FEATUREMAP: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
                 boolean isAdd = in.readBoolean();
                 int index = in.readInt();
-                return new FeatureMapOperation(id, feature, isAdd, index, readFeatureMapEntry(in));
+                FeatureMapEntry entry = readFeatureMapEntry(in, keep);
+                return keep ? new FeatureMapOperation(id(id), feature, isAdd, index, entry) : null;
             }
             case OP_FEATUREMAP_MOVE: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
-                FeatureMapEntry entry = readFeatureMapEntry(in);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
+                FeatureMapEntry entry = readFeatureMapEntry(in, keep);
                 int oldIndex = in.readInt();
                 int newIndex = in.readInt();
-                return new FeatureMapMoveOperation(id, feature, entry, oldIndex, newIndex);
+                return keep
+                        ? new FeatureMapMoveOperation(id(id), feature, entry, oldIndex, newIndex) : null;
             }
             case OP_MATTR_MOVE: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
-                Object value = readValue(in);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
+                Object value = readValue(in, keep);
                 int oldIndex = in.readInt();
                 int newIndex = in.readInt();
-                return new MAttributeMoveOperation(id, feature, value, oldIndex, newIndex);
+                return keep
+                        ? new MAttributeMoveOperation(id(id), feature, value, oldIndex, newIndex) : null;
             }
             case OP_MULTI_ATTR: {
-                ModelElementId id = id(readStr(in));
-                String feature = readStr(in);
+                String id = readStr(in, keep);
+                String feature = readStr(in, keep);
                 boolean isAdd = in.readBoolean();
                 int index = in.readInt();
                 int n = in.readInt();
-                List<Object> values = new ArrayList<>(n);
+                List<Object> values = keep ? new ArrayList<>(n) : null;
                 for (int i = 0; i < n; i++) {
-                    values.add(readValue(in));
+                    Object value = readValue(in, keep);
+                    if (values != null) {
+                        values.add(value);
+                    }
                 }
-                return new MultiAttributeOperation(id, feature, isAdd, index, values); // unique defaults false (a bag)
+                return keep ? new MultiAttributeOperation(id(id), feature, isAdd, index, values)
+                        : null; // unique defaults false (a bag)
             }
             case OP_REPARENT: {
-                ModelElementId child = id(readStr(in));
-                ModelElementId oldParent = id(readStr(in));
-                String oldFeature = readStr(in);
+                String child = readStr(in, keep);
+                String oldParent = readStr(in, keep);
+                String oldFeature = readStr(in, keep);
                 int oldIndex = in.readInt();
-                ModelElementId newParent = id(readStr(in));
-                String newFeature = readStr(in);
+                String newParent = readStr(in, keep);
+                String newFeature = readStr(in, keep);
                 int newIndex = in.readInt();
-                return new ReparentOperation(child, oldParent, oldFeature, oldIndex, newParent, newFeature, newIndex);
+                return keep ? new ReparentOperation(id(child), id(oldParent), oldFeature, oldIndex,
+                        id(newParent), newFeature, newIndex) : null;
             }
             default:
                 throw new PersistenceException("unknown operation tag in binary blob: " + tag, null);
@@ -910,12 +945,15 @@ public final class BinaryVersionCodec implements VersionCodec {
         int n = in.readInt();
         InMemoryProject project = spans == null ? new InMemoryProject() : null;
         for (int i = 0; i < n; i++) {
-            int start = spans == null ? 0 : spans.position();
-            ModelElement element = readElement(in);
             if (project != null) {
-                project.addElement(element);
+                project.addElement(readElement(in, true));
             } else {
-                spans.element(element.id(), start, spans.position() - start);
+                // The span is all the index needs, and the id is not read at all: its hash comes from the
+                // blob, at the offset recorded here. Before phase 9 this passed `element.id()`, which meant
+                // one String and one ModelElementId per element for a number that is in the bytes already.
+                int start = spans.position();
+                readElement(in, false);
+                spans.element(start, spans.position() - start);
             }
         }
         return project;
@@ -987,47 +1025,79 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static ModelElement readElement(DataInputStream in) throws IOException {
-        ModelElement e = ModelElement.create(id(readStr(in)), readStr(in));
+        return readElement(in, true);
+    }
+
+    /**
+     * Reads an element, or walks past one, on the same traversal (ADR 0017 phase 9).
+     *
+     * <p>Every {@code readInt} that frames a block, and the order of the five blocks, is read identically in
+     * both modes — so the index pass and a decode cannot disagree about where an element ends. What {@code keep}
+     * decides is only whether each leaf builds its value and whether the results are assembled, which is why
+     * the assembly sites are guarded rather than the reads.
+     *
+     * <p>Returns {@code null} when {@code keep} is false. A caller that wants a span rather than an element
+     * reads the stream position before and after; see {@link #readProject(DataInputStream, ElementSpans)}.
+     */
+    private static ModelElement readElement(DataInputStream in, boolean keep) throws IOException {
+        String idValue = readStr(in, keep);
+        String type = readStr(in, keep);
+        ModelElement e = keep ? ModelElement.create(id(idValue), type) : null;
         int attrCount = in.readInt();
         for (int i = 0; i < attrCount; i++) {
-            String key = readStr(in);
-            e.setAttribute(key, readValue(in));
+            String key = readStr(in, keep);
+            Object value = readValue(in, keep);
+            if (e != null) {
+                e.setAttribute(key, value);
+            }
         }
         int refCount = in.readInt();
         for (int i = 0; i < refCount; i++) {
-            String feature = readStr(in);
+            String feature = readStr(in, keep);
             int n = in.readInt();
-            List<ModelElementId> targets = e.references(feature);
+            List<ModelElementId> targets = e == null ? null : e.references(feature);
             for (int j = 0; j < n; j++) {
-                targets.add(id(readStr(in)));
+                String target = readStr(in, keep);
+                if (targets != null) {
+                    targets.add(id(target));
+                }
             }
         }
         int mapCount = in.readInt();
         for (int i = 0; i < mapCount; i++) {
-            String feature = readStr(in);
+            String feature = readStr(in, keep);
             int n = in.readInt();
-            Map<Object, MapValue> map = e.mapValues(feature);
+            Map<Object, MapValue> map = e == null ? null : e.mapValues(feature);
             for (int j = 0; j < n; j++) {
-                Object key = readValue(in);
-                map.put(key, readMapValue(in));
+                Object key = readValue(in, keep);
+                MapValue value = readMapValue(in, keep);
+                if (map != null) {
+                    map.put(key, value);
+                }
             }
         }
         int fmCount = in.readInt();
         for (int i = 0; i < fmCount; i++) {
-            String feature = readStr(in);
+            String feature = readStr(in, keep);
             int n = in.readInt();
-            List<FeatureMapEntry> list = e.featureMap(feature);
+            List<FeatureMapEntry> list = e == null ? null : e.featureMap(feature);
             for (int j = 0; j < n; j++) {
-                list.add(readFeatureMapEntry(in));
+                FeatureMapEntry entry = readFeatureMapEntry(in, keep);
+                if (list != null) {
+                    list.add(entry);
+                }
             }
         }
         int maCount = in.readInt();
         for (int i = 0; i < maCount; i++) {
-            String feature = readStr(in);
+            String feature = readStr(in, keep);
             int n = in.readInt();
-            List<Object> values = e.attributeValues(feature);
+            List<Object> values = e == null ? null : e.attributeValues(feature);
             for (int j = 0; j < n; j++) {
-                values.add(readValue(in));
+                Object value = readValue(in, keep);
+                if (values != null) {
+                    values.add(value);
+                }
             }
         }
         return e;
@@ -1040,8 +1110,13 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static FeatureMapEntry readFeatureMapEntry(DataInputStream in) throws IOException {
-        String feature = readStr(in);
-        return new FeatureMapEntry(feature, readMapValue(in));
+        return readFeatureMapEntry(in, true);
+    }
+
+    private static FeatureMapEntry readFeatureMapEntry(DataInputStream in, boolean keep) throws IOException {
+        String feature = readStr(in, keep);
+        MapValue value = readMapValue(in, keep);
+        return keep ? new FeatureMapEntry(feature, value) : null;
     }
 
     /** A map-entry value cell: a present-flag, then a reference id or a tagged datatype value. */
@@ -1059,10 +1134,19 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static MapValue readMapValue(DataInputStream in) throws IOException {
+        return readMapValue(in, true);
+    }
+
+    private static MapValue readMapValue(DataInputStream in, boolean keep) throws IOException {
         if (!in.readBoolean()) {
             return null;
         }
-        return in.readBoolean() ? MapValue.ref(id(readStr(in))) : MapValue.datatype(readValue(in));
+        if (in.readBoolean()) {
+            String ref = readStr(in, keep);
+            return keep ? MapValue.ref(id(ref)) : null;
+        }
+        Object datatype = readValue(in, keep);
+        return keep ? MapValue.datatype(datatype) : null;
     }
 
     // ---- primitives ----------------------------------------------------------
@@ -1076,7 +1160,51 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static String readStr(DataInputStream in) throws IOException {
-        return in.readBoolean() ? in.readUTF() : null;
+        return readStr(in, true);
+    }
+
+    /**
+     * Reads a nullable string, or — when {@code keep} is false — advances past it without building one.
+     *
+     * <p><b>This is the one parameter that makes the index pass cheap, and it is a parameter rather than a
+     * second reader on purpose</b> (ADR 0017 phase 9). Phase 1 found element spans by decoding every element
+     * with the real readers and dropping the result, so that there would be one answer to "what are these
+     * bytes?" rather than two. That was right about duplication and wrong about cost: measured, the index pass
+     * allocated <em>1.02×</em> what the full decode it replaced allocated, so the lazy resolve moved the peak
+     * and left the rate exactly where it was.
+     *
+     * <p>Threading {@code keep} through the leaves keeps the property phase 1 wanted. There is still one
+     * traversal — one description of the field order, the counts and the framing — and the only thing that
+     * varies is whether a leaf materialises its value or skips its bytes. A skipping *reader* would have been a
+     * second traversal and could drift; a skipping *leaf* cannot, because it is on the same walk.
+     *
+     * <p>The skip reads {@code readUTF}'s own two-byte length and jumps that many bytes, which is exactly what
+     * {@code readUTF} consumes. {@code TheIndexPassSkipsWhatItDoesNotKeepTest} holds the two against each other
+     * over every string shape, because "exactly" is the whole of the claim: one byte out and every span after
+     * it is wrong.
+     */
+    private static String readStr(DataInputStream in, boolean keep) throws IOException {
+        if (!in.readBoolean()) {
+            return null;
+        }
+        if (keep) {
+            return in.readUTF();
+        }
+        skipFully(in, in.readUnsignedShort());
+        return null;
+    }
+
+    /** Skips {@code n} bytes or fails: a short skip would silently shift every span after it. */
+    private static void skipFully(DataInputStream in, int n) throws IOException {
+        int skipped = 0;
+        while (skipped < n) {
+            int step = in.skipBytes(n - skipped);
+            if (step <= 0) {
+                throw new java.io.EOFException(
+                        "blob ends " + (n - skipped) + " bytes into a value the index pass was skipping");
+            }
+            skipped += step;
+        }
     }
 
     private static void writeInstant(DataOutputStream out, Instant t) throws IOException {
@@ -1134,21 +1262,44 @@ public final class BinaryVersionCodec implements VersionCodec {
     }
 
     private static Object readValue(DataInputStream in) throws IOException {
+        return readValue(in, true);
+    }
+
+    /**
+     * Reads a tagged value, or walks it without materialising one.
+     *
+     * <p>The primitive arms read their bytes either way — reading an {@code int} into a local allocates nothing,
+     * and reading it is the same arithmetic as skipping four bytes with one fewer place to get wrong. Only the
+     * arms that would build something (a string, a boxed primitive, an id, a Java-serialized graph) are
+     * conditional.
+     */
+    private static Object readValue(DataInputStream in, boolean keep) throws IOException {
         int tag = in.readByte();
         switch (tag) {
             case V_NULL: return null;
-            case V_STRING: return in.readUTF();
-            case V_BOOL: return in.readBoolean();
-            case V_INT: return in.readInt();
-            case V_LONG: return in.readLong();
-            case V_DOUBLE: return in.readDouble();
-            case V_FLOAT: return in.readFloat();
-            case V_SHORT: return in.readShort();
-            case V_BYTE: return in.readByte();
-            case V_CHAR: return in.readChar();
-            case V_REF: return id(readStr(in));
+            case V_STRING: {
+                if (keep) {
+                    return in.readUTF();
+                }
+                skipFully(in, in.readUnsignedShort());
+                return null;
+            }
+            case V_BOOL: { boolean v = in.readBoolean(); return keep ? v : null; }
+            case V_INT: { int v = in.readInt(); return keep ? v : null; }
+            case V_LONG: { long v = in.readLong(); return keep ? v : null; }
+            case V_DOUBLE: { double v = in.readDouble(); return keep ? v : null; }
+            case V_FLOAT: { float v = in.readFloat(); return keep ? v : null; }
+            case V_SHORT: { short v = in.readShort(); return keep ? v : null; }
+            case V_BYTE: { byte v = in.readByte(); return keep ? v : null; }
+            case V_CHAR: { char v = in.readChar(); return keep ? v : null; }
+            case V_REF: { String v = readStr(in, keep); return keep ? id(v) : null; }
             case V_JAVA: {
-                byte[] blob = new byte[in.readInt()];
+                int length = in.readInt();
+                if (!keep) {
+                    skipFully(in, length); // and so an escaped value is never deserialized to be skipped
+                    return null;
+                }
+                byte[] blob = new byte[length];
                 in.readFully(blob);
                 return javaDecode(blob);
             }

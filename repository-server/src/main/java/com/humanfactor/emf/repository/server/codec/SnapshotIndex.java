@@ -174,11 +174,35 @@ public final class SnapshotIndex {
      */
     private String idStringAt(int slot) {
         int at = offsets[slot];
+        return ModifiedUtf8.decode(blob, at + 3, idLengthAt(blob, at));
+    }
+
+    /**
+     * The {@code String} hash of the id an element at {@code at} begins with, without building the String
+     * (ADR 0017 phase 9).
+     *
+     * <p>Here rather than in the collector that calls it, because it is the same byte arithmetic
+     * {@link #idStringAt} uses to verify a lookup: if the two ever disagreed about where an id starts, every
+     * lookup would miss and a lazy project would report an element it holds as absent. One copy, used by both.
+     *
+     * <p>{@code ModelElementId.hashCode()} is the id string's own {@code hashCode}, which is what makes this
+     * possible at all — the index's sorted key is a {@code String} hash and nothing more.
+     */
+    static int idHashAt(byte[] blob, int at) {
+        return ModifiedUtf8.hashOf(blob, at + 3, idLengthAt(blob, at));
+    }
+
+    /**
+     * The byte length of the id at an element's start, checking the present-flag on the way past.
+     *
+     * <p>An id is never null, so the flag is always 1 — asserted rather than assumed, because a wrong guess
+     * here would silently measure the wrong bytes.
+     */
+    private static int idLengthAt(byte[] blob, int at) {
         if (blob[at] != 1) {
             throw new IllegalStateException(
                     "element at " + at + " does not begin with a present id; the index does not describe this blob");
         }
-        int length = ((blob[at + 1] & 0xFF) << 8) | (blob[at + 2] & 0xFF);
-        return ModifiedUtf8.decode(blob, at + 3, length);
+        return ((blob[at + 1] & 0xFF) << 8) | (blob[at + 2] & 0xFF);
     }
 }

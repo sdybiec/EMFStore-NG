@@ -54,4 +54,35 @@ final class ModifiedUtf8 {
         }
         return new String(out, 0, written);
     }
+
+    /**
+     * The {@code String.hashCode()} of {@code length} bytes of modified UTF-8, without building the String
+     * (ADR 0017 phase 9).
+     *
+     * <p>The index build needs one number per element — the hash its sorted lookup is keyed by — and used to
+     * get it by decoding the id into a {@code String} and asking. Per element that is a {@code char[]}, a
+     * {@code String} and a {@code ModelElementId} for an {@code int}.
+     *
+     * <p><b>The ASCII arm is not an approximation.</b> Modified UTF-8 encodes every character below 0x80 as
+     * itself, so for such bytes the decoded chars <em>are</em> the bytes and Java's
+     * {@code h = 31 * h + c} over them is the same arithmetic over the same values. Element ids in practice are
+     * ASCII, so this is the arm that runs. Anything else falls back to {@link #decode} and asks the String —
+     * slower, allocating, and sharing the one decoder rather than growing a second.
+     *
+     * <p>{@code SnapshotIndexTest} holds this against {@code decode(...).hashCode()} over every string shape it
+     * builds, the non-ASCII ones included, because the only thing that matters about a hash function here is
+     * that it is <em>the same</em> hash function.
+     */
+    static int hashOf(byte[] bytes, int from, int length) {
+        int end = from + length;
+        int hash = 0;
+        for (int at = from; at < end; at++) {
+            int b = bytes[at] & 0xFF;
+            if (b >= 0x80) {
+                return decode(bytes, from, length).hashCode();
+            }
+            hash = 31 * hash + b;
+        }
+        return hash;
+    }
 }

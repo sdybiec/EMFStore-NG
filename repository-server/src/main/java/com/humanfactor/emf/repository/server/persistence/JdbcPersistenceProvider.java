@@ -89,7 +89,7 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
         return this;
     }
 
-    /** Whether this provider will answer {@link #versionWithLazySnapshot}. */
+    /** Whether this provider will answer {@link #lazySnapshotAt}. */
     public boolean readsSnapshotsLazily() {
         return lazySnapshotReads;
     }
@@ -323,14 +323,15 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      * {@code CachingPersistenceProvider}, which does not implement this capability at all.
      */
     @Override
-    public java.util.Optional<Version> versionWithLazySnapshot(String projectId, VersionId id) {
+    public java.util.Optional<com.humanfactor.emf.repository.version.Snapshot> lazySnapshotAt(
+            String projectId, VersionId id) {
         if (!lazySnapshotReads
                 || !(codec instanceof com.humanfactor.emf.repository.server.codec.BinaryVersionCodec)) {
             return java.util.Optional.empty();
         }
         com.humanfactor.emf.repository.server.codec.BinaryVersionCodec binary =
                 (com.humanfactor.emf.repository.server.codec.BinaryVersionCodec) codec;
-        return java.util.Optional.of(binary.decodeLazily(projectId, blobOf(projectId, id)));
+        return binary.lazySnapshot(projectId, blobOf(projectId, id));
     }
 
     /**
