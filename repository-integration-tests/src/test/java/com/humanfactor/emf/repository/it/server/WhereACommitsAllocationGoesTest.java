@@ -431,6 +431,128 @@ class WhereACommitsAllocationGoesTest {
         return ids;
     }
 
+    /**
+     * What the blob encode's two remaining copies are each worth (D-216).
+     *
+     * <p>D-210 took this from three copies to two: the checksum is written as the bytes pass instead of being
+     * appended to a finished array. What is left is the {@link java.io.ByteArrayOutputStream}'s doubling — every
+     * growth copies everything written so far, and the old and new arrays are live at once — and
+     * {@code toByteArray}, an exact copy of the whole blob made so that {@code setBytes} can have an array.
+     *
+     * <p>D-210 also measured and <b>refused</b> the obvious way to remove both: streaming into a JDBC blob
+     * column, which worked, and which {@code ForcingFilesystemDurabilityTest} then caught losing acknowledged
+     * commits under a power cut. So this prices the two copies separately, to find what can be had without
+     * touching the column type at all.
+     */
+    @Test
+    void whatTheBlobEncodesTwoCopiesCost() throws Exception {
+        GutenbergFixture fx = GutenbergFixture.small(4_000);
+        Project state = fx.baseProject();
+        int elements = fx.elementCount();
+        BinaryVersionCodec codec = new BinaryVersionCodec();
+        Version version = new Version(VersionId.of("v1"), "trunk", 1, null, null,
+                new ChangePackage(List.of(), LOG), Snapshot.restored(state, "sha256:x"));
+
+        int blob = codec.encode("library", version).length;
+
+        for (int i = 0; i < 2; i++) {
+            codec.encode("library", version);
+            presizedThenCopied(codec, version, blob);
+            presizedNoCopy(codec, version, blob);
+        }
+
+        long[] asIs = weighAndTime(() -> codec.encode("library", version));
+        long[] presized = weighAndTime(() -> presizedThenCopied(codec, version, blob));
+        long[] noCopy = weighAndTime(() -> presizedNoCopy(codec, version, blob));
+        long[] nowhere = weighAndTime(() -> toNowhere(codec, version));
+        long[] readOnly = weighAndTime(() -> justRead(state));
+        long[] shipped = weighAndTime(() -> intoABlobBuffer(codec, version, blob));
+
+        System.out.printf("%n==== the blob encode — %,d elements, a %,d byte blob ====%n", elements, blob);
+        report("as it is (2 copies)", asIs, elements);
+        report("presized, then copied", presized, elements);
+        report("presized, no copy", noCopy, elements);
+        report("to a sink that keeps none", nowhere, elements);
+        report("walk the accessors only", readOnly, elements);
+        report("what insertVersion does now", shipped, elements);
+        System.out.printf("  the blob is %,d bytes; the encode allocates %.1fx it as it is, "
+                + "%.1fx presized, %.1fx with neither copy%n",
+                blob, (double) asIs[0] / blob, (double) presized[0] / blob, (double) noCopy[0] / blob);
+
+        assertTrue(presized[0] < asIs[0],
+            "presizing the buffer did not reduce allocation (" + presized[0] + " against " + asIs[0]
+                + "), so the doublings are not where the cost is and presizing would buy nothing");
+        assertTrue(noCopy[0] < presized[0],
+            "skipping toByteArray did not reduce allocation (" + noCopy[0] + " against " + presized[0] + ")");
+        assertEquals(blob, codec.encode("library", version).length,
+            "the blob changed size between runs, so these arms are not encoding the same thing");
+    }
+
+    /** The doublings removed, the exact copy kept. */
+    private byte[] presizedThenCopied(BinaryVersionCodec codec, Version version, int size) throws Exception {
+        java.io.ByteArrayOutputStream sink = new java.io.ByteArrayOutputStream(size);
+        codec.encodeTo(sink, "library", version);
+        return sink.toByteArray();
+    }
+
+    /** Both removed: the buffer is written once and handed over as it stands. */
+    private int presizedNoCopy(BinaryVersionCodec codec, Version version, int size) throws Exception {
+        java.io.ByteArrayOutputStream sink = new java.io.ByteArrayOutputStream(size);
+        codec.encodeTo(sink, "library", version);
+        return sink.size();
+    }
+
+    /**
+     * The whole encode with <b>no buffer at all</b> — counting bytes and keeping none.
+     *
+     * <p>This is what separates "the walk costs this" from "the buffer costs this", and it is here because two
+     * guesses about the remainder were wrong before it was written: that {@code DataOutputStream.writeUTF}
+     * allocates an array per call (it allocates 928 bytes for 100,000 strings — the JDK writes straight into
+     * the stream's buffer), and that {@code ModelElement}'s accessors copy (they return the live map or
+     * {@code Collections.emptyMap()}).
+     */
+    private long toNowhere(BinaryVersionCodec codec, Version version) throws Exception {
+        Counting sink = new Counting();
+        codec.encodeTo(sink, "library", version);
+        return sink.written;
+    }
+
+    /** What the insert path does now: one presized buffer, written once, handed over uncopied. */
+    private int intoABlobBuffer(BinaryVersionCodec codec, Version version, int hint) throws Exception {
+        com.humanfactor.emf.repository.server.codec.BlobBuffer buffer =
+                new com.humanfactor.emf.repository.server.codec.BlobBuffer(hint);
+        codec.encodeTo(buffer, "library", version);
+        try (java.io.InputStream ignored = buffer.asInputStream()) {
+            return buffer.size();
+        }
+    }
+
+    /** The walk without the writes: every accessor the encode reads, nothing else. */
+    private long justRead(Project project) {
+        long seen = 0;
+        for (ModelElementId id : project.elementIds()) {
+            var e = project.element(id);
+            seen += e.attributes().size() + e.allReferences().size() + e.allMaps().size()
+                    + e.allFeatureMaps().size() + e.allMultiAttributes().size();
+        }
+        return seen;
+    }
+
+    /** A sink that keeps nothing, so the encode's cost is the walk and the writes and no storage. */
+    private static final class Counting extends java.io.OutputStream {
+        private long written;
+
+        @Override
+        public void write(int b) {
+            written++;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            written += len;
+        }
+    }
+
     private static void report(String name, long[] weighed, int elements) {
         System.out.printf("  %-24s %,14d bytes  %,11d ns  %,8d ns/element%n",
                 name, weighed[0], weighed[1], weighed[1] / elements);

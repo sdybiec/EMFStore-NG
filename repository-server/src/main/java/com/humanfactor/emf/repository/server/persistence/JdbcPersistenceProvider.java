@@ -2,7 +2,9 @@ package com.humanfactor.emf.repository.server.persistence;
 
 import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.server.VersioningEngine;
+import java.io.IOException;
 import com.humanfactor.emf.repository.server.codec.BinaryVersionCodec;
+import com.humanfactor.emf.repository.server.codec.BlobBuffer;
 import com.humanfactor.emf.repository.server.codec.EncryptingVersionCodec;
 import com.humanfactor.emf.repository.server.codec.VersionCodec;
 import com.humanfactor.emf.repository.version.Branch;
@@ -32,6 +34,15 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
 
     private final DataSource dataSource;
     private VersionCodec codec = new BinaryVersionCodec();
+
+    /**
+     * How big the last blob written to this store was, so the next buffer starts near the right size.
+     *
+     * <p>A hint, never a limit: {@link BlobBuffer} grows if it is short. Volatile because two threads may
+     * insert into different projects of one store, and a hint read from the wrong project costs at most one
+     * growth -- there is nothing to synchronise, because there is nothing to get wrong.
+     */
+    private volatile int blobSizeHint = BlobBuffer.DEFAULT;
     private boolean reencodeOnRead = false;
 
     public JdbcPersistenceProvider(DataSource dataSource) {
@@ -485,7 +496,19 @@ public final class JdbcPersistenceProvider implements PersistenceProvider {
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, projectId);
             ps.setString(2, version.id().value());
-            ps.setBytes(3, codec.encode(projectId, version));
+            // The blob, written once and handed over as it stands (D-216). `encode` would have grown a
+            // buffer by doubling -- every growth copying everything written so far -- and then copied the
+            // whole finished thing again so that `setBytes` could have an array: measured at 8.1x the blob's
+            // own size, of which 2.8x is those two copies. Sized from the last blob written to this store,
+            // which is a hint and not a limit: a project's blob changes by a few percent per commit.
+            BlobBuffer blob = new BlobBuffer(blobSizeHint);
+            try {
+                codec.encodeTo(blob, projectId, version);
+            } catch (IOException e) {
+                throw new PersistenceException("encode version for insert", e);
+            }
+            ps.setBinaryStream(3, blob.asInputStream(), blob.size());
+            blobSizeHint = blob.size();
             // seq had no writer at all before this (D-207). The column has been in the schema and in the
             // migration list for some time, holding null on every row of every database this build has ever
             // written — a migrated column nobody filled in, which is the "mechanism with no caller" shape this

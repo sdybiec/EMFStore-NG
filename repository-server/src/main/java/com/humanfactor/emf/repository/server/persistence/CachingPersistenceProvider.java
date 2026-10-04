@@ -84,7 +84,10 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
         }
         Version fetched = delegate.version(projectId, id);
         if (fetched != null) {
-            long weight = weightCodec.encode(projectId, fetched).length;
+            // The blob's size, not the blob: weighing an entry used to encode a whole version and read its
+            // length, which on a large snapshot is gigabytes of transient heap for a number (D-216). `sizeOf`
+            // counts the same writer's bytes into a sink that keeps none, so the weight is identical.
+            long weight = weigh(projectId, fetched);
             if (reuseProfiler != null) {
                 reuseProfiler.access(key(projectId, id), weight);
             }
@@ -286,5 +289,19 @@ public final class CachingPersistenceProvider implements PersistenceProvider {
     @Override
     public int retainCatalogMetamodels(java.util.Set<String> referencedNsUris) {
         return delegate.retainCatalogMetamodels(referencedNsUris);
+    }
+
+    /**
+     * The weight {@code cache} stores for a version: the size of its blob.
+     *
+     * <p>{@code IOException} from a sink that cannot fail is not a condition this method can be asked to have
+     * an opinion about, so it becomes the unchecked wrapper the rest of this class already throws.
+     */
+    private long weigh(String projectId, Version version) {
+        try {
+            return weightCodec.sizeOf(projectId, version);
+        } catch (java.io.IOException e) {
+            throw new PersistenceException("weigh version for the cache", e);
+        }
     }
 }
