@@ -201,10 +201,12 @@ public final class EmfModelElement implements ModelElement {
     private static final class ManyReferenceList extends AbstractList<ModelElementId> {
         private final EList<EObject> list;
         private final EmfProject project;
+        private final boolean unique;
 
         ManyReferenceList(EObject eo, EReference reference, EmfProject project) {
             this.list = EmfProject.eList(eo, reference);
             this.project = project;
+            this.unique = reference.isUnique();
         }
 
         @Override
@@ -217,13 +219,42 @@ public final class EmfModelElement implements ModelElement {
             return list.size();
         }
 
+        /**
+         * Inserts {@code id}, and on a unique reference does nothing when the list already holds it.
+         *
+         * <p><b>Why an add can arrive for a target that is already there.</b> When a containment reference has an
+         * {@code eOpposite} — the container reference on the child, the ordinary EMF way to say "the child knows its
+         * owner" — writing either end writes both: EMF's inverse handling makes {@code child.setOwner(owner)} and
+         * {@code owner.getChildren().add(child)} one operation, and a recorder watching the model sees both the
+         * single-reference set and the many-reference add. Replaying the pair then applies the add to a list the set has
+         * already filled, and an {@code EList} over a unique {@code EReference} answers that with
+         * {@code IllegalArgumentException: The 'no duplicates' constraint is violated}. The update fails, and a
+         * perfectly ordinary model becomes unsyncable. Sonoteca hit this the day it gave a containment an
+         * {@code eOpposite}.
+         *
+         * <p><b>The check belongs here and not in the operation.</b> {@code MultiReferenceOperation.unique()} looks like
+         * the place for it and is not: that flag is merge metadata, and the algebra tests deliberately build
+         * {@code [X, X]} on a reference through it, because the inverse of an index-based add has to restore a repeated
+         * value. The constraint that actually throws is the one this class writes through —
+         * {@code EReference.isUnique()} on the real {@code EList} — so this is the only layer that can tell a duplicate
+         * that would be rejected from a repeat that is legitimate. {@code InMemoryProject} keeps its bag semantics
+         * untouched.
+         *
+         * <p>Skipping reaches the state the operation describes: on a unique list an add of a present target has nothing
+         * to do. It also makes apply idempotent here, which recovery and the merge's re-record need anyway, both
+         * replaying operations onto states that may already carry part of them.
+         */
         @Override
         public void add(int index, ModelElementId id) {
             EObject target = project.resolve(id);
-            if (target != null) {
-                list.add(index, target);
-                modCount++;
+            if (target == null) {
+                return;
             }
+            if (unique && list.contains(target)) {
+                return;
+            }
+            list.add(index, target);
+            modCount++;
         }
 
         @Override
