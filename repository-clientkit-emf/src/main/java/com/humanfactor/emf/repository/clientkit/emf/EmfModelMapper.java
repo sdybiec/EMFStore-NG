@@ -43,7 +43,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -455,6 +454,13 @@ public final class EmfModelMapper {
      * must populate a resource they were handed rather than create their own: e.g. a {@code Resource.Factory} that
      * materializes a checked-out model inside another editor's resource set when that editor loads it by URI. The
      * resource's own {@link ResourceSet} resolves the metamodel's types.
+     *
+     * <p><b>What becomes a resource root is decided by the materialized graph, not by the source project.</b> An
+     * element nothing contains once the references are wired is a root; everything else is reached through its
+     * container. The distinction matters when {@code metamodel} is not the one the project was written against — a
+     * migration — because a reference that is an ordinary one in the source can be the <em>container</em> end of a
+     * containment here, and wiring it re-parents the object. Deciding from the source's containment features instead
+     * would call such an object a root as well and leave it in two places at once.
      */
     public XMIResource toResource(Project project, EPackage metamodel, XMIResource resource) {
         ResourceSet resourceSet = resource.getResourceSet();
@@ -492,8 +498,8 @@ public final class EmfModelMapper {
             }
         }
 
-        // Pass 2: wire references and collect which objects are contained.
-        Map<EObject, Boolean> contained = new IdentityHashMap<>();
+        // Pass 2: wire references. Nothing records "is this contained" on the side any more -- the
+        // graph itself is asked in pass 3, and the reason is in the comment there.
         for (ModelElementId id : project.elementIds()) {
             EObject eo = objects.get(id);
             for (Map.Entry<String, List<ModelElementId>> ref : project.element(id).allReferences().entrySet()) {
@@ -513,9 +519,6 @@ public final class EmfModelMapper {
                     } else {
                         eo.eSet(reference, target);
                     }
-                    if (reference.isContainment()) {
-                        contained.put(target, Boolean.TRUE);
-                    }
                 }
             }
             // Map-valued features (EMap): rebuild each entry through the EMap; a containment-keyed or
@@ -526,23 +529,8 @@ public final class EmfModelMapper {
                     continue;
                 }
                 EReference mapRef = (EReference) feature;
-                boolean containmentValue = EmfMaps.hasContainmentValue(mapRef);
-                boolean containmentKey = EmfMaps.hasContainmentKey(mapRef);
                 for (Map.Entry<Object, MapValue> entry : mf.getValue().entrySet()) {
-                    MapValue cell = entry.getValue();
-                    EmfMaps.put(eo, mapRef, entry.getKey(), cell, objects::get);
-                    if (containmentValue && cell.isReference()) {
-                        EObject target = objects.get(cell.reference());
-                        if (target != null) {
-                            contained.put(target, Boolean.TRUE);
-                        }
-                    }
-                    if (containmentKey && entry.getKey() instanceof ModelElementId keyId) {
-                        EObject keyElement = objects.get(keyId);
-                        if (keyElement != null) {
-                            contained.put(keyElement, Boolean.TRUE);
-                        }
-                    }
+                    EmfMaps.put(eo, mapRef, entry.getKey(), entry.getValue(), objects::get);
                 }
             }
             // Feature-map-valued features (FeatureMap): rebuild each group in order; a containment member
@@ -555,21 +543,24 @@ public final class EmfModelMapper {
                 EAttribute fmFeature = (EAttribute) feature;
                 int index = 0;
                 for (FeatureMapEntry entry : fm.getValue()) {
-                    EStructuralFeature member = EmfFeatureMaps.memberFeature(eo, entry.feature());
                     EmfFeatureMaps.add(eo, fmFeature, index++, entry, objects::get);
-                    if (entry.isReference() && member != null && EmfFeatureMaps.isContainmentMember(member)) {
-                        EObject target = objects.get(entry.value().reference());
-                        if (target != null) {
-                            contained.put(target, Boolean.TRUE);
-                        }
-                    }
                 }
             }
         }
 
-        // Roots (not contained anywhere) become resource contents.
+        // Pass 3: whatever nothing contains becomes a resource root.
+        //
+        // Asked of the materialized graph -- eContainer() -- and not of the source project's
+        // containment features. Those two can disagree, and the case where they do is a metamodel
+        // migration: when the target metamodel makes the opposite of a source reference a CONTAINER
+        // reference, pass 2's eSet re-parents the object as a side effect of wiring it, while the
+        // source feature it came from is not a containment at all. A tally built from the source
+        // then calls that object a root, and adding it to getContents() when it already has an
+        // eContainer leaves it in two places: getAllContents() visits it twice and getID() returns
+        // null for it, so a write-back would give it a fresh key. eContainer() is the authority on
+        // what contains what and cannot disagree with itself, so it is what decides.
         for (EObject eo : objects.values()) {
-            if (!contained.containsKey(eo)) {
+            if (eo.eContainer() == null) {
                 resource.getContents().add(eo);
             }
         }
