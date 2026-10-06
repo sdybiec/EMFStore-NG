@@ -36,7 +36,11 @@ public interface Migration {
             public void apply(Connection connection) throws SQLException {
                 for (String sql : stmts) {
                     try (Statement s = connection.createStatement()) {
-                        s.execute(sql);
+                        // Resolved here as well as in VellumSchema.ensure, because the baseline V1 builds its
+                        // statements straight out of TABLE_DDL: a placeholder left unresolved would reach the
+                        // database as the literal text, and only on the migrate-only path (PROD-02), which is
+                        // the deployment shape that has no store to create the table for it.
+                        s.execute(VellumSchema.resolve(sql, connection));
                     }
                 }
             }

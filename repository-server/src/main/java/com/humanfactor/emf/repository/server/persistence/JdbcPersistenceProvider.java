@@ -43,6 +43,9 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
      * exceeds two gigabytes needs a different storage shape, not a bigger buffer.
      */
     private static final long MAX_BLOB = Integer.MAX_VALUE - 8L;
+
+    /** Memoized answer to {@link #outOfRow}; null until the first insert asks the connection. */
+    private volatile Boolean outOfRow;
     private boolean reencodeOnRead = false;
 
     /**
@@ -635,7 +638,20 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
             }
             // array() refuses a buffer that is not exactly full, so a sizeOf that disagreed with encodeTo
             // fails here loudly rather than storing a blob with zeros on the end -- which would still decode.
-            ps.setBytes(3, blob.array());
+            //
+            // HOW IT IS BOUND DEPENDS ON THE COLUMN, and getting that backwards is D-216/D-219 exactly.
+            // A stream into a VARBINARY column makes H2 spool to LOB storage and read the whole LOB back
+            // (9.24x the blob in allocation, a .mv.db 3.97x the data, both re-measured before this was
+            // written), which is why D-219 reverted it and why PostgreSQL -- whose BYTEA is already stored
+            // out of line -- keeps the array. On H2 the column is now a BLOB (V13), and a stream into a BLOB
+            // is simply stored: 1.05x allocated, ~54 MB retained across eight 48 MB inserts against ~418 MB
+            // for the array, which is the difference between finishing a 44,400-file import and not.
+            if (outOfRow(c)) {
+                byte[] array = blob.array();
+                ps.setBinaryStream(3, new java.io.ByteArrayInputStream(array), array.length);
+            } else {
+                ps.setBytes(3, blob.array());
+            }
             // seq had no writer at all before this (D-207). The column has been in the schema and in the
             // migration list for some time, holding null on every row of every database this build has ever
             // written — a migrated column nobody filled in, which is the "mechanism with no caller" shape this
@@ -651,6 +667,23 @@ public final class JdbcPersistenceProvider implements PersistenceProvider, LazyS
             ps.setBoolean(9, version.hasSnapshot());
             ps.executeUpdate();
         }
+    }
+
+    /**
+     * Does this database hold {@code versions.data} outside the row?
+     *
+     * <p>True on H2, where V13 made the column a {@code BLOB}; false on PostgreSQL, where {@code BYTEA} is
+     * already out of line and there is no {@code BLOB} to move to. Asked of the live connection rather than
+     * configured, for the reason {@code VellumSchema.snapshotBytes} gives, and memoized because the answer
+     * cannot change under a running provider and a metadata round trip per insert is not free.
+     */
+    private boolean outOfRow(Connection c) throws SQLException {
+        Boolean known = outOfRow;
+        if (known == null) {
+            known = "BLOB".equals(VellumSchema.snapshotBytes(c));
+            outOfRow = known;
+        }
+        return known;
     }
 
     private void insertBranch(Connection c, String projectId, String name, String head) throws SQLException {

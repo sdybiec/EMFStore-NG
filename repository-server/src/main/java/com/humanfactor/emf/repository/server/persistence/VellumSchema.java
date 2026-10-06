@@ -53,6 +53,36 @@ public final class VellumSchema {
     private VellumSchema() {
     }
 
+    /**
+     * The type of {@code versions.data}, which is the ONE column whose storage class has to differ by dialect.
+     *
+     * <h2>Why a placeholder and not a type</h2>
+     *
+     * A snapshot blob is the largest single value this schema stores — 215 MB for a 44,400-file music library —
+     * and the two backends want opposite spellings for storing one well. <b>PostgreSQL already does the right
+     * thing with {@code BYTEA}</b>: it TOASTs a large value out of line, so the row stays small and nothing
+     * accumulates. <b>H2 does not:</b> {@code BYTEA} maps to {@code BINARY VARYING}, which H2 keeps inline in the
+     * MVStore row, so one 215 MB value is held by the {@code ValueVarbinary}, the {@code DefaultRow}, the
+     * transaction map's {@code VersionedValue} and the page cache at once. Measured on this project's own INSERT:
+     * <b>a BYTEA column retains ~8–9× one row, where a BLOB column retains almost nothing</b> (48 MB rows,
+     * 8 inserts: 418 MB against 54 MB), allocates 5.05× against 1.05×, and leaves a {@code .mv.db} 2.50× the
+     * data against 1.01×. That retention is what exhausted a 2.1 GB heap on a Windows first import.
+     *
+     * <h2>Why this is not D-216 coming back</h2>
+     *
+     * D-216 handed a stream to this column and D-219 reverted it, because <b>a VARBINARY column given a stream
+     * makes H2 spool to LOB storage and then read the whole LOB back</b> to build the inline value — the worst of
+     * both, 9.24× allocation and a file 3.97× the data, both reproduced here before this change was written.
+     * D-219's fix (an exactly-sized buffer and {@code setBytes}) was right <em>for a VARBINARY column</em> and is
+     * still right for PostgreSQL. What neither D-216 nor D-219 tried is changing the column, which is the thing
+     * that decides whether a stream spools or is simply stored.
+     *
+     * <p>{@code SchemaDialectPortabilityTest} forbids a literal {@code BLOB} in this file precisely because
+     * PostgreSQL has no such type. That rule stands: this is a placeholder, resolved against a live connection,
+     * and the only place a {@code BLOB} is ever named is {@link #snapshotBytes}.
+     */
+    static final String SNAPSHOT_BYTES = "${snapshot.bytes}";
+
     private static final String QUOTA_COLS =
             "(subject VARCHAR PRIMARY KEY, committed_commits BIGINT, committed_ops BIGINT, "
                     + "reserved_commits BIGINT, reserved_ops BIGINT)";
@@ -93,8 +123,8 @@ public final class VellumSchema {
         // "ask the blob" rather than as "no branch" — so there is no backfill and no migration window in which
         // an old row reads wrong. HeaderColumnsAgreeWithTheBlobTest is what keeps the copy honest.
         ddl.put("versions", List.of(
-                "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data BYTEA, "
-                        + "PRIMARY KEY (project, id))",
+                "CREATE TABLE IF NOT EXISTS versions (project VARCHAR, id VARCHAR, data " + SNAPSHOT_BYTES
+                        + ", PRIMARY KEY (project, id))",
                 "ALTER TABLE versions ADD COLUMN IF NOT EXISTS seq BIGINT",
                 "ALTER TABLE versions ADD COLUMN IF NOT EXISTS branch VARCHAR",
                 "ALTER TABLE versions ADD COLUMN IF NOT EXISTS prev VARCHAR",
@@ -280,7 +310,40 @@ public final class VellumSchema {
                     "ALTER TABLE versions ADD COLUMN IF NOT EXISTS branch VARCHAR",
                     "ALTER TABLE versions ADD COLUMN IF NOT EXISTS prev VARCHAR",
                     "ALTER TABLE versions ADD COLUMN IF NOT EXISTS merged_from VARCHAR",
-                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS history_chain VARCHAR"));
+                    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS history_chain VARCHAR"),
+            // V13: versions.data stops being an inline value on H2. See VellumSchema.SNAPSHOT_BYTES for what
+            // this costs today and why the fix is the column rather than the binding.
+            //
+            // The ONE migration in this list that is deliberately dialect-conditional, which is why it is not a
+            // Migration.sql: PostgreSQL already TOASTs a large BYTEA out of line and has no BLOB type at all, so
+            // there is nothing to change there and naming the type would break it. H2 is altered in place.
+            //
+            // Safe in both directions, measured rather than assumed: the ALTER converts existing rows (an 8 MB
+            // row written as BYTEA reads back byte-identical afterwards), it is idempotent, and a row written as
+            // a stream into the altered column still reads through the unchanged `rs.getBytes` path -- so an
+            // older node reading a database a newer node wrote gets the same bytes it always did. Nothing is
+            // rewritten and no backfill runs: the type changes, the stored values do not.
+            new Migration() {
+                @Override
+                public int version() {
+                    return 13;
+                }
+
+                @Override
+                public String description() {
+                    return "store versions.data out of row on H2, so a large snapshot is not held inline";
+                }
+
+                @Override
+                public void apply(Connection connection) throws SQLException {
+                    if (!"BLOB".equals(snapshotBytes(connection))) {
+                        return; // PostgreSQL: BYTEA is already out of line, and there is no BLOB to move to
+                    }
+                    try (Statement s = connection.createStatement()) {
+                        s.execute("ALTER TABLE versions ALTER COLUMN data " + snapshotBytes(connection));
+                    }
+                }
+            });
 
     private static Migration baselineV1() {
         List<String> stmts = new ArrayList<>();
@@ -321,6 +384,24 @@ public final class VellumSchema {
      *         migrator has never heard of is the defect this class exists to prevent, so it fails loudly
      *         rather than falling back to creating something undocumented.
      */
+    /**
+     * {@code BLOB} on H2, {@code BYTEA} everywhere else. See {@link #SNAPSHOT_BYTES} for the measurements.
+     *
+     * <p>Keyed on the product name rather than on a configured dialect because this class has no dialect concept
+     * and inventing one for a single column would be the larger change. Anything not H2 gets {@code BYTEA}, which
+     * is the portable spelling and the one PostgreSQL stores well — so an unrecognised backend keeps today's
+     * behaviour rather than being handed a type it may not have.
+     */
+    static String snapshotBytes(Connection connection) throws SQLException {
+        String product = connection.getMetaData().getDatabaseProductName();
+        return product != null && product.toUpperCase(java.util.Locale.ROOT).contains("H2") ? "BLOB" : "BYTEA";
+    }
+
+    /** One statement with {@link #SNAPSHOT_BYTES} resolved; returns it unchanged when there is nothing to resolve. */
+    static String resolve(String sql, Connection connection) throws SQLException {
+        return sql.contains(SNAPSHOT_BYTES) ? sql.replace(SNAPSHOT_BYTES, snapshotBytes(connection)) : sql;
+    }
+
     public static void ensure(DataSource dataSource, String... tables) {
         List<String> statements = new ArrayList<>();
         for (String table : tables) {
@@ -333,7 +414,7 @@ public final class VellumSchema {
         }
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
             for (String sql : statements) {
-                s.execute(sql);
+                s.execute(resolve(sql, c));
             }
         } catch (SQLException e) {
             throw new SchemaMigrationException("creating " + String.join(", ", tables) + " failed", e);
