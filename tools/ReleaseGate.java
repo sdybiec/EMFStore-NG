@@ -62,6 +62,12 @@ import java.util.regex.Pattern;
  * says one number, the Maven artifacts say another, and an adopter's target platform resolves a
  * bundle whose version does not match the jar they compiled against.
  *
+ * <p><b>The npm packages are deliberately not checked.</b> They are published to a different registry
+ * on their own cadence, and an adopter of {@code @vellum/client} never sees a Maven coordinate, so
+ * requiring one number across both would be inventing a coupling rather than recording one. Said here
+ * rather than held in a constant nothing reads — which is what the Python version did, and a flag no
+ * branch consults is documentation wearing code's clothes.
+ *
  * <p>{@code --tag v0.2.0} adds the release-day question: does the tag name the version this commit
  * actually states? A tag is then a <b>claim about a commit</b> rather than an instruction to mutate
  * one, which is what makes a release reproducible from the tag — check it out, build it, get those
@@ -81,16 +87,6 @@ public final class ReleaseGate {
       "repository-rcp/org.eclipse.emf.examples.library",
       "repository-rcp/org.eclipse.emf.examples.library.edit",
       "repository-rcp/org.eclipse.emf.examples.library.editor");
-
-  /**
-   * The npm packages are on their own version line, deliberately.
-   *
-   * <p>They are published to a different registry on their own cadence and an adopter of
-   * {@code @vellum/client} never sees a Maven coordinate, so requiring one number across both would
-   * be inventing a coupling rather than recording one. Stated here so that "they are not checked" is
-   * a decision on the page rather than an absence nobody notices.
-   */
-  private static final boolean NPM_PACKAGES_ARE_SEPARATE = true;
 
   /**
    * The number {@code --self-test} injects. Not a version this project will ever state, so finding it
@@ -212,7 +208,12 @@ public final class ReleaseGate {
       if (!root.find()) {
         continue;
       }
-      // version="0.0.0" is p2 for "whatever is there" — what <plugin> lines carry, never a root element.
+      // version="0.0.0" is p2 for "whatever is there". The inherited comment said it is what <plugin>
+      // lines carry and never a root element — which, since this rule reads only the root element, makes
+      // the guard unreachable by its own argument. The sweep confirmed it: deleting it changes nothing,
+      // because all four features and products here state 0.2.3. Kept anyway, as the one survivor with a
+      // reason: a .product may legitimately defer its version, and the cost of being wrong is a release
+      // held up by a false positive the reader has been taught to distrust.
       Matcher stated = VERSION_ATTRIBUTE.matcher(root.group(0));
       if (stated.find() && !stated.group(1).equals("0.0.0") && !stated.group(1).equals(osgi)) {
         found.add(new Disagreement(relative, stated.group(1), osgi));

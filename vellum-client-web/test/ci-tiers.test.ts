@@ -104,8 +104,13 @@ describe("ci-tiers", () => {
     // supply-chain steps resolved to nothing: 3 checks where there are 5, with no error anywhere -- a gate
     // leaving the roster by the same door the four dark TCK tiers left by.
     //
-    // supply-chain's floor would have caught the COUNT (it sits at exactly 5). It would not have named the
-    // cause, and a floor is the last line rather than the check. So the kind is asserted here by name.
+    // What each of the two catches, measured rather than assumed. Remove the JAVA pattern and the floor
+    // throws FIRST, while this module is still loading -- supply-chain resolves 3 of 5 -- so this case never
+    // gets to report, and the honest claim is not "a named test instead of a count".
+    //
+    // What the floor cannot see is a misclassification at constant count: route the gate through the
+    // `python` kind and the roster is still 5, every floor passes, and the runner then spawns `python3
+    // tools/ReleaseGate.java`. That is this case's job, and it is the only thing that fails on it.
     const gate = tiers.filter((t) => t.command.endsWith("ReleaseGate.java"));
     expect(gate).toHaveLength(2);
     expect(gate.every((t) => t.kind === "java")).toBe(true);
