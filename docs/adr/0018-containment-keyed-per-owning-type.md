@@ -1,0 +1,259 @@
+# ADR 0018 — Keying containment and fragmentation per owning type, not per feature name
+
+- **Status:** Proposed (options sketch with a recommendation). Nothing here is built. The record exists because
+  the collapse it is about has already produced one wrong result in a downstream embedder, and because the fix
+  everyone reaches for first — ask the metamodel owner to rename the feature — is the one this ADR argues
+  against: it makes a library's internal key an authoring constraint on somebody else's domain model.
+- **Date:** 2026-10-06
+- **Deciders:** Vellum maintainers
+- **Related:** [ADR 0001](0001-repository-module-split.md) (the `core` / `server` split that makes the server
+  EMF-free, which is *why* the key is a string),
+  [ADR 0008](0008-framework-neutral-model-mapper-seam.md) (the framework-neutral model core where
+  `ContainmentPolicy` lives),
+  [ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md) (the JSON-LD target, whose ownership
+  is per element and therefore cannot be expressed by any name-keyed policy),
+  [ADR 0012](0012-emfjson-shape-and-rubric-json-metamodel.md) (Rubric, the third metamodel family, which has
+  classes and so could qualify),
+  [`docs/config-reference.md`](../config-reference.md)
+  (`vellum.soft-conflicts.containment-features`, the operator-written form of the same set).
+
+---
+
+## 1. Context: a downstream metamodel had to rename a reference
+
+Sonoteca, a music-library workstation embedding Vellum, gave `Recording` an inverse reference to the
+`AudioContent` its performances are heard on, and named it `audioContents`. `ReleaseTrack.audioContents` already
+existed and is **containment**. The new one was a plain cross-reference.
+
+Its partitioning suite went red: every `AudioContent` was a member of two partitions — the `Release` partition
+that really contains it, and the `Artist` partition reachable through `Artist` → `Recording`. 900 duplicated
+elements, each shared between one over-claiming root and some other root.
+
+The mechanism is documented and deliberate. `EcoreContainmentPolicy` says it in its own javadoc: the engine is
+metamodel-agnostic and keys on feature **names**, while Ecore declares containment per `EReference` per
+`EClass`; the collapse is in the **owning** direction, so *a name that is containment anywhere is containment
+everywhere*. `ReleaseTrack.audioContents` made the name containment, and the cross-reference inherited it.
+
+The fix applied downstream was to rename the inverse. That worked, and it is the wrong division of
+responsibility: **Tessera's key leaked into a domain metamodel as a naming restriction**, discovered at 900
+duplicate elements rather than stated anywhere, and the characterisation test now guarding it lives in the
+embedder rather than here — so every other client has no such guard.
+
+## 2. Why the key is a bare name, and why that is not an oversight
+
+`ContainmentPolicy` is one method:
+
+```java
+boolean isContainment(String feature);
+```
+
+The server cannot do better on its own. It stores metamodels as **opaque `.ecore` bytes** so that only
+`repository-clientkit-emf` and `repository-emf` depend on EMF at all; `docs/config-reference.md` states the
+consequence for `vellum.soft-conflicts.containment-features` — the server "cannot read
+`EReference.isContainment()` for itself". The vocabulary that crosses the client/server boundary is therefore
+strings, and `EcoreContainmentPolicy.published` emits them comma-separated precisely so that a published policy
+and an operator-written config line are interchangeable.
+
+So the question this ADR asks is not "why doesn't the engine read Ecore". It is **what key can cross that
+boundary**, given that the boundary stays.
+
+The key is shared more widely than the partitioner. Consumers today: `ContainmentFragmentingStrategy`,
+`SingleContainerConstraint`, `ContainmentAcyclicConstraint`, `ContainmentEdges`, `Merger`, `ConflictSurface`,
+`ApiChangeRecorder`, `ControllerSyncGateway`, `JsonLdEditor`, `RubricEditor`, `RepositoryService`,
+`PersistenceProvider`, `ServerLauncher`. Changing the method's arity is a change to all of them, which is the
+main cost in every option below.
+
+## 3. The structural finding: two fail-safe collapses that do not compose
+
+The two collapses run in **opposite** directions, each individually fail-safe for its own consumer.
+
+| Collapse | Direction | Safe for | Unsafe if inverted |
+|---|---|---|---|
+| `EcoreContainmentPolicy` / `RubricContainmentPolicy` | a name that is containment anywhere is containment everywhere | delete closure — over-owning keeps a child inside its parent | under-owning strands the child silently |
+| `ContainmentFragmentingStrategy` ("fragmenting wins, here rather than in the caller") | a name that fragments anywhere fragments everywhere | disjointness — a fragment target is never also pulled into its parent | overlapping partitions |
+
+§1 is the interaction, not a failure of either rule. Over-owning is safe for the delete closure and **unsafe for
+disjointness**, and both consumers read the same name-keyed set. There is no collapse direction that is
+fail-safe for every consumer of this policy.
+
+That is the argument that the key itself has to carry more information. "Pick the better direction" is not
+available; it has already been picked twice, correctly, in opposite directions.
+
+## 4. The precision exists upstream and is discarded downstream
+
+Worth stating plainly because it bounds the cost of §5's options: **the metamodels already express this per
+reference.** The loss is in the adapter.
+
+```java
+// TesseraPartitioningStrategy.partition
+if (policy.isFragmenting(reference)) {
+    fragmenting.add(reference.getName());   // ← per-reference answer, flattened to a name
+}
+```
+
+`EcoreContainmentPolicy.featuresOf` does the same with `reference.getName()`. A downstream `FragmentationPolicy`
+— Sonoteca's reads an `EAnnotation` on the reference — answers per `EReference` and is then flattened one line
+later. So no metamodel owner needs to declare anything new for a more precise key; the information is already
+being asked for and thrown away.
+
+The three metamodel families line up exactly with the three available levels of precision, which is the other
+reason the arity is the right thing to discuss:
+
+| Family | Ownership is declared | Can qualify by type? |
+|---|---|---|
+| Ecore | per `EReference` on an `EClass` | yes |
+| Rubric ([ADR 0012](0012-emfjson-shape-and-rubric-json-metamodel.md)) | per `Feature` on a `Clazz` | yes |
+| generic JSON-LD ([ADR 0009](0009-non-emf-mapper-targets-and-the-live-edit-crdt-boundary.md)) | per **element**, via reserved attributes | no — needs *more* than a type |
+
+`ContainmentPolicy`'s arity is currently pinned at the least precise of the three, although two of the three can
+do better and the third needs better still. `RubricContainmentPolicy`'s javadoc already records the same lossy
+collapse in the same direction, independently — so this is a property of the seam, not of the Ecore binding.
+
+## 5. Options considered
+
+### A. Status quo — bare feature name, collapse toward owning
+
+Keep it. The collapse is documented, deliberate and fail-safe for the delete closure.
+
+Rejected as the whole answer: §3 shows it is not fail-safe for partitioning, and §1 shows the cost lands on a
+downstream metamodel as a rename, discovered by accident. It remains the right **fallback** for an element whose
+type is unknown (option C) and for an operator-written config line (§7).
+
+### B. Qualify by the owning type — `isContainment(String type, String feature)`
+
+The information is already at hand at both call sites: `ContainmentFragmentingStrategy` holds `element` in both
+loops when it tests the feature, and `ModelElement.type()` exists, is written by `BinaryVersionCodec`, travels in
+`WireCodec`, and is already read server-side by `SiblingUniquenessConstraint` and the type-based ACL in
+`SecuredRepositoryService`. Nothing needs plumbing and no new dependency appears.
+
+The client expands over concrete classes where EMF lives — both scans already use `getEAllReferences()`, so
+inherited containment is already enumerated per subclass — and the server keeps doing exact match on a flat set.
+That property is the one to protect: **the server stays dumb.**
+
+Costs, honestly:
+
+- **Set size.** Sonoteca goes from ~40 names to a few hundred `Type.feature` pairs. Trivial as a `Set<String>`,
+  unusable as a hand-written config value — so the precise form comes from publishing only, and
+  `EcoreContainmentPolicy.published`'s interchangeability with the operator-declared form is partly given up.
+  That is a real loss and belongs in the docs, not in a surprise.
+- **`type()` is the bare `eClass().getName()`.** Two packages that both declare `Track` still collide. Closing
+  that means `nsURI#Class.feature`, which changes `type()`'s contract and therefore the wire format, the ACL and
+  sibling uniqueness. Not worth it: the within-metamodel case is the one that occurs, and the cross-package case
+  can be audited (option D).
+- **Null type fails open.** `ModelElement.type()` "may be null in metamodel-agnostic tests". An exact
+  `(type, feature)` match on a null type answers *not containment*, which is the **unsafe** direction. The
+  fallback to the name-only collapse for a null type has to be written deliberately rather than arrived at.
+
+### C. Record ownership on the edge, in the data
+
+What generic JSON-LD already does: reserved attributes on the child naming its owner and the feature.
+`ContainmentPolicy`'s javadoc names this as the case it cannot express — "two elements under the same feature
+name can differ, and no declaration keyed on feature names can express that".
+
+Most correct and most expensive. Every creation site must get it right, existing projects need migration, and
+Ecore becomes a second source of truth unless it is demoted to advisory.
+
+One variant that looks cheaper and is not: a containment flag on the **operation**. Operations describe edits;
+the partitioner and the integrity sweep walk *stored state*. Unless the flag is persisted onto the element, it
+answers a different question.
+
+Right answer if ownership ever has to be per element rather than per type. Since one of the three families is
+already there, a future unification of the three bindings picks this by default.
+
+### D. Keep the name key; make the collapse loud instead of silent
+
+`EcoreContainmentPolicy.of` and `RubricContainmentPolicy.of` each hold the whole metamodel and can see both
+maps, so either can report the collision at derivation — in the library, where every client gets it, rather than
+in one embedder's test.
+
+It can be sharper than "any collision". Sonoteca's experience is that **five** names were already used for both
+a containment and a cross-reference with a green suite, and the sixth broke it; the distinguishing shape is
+whether the cross-reference's target is reachable inside a *different fragment root* rather than at the project
+root. That is computable from the metamodel alone, with no data. Promoting it here turns an embedder's
+unmeasured hypothesis into the library's stated rule.
+
+Does not remove the rename. Makes it immediate, explained, and the library's statement rather than the
+application's discovery.
+
+### E. An explicit opt-out in the metamodel
+
+The narrowest answer to the objection in §1: a declaration the derivation honours — `collapse="no"` on the
+partitioning annotation, or a sibling annotation — producing an exception list beside the collapsed set. The
+engine stays name-keyed and untouched.
+
+The exception is itself name-keyed, so it is expressive only because the owner is asserting it; a wrong
+exception fails open. But the metamodel owner is the right party to assert it, and the declaration then sits
+next to the feature instead of in a downstream test.
+
+### F. Opaque interned feature handles
+
+The client assigns each `(EClass, EReference)` a stable id at share time and publishes the mapping; operations
+and stored references carry the id. Collisions impossible by construction; the engine parses nothing.
+
+Costs the wire format, the stored form, the operator-writable config, and the readability of audit logs and
+every debugging session — and ids must be stable across metamodel evolution or the mapping must be versioned.
+The right design for a greenfield engine. Recorded because it is what B approximates, and deferred unless the
+wire format is being broken for another reason anyway.
+
+## 6. Decision
+
+1. **Now: D + E.** Report the dangerous collision at derivation, in both bindings, with the "points into another
+   aggregate" refinement; and give the metamodel owner an explicit opt-out so the library never forces a rename.
+   Both are local to the two bindings and neither touches the wire or the policy's arity.
+2. **Next: B.** `isContainment(String type, String feature)`, expanded over concrete types client-side, bare
+   names kept as the degraded operator fallback, and the null-type fallback to the name collapse written on
+   purpose rather than inherited.
+3. **C if** ownership ever needs to be per element — at which point it wins without argument, because one of the
+   three families is already there.
+4. **F only if** the wire format is being broken for an unrelated reason.
+5. **A is retained** where B cannot answer: unknown type, and the operator-written config line.
+
+The ordering is deliberate. Step 1 removes the authoring constraint this ADR objects to; step 2 removes the
+ambiguity. Doing 2 first would fix the key and still leave the metamodel owner discovering it at 900 duplicates.
+
+## 7. Consequences
+
+- **Stored projects need no migration.** Partitions are derived, so a key change re-partitions rather than
+  rewriting anything. But the integrity constraints' verdicts change, and a project that read clean may begin
+  reporting violations — correctly. That wants a one-off audit, not a silent flip.
+- **A stale published policy becomes a new failure mode.** Anything that moves derivation client-side means the
+  server can be checking an older vocabulary than the metamodel in use.
+  `APublishedContainmentPolicyIsWhatTheServerChecksTest` exists and would have to cover both the richer
+  vocabulary and "the policy is older than the metamodel".
+- **The operator-written config gets coarser, relatively.** `vellum.soft-conflicts.containment-features` stays a
+  comma-separated name list and keeps collapsing; the docs must say so rather than implying parity with a
+  published policy.
+- **The guard belongs here regardless of which option lands.** An embedder's characterisation test makes one
+  application responsible for a library invariant and leaves every other client unguarded. Moving it into the
+  bindings is worth doing on its own and is step 1's deliverable.
+- **Nothing above improves generic JSON-LD**, which option B cannot serve at all. That family needs option C,
+  already has it, and will keep its own answer until the bindings are unified.
+
+## 8. Implementation phases
+
+1. **Collision audit in both bindings** (`EcoreContainmentPolicy`, `RubricContainmentPolicy`): report a name used
+   for both containment and a cross-reference, refined to the dangerous shape of §5-D, with the embedder's five
+   tolerated cases as the test corpus.
+2. **The opt-out** (§5-E) and its documentation, so a metamodel owner has a declaration to reach for the moment
+   phase 1 tells them anything.
+3. **Arity change to `(type, feature)`** across the consumers listed in §2, client-side expansion over concrete
+   types, null-type fallback written explicitly, `published` emitting the pair form.
+4. **Docs and the published-policy staleness check** (§7), including the config-reference note that the operator
+   form is the coarse one.
+
+Phases 1 and 2 are independent of 3 and are worth shipping alone; 3 is not worth starting before 1, because
+phase 1 is what tells a metamodel owner they are affected at all.
+
+## 9. References
+
+- `ContainmentPolicy` — the one-argument seam this ADR is about, and its own note on the JSON-LD case it cannot
+  express.
+- `EcoreContainmentPolicy`, `RubricContainmentPolicy` — the two name-keyed derivations and their identical
+  collapse notes.
+- `TesseraPartitioningStrategy`, `ContainmentFragmentingStrategy` — where fragmentation is flattened to a name,
+  and where "fragmenting wins" is made structural.
+- `ModelElement.type()`, `BinaryVersionCodec`, `WireCodec`, `SiblingUniquenessConstraint`,
+  `SecuredRepositoryService` — the element type that already crosses the boundary and is already consumed
+  server-side.
+- [`docs/config-reference.md`](../config-reference.md) — `vellum.soft-conflicts.containment-features`, and why the
+  server cannot derive containment itself.
