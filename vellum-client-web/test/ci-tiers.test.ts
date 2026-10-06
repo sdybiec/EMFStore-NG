@@ -95,7 +95,23 @@ describe("ci-tiers", () => {
     const unaffected = supply.filter((t) => t.requires === null).map((t) => t.label);
     expect(unaffected.some((c) => c.includes("verify"))).toBe(true);
     expect(unaffected.some((c) => c.includes("replay-falsifications.py"))).toBe(true);
-    expect(unaffected.some((c) => c.includes("release-gate.py"))).toBe(true);
+    expect(unaffected.some((c) => c.includes("ReleaseGate.java"))).toBe(true);
+  });
+
+  it("resolves the release gate now that it is Java, because a kind it cannot name it drops in silence", () => {
+    // The release gate moved from `python3 tools/release-gate.py` to `java tools/ReleaseGate.java`. `classify`
+    // returns null for a command it does not recognise, so before the JAVA pattern existed both of its
+    // supply-chain steps resolved to nothing: 3 checks where there are 5, with no error anywhere -- a gate
+    // leaving the roster by the same door the four dark TCK tiers left by.
+    //
+    // supply-chain's floor would have caught the COUNT (it sits at exactly 5). It would not have named the
+    // cause, and a floor is the last line rather than the check. So the kind is asserted here by name.
+    const gate = tiers.filter((t) => t.command.endsWith("ReleaseGate.java"));
+    expect(gate).toHaveLength(2);
+    expect(gate.every((t) => t.kind === "java")).toBe(true);
+    expect(gate.every((t) => t.cwd === ".")).toBe(true);
+    // Both invocations, not one twice: the gate checks the surfaces, and --self-test checks the gate.
+    expect(gate.map((t) => t.args.join(" ")).sort()).toEqual(["", "--self-test"]);
   });
 
   it("carries a step's env block, because a probe and an in-process gate check different things", () => {

@@ -1,7 +1,7 @@
 # Publish a release: the Maven artifacts to GitHub Packages, and the SDK p2 repository and both products as
 # release assets.
 #
-# THIS FILE IS WIRING. Everything a release *decides* lives in tools/release-gate.py, which runs on every
+# THIS FILE IS WIRING. Everything a release *decides* lives in tools/ReleaseGate.java, which runs on every
 # ordinary build through supply-chain and has a --self-test that proves it detects what it claims to. The
 # reason is blunt: a GitHub Actions workflow cannot be run anywhere but GitHub, so logic written here is
 # logic nobody executes until the one commit where being wrong is least recoverable — a published version
@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Every stated version agrees with the tag
-        run: python3 tools/release-gate.py --tag "$TAG"
+        run: java tools/ReleaseGate.java --tag "$TAG"
 
   verify:
     needs: gate

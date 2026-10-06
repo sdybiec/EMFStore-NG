@@ -95,7 +95,7 @@ It covers documents and nothing else. A commit that touches source still owes th
 ## Releasing
 
 The gate refuses a tag unless every stated version already says what the tag says, so the **bump commit comes
-first** and the tag names it. `python3 tools/release-gate.py --tag vX.Y.Z` is the check; it lists every surface,
+first** and the tag names it. `java tools/ReleaseGate.java --tag vX.Y.Z` is the check; it lists every surface,
 including ones its own docstring does not mention (the JS bundle-directory references, a jar-name fixture in a
 test). Believe the list, not the docstring.
 

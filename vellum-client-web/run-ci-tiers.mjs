@@ -111,6 +111,9 @@ function bareArgvFor(tier) {
   switch (tier.kind) {
     case "node": return ["node", [tier.command, ...tier.args]];
     case "python": return ["python3", [tier.command, ...tier.args]];
+    // No javac, no classpath: `java Foo.java` compiles in memory and runs, which is why the gate can be a
+    // program on every machine that can build this project.
+    case "java": return ["java", [tier.command, ...tier.args]];
     case "maven": return ["mvn", tier.args];
     case "npm": return ["npm", ["run", tier.command]];
     default: throw new Error(`unknown check kind: ${tier.kind}`);

@@ -16941,3 +16941,55 @@ a failure, which is a different thing from keeping a database running.
 
 **And the torture tiers do not touch PostgreSQL.** `JdbcTortureTest` runs on H2. So the 1247 / 33 above says
 nothing about the dialect surface, and the two results in this entry are independent rather than corroborating.
+
+## 2026-10-06 — the release gate is Java, and converting it nearly deleted it from the check roster
+
+`tools/release-gate.py` is now `tools/ReleaseGate.java`, run as `java tools/ReleaseGate.java`. Earlier entries in
+this ledger name the Python file; they are left as written, because they record what was true when they were
+written. This entry is the one that supersedes them.
+
+**Why.** A JDK is already a prerequisite of this build. Python is not, and on Windows it frequently is not present
+at all. A release gate that will not run on a maintainer's machine is a gate that gets skipped on exactly the
+commit it exists for — the one where being wrong cannot be undone. Single-file source launching needs no install,
+no virtualenv and no classpath. Sonoteca's `tools/release/ReleaseChecks.java` and Tessera's
+`tools/VersionGate.java` are the same move, and the three repositories now release by the same two commands.
+
+**The six rules, the output and the self-test are carried over unchanged**, deliberately. Each was paid for: the
+root-element match that replaced four false positives, the artifact-path rule that twenty-two CI checks were
+broken by its absence, and the self-test's split between a *stale anchor* and a *broken rule*, which once
+reported six working rules as broken. A port is not an occasion to redesign them.
+
+**Equivalence was measured rather than asserted.** For each of the six injection sites, the real file was broken
+on disk and both gates were run: **byte-identical stdout and identical exit code, six times out of six**,
+including the aligned disagreement tables. Then the bump profile was run for real — `mvn -Pbump
+-Dnewversion=0.9.1 validate` moved **82 files**, and the Java gate followed to `0.9.1` and agreed; two surfaces
+were then restored to `0.2.3` and it named both and exited 1. The whole tree was restored from a tracked-file
+snapshot afterwards.
+
+### What this nearly broke, and it would have broken silently
+
+`vellum-client-web/ci-tiers.mjs` derives the check roster from the workflows, and `classify` knew four kinds:
+`node`, `npm`, `python`, `mvn`. It returns **null** for a command it does not recognise. So the moment the gate's
+two `supply-chain` steps became `java …`, both resolved to nothing: **5 checks became 3**, with no error
+anywhere — a gate leaving the roster by the same door the four dark TCK contract tiers left by, which is the
+failure that file was written to end.
+
+`supply-chain`'s floor is 5, exactly its count, so the **floor would have caught the number**. It would not have
+named the cause, and a floor is the last line rather than the check. So:
+
+* a `JAVA` pattern in `classify`, and a `java` case in `run-ci-tiers.mjs`'s `argvFor` — a check that resolves but
+  cannot be spawned is the same hole one step later;
+* the class note now says five kinds, because "four kinds exist and all four are resolved" was about to be false;
+* a new case in `ci-tiers.test.ts` asserting the two gate steps **by kind and by both argument forms**, so the
+  next language move fails a named test rather than a count.
+
+**Measured:** `vellum-client-web` 452 tests in 33 files green, `typecheck` clean, `supply-chain` back to 5 of 5,
+every workflow at or above its floor. `tools/release-gate.py` is deleted; the two remaining Python tools
+(`replay-falsifications.py`, `check-split-packages.py`) are untouched and the `PYTHON` pattern still serves them.
+
+**The uncomfortable part, recorded because it is the generalisable bit.** The conversion itself was twenty minutes
+and provably equivalent. The thing that would have cost a release was a *derived* list quietly narrowing because
+the derivation did not know a new vocabulary word. Deriving a roster removes the drift of a hand-copied list and
+replaces it with a narrower, quieter failure: **the derivation's own vocabulary is a list too.** `VERIFYING` and
+the four kinds were always that, and the file says so about `VERIFYING` — "said plainly rather than dressed up as
+a derivation". It did not say so about the kinds. It does now.

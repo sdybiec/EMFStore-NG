@@ -435,7 +435,7 @@ states it — so treat it as a guide to interpreting output, not a rule anyone i
 
 | Word | What it does | Failing looks like |
 |---|---|---|
-| **gate** | decides whether something may proceed — a release, a commit, a merge | a refusal with a reason: `release-gate.py` listing the surfaces that disagree |
+| **gate** | decides whether something may proceed — a release, a commit, a merge | a refusal with a reason: `ReleaseGate.java` listing the surfaces that disagree |
 | **guard** | a test asserting a property of the tree itself, not of a run | an ordinary red, in the module that owns it |
 | **floor** | a minimum on a population, so a shrinking scope cannot pass quietly | a red naming the count and what it should have been |
 | **refusal** | a check declining to run because a precondition is unmet | **exits fast, often under a second, and is not a red** |

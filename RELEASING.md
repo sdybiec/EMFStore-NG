@@ -5,14 +5,14 @@ Four steps, and only one of them is irreversible.
 ```
 mvn -Pbump -Dnewversion=X.Y.Z validate     # 1. state the new version everywhere
 git commit -am "chore: state version X.Y.Z everywhere, ahead of the vX.Y.Z tag"
-python3 tools/release-gate.py --tag vX.Y.Z # 2. prove every place agrees
+java tools/ReleaseGate.java --tag vX.Y.Z   # 2. prove every place agrees
 git push origin vX.Y.Z                     # 3. the irreversible one
                                            # 4. publish the draft release
 ```
 
 ## Why the bump comes first
 
-**A tag is a claim about a commit, not an instruction to mutate one.** `tools/release-gate.py` refuses
+**A tag is a claim about a commit, not an instruction to mutate one.** `tools/ReleaseGate.java` refuses
 unless every place this project states a version already says what the tag says, so a release is
 reproducible from its tag: check it out, build it, get those artifacts. A workflow that ran
 `versions:set` and committed would publish something that never existed in the history anybody

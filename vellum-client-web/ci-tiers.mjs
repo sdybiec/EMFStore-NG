@@ -14,8 +14,8 @@
  *
  * ## What counts as a check
  *
- * A workflow step that *verifies* something, as opposed to installing, building or publishing. Four kinds exist
- * across the six workflows and all four are resolved:
+ * A workflow step that *verifies* something, as opposed to installing, building or publishing. Five kinds exist
+ * across the six workflows and all five are resolved:
  *
  *   - `node vellum-client-web/torture/engine-soak.mjs --soak` — a Node runner, direct and repo-relative.
  *   - `npm --prefix vellum-client-web/e2e run test:browser-storage:soak` — a package script. If it resolves to a Node runner it
@@ -23,6 +23,9 @@
  *     scripts rely on it.
  *   - `mvn … verify` / `mvn … test` — a Maven check.
  *   - `python3 docs/design/tools/replay-falsifications.py --self-test` — a tool run as a guard.
+ *   - `java tools/ReleaseGate.java --self-test` — the same, in single-file Java. The release gate moved off
+ *     Python because a JDK is already a prerequisite of this build and Python is not, so a gate that refuses to
+ *     run on a maintainer's Windows machine is a gate that gets skipped on the one commit it exists for.
  *
  * Setup falls out rather than being excluded. `npm ci` names no script; `npm run build` names one that is not a
  * verifying verb; `mvn … package` and `mvn … install` name goals that produce artifacts rather than verdicts.
@@ -58,7 +61,7 @@ const REPO = resolve(here, "..");
  * The workflows that run checks, and the fewest each may resolve to.
  *
  * Whether a check can run here is **not** decided per workflow. `supply-chain` alone mixes the full reactor, a
- * check needing a live PostgreSQL, and a Python self-test that runs anywhere — so a per-workflow flag would skip
+ * check needing a live PostgreSQL, and self-tests that run anywhere — so a per-workflow flag would skip
  * two runnable checks to avoid one that is not, and a per-check roster would be the hand-maintained list this file
  * exists to delete. The requirement is read off the invocation instead; see {@link REQUIREMENTS}.
  *
@@ -71,7 +74,7 @@ const REPO = resolve(here, "..");
  * coverage and several minutes.
  *
  * The rest of that workflow is publishing — `deploy`, `gh release create` — which this file never treats as a
- * check, and one thing that genuinely is a gate: `tools/release-gate.py`. That is why the gate also runs in
+ * check, and one thing that genuinely is a gate: `tools/ReleaseGate.java`. That is why the gate also runs in
  * supply-chain, where it is picked up here like any other check. **A release-only gate is one that first speaks
  * on the day its findings are least actionable.**
  *
@@ -158,6 +161,11 @@ const MAVEN_GOALS = new Set(["verify", "test"]);
 const NODE = /^node\s+([\w./-]+\.mjs)((?:\s+--?[\w:-]+)*)/;
 const NPM = /^npm\s+--prefix\s+([\w./-]+)\s+(?:run\s+)?([\w:.-]+)/;
 const PYTHON = /^python3?\s+([\w./-]+\.py)((?:\s+--?[\w:-]+)*)/;
+// Single-file source launching: `java tools/ReleaseGate.java --self-test` is a program, not a compile step.
+// Added when the release gate stopped being Python. Without it `classify` returns null for both of its steps,
+// so supply-chain resolves 3 checks instead of 5 and the gate silently leaves the roster -- the exact shape of
+// failure this file exists to end. The floor would have caught the count; nothing would have named the cause.
+const JAVA = /^java\s+([\w./-]+\.java)((?:\s+--?[\w:-]+)*)/;
 const MAVEN = /(?:^|\s)mvn\s+(.*)$/;
 
 /**
@@ -290,6 +298,9 @@ function classify(workflow, step, command, env = {}, wantsEnv = []) {
 
   const python = PYTHON.exec(bare);
   if (python) return check(workflow, step, "python", python[1], flagsIn(python[2]), ".", wrapper, env, wantsEnv);
+
+  const java = JAVA.exec(bare);
+  if (java) return check(workflow, step, "java", java[1], flagsIn(java[2]), ".", wrapper, env, wantsEnv);
 
   const maven = MAVEN.exec(bare);
   if (maven) {

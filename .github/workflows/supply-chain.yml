@@ -255,7 +255,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 'Release: every stated version agrees'
-        run: python3 tools/release-gate.py
+        run: java tools/ReleaseGate.java
 
       - name: 'Release: the version gate detects its own injections'
-        run: python3 tools/release-gate.py --self-test
+        run: java tools/ReleaseGate.java --self-test

@@ -197,7 +197,7 @@ class GateWorkflowTriggersTest {
     }
 
     /**
-     * The teeth, exercised rather than trusted — the same reason {@code release-gate.py --self-test} exists.
+     * The teeth, exercised rather than trusted — the same reason {@code ReleaseGate.java --self-test} exists.
      *
      * <p>Every line here is a filter someone would plausibly write. Two of them match nothing in this
      * repository, and one of those two is what the file said for two weeks.
