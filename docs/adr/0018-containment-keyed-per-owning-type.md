@@ -1,9 +1,10 @@
 # ADR 0018 — Keying containment and fragmentation per owning type, not per feature name
 
-- **Status:** Proposed (options sketch with a recommendation). Nothing here is built. The record exists because
-  the collapse it is about has already produced one wrong result in a downstream embedder, and because the fix
-  everyone reaches for first — ask the metamodel owner to rename the feature — is the one this ADR argues
-  against: it makes a library's internal key an authoring constraint on somebody else's domain model.
+- **Status:** **Proposed — phase 1 built.** The collision audit exists in both bindings (§10). Phases 2–4 are
+  not built, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
+  is about has already produced one wrong result in a downstream embedder, and because the fix everyone reaches
+  for first — ask the metamodel owner to rename the feature — is the one this ADR argues against: it makes a
+  library's internal key an authoring constraint on somebody else's domain model.
 - **Date:** 2026-10-06
 - **Deciders:** Vellum maintainers
 - **Related:** [ADR 0001](0001-repository-module-split.md) (the `core` / `server` split that makes the server
@@ -257,3 +258,55 @@ phase 1 is what tells a metamodel owner they are affected at all.
   server-side.
 - [`docs/config-reference.md`](../config-reference.md) — `vellum.soft-conflicts.containment-features`, and why the
   server cannot derive containment itself.
+
+## 10. What building phase 1 changed in this document
+
+Phase 1 is `ContainmentCollapse` in `repository-core` beside the seam it audits, plus
+`EcoreContainmentPolicy.collapse` and `RubricContainmentPolicy.collapse`. Four things the building settled that
+§5-D had left to the implementer, two of them because a test failed.
+
+**§5-D's refinement is about the cross-reference's target, not the name's.** A collision is a shared *name*, and
+the two declarations need not share a target type. What decides danger is whether the **cross-reference's**
+target — or any subtype of it, since the reference may hold any — is reachable by real containment elsewhere.
+Worth stating because the first corpus written for this got it wrong in the obvious direction: it made the five
+tolerated cross-references point at types another class contained, and the audit correctly called all six
+dangerous. The fixture was wrong, not the rule. "The name is containment, so its target is owned" is true of the
+containment declaration and says nothing about the other one.
+
+**The subtype half is load-bearing.** A cross-reference typed at a supertype can still hold the owned subclass,
+so comparing declared types alone calls the dangerous shape tolerated. Both bindings walk it — `isSuperTypeOf`
+in Ecore, a transitive `superTypes` walk in Rubric, seen-guarded because a parsed hierarchy is not promised
+acyclic.
+
+**It reports and does not refuse, and it does not log either.** Refusing is the rename this ADR objects to,
+with the library imposing its key as an authoring constraint; phase 2 is where the metamodel owner gets an
+opt-out. A logged warning was the tempting middle and was rejected on this repository's own evidence: five bnd
+`Unused Import-Package` warnings were printed on every build for months and what finally surfaced them was an
+IDE, not a person reading build output. So the report is a value a client asserts on, and the bindings' own
+tests assert that the audit works — which is §7's "the guard belongs here regardless".
+
+**Two defects found by testing rather than by review**, both worth recording because each was invisible to
+reading:
+
+- *The Rubric audit diverged from the Rubric policy.* Registration of containment names went through the
+  audit's own "which classes does this own" helper, so a wildcard-only feature map — containment with no named
+  target — registered no owner and produced no collision, while `RubricContainmentPolicy.of` was collapsing that
+  very name. The audit now asks through `holdsChildren`, the same predicate the policy uses, so the two cannot
+  see different sets. Caught by a wildcard fixture, not by inspection.
+- *A guard passed under the mutant it was named for.* The test asserting that audit and policy agree about
+  inherited containment put the supertype in the same `EPackage`, where the supertype reports the containment on
+  its own behalf — so switching the audit to `getEReferences()` left it green. The difference only bites when the
+  declaring class is outside the packages handed to the scan, which is the ordinary case for a metamodel
+  extending a shared base. Rewritten to that shape, it fails under the mutant.
+
+**What phase 1 does not do.** It does not remove the rename — §5-D said so and it remains true; it makes it
+immediate and explained rather than discovered at 900 duplicate elements. It makes no claim where open content
+is unnamed: a wildcard collision is reported with no aggregate verdict, because guessing one would be an
+unearned answer in the unsafe direction. It is computed from the metamodel alone, so it cannot say whether a
+dangerous collision is *exercised* by any stored project — two referrers sharing one target duplicate an element
+without any collision at all, and that is invisible here. And nothing in it improves generic JSON-LD, per §7.
+
+**The corpus is the shape of the embedder's history, not its content.** Sonoteca's metamodel is not in this
+repository, so "the embedder's five tolerated cases" is rendered as five names each reused harmlessly plus the
+sixth that broke its suite, in both metamodel languages. That proves the discrimination works on the two shapes;
+it does not reproduce Sonoteca's verdicts, and a run against the real metamodel is still owed.

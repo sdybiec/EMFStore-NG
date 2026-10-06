@@ -1,5 +1,6 @@
 package com.humanfactor.emf.repository.clientkit.emf;
 
+import com.humanfactor.emf.repository.model.ContainmentCollapse;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import org.eclipse.emf.ecore.EClass;
@@ -7,8 +8,11 @@ import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -89,6 +93,99 @@ public final class EcoreContainmentPolicy {
     /** {@link #featuresOf(List)} for a single metamodel. */
     public static Set<String> featuresOf(EPackage... metamodels) {
         return featuresOf(List.of(metamodels));
+    }
+
+
+    /**
+     * Audits what {@link #of(List)}'s collapse loses: every name declared as containment on one class and as a
+     * plain cross-reference on another, each marked with whether it will duplicate an element (ADR 0018 phase 1).
+     *
+     * <h2>What makes one dangerous, computed without any project data</h2>
+     * The collapse treats the cross-reference as owning. That duplicates its target only if the target is
+     * <em>already</em> owned somewhere else — then two roots reach the same element through containment and the
+     * partitions overlap, which is exactly the 900-duplicate failure ADR 0018 §1 records. If the target type is
+     * never the object of real containment, its instances sit at the project root and over-owning moves them into
+     * one partition instead of two: a changed partitioning, not a broken one.
+     *
+     * <p>So the test is whether the cross-reference's target type, <b>or any subtype of it</b>, is reachable by
+     * real containment. The subtype half matters and is easy to miss: a reference typed {@code Item} may hold an
+     * {@code AudioContent}, and it is {@code AudioContent} that some {@code ReleaseTrack} contains. Testing only
+     * the declared type would call that collision tolerated and miss the one shape this audit exists for.
+     *
+     * <h2>What it does not do</h2>
+     * It does not refuse the metamodel, and it does not log. Refusing is the rename ADR 0018 argues against —
+     * the library imposing its key as an authoring constraint — and phase 2 is where the metamodel owner gets an
+     * opt-out to reach for. The report is a value so a client can assert on it; see {@link ContainmentCollapse}
+     * for why a per-derivation warning was rejected.
+     *
+     * <p>It reads {@code getEAllReferences()}, so a containment reference inherited from a supertype counts as
+     * declared on every concrete subclass — the same enumeration {@link #featuresOf(List)} uses, so the audit and
+     * the policy cannot disagree about what the collapse saw.
+     */
+    public static ContainmentCollapse collapse(List<EPackage> metamodels) {
+        List<EClass> classes = new ArrayList<>();
+        for (EPackage metamodel : metamodels) {
+            for (EClassifier classifier : metamodel.getEClassifiers()) {
+                if (classifier instanceof EClass eClass) {
+                    classes.add(eClass);
+                }
+            }
+        }
+
+        // One containment declaration per name is enough to name in a report; the first is as good as any.
+        Map<String, String> containmentOwnerByName = new LinkedHashMap<>();
+        List<EClass> containmentTargets = new ArrayList<>();
+        for (EClass eClass : classes) {
+            for (EReference reference : eClass.getEAllReferences()) {
+                if (reference.isContainment()) {
+                    containmentOwnerByName.putIfAbsent(reference.getName(), eClass.getName());
+                    containmentTargets.add(reference.getEReferenceType());
+                }
+            }
+        }
+
+        ContainmentCollapse.Builder collapse = new ContainmentCollapse.Builder();
+        Set<String> reported = new LinkedHashSet<>();
+        for (EClass eClass : classes) {
+            for (EReference reference : eClass.getEAllReferences()) {
+                if (reference.isContainment()) {
+                    continue;
+                }
+                String owner = containmentOwnerByName.get(reference.getName());
+                if (owner == null || !reported.add(eClass.getName() + "#" + reference.getName())) {
+                    continue;
+                }
+                EClass target = reference.getEReferenceType();
+                collapse.add(reference.getName(), owner, eClass.getName(), target.getName(),
+                        ownedElsewhere(target, containmentTargets, classes));
+            }
+        }
+        return collapse.build();
+    }
+
+    /** {@link #collapse(List)} for metamodels passed directly. */
+    public static ContainmentCollapse collapse(EPackage... metamodels) {
+        return collapse(List.of(metamodels));
+    }
+
+    /**
+     * Whether anything this reference could hold is contained somewhere.
+     *
+     * <p>Asked over the subtypes rather than the declared type alone, for the reason the method above gives: the
+     * reference's static type may be a supertype of the class that is actually owned.
+     */
+    private static boolean ownedElsewhere(EClass target, List<EClass> containmentTargets, List<EClass> classes) {
+        for (EClass candidate : classes) {
+            if (!target.isSuperTypeOf(candidate)) {
+                continue; // not something this reference can hold
+            }
+            for (EClass contained : containmentTargets) {
+                if (contained.isSuperTypeOf(candidate)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

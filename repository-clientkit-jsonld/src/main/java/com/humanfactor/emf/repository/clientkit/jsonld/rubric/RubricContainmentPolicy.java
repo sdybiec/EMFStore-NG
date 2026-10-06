@@ -5,9 +5,16 @@ import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Feature;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.FeatureMap;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Member;
 import com.humanfactor.emf.repository.clientkit.jsonld.rubric.Rubric.Reference;
+import com.humanfactor.emf.repository.model.ContainmentCollapse;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -51,6 +58,127 @@ public final class RubricContainmentPolicy {
             }
         }
         return ContainmentPolicy.of(containment);
+    }
+
+
+    /**
+     * Audits what {@link #of(Rubric)}'s collapse loses — the Rubric half of ADR 0018 phase 1, answering the same
+     * question as {@code EcoreContainmentPolicy.collapse} from the other metamodel language.
+     *
+     * <p>Both bindings had to grow this, and independently: ADR 0018 §4 records that the lossy collapse is a
+     * property of the <em>seam</em> rather than of the Ecore binding, and this method is that claim made
+     * operational. A client binding Rubric gets the same warning a client binding Ecore does.
+     *
+     * <p>A collision is dangerous when the cross-reference's target class, or any class deriving from it, is the
+     * object of real containment somewhere — then the collapse pulls an already-owned element into a second
+     * partition. Where the target is never contained, its instances live at the project root and over-owning
+     * moves them into one partition rather than duplicating them.
+     *
+     * <p>Rubric states inheritance as {@code superTypes} names rather than as resolved classes, so derivation is
+     * walked transitively here. A cycle in that graph would hang a naive walk, so the walk is seen-guarded —
+     * Rubric is parsed from JSON and nothing upstream promises the hierarchy is acyclic.
+     */
+    public static ContainmentCollapse collapse(Rubric rubric) {
+        Map<String, Clazz> classes = rubric.classes();
+
+        Map<String, String> containmentOwnerByName = new LinkedHashMap<>();
+        List<String> containmentTargets = new ArrayList<>();
+        for (Clazz clazz : classes.values()) {
+            for (Feature feature : clazz.features().values()) {
+                if (!holdsChildren(feature)) {
+                    continue;
+                }
+                // Asked through the very predicate `of` uses, so the audit cannot see a different set of
+                // containment names than the policy does. The first draft asked `ownedTargets` instead and a
+                // wildcard-only feature map -- containment with no named target -- registered no owner at all:
+                // the policy collapsed the name while the audit reported no collision for it. That divergence
+                // between the collapse and the report about the collapse is the one defect this file must not
+                // have, and it was a live one until a wildcard fixture failed.
+                containmentOwnerByName.putIfAbsent(feature.name(), clazz.name());
+                containmentTargets.addAll(ownedTargets(feature));
+            }
+        }
+
+        ContainmentCollapse.Builder collapse = new ContainmentCollapse.Builder();
+        for (Clazz clazz : classes.values()) {
+            for (Feature feature : clazz.features().values()) {
+                if (!(feature instanceof Reference reference) || reference.containment()) {
+                    continue; // a containment ref is not a collision, and an attribute holds no elements
+                }
+                String owner = containmentOwnerByName.get(feature.name());
+                if (owner == null) {
+                    continue;
+                }
+                collapse.add(feature.name(), owner, clazz.name(), reference.type(),
+                        ownedElsewhere(reference.type(), containmentTargets, classes));
+            }
+        }
+        return collapse.build();
+    }
+
+    /**
+     * The classes a feature owns <em>by name</em>, which is a narrower question than whether it owns anything.
+     *
+     * <p>A wildcard feature map owns open content whose class is unnamed, so it is containment with an empty
+     * target list. Keeping these two questions apart is what lets the audit report such a collision while making
+     * no claim about which aggregate it points into.
+     */
+    private static List<String> ownedTargets(Feature feature) {
+        if (feature instanceof Reference reference) {
+            return reference.containment() ? List.of(reference.type()) : List.of();
+        }
+        if (feature instanceof FeatureMap map) {
+            List<String> owned = new ArrayList<>();
+            for (Member member : map.members().values()) {
+                if (member instanceof Member.Ref ref && ref.containment()) {
+                    owned.add(ref.type());
+                }
+                // A wildcard owns open content whose class is not named, so it contributes no target here. The
+                // feature is still containment for the policy -- holdsChildren says so -- but a collision against
+                // an unnamed class cannot be judged, and guessing would invent a verdict.
+            }
+            return owned;
+        }
+        return List.of();
+    }
+
+    /** Whether the target class, or anything deriving from it, is contained somewhere. */
+    private static boolean ownedElsewhere(String target, List<String> containmentTargets, Map<String, Clazz> classes) {
+        for (String candidate : classes.keySet()) {
+            if (!target.equals(candidate) && !derivesFrom(candidate, target, classes)) {
+                continue; // not something a reference typed `target` can hold
+            }
+            for (String contained : containmentTargets) {
+                if (contained.equals(candidate) || derivesFrom(candidate, contained, classes)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether {@code candidate} transitively lists {@code ancestor} among its supertypes. */
+    private static boolean derivesFrom(String candidate, String ancestor, Map<String, Clazz> classes) {
+        Set<String> seen = new LinkedHashSet<>();
+        Deque<String> queue = new ArrayDeque<>();
+        queue.add(candidate);
+        while (!queue.isEmpty()) {
+            String name = queue.poll();
+            if (!seen.add(name)) {
+                continue; // a cycle in a parsed hierarchy must not hang the audit
+            }
+            Clazz clazz = classes.get(name);
+            if (clazz == null) {
+                continue;
+            }
+            for (String superType : clazz.superTypes()) {
+                if (superType.equals(ancestor)) {
+                    return true;
+                }
+                queue.add(superType);
+            }
+        }
+        return false;
     }
 
     /** Whether this feature owns what it points at, across both structures that can. */
