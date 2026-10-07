@@ -254,7 +254,15 @@ public final class VellumConfigKeys {
                             + "and so cannot read EReference.isContainment() for itself. Absent, those two "
                             + "constraints are installed and INERT -- they walk no edges and report nothing -- "
                             + "while the referential-integrity and sibling-uniqueness checks, which need no "
-                            + "policy, still run. Boot logs which of the two states this node is in."),
+                            + "policy, still run. Boot logs which of the two states this node is in. THIS IS "
+                            + "THE COARSE FORM AND IS NO LONGER AT PARITY WITH A PUBLISHED POLICY (ADR 0018 "
+                            + "section 6.5): a client publishes Type.feature pairs derived from the metamodel, "
+                            + "which tell a containment reference apart from a cross-reference reusing its "
+                            + "name, and a bare name here cannot -- so it is containment for EVERY type that "
+                            + "carries the feature. That is the safe direction, over-owning rather than "
+                            + "stranding a child, and it is why this key stays a name list: a precise "
+                            + "vocabulary runs to a few hundred entries and is not hand-writable. A fallback "
+                            + "for projects shared before publishing existed, not a substitute for one."),
             ConfigKey.optional(TENANTS, null,
                     "Tenants to provision at boot, comma-separated (e.g. acme,euCo). Each is registered ACTIVE "
                             + "with the tenant lifecycle (PROD-10) so it can be suspended, resumed, held and "

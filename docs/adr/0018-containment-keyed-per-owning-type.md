@@ -1,7 +1,8 @@
 # ADR 0018 — Keying containment and fragmentation per owning type, not per feature name
 
-- **Status:** **Accepted — phases 1, 2 and 3 built.** The collision audit, the owner's opt-out and the
-  `(type, feature)` key exist in both bindings (§10–§12). Phase 4 is not built, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
+- **Status:** **Accepted — all four phases built**, with one staleness form deliberately not covered and
+  named in §13. The collision audit, the owner's opt-out, the `(type, feature)` key and the published-policy
+  audit exist (§10–§13). Nothing further is outstanding, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
   is about has already produced one wrong result in a downstream embedder, and because the fix everyone reaches
   for first — ask the metamodel owner to rename the feature — is the one this ADR argues against: it makes a
   library's internal key an authoring constraint on somebody else's domain model.
@@ -442,3 +443,58 @@ grows from one entry per name to one per declaring type and is no longer hand-wr
 Nothing here helps generic JSON-LD, which needs option C. And no manifest rows were filed: 359 rows at 15.01 s
 is 89.81 of the 90-minute ceiling, so one more crosses it, and raising the ceiling is a decision to raise rather
 than a step in a change.
+
+## 13. What building phase 4 changed in this document
+
+Phase 4 is `PublishedPolicyAudit` in the server, the case §7 asked
+`APublishedContainmentPolicyIsWhatTheServerChecksTest` to carry, and the config-reference note.
+
+**Two staleness questions survive the metamodel-agnostic invariant, and one does not.** The server never parses
+a metamodel, so the audit asks only what bytes and strings can answer: *is the vocabulary qualified* — a
+published policy with no `Type.feature` pairs came from a client older than phase 3 — and *do its declared
+names still occur in the stored metamodel*, since asking whether a byte sequence contains `audioContents` is
+not parsing. Both halves of a pair are checked, because a pair naming a vanished type is as stale as one naming
+a vanished feature.
+
+**The question it cannot answer is the more likely one**, and that is stated in the class and asserted by a
+test rather than left to be discovered: a metamodel that has *gained* a containment feature the policy never
+heard of is invisible here. The bytes do not say which references are containment in any form this audit is
+willing to read, and inferring it from an attribute spelling would be parsing by another name. Settling it
+needs the digest of the metamodel the policy was derived from, stored beside the policy — a column, a
+migration and a provider method. **Phase 4 does not build that**, and the decision is the scope of the phase
+rather than a judgement that the question does not matter; the hazard §12 records makes it the obvious next
+thing if anyone wants it.
+
+**The scan needed a positive witness, and finding that out is the useful part.** If the stored bytes are not
+text the audit can read — compressed, or an encoding guessed wrong — then no declared name occurs and a naive
+scan reports *every* declared feature as missing from the metamodel. The injection shows it exactly: removing
+the witness rule turns one unreadable metamodel into `[ReleaseTrack, audioContents, Release, tracks]`, four
+findings whose single real cause is the one explanation not among them. So the scan requires that at least one
+name be found before any absence is reported, and with no witness the audit says the metamodel was illegible
+and makes no staleness claim — "absence of findings here is absence of evidence", in those words, because an
+operator who reads a clean result as a clean project has been misled by a check that was working.
+
+**It reports; it does not refuse to run the checks.** A stale policy still checks what it declares. The test
+over a booted node asserts both together — the audit calls the policy stale *and* the containment-acyclic
+constraint still finds the cycle — because a check that disabled itself on a staleness signal would convert a
+reporting problem into a coverage one.
+
+**An operator's configured line is not reported as unqualified**, which is the discrimination that keeps this
+from being noise. §6.5 retains the bare-name form for `vellum.soft-conflicts.containment-features` on purpose:
+an operator cannot type a few hundred pairs. Reporting a decision as a defect is how a check earns being
+ignored, and the injection that removes the distinction reddens.
+
+**The config-reference note went in the wrong place first.** That table is *generated* from
+`VellumConfigKeys.SCHEMA`, and `ConfigTest` pins the committed copy to `toMarkdown()` — so editing the markdown
+edits generated output. The note belongs in the key's declaration, and the doc was regenerated from it. Two
+things bit on the way and are worth knowing: the generated block must be spliced verbatim, and the first
+regeneration was written with the platform default charset on a POSIX-locale container, which turned every
+`—` into `?` and reported drift in rows nothing had touched.
+
+### What remains true after all four phases
+
+The key is a bare class name, so two packages declaring `Track` still collide (§5-B weighs and declines that).
+The operator form still collapses, by design. Generic JSON-LD is still unserved and still needs option C,
+which it already has in its own form. And a new client publishing pairs to a pre-phase-3 server still fails
+open — §12's hazard, unmitigable from the client, and the strongest argument for the digest this phase left
+unbuilt.
