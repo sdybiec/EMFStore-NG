@@ -375,6 +375,14 @@ Three things it does not fix, stated plainly because an ADR that only lists wins
    deriving operations from the command stack, which `CommandStackChangeRecorder` already brackets — is an ADR
    nobody has written.
 
+   **And one more piece of it was Vellum's, found the way this row was: from the embedder's heap dump.** That
+   client-side model is built *out of* a checkout, and until phase 11 the building promoted every element of the
+   checkout into the overlay — so the two representations above were resident **at the same time**, measured at
+   855,734 `InMemoryModelElement` beside 855,734 `EPropertiesHolderImpl` and an overlay retaining **1.23 GB**. The
+   row's "it is not Vellum's to fix" was right about the model and wrong about the sum: the second copy was this
+   repository's, on a path that runs only at startup, which is why it showed up as a library that imported once and
+   would not reopen.
+
    It used to name a second gap here
    — "~3.5 MB per encode already measured in the writes themselves and still unexplained" — and that gap is
    closed, by phase 10, which also retracts the sentence: the remainder was never in the writes.
@@ -481,11 +489,22 @@ bulk edit over it would approach the project, and the test names the type.
 | 8 | A `has_snapshot` column, so the walk finds the nearest snapshot without decoding it (added after acceptance; §9's open decision) | a counted resolve decodes exactly the versions whose change packages it replays, and **not** the one carrying the snapshot; both walks agree on the state; and a column that disagrees with its blob costs a fetch rather than an answer |
 | 9 | The index walk skips what it will not keep, on the same traversal (added after acceptance; phase 1's unpriced cost) | indexing a snapshot behind 10,000 operations costs the same as indexing one behind a single operation, **to the byte**; the per-element figure is a small multiple of the index that is kept rather than a multiple of the project; and every skip lands exactly where the reader would, for every string shape and every block an element can carry |
 | 10 | The encode reads the project instead of copying it (added after acceptance; §6's last open number) | the encode copies the project **zero** times and the size count that precedes it zero times, with the counter-arm that the instrument can see a copy; the blob is byte-for-byte what the copying encoder produced; and the encode costs less than the copy it dropped, measured on one project in one JVM |
+| 11 | Every whole-project walk reads rather than fetches, the consumer's included (added after acceptance; the embedder's restart `OutOfMemoryError`) | a real `BlobBackedProject` has **zero** resident elements *after* an EMF resource has been built out of it, with the differential that the document is the one an eager project produces; the mapper calls `element` zero times, counted, because nothing else can see the difference; and no production whole-project walk that only reads is left on the promoting accessor |
 
-**Built: 1, 2, 3, 5, 6, 7, 8, 9, 10.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming
+**Built: 1, 2, 3, 5, 6, 7, 8, 9, 10, 11.** `SnapshotIndex`, `BlobBackedProject`, `ProjectContract`, the streaming
 digest, the copy-forward encode behind its probe, a `resolve` that reads its base out of the blob, the bound of
-§5.4, a walk that asks a column, a walk that skips what it drops, and an encode that reads the project where it
-lies — 3,875 tests green across the 20 modules, up 98. **Phase 4 is dropped** rather than built, for the reason §9 gives.
+§5.4, a walk that asks a column, a walk that skips what it drops, an encode that reads the project where it
+lies, and a consumer that does too. **Phase 4 is dropped** rather than built, for the reason §9 gives.
+
+**Phase 11 is the one this document did not think it needed, and it is the reason to distrust the others' framing.**
+Phases 1–10 are all about what *this repository* does with a lazy project, and every one of them holds. The
+embedder's library still could not be opened twice, because `EmfModelMapper.toResource` — the client-side mapper,
+the thing a checkout exists to feed — walked the whole project through `element` and promoted all 855,734 elements
+of it into the overlay while building the EMF form beside them. A premise kept in the codec, the resolve, the index
+pass and the commit, and broken at the point of consumption, is not kept. Phase 11 is therefore stated as a property
+of *every* walk rather than of one method, and it found the same defect in `WireCodec.writeProjectStream` and in both
+NDJSON checkout servlets — all three of which carry javadoc asserting bounded memory, which was true of what they
+*held* and false of what they *left behind*.
 
 Phase 7 is three pieces: `SnapshotPolicy.bounded(interval, operations)`, a count `VersioningEngine` keeps per
 project and resets when a snapshot is stored, and `JdbcPersistenceProvider.withEagerSnapshotReads()` — the way

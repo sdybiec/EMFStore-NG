@@ -151,8 +151,11 @@ public final class SnapshotStreamServlet extends PolicyGuardedServlet {
                 : response.getOutputStream()) {
             writeLine(os, Json.obj("version", checkout.version().value(),
                     "branch", checkout.branch() == null ? "" : checkout.branch()));
+            // elementForReading: the claim above is about the RESPONSE body, and element() would break it on the
+            // other side — a lazy checkout promotes every element it is asked for, so streaming one would make it
+            // resident to send it. Nothing here edits.
             for (ModelElementId id : project.elementIds()) {
-                writeLine(os, WireCodec.encodeElement(project.element(id)));
+                writeLine(os, WireCodec.encodeElement(project.elementForReading(id)));
             }
         }
     }

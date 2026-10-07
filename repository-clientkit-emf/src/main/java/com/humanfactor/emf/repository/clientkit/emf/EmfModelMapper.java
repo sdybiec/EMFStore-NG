@@ -365,7 +365,10 @@ public final class EmfModelMapper {
         InMemoryProject domain = new InMemoryProject();
         for (ModelElementId id : project.elementIds()) {
             if (!reserved.contains(id)) {
-                domain.addElement(project.element(id));
+                // For reading, as in toResource: this is a whole-project walk, and element() would promote every
+                // element of a lazy project into its overlay on the way past. The copy the domain view keeps is the
+                // domain view's, and it is released with it; an overlay entry is the source project's and is not.
+                domain.addElement(project.elementForReading(id));
             }
         }
         return domain;
@@ -382,7 +385,8 @@ public final class EmfModelMapper {
                     reserved.add(id);
                     break;
                 }
-                List<ModelElementId> container = project.element(cur).references(Structure.CONTAINER);
+                // For reading: a container chain per element is the same whole-project walk, read more than once.
+                List<ModelElementId> container = project.elementForReading(cur).references(Structure.CONTAINER);
                 cur = container.isEmpty() ? null : container.get(0);
             }
         }
@@ -467,8 +471,18 @@ public final class EmfModelMapper {
         Map<ModelElementId, EObject> objects = new LinkedHashMap<>();
 
         // Pass 1: create EObjects + set attributes.
+        //
+        // elementForReading, not element, and that choice is the difference between a checkout that fits in a heap and
+        // one that does not. On a lazy project -- BlobBackedProject -- element() PROMOTES the decoded element into an
+        // overlay so that an in-place apply is not lost, and its own class note says what that costs: "a whole-project
+        // walk through element would promote the whole project -- which is what elementForReading exists to avoid".
+        // This method is exactly that walk, and it is a pure read: it builds fresh EObjects with EcoreUtil.create and
+        // copies values out, never retaining or mutating a ModelElement. Reading through the editing accessor held the
+        // entire project in memory in server form while the EMF form was still being built beside it, which is an
+        // OutOfMemoryError on a large one rather than a slowdown. No state distinguishes the two accessors, so only
+        // TheResourceIsBuiltByReadingTest, which counts the calls, can keep this honest.
         for (ModelElementId id : project.elementIds()) {
-            ModelElement element = project.element(id);
+            ModelElement element = project.elementForReading(id);
             EClass eClass = EmfTypes.resolve(resourceSet, metamodel, element.type());
             if (eClass == null) {
                 throw new IllegalArgumentException("no EClass '" + element.type() + "' reachable from "
@@ -502,7 +516,10 @@ public final class EmfModelMapper {
         // graph itself is asked in pass 3, and the reason is in the comment there.
         for (ModelElementId id : project.elementIds()) {
             EObject eo = objects.get(id);
-            for (Map.Entry<String, List<ModelElementId>> ref : project.element(id).allReferences().entrySet()) {
+            // One read per element rather than three. Same reason as pass 1, and on a lazy project this also decodes
+            // once instead of three times for the same element.
+            ModelElement element = project.elementForReading(id);
+            for (Map.Entry<String, List<ModelElementId>> ref : element.allReferences().entrySet()) {
                 EStructuralFeature feature = eo.eClass().getEStructuralFeature(ref.getKey());
                 if (!(feature instanceof EReference reference)) {
                     continue;
@@ -523,7 +540,7 @@ public final class EmfModelMapper {
             }
             // Map-valued features (EMap): rebuild each entry through the EMap; a containment-keyed or
             // containment-valued entry contains that element, so it is not also a resource root.
-            for (Map.Entry<String, Map<Object, MapValue>> mf : project.element(id).allMaps().entrySet()) {
+            for (Map.Entry<String, Map<Object, MapValue>> mf : element.allMaps().entrySet()) {
                 EStructuralFeature feature = eo.eClass().getEStructuralFeature(mf.getKey());
                 if (!EmfMaps.isMapFeature(feature)) {
                     continue;
@@ -535,7 +552,7 @@ public final class EmfModelMapper {
             }
             // Feature-map-valued features (FeatureMap): rebuild each group in order; a containment member
             // contains its value element, so that element is not also a resource root.
-            for (Map.Entry<String, List<FeatureMapEntry>> fm : project.element(id).allFeatureMaps().entrySet()) {
+            for (Map.Entry<String, List<FeatureMapEntry>> fm : element.allFeatureMaps().entrySet()) {
                 EStructuralFeature feature = eo.eClass().getEStructuralFeature(fm.getKey());
                 if (!EmfFeatureMaps.isFeatureMapFeature(feature)) {
                     continue;

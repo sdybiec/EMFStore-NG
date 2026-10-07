@@ -88,8 +88,13 @@ public final class ResourcePerModelMapper {
         Map<ModelElementId, EObject> objects = new LinkedHashMap<>();
 
         // Pass 1: create every EObject (structure + domain) and set its attributes.
+        //
+        // elementForReading throughout this method, for the reason EmfModelMapper.toResource gives at length: this is
+        // a whole-project walk, element() promotes into a lazy project's overlay, and a walk through it would make
+        // the whole project resident in server form while the EMF form is being built beside it. Every read here is
+        // a read -- fresh EObjects, values copied out, no ModelElement retained or mutated.
         for (ModelElementId id : project.elementIds()) {
-            ModelElement element = project.element(id);
+            ModelElement element = project.elementForReading(id);
             EClass eClass = EmfTypes.resolve(resourceSet, structurePkg, element.type());
             if (eClass == null) {
                 throw new IllegalArgumentException("no EClass '" + element.type() + "' reachable while writing "
@@ -109,7 +114,8 @@ public final class ResourcePerModelMapper {
         // structure tree becomes real containment; domain containment nests the domain subtrees.
         for (ModelElementId id : project.elementIds()) {
             EObject eo = objects.get(id);
-            for (Map.Entry<String, List<ModelElementId>> ref : project.element(id).allReferences().entrySet()) {
+            for (Map.Entry<String, List<ModelElementId>> ref :
+                    project.elementForReading(id).allReferences().entrySet()) {
                 EStructuralFeature feature = eo.eClass().getEStructuralFeature(ref.getKey());
                 if (!(feature instanceof EReference reference)) {
                     continue;
@@ -137,7 +143,7 @@ public final class ResourcePerModelMapper {
 
         Map<ModelElementId, URI> modelUris = new LinkedHashMap<>();
         for (ModelElementId id : project.elementIds()) {
-            ModelElement element = project.element(id);
+            ModelElement element = project.elementForReading(id);
             if (!TYPE_MODEL.equals(element.type())) {
                 continue;
             }
@@ -239,7 +245,7 @@ public final class ResourcePerModelMapper {
 
     private ModelElementId projectStructureRoot(Project project) {
         for (ModelElementId id : project.elementIds()) {
-            if (TYPE_PROJECT_STRUCTURE.equals(project.element(id).type())) {
+            if (TYPE_PROJECT_STRUCTURE.equals(project.elementForReading(id).type())) {
                 return id;
             }
         }
@@ -260,7 +266,7 @@ public final class ResourcePerModelMapper {
         for (String folder : folderPath(project, modelId)) {
             uri = uri.appendSegment(fileSafe(folder));
         }
-        String name = String.valueOf(project.element(modelId).getAttribute(FEATURE_NAME));
+        String name = String.valueOf(project.elementForReading(modelId).getAttribute(FEATURE_NAME));
         return uri.appendSegment(fileSafe(name) + ".xmi");
     }
 
@@ -268,15 +274,15 @@ public final class ResourcePerModelMapper {
     private List<String> folderPath(Project project, ModelElementId modelId) {
         List<String> segments = new ArrayList<>();
         ModelElementId current = parentOf(project, modelId);
-        while (current != null && TYPE_FOLDER.equals(project.element(current).type())) {
-            segments.add(0, String.valueOf(project.element(current).getAttribute(FEATURE_NAME)));
+        while (current != null && TYPE_FOLDER.equals(project.elementForReading(current).type())) {
+            segments.add(0, String.valueOf(project.elementForReading(current).getAttribute(FEATURE_NAME)));
             current = parentOf(project, current);
         }
         return segments;
     }
 
     private ModelElementId parentOf(Project project, ModelElementId id) {
-        List<ModelElementId> container = project.element(id).references(FEATURE_CONTAINER);
+        List<ModelElementId> container = project.elementForReading(id).references(FEATURE_CONTAINER);
         return container.isEmpty() ? null : container.get(0);
     }
 

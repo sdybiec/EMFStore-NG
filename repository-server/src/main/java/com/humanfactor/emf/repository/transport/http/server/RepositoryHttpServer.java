@@ -1728,8 +1728,10 @@ public final class RepositoryHttpServer {
         try (OutputStream raw = ex.beginResponse(200, ServerExchange.CHUNKED);
              OutputStream os = gzip ? new java.util.zip.GZIPOutputStream(raw) : raw) {
             writeLine(os, Json.obj("version", r.version().value(), "branch", r.branch()));
+            // elementForReading, for the reason the Hessian port's servlet gives: a streamed body that leaves the
+            // whole project resident in a lazy checkout's overlay is only half streamed.
             for (ModelElementId id : project.elementIds()) {
-                writeLine(os, WireCodec.encodeElement(project.element(id)));
+                writeLine(os, WireCodec.encodeElement(project.elementForReading(id)));
             }
         }
     }

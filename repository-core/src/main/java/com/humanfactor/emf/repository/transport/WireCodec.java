@@ -98,7 +98,11 @@ public final class WireCodec {
         out.writeInt(SNAPSHOT_VERSION);
         out.writeInt(ids.size());
         for (ModelElementId id : ids) {
-            writeNeutral(encodeElement(project.element(id)), out); // one element's map at a time — never the whole graph
+            // elementForReading, or the sentence above this method is false. One element's neutral map at a time is
+            // true of what this builds, but element() PROMOTES on a lazy project, so the walk would leave the whole
+            // project resident in its overlay — bounded in what the stream holds and unbounded in what the source
+            // keeps. This writer only ever reads.
+            writeNeutral(encodeElement(project.elementForReading(id)), out);
         }
         out.flush();
     }
