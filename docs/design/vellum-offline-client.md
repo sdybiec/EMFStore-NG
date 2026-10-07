@@ -1011,12 +1011,14 @@ always reconciled back to the authoritative `getChanges` when the origin actuall
 |---|---|---|---|---|
 | **L1** | event-driven pull | `SynchronizationController`, `VersionEvent`, `Merger` | swap polling → push trigger | low |
 | **L2** | presence | session identity, structure ids | ephemeral presence service | low |
-| **L3** | speculative op streaming | `Merger`, `ProjectSpace` | shadow layer + reconcile-on-commit | high (channel built; display not) |
+| **L3** | speculative op streaming | `Merger`, `ProjectSpace` | shadow layer + reconcile-on-commit | high (channel and display built) |
 
 L1 + L2 deliver the user-visible "collaborators sync in near-real-time." L3 is the Google-Docs-
 style live-cursor tier — opt-in (`vellum.speculation.enabled`, off by default), and explicitly
-speculative. Its channel and client model are built (§10.6); what is not built is the *display*,
-because the overlay has to be rebased for rendering by an editor that has somewhere to render it.
+speculative. Its channel, client model and display are built (§10.6) — the display in the form a
+tree editor can give it: who is editing, what, and whether it collides with your pending edits.
+What is not built is painting a peer's edit as model *state*, which does wait on an editor that
+has somewhere to render it.
 
 ### 10.3 L1 — event-driven pull
 
@@ -1162,11 +1164,57 @@ nothing to catch it up with, and the peer's next frame is correctly refused as a
 two streams under one name would interleave into a permanent gap; keying by connection id would
 lift it and is not built.
 
-**What is still not built is the display.** §10.6's rebase-for-display — local pending edits
-rebased over the shadow through `Merger`, for rendering — needs an editor with somewhere to render
-a foreign in-progress change, and the workbench's EMF editors are tree/form editors. The channel
-and the client model are ready for it; the same place the character-level cursors arrived and
-waited.
+#### The display — and the premise that had ruled out the best part of it
+
+This section said for a while that the display needed "an editor with somewhere to render a
+foreign in-progress change", and that the tree/form editors had nowhere. That was reasoning from
+the Google-Docs picture of the feature, and it ruled out the most valuable part. A tree editor
+cannot paint a peer's model state — but it can say **who** is editing, **what** they are changing,
+and **whether it collides with your own pending edits**. The third is the one thing this channel
+can tell a user that presence cannot, and it needs no new editor at all.
+
+`SpeculativeView` is the rebase this section asks for. It merges the peer's speculation (as
+*incoming*) over the local pending edits (as *local*) on a `Project.copy()`, exactly as an
+`update` would and on a copy as §8.5's preview does, so the workspace is never touched. The policy
+is `AbortOnHardConflictPolicy`, and **the abort is the finding rather than the failure** — an
+inversion worth naming:
+
+| | an `update` | a speculative display |
+|---|---|---|
+| a clean merge | apply it | preview it |
+| an abort | stop; a human must resolve | **warn: this peer's edit will collide with yours** |
+
+A resolving policy would have been the obvious alternative and is the wrong one: it would pick a
+winner nobody chose and hand back a clean-looking preview, hiding the collision the user needs. On
+a collision there is no rebased state to show — `Merger` leaves the workspace untouched on abort —
+so the view reports no preview rather than the un-rebased project, which would render as a preview
+the peer's edit had silently vanished from.
+
+The rows to decorate come from each operation's **whole footprint**
+(`involvedModelElements()`), not its named subject: setting `book.shelf` names only `book` and
+affects the shelf too, and a row that is affected and undecorated is the failure a decoration
+exists to avoid. The text comes from the same `OperationRenderer` the commit, update, merge and
+history trees use, phrased in the present progressive — "ana is editing", never "ana edited",
+because nothing has happened and the peer may still abandon.
+
+`SpeculationManager` is the orchestration, and the half that is easy to overlook is that it
+**publishes** as well as receives — without that there is a viewer and nothing to view. Turning a
+pending list into an increment stream is the delicate part, because the list is not append-only: a
+commit empties it, an undo shortens it, and `canonizePending` can rewrite it in place at the same
+length. So the rule is a **prefix check**, not a length check. A length check would miss the
+canonize case entirely, publish nothing, and leave every peer previewing operations that no longer
+exist — with the stream numbering perfectly contiguous, so the gap rule could never catch it.
+
+In the workbench (`SpeculationService`): the Model Explorer paints `· editing: ana (collides)` on
+a project row and `· ana is editing: …` on the exact element rows, refreshing as peers type,
+abandon or commit. The preference defaults **off**, unlike presence — presence publishes a
+pointer, this publishes the user's uncommitted operations — and it is one flag for both
+directions, so nobody can watch other people's drafts while publishing none of their own.
+
+**Still open, and narrower than before:** painting a peer's edit as model *state* — the ghost-text
+overlay a text or diagram editor could render — and remote text carets. Those do wait on an editor
+this workbench does not have, which is the same wall the character-level cursors reached.
+`SpeculativeView.preview()` hands such a renderer the rebased state the day it exists.
 
 ### 10.7 Offline ⇄ live transitions
 
@@ -1576,8 +1624,10 @@ engine with commit remaining the durable checkpoint:
   abandon, over a WebSocket at `/speculation/{id}` (`vellum.speculation.enabled`, off by default).
   *Tests:* shadow never enters the pending log; commit replaces the shadow and removes the overlay
   so the change is not rendered twice; crash mid-preview loses only the preview; a numbered stream
-  with a gap in it drops the preview rather than showing part of an edit. *Not built:* the
-  rebase-for-display, which needs an editor with somewhere to render a foreign in-progress change.
+  with a gap in it drops the preview rather than showing part of an edit; the rebase-for-display reports a
+  *collision* with the local pending edits before the peer commits, which is what this tier can say and presence
+  cannot. *Not built:* painting a peer's edit as model state, and remote text carets — both wait on an editor this
+  workbench does not have.
 
 ---
 
@@ -1784,6 +1834,8 @@ Implementation-ready sketch. **NEW** unless marked *reused*. `SPI` = pluggable i
 | `Presence` | rec | `(user, structureNodeId, since)` — never persisted |
 | `SpeculativeShadow` | NEW | L3 discardable preview overlay, reconciled on commit (§10.6) |
 | `SpeculationTransport` | SPI | the channel that streams a peer's uncommitted ops (§10.6) — kit seam + WebSocket binding |
+| `SpeculativeView` | NEW | §10.6's rebase for display: the preview, the rows to decorate, and the collision with local pending |
+| `SpeculationManager` | NEW | publishes the local pending stream and serves the per-peer views (§10.6) |
 | `SpeculationRegistry` | NEW | one shadow per peer per project; drops a stream with a gap rather than showing it (§10.6) |
 
 **Cross-cutting — companions in existing packages** (per A.3, not under `client.workspace`).

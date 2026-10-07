@@ -43,6 +43,23 @@ public final class InMemorySpeculationHub {
         };
     }
 
+    /**
+     * Whether {@code username} has a channel joined to {@code projectId} — the fake's counterpart of the real hub's
+     * {@code connections(projectId)}.
+     *
+     * <p>Exposed because opening a channel is asynchronous by design (the production handshake blocks, so it runs off
+     * the caller's thread), which means a test that edits immediately after construction is racing the open rather
+     * than exercising the feature. Waiting on this makes the rest of a test about what it is about.
+     */
+    public synchronized boolean isJoined(String projectId, String username) {
+        for (Conn conn : byProject.getOrDefault(projectId, List.of())) {
+            if (conn.username.equals(username)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Whether {@code username} currently has an open stream in {@code projectId} — for a test looking at the hub. */
     public synchronized boolean isSpeculating(String projectId, String username) {
         for (Conn conn : byProject.getOrDefault(projectId, List.of())) {

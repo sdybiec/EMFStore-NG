@@ -4,6 +4,7 @@ import com.humanfactor.emf.repository.client.workspace.directory.NodeKind;
 import com.humanfactor.emf.repository.clientkit.ProjectSpaceView;
 import com.humanfactor.emf.repository.clientkit.net.ProjectSyncStatus;
 import com.vellum.workbench.ui.services.PresenceService;
+import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.DecorationOverlayIcon;
@@ -50,6 +51,16 @@ public final class WorkspaceLabelProvider extends LabelProvider {
             if (!peers.isEmpty()) {
                 label += "  · also here: " + String.join(", ", peers);
             }
+            // Speculative previews (§10.6): who is mid-edit, and whether their in-flight change collides with
+            // this user's pending edits. Deliberately coarser than the per-element row below -- the project row says
+            // that something is forming and whether it is going to be a problem, not what each operation is.
+            java.util.List<String> editing = SpeculationService.get().speculatingIn(project.projectId());
+            if (!editing.isEmpty()) {
+                label += "  · editing: " + String.join(", ", editing);
+                if (SpeculationService.get().collidesIn(project.projectId())) {
+                    label += " (collides)";
+                }
+            }
             return label;
         }
         if (element instanceof StructuredEntry entry) {
@@ -61,6 +72,14 @@ public final class WorkspaceLabelProvider extends LabelProvider {
                         PresenceService.get().peersAt(entry.project().projectId(), entry.node().id());
                 if (!here.isEmpty()) {
                     name += "  · also here: " + String.join(", ", here);
+                }
+                // The display §10.6 asks for, in the form a tree editor can give it: not a rendered foreign model
+                // state, but who is changing this element, what they are changing, and whether it collides. null
+                // (not "") when no peer's edit reaches this row, so an undecorated row is not silently widened.
+                String speculation =
+                        SpeculationService.get().summaryFor(entry.project().projectId(), entry.node().id());
+                if (speculation != null) {
+                    name += "  · " + speculation;
                 }
             }
             return name;

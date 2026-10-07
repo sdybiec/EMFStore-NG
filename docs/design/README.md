@@ -559,8 +559,9 @@ same six-point structural contract (identity, type, features, containment, order
   ticket instead of the durable session id; the speculative overlay that **spent several releases built with no
   live source** and now has one, as a third channel that is the single legitimate exception to that rule — the
   content *is* the payload, so the exception is a separate endpoint behind a separate flag, node-local always, and
-  the first channel here for which losing a frame is not free; and why the other two are safe to lose because pull
-  stays authoritative.
+  the first channel here for which losing a frame is not free; what that overlay actually *shows* in a tree editor,
+  and the premise about needing a different editor that nearly left the best part of it unbuilt; and why the other
+  two are safe to lose because pull stays authoritative.
 - **[realtime-pubsub-notifications.md](realtime-pubsub-notifications.md)** — real-time pub/sub for
   version-event delivery (the fan-out behind auto-update).
 - **[read-only-model-followers.md](read-only-model-followers.md)** — serving high-volume, near-realtime reads of a

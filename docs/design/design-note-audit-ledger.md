@@ -17251,3 +17251,137 @@ and the parallel would be `speculative-shadow-channel.md` — but a new file in 
 an index entry, a ledger audit and a row in the ledger's own file count, and the decisions above have a natural home
 in §10.6 of the spec that specified them and in the ADR that authorized them. Two documents that already own the
 topic beat a third that needs four guards wired to exist.
+
+## 2026-10-07 — the display, and the premise that had ruled out the best part of it
+
+Yesterday's entry closed the speculation channel and left one thing named as open: the display. The reason given —
+in the ADR, in §10.6, and in my own summary — was that §10.6's rebase-for-display *"needs an editor with somewhere
+to render a foreign in-progress change, and the workbench's EMF editors are tree/form"*.
+
+**That reasoning was wrong, and wrong in an interesting way.** It was not a false statement; a tree editor really
+cannot paint a peer's model state. It was a false *requirement*, taken from the Google-Docs picture of the feature
+— ghost text appearing under someone else's cursor — and read back as though the picture were the spec. §10.6 asks
+for local pending edits to be rebased over the shadow "for display". It does not say what the display shows.
+
+A tree editor can say **who** is editing, **what** they are changing, and **whether their in-flight change collides
+with your own pending edits**. The third is the one thing this channel can tell a user that presence cannot, and it
+needs no new editor whatsoever. So the half of the display that had been ruled out by the premise was the valuable
+half.
+
+### The abort is the finding, not the failure
+
+`SpeculativeView.of(origin, current, localPending, speculation)` runs the §10.6 rebase: the peer's speculation as
+*incoming*, the local pending edits as *local*, on a `Project.copy()` so the workspace is never touched — the same
+discipline `ConflictSurface.preview` uses for §8.5. The policy is `AbortOnHardConflictPolicy`, and the inversion is
+the whole design:
+
+| | an `update` | a speculative display |
+|---|---|---|
+| clean merge | apply it | preview it |
+| abort | stop; a human must resolve | **warn: this peer's edit will collide with yours** |
+
+The alternative was obvious and wrong. A resolving policy (`PreferLocalPolicy`, say) would always "succeed" and
+hand back a clean-looking preview of a decision nobody made — concealing exactly the collision the user needs. The
+falsification confirms it: swapping the abort for `PreferLocalPolicy` reddens the collision case, which is the test
+saying the policy choice is load-bearing rather than incidental.
+
+On a collision there is **no preview**, not the un-rebased project. `Merger` leaves the workspace untouched on
+abort, so handing the copy back would render as a preview the peer's edit had silently vanished from — a confident,
+wrong picture, which is the failure mode this whole channel is arranged around.
+
+### Two smaller things the tests argued me out of
+
+**The rows to decorate are an operation's whole footprint.** `involvedModelElements()`, not `modelElementId()`:
+setting `book.shelf` names only `book` and affects the shelf too, and a row that is affected and undecorated is the
+failure a decoration exists to avoid.
+
+That line is here because **my first falsification of it stayed green.** The injection swapped
+`involvedModelElements()` for `modelElementId()` and the test passed, because the fixture was a single-element
+`CreateDeleteOperation` — whose `modelElementId()` *is* the created element, so the two sources agreed and the
+assertion was about nothing. A reference operation is where they diverge, and that is what the test uses now. This
+is the fifth time in this ledger that writing an injection has exposed a test that was not testing its claim; the
+recurring shape is that **an injection which fails to break a test is evidence about the test, not the mutation.**
+
+**The listener had to be wired by hand.** The manager's `fire()` ran on resync and on channel-open, but *not* when a
+peer's frame arrived — so a host would never repaint while someone typed. The display would have worked exactly
+once, when a channel opened. Found by the one case that asserted a notification, and it is the clearest example in
+this build of why that case was worth writing: every other test read the registry directly and passed.
+
+### Publishing is half the feature, and the pending list is not append-only
+
+`SpeculationManager` **publishes as well as receives**; without that there is a viewer and nothing to view. Turning
+"the pending list changed" into "here are the next operations" is the delicate part, because the list is not
+append-only: a commit empties it, a revert empties it, an undo shortens it, and `canonizePending` can rewrite it
+**in place at the same length**.
+
+So the rule is a **prefix check**, not a length check. A length check would miss the canonize case entirely —
+publish nothing, leave every peer previewing operations that no longer exist, and do it with the stream numbering
+perfectly contiguous so the gap rule could never catch it. That case has its own test and its own injection.
+
+A commit is also not an *edit*, so it does not fire the `ProjectSpace` change listener; the trigger there is the
+host's `resync()`, which the workbench calls on every workspace change. Asserted, because an orchestration that
+only published on keystrokes would leave a committed change previewed forever.
+
+### Participation is one flag, and it defaults off
+
+Presence publishes a pointer. This publishes the user's **uncommitted operations** — their work-in-progress, to
+everyone holding READ, before they have decided it is worth committing. So the workbench preference defaults to
+**false** where presence defaults to true, and it covers both directions: a receive-only setting would let someone
+watch everyone else's drafts while publishing none of their own, which is not a thing to be able to turn on
+quietly. Turning it off tears down the channels *and* drops the previews, and that pair has a test and an
+injection.
+
+Nothing is published for a project whose `ProjectSpace` is not open, because opening one reads a snapshot and a
+preview feature must not cause that.
+
+### The testability change, which is the part I would repeat
+
+`SpeculationManager` mirrors `PresenceManager` — except for two deliberate divergences, and they are why this one
+has tests at all. **`PresenceManager` has no test, in any module.** The reasons are structural: its `World` carries
+`ProjectSpaceView`, whose constructor is package-private and which no test outside `clientkit` can build, and it
+constructs its own `WebSocketPresenceTransport`.
+
+So this manager takes a narrow `Editable(projectId, openSpace)` instead — the two things it actually uses — and
+takes its transport as a parameter. The host's mapping is two lines in `SpeculationService`, and in exchange the
+whole orchestration runs headless over `InMemorySpeculationHub` with real `ProjectSpace`s: two peers, one types,
+and the other's rebase, decoration rows and collision are asserted. **Narrowing a parameter to what is used turned
+an untestable class into a tested one**, which is a cheaper move than it sounds and was available to the presence
+manager too.
+
+### What was run
+
+* **Eight falsification injections, all red where expected** (the footprint one only after its fixture was fixed;
+  see above): the rebase on the caller's project instead of a copy; a resolving policy in place of the abort; a
+  collision returning the un-rebased project as a preview; the footprint from `modelElementId()`; a length check in
+  place of the prefix check; a shrunken pending list publishing nothing; the sink wrapper not firing listeners;
+  participation-off keeping the previews.
+* **New tests, all green:** `SpeculativeViewTest` 14, `SpeculationManagerHeadlessTest` 15, `SpeculationDisplayTest`
+  5 (in the RCP bundle).
+* **Tycho:** lint OK (7 bundles); `xvfb-run -a mvn -Ptycho -f repository-rcp clean verify` BUILD SUCCESS,
+  **98 tests / 0 failures / 0 errors / 0 skipped** (93 before this change).
+* **The whole reactor: 4071 tests, 0 failures, 0 errors, 62 skipped — BUILD SUCCESS**, first attempt this time. The
+  six registries that had to be told about a new surface yesterday wanted nothing today: the new preference is an
+  RCP one rather than a `VellumConfigKeys` key, so the config-reference and its five stated-count documents are
+  untouched, and the new capability is covered by a bootstrap test that already iterates `Capability.values()`.
+
+### What none of it says
+
+**The label provider's own concatenation is not directly asserted**, and that is a named gap.
+`WorkspaceLabelProvider.getText` reads three service singletons, so proving one row's text would mean injecting one
+of the three and leaving the other two reaching statics — a worse shape than the gap. It is *reached*: the live
+SWTBot tests build real project and element rows through that provider, so a decoration that threw would redden
+them, and they are green. The text itself is pinned one level down, in `SpeculativeViewTest`'s summary cases.
+
+**The preference default is reviewed, not tested.** `VellumPreferences.store()` may not be paired with a key
+constant outside two exempt files — `VellumPreferencesRawKeyAccessTest` enforces that, and it scans only the `ui`
+bundle, so a test in the `tests` bundle could have read the default without tripping it. Doing that would have been
+bypassing a rule in a file the guard happens not to see, which is worse than the gap it closes. The default-off
+decision is in the initializer with its reason beside it.
+
+**Nothing here shows a human a forming edit.** What the tests show is that a peer's `AttributeOperation` becomes a
+`SpeculativeView` on the other side with the right preview, rows and collision, and that the decoration path is
+reachable and does not throw. Whether the wording reads well on a crowded tree row is a judgement nobody has made
+yet, because nobody has used it.
+
+**And no falsification-manifest rows**, for the reason given yesterday: the budget is at 89.81 of its 90 minutes,
+and raising the ceiling is not mine to do. Eight more injections recorded here rather than replayed.

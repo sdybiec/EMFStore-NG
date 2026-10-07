@@ -577,7 +577,10 @@
           speculative overlay that <em>spent several releases built with no live source</em> now has one, and for
           it the content <em>is</em> the payload, so it gets its own endpoint behind its own flag, stays node-local
           always, and is the first channel here for which losing a frame is not free &mdash; a dropped increment
-          leaves a fabricated preview rather than a stale one, so best-effort has to mean fail-closed. Also why
+          leaves a fabricated preview rather than a stale one, so best-effort has to mean fail-closed. Also what
+          that overlay actually <em>shows</em> in a tree editor &mdash; who is editing, what, and whether it
+          collides with your own pending edits, which is the one thing it can say that presence cannot &mdash; and
+          the premise about needing a different kind of editor that nearly left that unbuilt. Plus why
           auto-update never merges silently or lands mid-edit, why a burst of peer commits collapses to one
           catch-up, how a client feature-probes presence (a READ denial is good news), and why a channel that
           cannot send a header gets a short-lived ticket instead of the session id.</p>

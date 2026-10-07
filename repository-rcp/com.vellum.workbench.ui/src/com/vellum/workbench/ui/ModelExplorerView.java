@@ -10,6 +10,7 @@ import com.vellum.workbench.ui.providers.WorkspaceContentProvider;
 import com.vellum.workbench.ui.providers.WorkspaceLabelProvider;
 import com.vellum.workbench.ui.providers.WorkspaceViewEditor;
 import com.vellum.workbench.ui.services.PresenceService;
+import com.vellum.workbench.ui.services.SpeculationService;
 import com.vellum.workbench.ui.services.SyncEngineService;
 import com.vellum.workbench.ui.session.RepositorySession;
 import com.vellum.workbench.ui.session.WorkbenchSession;
@@ -75,6 +76,7 @@ public final class ModelExplorerView extends ViewPart {
     private AutoCloseable connectivitySubscription; // refreshes the sync-status badges when reachability flips
     private AutoCloseable syncStatusSubscription;   // refreshes badges on engine status changes (drain/conflict/sync)
     private AutoCloseable presenceSubscription;     // refreshes the "also here" decoration as peers come and go
+    private AutoCloseable speculationSubscription;  // refreshes the "editing: …" decoration as peers type
     private boolean linkWithEditor;
     private IPartListener2 partListener;
     // Live dirty badge: a repaint subscribed to each open project's space, so an edit repaints the ">" / overlay marker
@@ -133,6 +135,9 @@ public final class ModelExplorerView extends ViewPart {
         syncStatusSubscription = SyncEngineService.get().addStatusListener((projectId, status) -> refreshAsync());
         // Refresh the "also here" presence decoration as peers join/leave (Phase 5); also persists across reconnects.
         presenceSubscription = PresenceService.get().addListener(this::refreshAsync);
+        // And the speculation decoration as peers type, abandon or commit (§10.6). A separate
+        // subscription because it is a separate channel a deployment can refuse independently.
+        speculationSubscription = SpeculationService.get().addListener(this::refreshAsync);
     }
 
     /** The view's local affordances (toolbar + view menu): Refresh, Collapse All, and a Link-with-Editor toggle. */
@@ -467,6 +472,7 @@ public final class ModelExplorerView extends ViewPart {
         closeConnectivitySubscription();
         closeQuietly(syncStatusSubscription);
         closeQuietly(presenceSubscription);
+        closeQuietly(speculationSubscription);
         clearDirtyListeners();
         super.dispose();
     }

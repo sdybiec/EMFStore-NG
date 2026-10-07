@@ -67,6 +67,19 @@ public final class VellumPreferences {
     public static final String ADMISSION_DEFER = "defer";
     public static final String PRESENCE_ENABLED = "vellum.presence.enabled";
     public static final String PRESENCE_HEARTBEAT_SEC = "vellum.presence.heartbeatSeconds";
+    /**
+     * Participate in speculative previews (offline-client spec §10.6): see peers' uncommitted edits forming, and
+     * show them yours.
+     *
+     * <p><b>Defaults to off, unlike presence.</b> Presence publishes a pointer — who you are and which element you
+     * are on. This publishes your <em>uncommitted operations</em>: your work-in-progress, to everyone holding READ on
+     * the project, before you have decided it is worth committing. A default that shared a user's drafts without
+     * their having chosen to would be the wrong default however useful the feature is.
+     *
+     * <p>It is one flag for both directions on purpose. A receive-only setting would let someone watch everyone
+     * else's drafts while publishing none of their own, which is not a thing to be able to turn on quietly.
+     */
+    public static final String SPECULATION_ENABLED = "vellum.speculation.enabled";
 
     // ---- Change views (Commit / Update / Compare) ----
     public static final String CHANGE_AUTO_EXPAND_LIMIT = "vellum.changes.autoExpandLimit";
@@ -166,6 +179,9 @@ public final class VellumPreferences {
     public static boolean isPresenceEnabled() { return STORE.getBoolean(PRESENCE_ENABLED); }
 
     public static int getPresenceHeartbeatSeconds() { return STORE.getInt(PRESENCE_HEARTBEAT_SEC); }
+
+    /** Whether the user participates in speculative previews — see {@link #SPECULATION_ENABLED} for why it is one flag. */
+    public static boolean isSpeculationEnabled() { return STORE.getBoolean(SPECULATION_ENABLED); }
 
     public static int getChangeAutoExpandLimit() { return STORE.getInt(CHANGE_AUTO_EXPAND_LIMIT); }
 

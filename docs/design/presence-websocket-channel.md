@@ -186,6 +186,10 @@ reconcile) **do not apply** — there is nothing to tail and nothing to reconcil
   a caret-bearing peer keeps its "also here" on the element. What remains is purely presentational: the workbench's EMF
   editors are tree/form editors with no text caret to publish or paint, so rendering remote carets is the integration
   step when a text-capable editor is added — the channel and client model are ready for it.
+  *(The speculation channel's display reached the same wall and went round it: a tree editor cannot paint a peer's
+  model state or caret, but it can say who is editing, what, and whether it collides with your pending edits — see
+  offline-client spec §10.6. The transferable lesson is to check whether the missing editor is in the requirement or
+  only in the picture of it. For a caret it genuinely is in the requirement, so this bullet stands.)*
 - **Not a delivery guarantee.** Best-effort, at-most-once, TTL-healed — like the version channel. No acks, no durable
   per-subscriber queues.
 - **Not a state or content channel.** Frames carry identity + a node id + a timestamp. Model content moves only over

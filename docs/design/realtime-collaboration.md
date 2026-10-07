@@ -148,6 +148,30 @@ that drops the preview on a gap, a reconnect that resets both directions, and a 
 refusals instead of swallowing them. **When a channel carries increments rather than snapshots, "best-effort"
 has to mean fail-closed, not fail-quiet.**
 
+### What it shows, and the premise that nearly left that unbuilt
+
+The display stayed "not built" one release longer than it needed to, on the reasoning that it wanted *an editor
+with somewhere to render a foreign in-progress change* — and this workbench's EMF editors are tree/form editors
+with nowhere. That reasoning was taken from the Google-Docs picture of the feature, and it ruled out the best part
+of it.
+
+A tree editor cannot paint a peer's model state. It can say **who** is editing, **what** they are changing, and
+**whether their in-flight change collides with your own pending edits** — and the third is the thing this channel
+can tell a user that presence cannot. Presence says ana is on this element; two people can sit on one element all
+day without conflicting, and two people editing different features of it do not conflict either. Only running the
+merge says whether *these particular changes* collide, and only this channel has the other side's changes before
+they are committed.
+
+So the display is the §10.6 rebase run under an **abort** policy, and the abort is the finding rather than the
+failure. On the update path an abort means stop, a human must resolve this. Here nothing is being applied, so it
+means *warn*. A resolving policy would have been the obvious alternative and is the wrong one: it picks a winner
+nobody chose and returns a clean-looking preview, concealing precisely what the user needed to see.
+
+**The general shape, which is the part worth carrying:** when a feature seems to need a capability you do not
+have, check whether the capability was in the requirement or only in the picture you had of it. Most of the value
+here was in the half that needed no new editor at all. What genuinely still waits on one — painting the peer's
+edit as model state, and remote carets — is now a much smaller remainder than "the display".
+
 ## 7. Fleet and lifetime
 
 Neither channel is a delivery guarantee. No acknowledgements, no durable per-subscriber queues, nothing
