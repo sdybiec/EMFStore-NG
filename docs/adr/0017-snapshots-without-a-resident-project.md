@@ -1,7 +1,9 @@
 # ADR 0017 — Snapshots without a resident project: a blob-backed `Project`, a copy-forward encode, and a streaming digest
 
-- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8, 9 and 10 built**; phase 4 deliberately dropped, and phase 7's
-  end-to-end verification is owed rather than done (§8). Phase 8 is the `has_snapshot` column §9 recorded as a
+- **Status:** **Accepted — phases 1, 2, 3, 5, 6, 7, 8, 9 and 10 built**; phase 4 deliberately dropped. Phase 7's
+  end-to-end verification is **closed for the mechanism and still owed for the embedder's figure** (§8, §10):
+  an import now runs end to end on both arms in this repository and lands in the column §6 predicts, measured;
+  what no test here can produce is that import at the embedder's scale on the embedder's machine. Phase 8 is the `has_snapshot` column §9 recorded as a
   decision left open, taken after acceptance because it turned out to be load-bearing rather than incremental:
   without it phase 6's lazy base read happened *after* the walk had already materialised the project. Phase 9
   is the other half of the same correction — the walk's **allocation rate**, which phase 1 chose to pay and
@@ -477,7 +479,7 @@ bulk edit over it would approach the project, and the test names the type.
 | 4 | `sizeOf` from the index | exact against `encodeTo`, to the byte, including an overlay that replaces a larger element with a smaller one |
 | 5 | The copy-forward `writeProject` behind the capability probe | **byte-identical** blobs from the two paths over a seeded differential; and a blob written by the fast path decodes to a project with the same digest |
 | 6 | `resolve` returns a lazy project | the peak-residency measurement of §6, re-run; the replay-depth ratio of §6's second caveat re-measured rather than carried over |
-| 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | the embedder's import, re-run end to end, holds a peak the steady-state column of §6 predicts rather than the right-hand one — which is the only way to tell phase 7 from a comment saying it should help |
+| 7 | §5.4: a snapshot when a bulk load finishes, and a policy that bounds the overlay instead of counting versions | **half closed** (§10): `AnImportsPeakFollowsTheBoundedColumnTest` runs an import end to end on both arms and measures which of §6's columns it lands in — bounded, the overlay stays inside the replay window at every scale; unbounded, it is the whole import. The embedder's own import at its own scale is still owed, and is still not producible here |
 | 8 | A `has_snapshot` column, so the walk finds the nearest snapshot without decoding it (added after acceptance; §9's open decision) | a counted resolve decodes exactly the versions whose change packages it replays, and **not** the one carrying the snapshot; both walks agree on the state; and a column that disagrees with its blob costs a fetch rather than an answer |
 | 9 | The index walk skips what it will not keep, on the same traversal (added after acceptance; phase 1's unpriced cost) | indexing a snapshot behind 10,000 operations costs the same as indexing one behind a single operation, **to the byte**; the per-element figure is a small multiple of the index that is kept rather than a multiple of the project; and every skip lands exactly where the reader would, for every string shape and every block an element can carry |
 | 10 | The encode reads the project instead of copying it (added after acceptance; §6's last open number) | the encode copies the project **zero** times and the size count that precedes it zero times, with the counter-arm that the instrument can see a copy; the blob is byte-for-byte what the copying encoder produced; and the encode costs less than the copy it dropped, measured on one project in one JVM |
@@ -489,9 +491,11 @@ lies — 3,875 tests green across the 20 modules, up 98. **Phase 4 is dropped** 
 
 Phase 7 is three pieces: `SnapshotPolicy.bounded(interval, operations)`, a count `VersioningEngine` keeps per
 project and resets when a snapshot is stored, and `JdbcPersistenceProvider.withEagerSnapshotReads()` — the way
-back to the materialising read. **Its "done when" is not closed, and is not closeable here.** It asks for the
+back to the materialising read. **Its "done when" is now half closed; the other half is still not closeable here.** It asks for the
 embedder's import re-run end to end against its own 44,400-file library, which is the embedder's to run on its own
-machine; what this repository can pin, and does, is the arithmetic at every scale (`TheOperationBoundTest`: the
+machine — and §10 records what turned out to be separable from that: the *mechanism* the done-when is about is a
+question about overlay size, which an import run end to end in this repository answers. What this repository also
+pins, and did from the start, is the arithmetic at every scale (`TheOperationBoundTest`: the
 crossing commit arms the next, a snapshot resets the window, small commits accumulate, the interval still fires,
 and the worst window stays at 901 operations where unbounded it reaches 4,010) and the differential between the
 two arms (`TheLazyAndEagerArmsAreComparedTest`: the same digest both ways, and **5 resident elements of 200**
@@ -717,3 +721,63 @@ not to move them.
 interval, and the heap-dump budget of §1 — were investigated from the embedding project and are recorded in its
 decision register rather than here, because they were found by running its import. The facts they rest on are all in
 this repository's code and are cited by type and method above; the register entries are provenance, not authority.
+
+## 10. Phase 7's end-to-end verification, as far as it goes
+
+§8's row 7 was the one open "done when" in this record, and it was written as unclosable: it names the
+embedder's 44,400-file import on the embedder's machine. That is still true of the *figure*. It was not true of
+the *mechanism*, and separating the two is what this section records.
+
+**What §6's columns actually differ by is one measurable.** The steady-state column has the overlay at
+**0.84% of the project**; the right-hand column has it at **100%**, because "a snapshot whose replay window
+contains a bulk import holds every element that import created, so the overlay *is* the project". §5.4's bound
+exists to move an import from the second to the first. Which column an import lands in is therefore a question
+about overlay size — and `BlobBackedProject.residentElements()` answers it exactly, as a count, with no heap
+measurement and no GC noise to argue about.
+
+`AnImportsPeakFollowsTheBoundedColumnTest` runs the import end to end — `share`, `commit`, `resolve` over a
+real H2 store — at two scales on both arms, in one JVM. Measured:
+
+| arm | commits | overlay | project | overlay |
+|---|---:|---:|---:|---:|
+| bounded (`bounded(10_000, 500)`) | 10 | 400 | 1,010 | 39.6% |
+| bounded | 20 | 200 | 2,010 | **10.0%** |
+| unbounded (`fixed(10_000)`) | 10 | 1,000 | 1,010 | 99.0% |
+| unbounded | 20 | 2,000 | 2,010 | **99.5%** |
+
+The unbounded arm's overlay is **exactly the number of elements the import created**, at both scales, and grows
+by exactly what is added to the import. That is the right-hand column, reproduced rather than quoted. The
+bounded arm's stays inside the window `TheOperationBoundTest` pins — the bound plus one commit — and does not
+grow with the import.
+
+**Two scales rather than one ratio, because the claim is an asymptote.** A single overlay percentage would be a
+fact about the sizes the test picked. "The unbounded overlay grows with the import and the bounded one does not"
+is the property, and two points in one run state it — which is also the only form `CLAUDE.md` permits, since it
+forbids comparing absolutes across runs.
+
+**The injection is the clearest thing here.** Removing the bound clause from `snapshotDue` — phase 7 undone —
+makes the bounded arm read **2,000 of 2,010, 99.5%**: identical to the unbounded arm, in the right-hand column.
+So the test distinguishes phase 7 from a comment saying it should help, which is what row 7 asked for in those
+words. Two further injections: a window that never resets, and a `SnapshotPolicy` default that is no longer
+unbounded — the second matters because it would quietly turn the counter-arm into a second bounded arm and make
+the right-hand-column figures unobtainable.
+
+### Two corrections the measurement forced
+
+**"The overlay is the project" is off by the seeds.** The unbounded overlay is 2,000 of 2,010, not 2,010: the
+ten elements shared before the import are in the base snapshot and so are never promoted. §6's prose rounds
+this to 100% because at 500,000 elements the distinction vanishes; a test cannot round, and the first version
+of this one asserted the project total and failed by exactly ten. The measurement is more specific than the
+prose, not in conflict with it.
+
+**The bounded overlay is bounded, not constant.** 400 at ten commits and 200 at twenty, because where the
+import ends relative to the last snapshot decides the remainder. So the assertion is the window, not equality —
+equality would have been a tighter claim than the mechanism makes, and would have failed the moment the import
+length changed.
+
+### What is still owed, and by whom
+
+The overlay is a **count of elements**. Converting it to §6's megabytes needs the 1,476 bytes-per-element figure
+from the embedder's heap dump, which is a property of that model on that machine. So this section says which
+column an import lands in; it does not say what the peak was in bytes at the embedder's scale. Row 7 stays open
+for that, and this test is cited beside it rather than in place of it.
