@@ -17385,3 +17385,106 @@ yet, because nobody has used it.
 
 **And no falsification-manifest rows**, for the reason given yesterday: the budget is at 89.81 of its 90 minutes,
 and raising the ceiling is not mine to do. Eight more injections recorded here rather than replayed.
+
+## 2026-10-07 — the sweep at `826cd98`: 50 of 50, and both rounds of failures were mine
+
+`node vellum-client-web/run-ci-tiers.mjs --all` at `826cd98`, the head that carries the speculation channel and its
+display. **All 50 checks across all 6 gate workflows pass, 0 skipped.** It took two runs, and neither round of
+failures was in the tree.
+
+### Round one: 22 of 50 failed, and 21 of those were one cause
+
+The freshness guard refused every tier that runs against the transpiled bundle — five parity harnesses, both
+engine-soak tiers, and fourteen browser-e2e tiers — naming the file in each message:
+
+```
+Error: STALE: the transpiled engine bundle is older than its sources
+       newer: repository-client/src/main/java/.../RepositoryHttpClient.java
+```
+
+**The guard was right, and this is not the over-refusal CLAUDE.md warns about.** I rebuilt the bundle at 18:21 and
+then edited that file again at about 19:20 — so a transpiled source root really had moved after the build. One
+13-second rebuild cleared all twenty-one.
+
+What the edit *was* is the part worth recording. It was a **javadoc line-wrap**: `SpecCitationTest` had flagged
+`"spec §10.6"` as naming a section of the wrong specification, because the words "offline-client" had landed on the
+previous line, and the fix was to re-wrap the comment so the citation stayed intact on one line. No executable
+statement changed.
+
+So: **a comment rewrap invalidated twenty-one checks**, and the blast radius is the thing to remember rather than
+the inconvenience. The guard scans the whole `repository-core` / `repository-client` source roots by mtime, which is
+deliberate — the alternative is a second copy of the pom's include/exclude rules in JavaScript — and that means
+*any* touch to those roots costs the rebuild, whether or not it could possibly change the transpiled output. The
+rule that follows is practical: **rebuild the bundle after the last edit to those two modules, not after the last
+edit you thought mattered.** I had the sequencing backwards, and the sweep is where that shows up rather than the
+reactor build, which does not care.
+
+### Round one's twenty-second failure: an environment leak I caused
+
+`mvn -B -e verify` (supply-chain's "Build + test") failed with five errors in `PostgresStoreIntegrationTest`:
+
+```
+SchemaMigrationException: creating jobs failed
+Caused by: java.sql.SQLException: No suitable driver found for jdbc:postgresql://localhost:5432/vellum
+```
+
+I had exported `POSTGRES_URL` / `POSTGRES_USER` / `POSTGRES_PASSWORD` process-wide so the Postgres tier would run.
+`envFor(tier)` is `{ ...tier.env, ...process.env }`, so the runner hands its whole environment to every check — and
+`POSTGRES_URL` is exactly `PostgresStoreIntegrationTest`'s `@EnabledIfEnvironmentVariable` condition. The test
+therefore woke up inside a plain `verify` that has no PostgreSQL driver on its test classpath, because the driver
+comes from the `postgres-it` profile. In the workflow those variables are set on that one step, not globally.
+
+**And the export was unnecessary.** The runner reads a step's own `env:` block out of the workflow YAML, so the
+Postgres tier gets its URL whether or not the shell has one. Re-running with
+`env -u POSTGRES_URL -u POSTGRES_USER -u POSTGRES_PASSWORD` left that tier running its five tests exactly as before
+and made `mvn -B -e verify` honest again. The whole failure was the cost of helping where no help was needed.
+
+### What was actually worth doing: the cluster
+
+The first `--list` said **"1 skipped — probed for, not found"**: the Postgres tier is gated on a TCP connect to
+127.0.0.1:5432 and the cluster was down again. `pg_ctlcluster 16 main start` brought it up — it removed a stale pid
+file on the way — and the `vellum` role and database had survived from the earlier session, so nothing had to be
+recreated.
+
+With it up the roster is **50 of 50, 0 skipped**, and the tier ran for real both times: `Tests run: 5, Failures: 0,
+Errors: 0` against PostgreSQL 16.13. Worth checking rather than assuming, because a tier that reports PASS having
+self-disabled is this runner's own named failure mode — it did not happen here, and the only way to know that was
+to read the log rather than the verdict line.
+
+### Round two
+
+| | |
+|---|---|
+| **50 of 50 pass**, 0 skipped | 6 workflows (`transpiled-engine`, `browser-e2e`, `web-ci`, `starter-template`, `rcp-resolve`, `supply-chain`) |
+| parity | 32/32 fixtures against the Java goldens, four times over (one-shot, Worker RPC, session loop, async stores); 18/18 conflict verbs |
+| engine-soak | 79/79 seeded scenarios converged (73.5 s); replay+shrink self-test minimizes a planted fault |
+| browser-e2e | 55/55 browser-storage, 22/22 multi-process, 33/33 endpoint + 27/27 gateway + 9/9 blob + 11/11 realtime contracts, 19/19 live loop, and the five SPA tiers |
+| rcp-resolve | lint, the headless Tycho resolve, and the xvfb UI run (115.8 s) |
+| supply-chain | `mvn -B -e verify` 418.7 s; Postgres 5/5; falsification self-test; release gate + its self-test |
+
+### What this run cannot say
+
+**Not the torture tiers.** They are not part of `--all` and were not run here; the last torture run in this ledger
+is at `cf14763`, which is now many commits back.
+
+**Not Windows.** The last Windows green recorded here is `10a013e`, now roughly fifty commits behind. Nothing in
+the speculation work is platform-specific, which is an argument and not a result.
+
+**Not a judgement about the display.** The sweep proves the new decoration path compiles, resolves, and is reached
+by the RCP UI run without throwing. Whether "· ana is editing: set title" reads well on a crowded tree row is a
+question nobody has answered, because nobody has used it.
+
+### One thing raised rather than fixed
+
+`envFor` is `{ ...tier.env, ...process.env }`, so **an ambient variable overrides a workflow step's declared
+`env:`** — the reverse of GitHub Actions, where the step's block wins. It did not bite here, because my exported
+values happened to equal the YAML's. But it means a stray value in a shell silently runs a different configuration
+from CI, in the one file whose own comment says *"A step's `env:` block is part of its invocation, and dropping it
+is how a gated test reports PASS having"* not run.
+
+Not flipped, because there is a real argument on the other side: the current order is what lets someone point the
+Postgres tier at a different database from their shell, and `wantsEnv` (the `${{ secrets.* }}` names) is
+deliberately left to the ambient environment either way. Three options, for whoever decides: flip it to match CI;
+leave it and write down why; or keep the override and have the runner **warn** when an ambient value shadows a
+declared one with a *different* value, which preserves the workflow and makes it visible. The third is the only one
+that loses nothing, and it is a feature rather than a fix, so it is recorded here rather than built.
