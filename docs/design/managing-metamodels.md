@@ -192,6 +192,34 @@ somewhere*, which is the shape that duplicates. `tolerated()` holds the reuses w
 where over-owning moves a root element into one partition instead of two. Both are reported; only the first is
 worth acting on.
 
+### Since phase 3, the engine can ask per type
+
+The policy derived from your metamodel now answers two questions:
+
+```java
+policy.isContainment("ReleaseTrack", "audioContents");   // true  — the real owner
+policy.isContainment("Recording", "audioContents");      // false — the cross-reference, told apart
+policy.isContainment("audioContents");                   // true  — the collapsed question, unchanged
+```
+
+So a dangerous collision reported by the audit is **no longer acted on** by the partitioner or the integrity
+constraints: they ask with the element's type in hand, and a type your metamodel does not declare as owning is
+not owning. The reuse is still reported, because the key is still a name at the operator surface and the report
+is what tells you the two declarations exist at all.
+
+Two consequences for you:
+
+- **A published policy is now `Type.feature` pairs**, derived over your concrete classes (inherited containment
+  included, abstract classes excluded — an instance never reports an abstract type). It is no longer something
+  to write by hand; `vellum.soft-conflicts.containment-features` stays a bare-name list and stays coarse.
+- **Do not concatenate the two.** A bare name beside the pairs for the same feature matches every type and
+  restores exactly the collapse the pairs remove. If you need the coarse answer for a feature, leave it
+  unqualified; if you need the precise one, qualify every type that owns through it.
+
+An element whose type is unknown — `type()` is permitted to be null — falls back to the collapsed answer, which
+over-owns. That direction is deliberate: over-owning keeps a child inside a parent, and the opposite error
+strands it.
+
 ### The declaration, if you have looked and it is fine
 
 You are the right party to decide, and the library does not force a rename. Mark the **cross-reference** —

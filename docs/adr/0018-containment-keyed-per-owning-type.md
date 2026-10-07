@@ -1,7 +1,7 @@
 # ADR 0018 — Keying containment and fragmentation per owning type, not per feature name
 
-- **Status:** **Proposed — phases 1 and 2 built.** The collision audit and the owner's opt-out exist in both
-  bindings (§10, §11). Phases 3 and 4 are not built, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
+- **Status:** **Accepted — phases 1, 2 and 3 built.** The collision audit, the owner's opt-out and the
+  `(type, feature)` key exist in both bindings (§10–§12). Phase 4 is not built, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
   is about has already produced one wrong result in a downstream embedder, and because the fix everyone reaches
   for first — ask the metamodel owner to rename the feature — is the one this ADR argues against: it makes a
   library's internal key an authoring constraint on somebody else's domain model.
@@ -368,3 +368,77 @@ pinned to each other by `RubricSchemaConformanceTest`; the feature-key table in
 [`rubric-metamodel-grammar.md`](../design/rubric-metamodel-grammar.md) is prose and is pinned to neither. The
 `collapse` row was added to it by hand, and nothing would have caught its omission. Recorded as a known gap
 rather than fixed here, because closing it is a guard over a different document than this phase is about.
+
+## 12. What building phase 3 changed in this document
+
+The key is now `isContainment(String type, String feature)`, derived per owning type client-side, matched as a
+flat string set server-side. Five things the building settled or found.
+
+**The arity change touched five call sites, not thirteen.** §2 lists thirteen consumers and warns that "changing
+the method's arity is a change to all of them, which is the main cost in every option below". That overstated
+it: most of the thirteen *pass a policy around* rather than ask it anything. The actual callers of
+`isContainment` are `ContainmentEdges` (three, one per edge-bearing structure) and
+`ContainmentFragmentingStrategy` (two), and §5-B was right that both already hold the element — so the cost was
+five lines and no plumbing. The arity is also not a break: the pair form is a **default** delegating to the
+collapsed one, so every policy that existed still compiles and keeps its exact previous behaviour. Making it
+abstract would have forced each implementation to invent an answer, and the obvious invention — exact match
+against a set it does not have — is the fail-open one.
+
+**Silence in a precise vocabulary is the whole mechanism**, and it needs stating as a rule because it is the
+step that does the work. Asked about `(Recording, audioContents)`: the pair wins if present; otherwise, if *any*
+`X.audioContents` is present the set has a precise vocabulary for that feature and `Recording` is not in it, so
+the answer is **no**; otherwise the bare name answers coarsely. Per feature, not per set, so an operator's
+remaining bare names are not silently turned into not-containment by one pair elsewhere.
+
+**The null-type fallback is written, and it is the one place this change could have lost data.** An exact pair
+match against a null `type()` answers *not containment*, which strands a child outside its parent's delete
+closure. §5-B named it; it is now a guarded branch in the seam, a clause in the binding TCK, and a partitioning
+test over untyped elements.
+
+**Three defects found by falsification, not review.** Each injection was run and reverted:
+
+- *A guard weaker than its name.* Deleting the "silence is an answer" step left all ten policy tests green,
+  because for a pure-pair set the fall-through fails anyway. The step changes an answer only when **both**
+  spellings of one feature are present — exactly the case `ContainmentCollapse`'s javadoc already said it
+  protected, documented and unguarded. A test for it is now there, and the injection reddens.
+- *A justification the grammar makes false.* The Rubric supertype walk used nearest-declaration-wins, reasoned
+  as "an override may flip `containment`". `RubricParser` **refuses** that document
+  (`noRedeclaredInheritedFeature`), so the ordering is belt-and-braces over an unreachable case. The test that
+  tried to build it became a test of the refusal instead. EMF permits what Rubric forbids, so the two bindings
+  are not symmetric here.
+- *A stale claim one module away.* `ContainmentAcyclicConstraint` explained an open gap by saying containment
+  is "a fact about types, which `ContainmentPolicy` does not carry". The conclusion still holds and the reason
+  no longer does — the policy carries which `(type, feature)` pairs own, just not which types may stand at a
+  root. Sharpened rather than deleted.
+
+**The payoff is asserted as a partitioning, not as a predicate.** §1 is a claim about partitions, so
+`TypeKeyedContainmentStopsTheOverlapTest` builds the Sonoteca shape, partitions it twice, and shows the
+`AudioContent` in two partitions under a name-keyed policy and one under a type-keyed one — the embedder's
+characterisation test, moved here, which is §7's objection answered. Two further cases carry it to a booted
+node: a published `Node.owns` finds the cycle, and a published `Folder.owns` leaves the same cycle invisible.
+The second is what separates phase 3 from a cosmetic change; without it "the server accepts pairs" would be
+true and worth nothing.
+
+### The one hazard phase 3 introduces
+
+**A new client publishing pairs to an old server fails open.** `published` now emits `Type.feature`; a server
+from before this change matches bare names, finds none of them, and installs its containment constraints
+**inert** — reporting nothing, which reads exactly like a clean project. The reverse direction is safe: an old
+client publishes bare names and a new server answers them coarsely, as it always did.
+
+There is no way to make it safe from the client side. Publishing both spellings would restore the collapse the
+pairs exist to remove (see the resolution order above), and a marker saying "this vocabulary is pair-form" is
+something an old server would also ignore. So it is stated here rather than mitigated, and it belongs with
+phase 4's staleness check — which is the same shape of problem one step further on: a server checking an older
+vocabulary than the metamodel in use.
+
+### What phase 3 does not do
+
+`type()` is a bare class name, so two packages that both declare `Track` still collide. §5-B weighs that and
+declines to fix it, because closing it means `nsURI#Class.feature` and therefore the wire format, the
+type-based ACL and sibling uniqueness; the within-metamodel case is the one that occurs. The published set
+grows from one entry per name to one per declaring type and is no longer hand-writable, so
+`vellum.soft-conflicts.containment-features` keeps collapsing and option A is retained there on purpose (§6.5).
+Nothing here helps generic JSON-LD, which needs option C. And no manifest rows were filed: 359 rows at 15.01 s
+is 89.81 of the 90-minute ceiling, so one more crosses it, and raising the ceiling is a decision to raise rather
+than a step in a change.

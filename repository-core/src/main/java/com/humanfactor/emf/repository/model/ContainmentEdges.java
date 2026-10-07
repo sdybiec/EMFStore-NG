@@ -43,9 +43,13 @@ public final class ContainmentEdges {
     public static List<Edge> outgoing(ModelElement element, ContainmentPolicy policy) {
         List<Edge> edges = new ArrayList<>();
         ModelElementId parent = element.id();
+        // The owning type, so the policy can answer per declaration rather than per name (ADR 0018 §5-B). It
+        // may be null -- the contract on ModelElement.type() says so -- and the policy falls back to the
+        // collapsed answer for a null, which over-owns rather than stranding a child.
+        String type = element.type();
 
         for (Map.Entry<String, List<ModelElementId>> ref : element.allReferences().entrySet()) {
-            if (!policy.isContainment(ref.getKey())) {
+            if (!policy.isContainment(type, ref.getKey())) {
                 continue;
             }
             for (ModelElementId child : ref.getValue()) {
@@ -53,7 +57,7 @@ public final class ContainmentEdges {
             }
         }
         for (Map.Entry<String, List<FeatureMapEntry>> fm : element.allFeatureMaps().entrySet()) {
-            if (!policy.isContainment(fm.getKey())) {
+            if (!policy.isContainment(type, fm.getKey())) {
                 continue;
             }
             for (FeatureMapEntry entry : fm.getValue()) {
@@ -63,7 +67,7 @@ public final class ContainmentEdges {
             }
         }
         for (Map.Entry<String, Map<Object, MapValue>> mf : element.allMaps().entrySet()) {
-            if (!policy.isContainment(mf.getKey())) {
+            if (!policy.isContainment(type, mf.getKey())) {
                 continue;
             }
             for (Map.Entry<Object, MapValue> e : mf.getValue().entrySet()) {

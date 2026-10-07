@@ -108,6 +108,46 @@ class APublishedContainmentPolicyIsWhatTheServerChecksTest {
                         + "mean less than it looked");
     }
 
+    /**
+     * A published vocabulary in the <b>pair form</b> is what the server checks against, and it still finds the
+     * cycle — ADR 0018 phase 3's half of §7's "the richer vocabulary".
+     *
+     * <p>The server learns nothing about metamodels to do this: {@code Node.owns} is a string it matches
+     * against {@code element.type() + "." + feature}. That is §5-B's stated property — the server stays dumb —
+     * asserted at the only place it can be, which is a booted node running the real constraint over a real
+     * history.
+     */
+    @Test
+    void aPublishedPairVocabularyIsAlsoWhatTheServerChecks() {
+        Node node = node();
+        node.service().share("proj", seed(), LOG, null, null, "Node.owns");
+        buildTheCycle(node.engine());
+
+        List<IntegrityViolation> atHead = wired(node, List.of()).checkBranchHead("proj", Branch.DEFAULT);
+
+        assertTrue(atHead.stream().anyMatch(v -> v.constraint().equals("containment-acyclic")),
+                "a Type.feature vocabulary must reach the constraint exactly as a bare name did: " + atHead);
+    }
+
+    /**
+     * And the precision reaches the server: a pair naming a different type does <em>not</em> make the edge
+     * containment, so the cycle is invisible.
+     *
+     * <p>This is the assertion that separates phase 3 from a cosmetic change. Both elements here are
+     * {@code Node}; a vocabulary that qualifies {@code owns} for some other type has said that {@code Node}
+     * does not own through it, and silence in a precise vocabulary is an answer. Without this, "the server
+     * accepts pairs" would be true and worth nothing.
+     */
+    @Test
+    void andAPairNamingAnotherTypeLeavesTheSameCycleInvisible() {
+        Node node = node();
+        node.service().share("proj", seed(), LOG, null, null, "Folder.owns");
+        buildTheCycle(node.engine());
+
+        assertEquals(List.of(), wired(node, List.of()).checkBranchHead("proj", Branch.DEFAULT),
+                "Folder.owns says nothing about a Node, and the server must not fall back to the bare name");
+    }
+
     /** A project shared before publishing existed still gets checked, from the node's configured set. */
     @Test
     void anUnpublishedProjectFallsBackToTheConfiguredSet() {

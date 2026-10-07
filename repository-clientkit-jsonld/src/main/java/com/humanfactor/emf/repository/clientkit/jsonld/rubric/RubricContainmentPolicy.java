@@ -9,6 +9,7 @@ import com.humanfactor.emf.repository.model.ContainmentCollapse;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
@@ -47,17 +48,14 @@ public final class RubricContainmentPolicy {
     private RubricContainmentPolicy() {
     }
 
-    /** The containment feature names declared anywhere in {@code rubric}. */
+    /**
+     * A policy over {@code rubric}, precise per owning class (ADR 0018 phase 3).
+     *
+     * <p>Built from {@link #pairsOf}, so the same object answers the precise question where a caller has an
+     * element and the collapsed one where it does not.
+     */
     public static ContainmentPolicy of(Rubric rubric) {
-        Set<String> containment = new LinkedHashSet<>();
-        for (Clazz clazz : rubric.classes().values()) {
-            for (Feature feature : clazz.features().values()) {
-                if (holdsChildren(feature)) {
-                    containment.add(feature.name());
-                }
-            }
-        }
-        return ContainmentPolicy.of(containment);
+        return ContainmentPolicy.of(pairsOf(rubric));
     }
 
 
@@ -195,6 +193,72 @@ public final class RubricContainmentPolicy {
             }
         }
         return false;
+    }
+
+
+    /**
+     * The derivation as <b>{@code Class.feature} pairs</b> — the Rubric half of phase 3 (ADR 0018 §5-B).
+     *
+     * <h2>Inheritance has to be walked here, and Ecore gets it for free</h2>
+     * {@code EcoreContainmentPolicy.pairsOf} reads {@code getEAllReferences()}, which already includes a
+     * supertype's references on every subclass. {@code Rubric.Clazz.features()} is explicitly "its own (not
+     * inherited) features", so the same vocabulary needs the supertype walk written out — otherwise containment
+     * declared on a base class would produce a pair for the base and none for the concrete classes that are
+     * what {@code type()} actually reports, and every such edge would read as a cross-reference. That is the
+     * fail-open direction, from an omission that compiles.
+     *
+     * <h2>Concrete classes only</h2>
+     * A pair is matched against an instance's class name, so an abstract class can never match one and a pair
+     * naming it is dead weight. The concrete subclasses carry the inherited declaration instead.
+     */
+    public static Set<String> pairsOf(Rubric rubric) {
+        Map<String, Clazz> classes = rubric.classes();
+        Set<String> pairs = new LinkedHashSet<>();
+        for (Clazz clazz : classes.values()) {
+            if (clazz.isAbstract()) {
+                continue;
+            }
+            for (Feature feature : allFeatures(clazz, classes)) {
+                if (holdsChildren(feature)) {
+                    pairs.add(clazz.name() + "." + feature.name());
+                }
+            }
+        }
+        return pairs;
+    }
+
+    /**
+     * Every feature {@code clazz} has, its own and its ancestors', nearest declaration winning.
+     *
+     * <p>Seen-guarded and breadth-first for the same reason {@link #derivesFrom} is: Rubric is parsed from JSON
+     * and nothing upstream promises the hierarchy is acyclic.
+     *
+     * <p><b>Nearest-wins is belt-and-braces, not a rule this grammar needs.</b> {@code putIfAbsent} would
+     * matter if a subclass could redeclare an inherited feature and flip {@code containment} — and
+     * {@code RubricParser} <em>refuses</em> that document ({@code noRedeclaredInheritedFeature}), so there is
+     * at most one declaration per name on any chain. Said plainly because the obvious justification for the
+     * ordering is one the grammar makes false, and a reader who assumed otherwise would be reasoning about a
+     * metamodel Rubric cannot express. EMF does permit the redeclaration, which is one way the two bindings are
+     * not symmetric; there {@code getEAllReferences()} resolves it by EMF's rules rather than by this walk.
+     */
+    private static Collection<Feature> allFeatures(Clazz clazz, Map<String, Clazz> classes) {
+        Map<String, Feature> byName = new LinkedHashMap<>();
+        Set<String> seen = new LinkedHashSet<>();
+        Deque<String> queue = new ArrayDeque<>();
+        queue.add(clazz.name());
+        while (!queue.isEmpty()) {
+            String name = queue.poll();
+            if (!seen.add(name)) {
+                continue;
+            }
+            Clazz current = classes.get(name);
+            if (current == null) {
+                continue;
+            }
+            current.features().forEach(byName::putIfAbsent); // nearest declaration wins
+            queue.addAll(current.superTypes());
+        }
+        return byName.values();
     }
 
     /** Whether this feature owns what it points at, across both structures that can. */

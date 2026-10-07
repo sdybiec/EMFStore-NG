@@ -55,9 +55,16 @@ public final class EcoreContainmentPolicy {
         return of(List.of(metamodels));
     }
 
-    /** The containment feature names declared anywhere in {@code metamodels}. */
+    /**
+     * A policy over {@code metamodels}, precise per owning type (ADR 0018 phase 3).
+     *
+     * <p>Built from {@link #pairsOf} rather than {@link #featuresOf}, so a client asking
+     * {@code isContainment(type, feature)} gets the per-declaration answer, and a client asking the one-argument
+     * form still gets the collapse. That is the whole upgrade: the same object answers both questions, and the
+     * better one is available wherever the caller has an element in hand.
+     */
     public static ContainmentPolicy of(List<EPackage> metamodels) {
-        return ContainmentPolicy.of(featuresOf(metamodels));
+        return ContainmentPolicy.of(pairsOf(metamodels));
     }
 
     /**
@@ -247,12 +254,59 @@ public final class EcoreContainmentPolicy {
         return false;
     }
 
+
+    /**
+     * The derivation as <b>{@code Type.feature} pairs</b>, expanded over the types that can actually occur —
+     * phase 3's precise vocabulary (ADR 0018 §5-B).
+     *
+     * <h2>Concrete classes only, and why that is the right population</h2>
+     * A pair is matched against {@code ModelElement.type()}, which is an instance's {@code eClass().getName()}.
+     * An abstract class is never an instance's type, so a pair naming one could never match and would be dead
+     * weight in a set this section already calls large. Inherited containment is not lost by skipping it:
+     * {@code getEAllReferences()} enumerates a supertype's references on every subclass, so the containment
+     * declared once on an abstract base appears as a pair for each concrete class that can hold it — which is
+     * exactly the set of types that can appear in {@code type()}.
+     *
+     * <h2>What this gives up, stated rather than discovered</h2>
+     * The set grows from one entry per name to one per declaring type, which §5-B costs honestly: a metamodel
+     * of ~40 containment names becomes a few hundred pairs. Trivial as a {@code Set<String>}, and no longer
+     * writable by hand — so the precise form comes from publishing only, and the interchangeability with
+     * {@code vellum.soft-conflicts.containment-features} that {@link #published} used to have is partly given
+     * up. The operator line keeps working and keeps collapsing.
+     *
+     * <p>{@code type()} is a bare class name, so two packages that both declare {@code Track} still collide.
+     * §5-B weighs that and declines to fix it: closing it means {@code nsURI#Class.feature}, which changes
+     * {@code type()}'s contract and with it the wire format, the type-based ACL and sibling uniqueness. The
+     * within-metamodel case is the one that occurs.
+     */
+    public static Set<String> pairsOf(List<EPackage> metamodels) {
+        Set<String> pairs = new LinkedHashSet<>();
+        for (EPackage metamodel : metamodels) {
+            for (EClassifier classifier : metamodel.getEClassifiers()) {
+                if (!(classifier instanceof EClass eClass) || eClass.isAbstract() || eClass.isInterface()) {
+                    continue; // never an instance's type(), so a pair for it could not match
+                }
+                for (EReference reference : eClass.getEAllReferences()) {
+                    if (reference.isContainment()) {
+                        pairs.add(eClass.getName() + "." + reference.getName());
+                    }
+                }
+            }
+        }
+        return pairs;
+    }
+
+    /** {@link #pairsOf(List)} for metamodels passed directly. */
+    public static Set<String> pairsOf(EPackage... metamodels) {
+        return pairsOf(List.of(metamodels));
+    }
+
     /**
      * The published form of {@link #featuresOf}: comma-separated, which is exactly the syntax
      * {@code vellum.soft-conflicts.containment-features} uses — so a published policy and an operator-declared
      * one are interchangeable, and the configured set can remain a fallback rather than a second format.
      */
     public static String published(EPackage... metamodels) {
-        return String.join(",", featuresOf(metamodels));
+        return String.join(",", pairsOf(metamodels));
     }
 }

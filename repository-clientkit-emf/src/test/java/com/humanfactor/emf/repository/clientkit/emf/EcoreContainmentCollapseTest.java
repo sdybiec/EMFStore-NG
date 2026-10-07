@@ -11,6 +11,7 @@ import org.eclipse.emf.ecore.EcoreFactory;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -359,6 +360,60 @@ class EcoreContainmentCollapseTest {
     void the_opt_out_is_declared_under_a_vellum_source() {
         assertEquals("http://humanfactor.com/vellum/containment/1", EcoreContainmentPolicy.COLLAPSE_ANNOTATION);
         assertEquals("collapse", EcoreContainmentPolicy.COLLAPSE_DETAIL);
+    }
+
+
+    // ---- ADR 0018 phase 3: the pair form -------------------------------------------------------------------
+
+    /**
+     * Pairs name the concrete classes an instance can actually report, including by inheritance.
+     *
+     * <p>{@code Base} is abstract and declares the containment; {@code Derived} is concrete and inherits it.
+     * {@code ModelElement.type()} will say {@code Derived}, never {@code Base}, so the pair must be
+     * {@code Derived.kids} — a set naming {@code Base.kids} would match nothing an instance ever carries, which
+     * is the fail-open direction from an omission that compiles.
+     */
+    @Test
+    void pairs_expand_over_concrete_classes_and_carry_inherited_containment() {
+        EPackage pkg = F.createEPackage();
+        pkg.setName("inherit");
+        pkg.setNsURI("urn:inherit2");
+        EClass child = named(pkg, "Child");
+        EClass base = named(pkg, "Base");
+        base.setAbstract(true);
+        containment(base, "kids", child);
+        EClass derived = named(pkg, "Derived");
+        derived.getESuperTypes().add(base);
+
+        Set<String> pairs = EcoreContainmentPolicy.pairsOf(pkg);
+
+        assertTrue(pairs.contains("Derived.kids"), () -> "the concrete class carries it: " + pairs);
+        assertFalse(pairs.contains("Base.kids"), () -> "an abstract class is never a type(): " + pairs);
+        assertTrue(EcoreContainmentPolicy.of(pkg).isContainment("Derived", "kids"));
+    }
+
+    /** The policy from a metamodel is precise: the collision's cross-referencing type is not containment. */
+    @Test
+    void the_derived_policy_separates_the_two_declarations() {
+        EPackage pkg = sonotecaShaped();
+
+        assertTrue(EcoreContainmentPolicy.of(pkg).isContainment("ReleaseTrack", "audioContents"),
+                "the real owner");
+        assertFalse(EcoreContainmentPolicy.of(pkg).isContainment("Recording", "audioContents"),
+                "the cross-reference, which a name-keyed policy could not tell apart");
+        assertTrue(EcoreContainmentPolicy.of(pkg).isContainment("audioContents"),
+                "and the collapsed question still answers as it always did");
+    }
+
+    /** {@code published} emits the pair form, which is what a server stores and matches on. */
+    @Test
+    void published_emits_pairs() {
+        String published = EcoreContainmentPolicy.published(sonotecaShaped());
+
+        assertTrue(published.contains("ReleaseTrack.audioContents"), () -> published);
+        assertFalse(published.contains(",audioContents,") || published.startsWith("audioContents,")
+                        || published.endsWith(",audioContents"),
+                () -> "a bare name beside the pairs would match every type and undo the precision: " + published);
     }
 
     private static void acknowledgeCollapse(EPackage pkg, String className, String featureName) {

@@ -186,6 +186,37 @@ public abstract class MetamodelBindingContract<M> {
     }
 
     /**
+     * And it answers the per-type question, which ADR 0018 phase 3 added as a default on the seam.
+     *
+     * <p>Part of the contract rather than of one binding, because the default makes it answerable by every
+     * policy that ever existed: an implementation with no type-awareness collapses to the one-argument answer.
+     * So the obligation is not "be precise" — a family may be unable to — it is <b>answer at all</b>, and
+     * answer in the safe direction for an unknown type.
+     *
+     * <p>The null case is the one worth a contract clause. {@code ModelElement.type()} may be null, and an
+     * implementation that exact-matched a null type would report <em>not containment</em> for an edge it owns,
+     * stranding children outside their parent's delete closure. A binding whose policy fails this is wrong in
+     * the direction that loses data rather than the direction that over-keeps it.
+     */
+    @Test
+    void andAContributedContainmentPolicyAnswersThePerTypeQuestion() {
+        Optional<ContainmentPolicy> policy = binding().containmentPolicy();
+        if (policy.isEmpty()) {
+            return; // see above
+        }
+        ContainmentPolicy containment = policy.orElseThrow();
+
+        assertDoesNotThrow(() -> containment.isContainment("SomeType", "a-feature-this-metamodel-never-declared"),
+                framework() + "'s containment policy must answer the (type, feature) question too");
+        assertFalse(containment.isContainment("SomeType", "a-feature-this-metamodel-never-declared"),
+                "an undeclared feature is not containment for any type");
+        assertDoesNotThrow(() -> containment.isContainment(null, "a-feature-this-metamodel-never-declared"),
+                "a null type is the documented unknown, not an error");
+        assertFalse(containment.isContainment(null, "a-feature-this-metamodel-never-declared"),
+                "and unknown does not invent containment for a feature nothing declares");
+    }
+
+    /**
      * A distributed artifact describes the binding that produced it. Empty is legitimate — a JSON-LD
      * {@code @context} travels as the bare id — but a <em>present</em> one whose id disagreed with the binding's, or
      * whose bytes were empty, would be published to the catalog under a key no peer can resolve it by.

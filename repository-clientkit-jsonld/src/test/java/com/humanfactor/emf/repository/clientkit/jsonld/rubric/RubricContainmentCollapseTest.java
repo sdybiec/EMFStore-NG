@@ -5,6 +5,7 @@ import com.humanfactor.emf.repository.model.ContainmentCollapse;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -273,5 +274,71 @@ class RubricContainmentCollapseTest {
         assertEquals(1, RubricContainmentPolicy.collapse(rubric).dangerous().size(),
                 "without the declaration the collision is dangerous again");
         assertTrue(RubricContainmentPolicy.collapse(rubric).staleAcknowledgements().isEmpty());
+    }
+
+    // ---- ADR 0018 phase 3: the pair form -------------------------------------------------------------------
+
+    /**
+     * Inherited containment lands on the concrete class, which Rubric needs a written walk to achieve.
+     *
+     * <p>{@code Clazz.features()} is own-only, so without the supertype walk {@code Derived.kids} would be
+     * absent and every such edge would read as a cross-reference. Ecore gets this from
+     * {@code getEAllReferences()} for nothing; here it is code, and therefore a thing to guard.
+     *
+     * <p>Two levels, because a one-level walk is the plausible wrong implementation.
+     */
+    @Test
+    void pairs_carry_containment_inherited_through_two_levels() {
+        Rubric rubric = RubricParser.parse("""
+                { "$grammar": "vellum/rubric/1", "id": "https://example.org/metamodels/inh/1",
+                  "classes": {
+                    "Base":    { "abstract": true, "features": {
+                      "kids": { "ref": "Child", "containment": true, "many": true } } },
+                    "Mid":     { "abstract": true, "superTypes": ["Base"], "features": {
+                      "m": { "attr": "string" } } },
+                    "Derived": { "superTypes": ["Mid"], "features": { "d": { "attr": "string" } } },
+                    "Child":   { "features": { "v": { "attr": "string" } } } } }""");
+
+        Set<String> pairs = RubricContainmentPolicy.pairsOf(rubric);
+
+        assertTrue(pairs.contains("Derived.kids"), () -> "two levels of inheritance: " + pairs);
+        assertFalse(pairs.contains("Base.kids"), () -> "abstract, so never a type(): " + pairs);
+        assertTrue(RubricContainmentPolicy.of(rubric).isContainment("Derived", "kids"));
+    }
+
+    /**
+     * The grammar forbids redeclaring an inherited feature, which is why nearest-wins cannot arise.
+     *
+     * <p>Written because the walk in {@code pairsOf} uses {@code putIfAbsent} — nearest declaration first — and
+     * the obvious justification for that ("an override may flip {@code containment}") is <b>false here</b>: the
+     * first version of this test tried to build such a metamodel and {@code RubricParser} refused it. So the
+     * ordering is belt-and-braces over a case the grammar prevents, and this test pins the prevention rather
+     * than asserting a behaviour nothing can reach.
+     *
+     * <p>That matters for the Ecore half too: EMF permits the redeclaration Rubric forbids, so the two
+     * bindings are not symmetric here and {@code getEAllReferences()} resolves it by EMF's own rules.
+     */
+    @Test
+    void the_grammar_refuses_a_redeclared_inherited_feature() {
+        RubricException refused = assertThrows(RubricException.class, () -> RubricParser.parse("""
+                { "$grammar": "vellum/rubric/1", "id": "https://example.org/metamodels/override/1",
+                  "classes": {
+                    "Base":    { "abstract": true, "features": {
+                      "kids": { "ref": "Child", "containment": true, "many": true } } },
+                    "Derived": { "superTypes": ["Base"], "features": {
+                      "kids": { "ref": "Child", "many": true } } },
+                    "Child":   { "features": { "v": { "attr": "string" } } } } }"""));
+
+        assertTrue(refused.getMessage().contains("redeclares inherited feature"),
+                () -> "the refusal must say what it refused: " + refused.getMessage());
+    }
+
+    /** The derived policy separates the §1 collision that a name-keyed one cannot. */
+    @Test
+    void the_derived_policy_separates_the_two_declarations() {
+        assertTrue(RubricContainmentPolicy.of(SONOTECA).isContainment("ReleaseTrack", "audioContents"));
+        assertFalse(RubricContainmentPolicy.of(SONOTECA).isContainment("Recording", "audioContents"));
+        assertTrue(RubricContainmentPolicy.of(SONOTECA).isContainment("audioContents"),
+                "while the collapsed question is unchanged");
     }
 }
