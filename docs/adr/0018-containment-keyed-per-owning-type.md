@@ -1,7 +1,7 @@
 # ADR 0018 — Keying containment and fragmentation per owning type, not per feature name
 
-- **Status:** **Proposed — phase 1 built.** The collision audit exists in both bindings (§10). Phases 2–4 are
-  not built, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
+- **Status:** **Proposed — phases 1 and 2 built.** The collision audit and the owner's opt-out exist in both
+  bindings (§10, §11). Phases 3 and 4 are not built, and the recommendation in §6 is unchanged by the building. The record exists because the collapse it
   is about has already produced one wrong result in a downstream embedder, and because the fix everyone reaches
   for first — ask the metamodel owner to rename the feature — is the one this ADR argues against: it makes a
   library's internal key an authoring constraint on somebody else's domain model.
@@ -310,3 +310,61 @@ without any collision at all, and that is invisible here. And nothing in it impr
 repository, so "the embedder's five tolerated cases" is rendered as five names each reused harmlessly plus the
 sixth that broke its suite, in both metamodel languages. That proves the discrimination works on the two shapes;
 it does not reproduce Sonoteca's verdicts, and a run against the real metamodel is still owed.
+
+## 11. What building phase 2 changed in this document
+
+Phase 2 is the §5-E opt-out: an `EAnnotation` under `http://humanfactor.com/vellum/containment/1` with
+`collapse="no"` on an Ecore reference, a `"collapse": "no"` key on a Rubric reference, the meta-schema and
+loader rule that go with it, and §9 of
+[`managing-metamodels.md`](../design/managing-metamodels.md) as the owner-facing documentation.
+
+**§5-E's own constraint settled what the declaration does, and it is not what it first looks like.** "An
+exception list beside the collapsed set" reads as though the opt-out removes the name from containment. It
+cannot: the same sentence says **the engine stays name-keyed and untouched**, and removing the name is the one
+thing that would touch it. It would also be actively harmful — in §1's case, dropping `audioContents` would
+strand every `AudioContent` outside `ReleaseTrack`'s delete closure, trading a partition overlap for a silent
+loss of ownership, which is the fail-open direction this ADR exists to avoid. So the declaration changes
+**nothing derived**: the collapsed set is identical with and without it, and all that moves is the collision's
+classification, out of `dangerous()` and into a reported `acknowledged()`. A test asserts both halves together,
+because the suppression is the easy half to implement and the untouched set is the easy half to break.
+
+**On the cross-reference, not the containment declaration.** The collapse mis-treats the cross-reference; that
+is the edge wrongly walked as owning and the one phase 1's report names. Putting the annotation on the
+containment side was the alternative and is worse in a way worth recording: one containment declaration can be
+collapsed with any number of cross-references, so an annotation there would acknowledge collisions its author
+never saw, including ones a different person adds later.
+
+**More precise than §5-E assumed, and the extra precision is checked.** §5-E expects "the exception is itself
+name-keyed, so it is expressive only because the owner is asserting it". An annotation on a reference is per
+*declaration*, so an acknowledgement cannot leak to another class reusing the name — asserted directly. It also
+makes staleness decidable, which a name-keyed exception could not: `staleAcknowledgements()` lists any opt-out
+that suppressed nothing, the rule `SerialVersionUidPinnedTest` applies to its own exemptions. An opt-out left
+behind after a rename is not inert — it is a standing permission that will silence the hazard the day the name
+is reused.
+
+**Only `"no"`, and the two bindings refuse differently because only one can.** Rubric has a loader, so a
+misspelling is a refused document; Ecore has none, so a near miss simply does not match and the collision stays
+dangerous. Both avoid the outcome worse than either — silently ignoring a declaration the owner believes they
+made.
+
+**Falsified, five injections, each reverted:** ignoring the annotation (3 red), accepting any annotation value
+(1), letting an acknowledgement also remove the name from the collapsed set (1, naming the engine-untouched
+assertion), the Rubric loader accepting any value (1), and the Rubric audit ignoring the declaration (1).
+
+**No manifest rows, and the reason is the budget rather than the guards.** 359 rows at 15.01 s is 89.81 of the
+90-minute ceiling, so a single row would cross it. Raising the ceiling is a decision to raise, not a step in a
+change, so the falsifications above are recorded here instead — which is what CLAUDE.md prescribes for a guard
+that cannot have a row.
+
+### What phase 2 does not do
+
+It does not make the key more precise — that is phase 3, and §6's ordering is unchanged: step 1 removed the
+authoring constraint, step 2 gives the owner the declaration, and the ambiguity in the key itself is still
+there. A metamodel owner who declares the opt-out still has a cross-reference walked as containment; they have
+only said so deliberately.
+
+**The grammar now states itself three times and two are guarded.** `rubric.schema.json` and `RubricParser` are
+pinned to each other by `RubricSchemaConformanceTest`; the feature-key table in
+[`rubric-metamodel-grammar.md`](../design/rubric-metamodel-grammar.md) is prose and is pinned to neither. The
+`collapse` row was added to it by hand, and nothing would have caught its omission. Recorded as a known gap
+rather than fixed here, because closing it is a guard over a different document than this phase is about.

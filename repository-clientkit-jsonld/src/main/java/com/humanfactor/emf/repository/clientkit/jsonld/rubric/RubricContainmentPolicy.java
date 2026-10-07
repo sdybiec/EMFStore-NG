@@ -100,6 +100,7 @@ public final class RubricContainmentPolicy {
         }
 
         ContainmentCollapse.Builder collapse = new ContainmentCollapse.Builder();
+        Set<String> acknowledgementsUsed = new LinkedHashSet<>();
         for (Clazz clazz : classes.values()) {
             for (Feature feature : clazz.features().values()) {
                 if (!(feature instanceof Reference reference) || reference.containment()) {
@@ -109,8 +110,23 @@ public final class RubricContainmentPolicy {
                 if (owner == null) {
                     continue;
                 }
+                if (reference.collapseAcknowledged()) {
+                    acknowledgementsUsed.add(clazz.name() + "." + feature.name());
+                }
                 collapse.add(feature.name(), owner, clazz.name(), reference.type(),
-                        ownedElsewhere(reference.type(), containmentTargets, classes));
+                        ownedElsewhere(reference.type(), containmentTargets, classes),
+                        reference.collapseAcknowledged());
+            }
+        }
+
+        // An opt-out that suppressed nothing: dead weight today, and a standing permission the moment the name
+        // is reused again. The Ecore binding reports the same thing for the same reason.
+        for (Clazz clazz : classes.values()) {
+            for (Feature feature : clazz.features().values()) {
+                if (feature instanceof Reference reference && reference.collapseAcknowledged()
+                        && !acknowledgementsUsed.contains(clazz.name() + "." + feature.name())) {
+                    collapse.stale(clazz.name() + "." + feature.name());
+                }
             }
         }
         return collapse.build();

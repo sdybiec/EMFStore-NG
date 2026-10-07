@@ -325,6 +325,11 @@
         "containment": {
           "type": "boolean"
         },
+        "collapse": {
+          "type": "string",
+          "const": "no",
+          "description": "ADR 0018 \u00a75-E opt-out: this reference's name is also containment on another class, and the metamodel owner accepts what the name-keyed containment policy does with it. The only permitted value is \"no\"; it changes no derived containment, only whether the collapse is reported as dangerous."
+        },
         "many": {
           "type": "boolean"
         },

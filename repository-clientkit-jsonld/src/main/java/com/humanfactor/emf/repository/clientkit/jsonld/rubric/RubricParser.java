@@ -47,7 +47,7 @@ public final class RubricParser {
                     "transient", "readOnly");
     static final Set<String> REFERENCE_KEYS =
             Set.of("ref", "containment", "many", "ordered", "required", "bounds", "opposite", "conflict",
-                    "transient", "readOnly");
+                    "transient", "readOnly", "collapse");
     static final Set<String> FEATURE_MAP_KEYS = Set.of("featureMap");
 
     private RubricParser() {
@@ -265,7 +265,8 @@ public final class RubricParser {
                     : identifier(String.valueOf(f.get("opposite")), path + ".opposite");
             return new Reference(name, typeRef(f.get("ref"), path + ".ref"), bool(f.get("containment"), path + ".containment"),
                     many, ordered(f), required(f, b), b[0], b[1], opposite, conflict(f, path),
-                    bool(f.get("transient"), path + ".transient"), bool(f.get("readOnly"), path + ".readOnly"));
+                    bool(f.get("transient"), path + ".transient"), bool(f.get("readOnly"), path + ".readOnly"),
+                    collapseAcknowledged(f, path));
         }
         only(f, path, FEATURE_MAP_KEYS);
         Map<String, Object> members = object(f.get("featureMap"), path + ".featureMap");
@@ -340,6 +341,29 @@ public final class RubricParser {
     private static boolean ordered(Map<String, Object> f) {
         Object o = f.get("ordered");
         return o == null || bool(o, "ordered");
+    }
+
+
+    /**
+     * The {@code "collapse"} opt-out on a reference (ADR 0018 §5-E): {@code "no"} and nothing else.
+     *
+     * <p>Refused rather than ignored for any other value. This declaration's only effect is to stop the library
+     * reporting a real hazard, so a near miss — {@code "false"}, {@code "No"}, a boolean — must not be read as
+     * an acknowledgement, and must not be read as absent either: silently ignoring a misspelling leaves the
+     * owner believing they declared something. The Ecore binding takes the same exact-match line for the same
+     * reason; there it has no parser to refuse in, so it simply does not match.
+     */
+    private static boolean collapseAcknowledged(Map<String, Object> f, String path) {
+        Object value = f.get("collapse");
+        if (value == null) {
+            return false;
+        }
+        if (!"no".equals(value)) {
+            throw new IllegalArgumentException(path + ".collapse must be the string \"no\" if present, not "
+                    + Json.write(value) + " -- it is the ADR 0018 opt-out, and a value this one does not "
+                    + "recognise would silently leave the collapse reported as dangerous");
+        }
+        return true;
     }
 
     private static String conflict(Map<String, Object> f, String path) {

@@ -47,10 +47,11 @@ import java.util.List;
  * own history is the evidence that this discrimination is the right one: five names were already used for both a
  * containment and a cross-reference with a green suite, and the sixth broke it.
  */
-public record ContainmentCollapse(List<Collision> collisions) {
+public record ContainmentCollapse(List<Collision> collisions, List<String> staleAcknowledgements) {
 
-    public ContainmentCollapse(List<Collision> collisions) {
+    public ContainmentCollapse(List<Collision> collisions, List<String> staleAcknowledgements) {
         this.collisions = List.copyOf(collisions);
+        this.staleAcknowledgements = List.copyOf(staleAcknowledgements);
     }
 
     /**
@@ -63,14 +64,18 @@ public record ContainmentCollapse(List<Collision> collisions) {
      * @param pointsIntoAnotherAggregate whether {@code crossReferenceTarget}, or a subtype of it, is reachable by
      *        real containment elsewhere — the §5-D refinement, and the difference between a duplicated element
      *        and a harmless reuse
+     * @param acknowledged whether the metamodel owner declared this collapse acceptable (ADR 0018 §5-E, phase 2).
+     *        An acknowledged collision is still reported — it has not gone away — but it is no longer
+     *        {@link #dangerous()}, because the party entitled to decide has decided.
      */
     public record Collision(String feature, String containmentOwner, String crossReferenceOwner,
-                            String crossReferenceTarget, boolean pointsIntoAnotherAggregate) {
+                            String crossReferenceTarget, boolean pointsIntoAnotherAggregate,
+                            boolean acknowledged) {
     }
 
     /** No name is used both ways, so the collapse loses nothing in this metamodel. */
     public static ContainmentCollapse none() {
-        return new ContainmentCollapse(List.of());
+        return new ContainmentCollapse(List.of(), List.of());
     }
 
     /**
@@ -86,11 +91,33 @@ public record ContainmentCollapse(List<Collision> collisions) {
     public List<Collision> dangerous() {
         List<Collision> dangerous = new ArrayList<>();
         for (Collision collision : collisions) {
-            if (collision.pointsIntoAnotherAggregate()) {
+            if (collision.pointsIntoAnotherAggregate() && !collision.acknowledged()) {
                 dangerous.add(collision);
             }
         }
         return List.copyOf(dangerous);
+    }
+
+    /**
+     * The dangerous collapses the metamodel owner has declared acceptable (ADR 0018 §5-E).
+     *
+     * <p>Reported, not hidden. The hazard is unchanged — these targets still join a second partition — and the
+     * only thing the declaration changes is who is answerable for it. That is the whole of phase 2: the library
+     * stops forcing a rename, and the assertion a client writes is over {@link #dangerous()}, which these have
+     * left.
+     *
+     * <p>Kept separate from {@link #tolerated()} on purpose. A tolerated collision is one the metamodel's own
+     * shape makes harmless; an acknowledged one is harmful and permitted. Folding them together would lose the
+     * distinction between "no one needs to know" and "someone decided".
+     */
+    public List<Collision> acknowledged() {
+        List<Collision> acknowledged = new ArrayList<>();
+        for (Collision collision : collisions) {
+            if (collision.pointsIntoAnotherAggregate() && collision.acknowledged()) {
+                acknowledged.add(collision);
+            }
+        }
+        return List.copyOf(acknowledged);
     }
 
     /**
@@ -144,16 +171,31 @@ public record ContainmentCollapse(List<Collision> collisions) {
     public static final class Builder {
 
         private final List<Collision> found = new ArrayList<>();
+        private final List<String> stale = new ArrayList<>();
 
         public Builder add(String feature, String containmentOwner, String crossReferenceOwner,
-                           String crossReferenceTarget, boolean pointsIntoAnotherAggregate) {
+                           String crossReferenceTarget, boolean pointsIntoAnotherAggregate,
+                           boolean acknowledged) {
             found.add(new Collision(feature, containmentOwner, crossReferenceOwner, crossReferenceTarget,
-                    pointsIntoAnotherAggregate));
+                    pointsIntoAnotherAggregate, acknowledged));
+            return this;
+        }
+
+        /**
+         * Records an opt-out that suppressed nothing, named as {@code Type.feature}.
+         *
+         * <p>The same rule {@code SerialVersionUidPinnedTest} applies to its own acknowledgements: an exemption
+         * the scan no longer needs is dead weight and should be deleted. An opt-out left on a reference after the
+         * collision it covered was renamed away is a standing permission for a hazard nobody has, and it will
+         * silence the hazard if the name is ever reused again.
+         */
+        public Builder stale(String declaration) {
+            stale.add(declaration);
             return this;
         }
 
         public ContainmentCollapse build() {
-            return new ContainmentCollapse(found);
+            return new ContainmentCollapse(found, stale);
         }
     }
 }

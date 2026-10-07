@@ -3,6 +3,7 @@ package com.humanfactor.emf.repository.clientkit.emf;
 import com.humanfactor.emf.repository.model.ContainmentCollapse;
 import com.humanfactor.emf.repository.model.ContainmentPolicy;
 
+import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
@@ -146,6 +147,7 @@ public final class EcoreContainmentPolicy {
 
         ContainmentCollapse.Builder collapse = new ContainmentCollapse.Builder();
         Set<String> reported = new LinkedHashSet<>();
+        Set<String> acknowledgementsUsed = new LinkedHashSet<>();
         for (EClass eClass : classes) {
             for (EReference reference : eClass.getEAllReferences()) {
                 if (reference.isContainment()) {
@@ -156,11 +158,68 @@ public final class EcoreContainmentPolicy {
                     continue;
                 }
                 EClass target = reference.getEReferenceType();
+                boolean acknowledged = collapseAcknowledged(reference);
+                if (acknowledged) {
+                    acknowledgementsUsed.add(eClass.getName() + "." + reference.getName());
+                }
                 collapse.add(reference.getName(), owner, eClass.getName(), target.getName(),
-                        ownedElsewhere(target, containmentTargets, classes));
+                        ownedElsewhere(target, containmentTargets, classes), acknowledged);
+            }
+        }
+
+        // An opt-out that suppressed nothing is dead weight, and silently becomes a standing permission if the
+        // name is reused again later. Reported rather than ignored.
+        for (EClass eClass : classes) {
+            for (EReference reference : eClass.getEAllReferences()) {
+                if (!collapseAcknowledged(reference)) {
+                    continue;
+                }
+                String declaration = eClass.getName() + "." + reference.getName();
+                if (!acknowledgementsUsed.contains(declaration)) {
+                    collapse.stale(declaration);
+                }
             }
         }
         return collapse.build();
+    }
+
+
+    /**
+     * The annotation source a metamodel owner writes the opt-out under (ADR 0018 §5-E, phase 2).
+     *
+     * <p>Namespaced to this project rather than reusing a Tessera or EMF source, because it is this library's
+     * key that the declaration is about: a reader finding it on a reference should be able to tell whose
+     * collapse is being acknowledged.
+     */
+    public static final String COLLAPSE_ANNOTATION = "http://humanfactor.com/vellum/containment/1";
+
+    /** The detail key, and the one value that means anything: {@code collapse="no"}. */
+    public static final String COLLAPSE_DETAIL = "collapse";
+
+    /**
+     * Whether this reference carries the owner's declaration that collapsing it onto its name is acceptable.
+     *
+     * <h2>On the cross-reference, not on the containment declaration</h2>
+     * The collapse mis-treats the <em>cross-reference</em> — that is the edge wrongly walked as owning, and the
+     * one phase 1's report names. So that is where the acknowledgement belongs: next to the feature it is about,
+     * which is §5-E's whole argument for a declaration over a downstream test.
+     *
+     * <p>Putting it on the containment side was the alternative and is worse in a way worth recording: one
+     * containment declaration can be collapsed with any number of cross-references, so an annotation there
+     * would acknowledge collisions its author had never seen, including ones added later by someone else.
+     *
+     * <p><b>More precise than §5-E assumed.</b> That section expects the exception to be "itself name-keyed",
+     * and an {@code EAnnotation} on an {@link EReference} is per declaration — so an acknowledgement cannot leak
+     * to another class that happens to reuse the name. The looser form §5-E describes would have been expressive
+     * only by the owner's assertion; this one is checkable, and the stale-opt-out report above checks it.
+     *
+     * <p>Only the exact value {@code "no"} counts. Anything else — {@code "false"}, {@code "No"}, an empty
+     * detail — is not an acknowledgement, because a declaration this consequential should not be satisfied by a
+     * near miss, and a typo that silences a hazard is the failure mode §5-E calls failing open.
+     */
+    public static boolean collapseAcknowledged(EReference reference) {
+        EAnnotation annotation = reference.getEAnnotation(COLLAPSE_ANNOTATION);
+        return annotation != null && "no".equals(annotation.getDetails().get(COLLAPSE_DETAIL));
     }
 
     /** {@link #collapse(List)} for metamodels passed directly. */

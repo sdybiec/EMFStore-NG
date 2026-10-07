@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -194,5 +195,83 @@ class RubricContainmentCollapseTest {
                 () -> "the wildcard makes 'open' containment, so it collides: " + collapse.collisions());
         assertFalse(collapse.collisions().get(0).pointsIntoAnotherAggregate(),
                 "nothing names the open content's class, so no aggregate claim is made");
+    }
+
+    // ---- ADR 0018 phase 2: the owner's opt-out --------------------------------------------------------------
+
+    private static final String ACKNOWLEDGED = """
+            { "$grammar": "vellum/rubric/1", "id": "https://example.org/metamodels/ack/1",
+              "classes": {
+                "ReleaseTrack": { "features": {
+                  "audioContents": { "ref": "AudioContent", "containment": true, "many": true } } },
+                "Recording":    { "features": {
+                  "audioContents": { "ref": "AudioContent", "many": true, "collapse": "no" } } },
+                "AudioContent": { "features": { "bytes": { "attr": "string" } } } } }""";
+
+    /**
+     * The declaration moves the collision out of {@code dangerous()} and changes no containment.
+     *
+     * <p>The second half is §5-E's own constraint — "the engine stays name-keyed and untouched" — and it is the
+     * half that could be broken silently: suppressing the report by dropping the name from the collapsed set
+     * would strand {@code AudioContent} outside its owner's delete closure.
+     */
+    @Test
+    void an_acknowledged_collision_leaves_dangerous_and_the_policy_is_unchanged() {
+        Rubric rubric = RubricParser.parse(ACKNOWLEDGED);
+        ContainmentCollapse collapse = RubricContainmentPolicy.collapse(rubric);
+
+        assertTrue(collapse.dangerous().isEmpty(), () -> "declared acceptable: " + collapse.dangerous());
+        assertEquals(1, collapse.acknowledged().size(), "still reported, as acknowledged");
+        assertEquals("audioContents", collapse.acknowledged().get(0).feature());
+        assertTrue(RubricContainmentPolicy.of(rubric).isContainment("audioContents"),
+                "the collapsed set is untouched, so the delete closure still owns AudioContent");
+    }
+
+    /** A stale opt-out — one covering no collision — is reported so it can be deleted. */
+    @Test
+    void a_stale_opt_out_is_reported() {
+        Rubric rubric = RubricParser.parse("""
+                { "$grammar": "vellum/rubric/1", "id": "https://example.org/metamodels/stale/1",
+                  "classes": {
+                    "Thing": { "features": { "mentions": { "ref": "Other", "many": true, "collapse": "no" } } },
+                    "Other": { "features": { "v": { "attr": "string" } } } } }""");
+
+        ContainmentCollapse collapse = RubricContainmentPolicy.collapse(rubric);
+
+        assertTrue(collapse.isEmpty(), () -> "no name is reused here: " + collapse.collisions());
+        assertEquals(List.of("Thing.mentions"), collapse.staleAcknowledgements());
+    }
+
+    /**
+     * The parser refuses any value but {@code "no"}, rather than reading a near miss as absent.
+     *
+     * <p>This is where Rubric can do better than Ecore: it has a parser, so a misspelled opt-out is a refused
+     * document instead of a declaration that silently did nothing. Ignoring it would leave the owner believing
+     * they had declared something — the one outcome worse than either answer.
+     */
+    @Test
+    void the_parser_refuses_a_near_miss_rather_than_ignoring_it() {
+        for (String wrong : List.of("\"false\"", "\"No\"", "\"\"", "true", "1")) {
+            String doc = """
+                    { "$grammar": "vellum/rubric/1", "id": "https://example.org/metamodels/bad/1",
+                      "classes": {
+                        "A": { "features": { "x": { "ref": "B", "many": true, "collapse": %s } } },
+                        "B": { "features": { "v": { "attr": "string" } } } } }""".formatted(wrong);
+
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                    () -> RubricParser.parse(doc), () -> "accepted collapse: " + wrong);
+            assertTrue(refused.getMessage().contains("collapse"),
+                    () -> "the refusal must name the key: " + refused.getMessage());
+        }
+    }
+
+    /** Absent is the default, and absent is not an acknowledgement. */
+    @Test
+    void an_undeclared_reference_is_not_acknowledged() {
+        Rubric rubric = RubricParser.parse(ACKNOWLEDGED.replace(", \"collapse\": \"no\"", ""));
+
+        assertEquals(1, RubricContainmentPolicy.collapse(rubric).dangerous().size(),
+                "without the declaration the collision is dangerous again");
+        assertTrue(RubricContainmentPolicy.collapse(rubric).staleAcknowledgements().isEmpty());
     }
 }

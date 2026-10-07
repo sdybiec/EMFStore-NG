@@ -2,7 +2,9 @@ package com.humanfactor.emf.repository.clientkit.emf;
 
 import com.humanfactor.emf.repository.model.ContainmentCollapse;
 
+import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
@@ -251,6 +253,132 @@ class EcoreContainmentCollapseTest {
         crossReference(recording, "locations", venue);
 
         return pkg;
+    }
+
+
+    // ---- ADR 0018 phase 2: the owner's opt-out --------------------------------------------------------------
+
+    /**
+     * The declaration moves a dangerous collision out of {@code dangerous()} without changing any containment.
+     *
+     * <p>Both halves asserted together on purpose. "The engine stays name-keyed and untouched" is §5-E's own
+     * constraint on this feature, and it is the half an implementation can quietly break: suppressing the report
+     * by removing the name from the collapsed set would also strand {@code AudioContent} outside
+     * {@code ReleaseTrack}'s delete closure — trading a partition overlap for a silent loss of ownership, which
+     * is the fail-open direction the whole ADR is about.
+     */
+    @Test
+    void an_acknowledged_collision_leaves_dangerous_and_the_policy_is_unchanged() {
+        EPackage pkg = sonotecaShaped();
+        acknowledgeCollapse(pkg, "Recording", "audioContents");
+
+        ContainmentCollapse collapse = EcoreContainmentPolicy.collapse(pkg);
+
+        assertTrue(collapse.dangerous().isEmpty(),
+                () -> "the owner declared this acceptable: " + collapse.dangerous());
+        assertEquals(1, collapse.acknowledged().size(), "and it is still reported, as acknowledged");
+        assertEquals("audioContents", collapse.acknowledged().get(0).feature());
+        assertEquals(6, collapse.collisions().size(), "all six reuses remain visible");
+
+        // The collapsed set is untouched, which is what keeps the delete closure intact.
+        assertTrue(EcoreContainmentPolicy.of(pkg).isContainment("audioContents"),
+                "an acknowledgement must not stop the name being containment");
+        assertTrue(EcoreContainmentPolicy.featuresOf(pkg).contains("audioContents"),
+                "nor remove it from the published policy");
+    }
+
+    /** An acknowledgement on one class does not cover another class reusing the same name. */
+    @Test
+    void and_does_not_leak_to_another_class_reusing_the_name() {
+        EPackage pkg = F.createEPackage();
+        pkg.setName("leak");
+        pkg.setNsURI("urn:leak");
+        EClass owned = named(pkg, "Owned");
+        EClass parent = named(pkg, "Parent");
+        EClass first = named(pkg, "First");
+        EClass second = named(pkg, "Second");
+        containment(parent, "links", owned);
+        crossReference(first, "links", owned);
+        crossReference(second, "links", owned);
+        acknowledgeCollapse(pkg, "First", "links");
+
+        ContainmentCollapse collapse = EcoreContainmentPolicy.collapse(pkg);
+
+        assertEquals(1, collapse.acknowledged().size(), "only First was declared");
+        assertEquals(1, collapse.dangerous().size(), () -> "Second is still dangerous: " + collapse.dangerous());
+        assertEquals("Second", collapse.dangerous().get(0).crossReferenceOwner());
+    }
+
+    /**
+     * An opt-out that suppresses nothing is reported, so it can be deleted rather than left standing.
+     *
+     * <p>The rule {@code SerialVersionUidPinnedTest} applies to its own acknowledgements. Left on a reference
+     * after the collision it covered was renamed away, this declaration is dead weight — and worse than inert,
+     * because it will silence the hazard the day somebody reuses the name again.
+     */
+    @Test
+    void a_stale_opt_out_is_reported() {
+        EPackage pkg = F.createEPackage();
+        pkg.setName("stale");
+        pkg.setNsURI("urn:stale");
+        EClass thing = named(pkg, "Thing");
+        EClass other = named(pkg, "Other");
+        crossReference(thing, "mentions", other); // no containment anywhere reuses this name
+        acknowledgeCollapse(pkg, "Thing", "mentions");
+
+        ContainmentCollapse collapse = EcoreContainmentPolicy.collapse(pkg);
+
+        assertTrue(collapse.isEmpty(), () -> "there is no collision here: " + collapse.collisions());
+        assertEquals(List.of("Thing.mentions"), collapse.staleAcknowledgements(),
+                "but the declaration is still there, and nothing it covers is");
+    }
+
+    /**
+     * Only the exact value counts, because a near miss would silence a hazard while reading as a declaration.
+     *
+     * <p>Ecore has no parser to refuse in — an {@code EAnnotation} detail is any string — so the binding's
+     * answer is to match exactly and otherwise treat the reference as undeclared. The collision stays dangerous,
+     * which is the direction that argues with its author.
+     */
+    @Test
+    void a_near_miss_value_is_not_an_acknowledgement() {
+        for (String wrong : List.of("false", "No", "NO", "", "true", "yes")) {
+            EPackage pkg = sonotecaShaped();
+            EAnnotation annotation = EcoreFactory.eINSTANCE.createEAnnotation();
+            annotation.setSource(EcoreContainmentPolicy.COLLAPSE_ANNOTATION);
+            annotation.getDetails().put(EcoreContainmentPolicy.COLLAPSE_DETAIL, wrong);
+            reference(pkg, "Recording", "audioContents").getEAnnotations().add(annotation);
+
+            assertEquals(1, EcoreContainmentPolicy.collapse(pkg).dangerous().size(),
+                    () -> "'" + wrong + "' is not the opt-out, so the collision must stay dangerous");
+        }
+    }
+
+    /** The annotation source is namespaced to this project, so a reader can tell whose collapse is meant. */
+    @Test
+    void the_opt_out_is_declared_under_a_vellum_source() {
+        assertEquals("http://humanfactor.com/vellum/containment/1", EcoreContainmentPolicy.COLLAPSE_ANNOTATION);
+        assertEquals("collapse", EcoreContainmentPolicy.COLLAPSE_DETAIL);
+    }
+
+    private static void acknowledgeCollapse(EPackage pkg, String className, String featureName) {
+        EAnnotation annotation = EcoreFactory.eINSTANCE.createEAnnotation();
+        annotation.setSource(EcoreContainmentPolicy.COLLAPSE_ANNOTATION);
+        annotation.getDetails().put(EcoreContainmentPolicy.COLLAPSE_DETAIL, "no");
+        reference(pkg, className, featureName).getEAnnotations().add(annotation);
+    }
+
+    private static EReference reference(EPackage pkg, String className, String featureName) {
+        for (EClassifier classifier : pkg.getEClassifiers()) {
+            if (classifier instanceof EClass eClass && eClass.getName().equals(className)) {
+                for (EReference candidate : eClass.getEReferences()) {
+                    if (candidate.getName().equals(featureName) && !candidate.isContainment()) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("no cross-reference " + className + "." + featureName + " in the fixture");
     }
 
     private static EClass named(EPackage pkg, String name) {
