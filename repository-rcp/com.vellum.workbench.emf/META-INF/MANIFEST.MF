@@ -10,13 +10,16 @@ Bundle-ActivationPolicy: lazy
 Export-Package: com.vellum.workbench.emf;x-friends:="com.vellum.workbench.tests"
 Require-Bundle: org.eclipse.ui,
  org.eclipse.ui.views,
- com.vellum.workbench.ui,
- com.humanfactor.emf.repository-clientkit
+ com.vellum.workbench.ui
 Import-Package: com.humanfactor.emf.repository.api,
  com.humanfactor.emf.repository.client,
  com.humanfactor.emf.repository.client.workspace,
  com.humanfactor.emf.repository.client.workspace.directory,
+ com.humanfactor.emf.repository.clientkit,
+ com.humanfactor.emf.repository.clientkit.editor,
  com.humanfactor.emf.repository.clientkit.emf,
+ com.humanfactor.emf.repository.clientkit.history,
+ com.humanfactor.emf.repository.clientkit.mapping,
  com.humanfactor.emf.repository.clientkit.repo,
  com.humanfactor.emf.repository.clientkit.samples,
  com.humanfactor.emf.repository.model,

@@ -16993,3 +16993,87 @@ the derivation did not know a new vocabulary word. Deriving a roster removes the
 replaces it with a narrower, quieter failure: **the derivation's own vocabulary is a list too.** `VERIFYING` and
 the four kinds were always that, and the file says so about `VERIFYING` — "said plainly rather than dressed up as
 a derivation". It did not say so about the kinds. It does now.
+
+## 2026-10-07 — ADR 0010 closed on its last line, and the error that does not say "package"
+
+ADR 0010's status said **Proposed** and its phase list said "None committed by this ADR" while its body recorded
+all four follow-ups as DONE. That shape is worth naming before the work: the drift is invisible to
+`AdrIndexTest`, which pins the record's status line against the index row and so was happily agreeing that both
+said "Proposed". A guard that compares two statements of a fact to each other cannot notice that both are stale.
+The index and the record now say **Accepted — all four phases built**, and the phase preamble says the four
+shipped.
+
+### One item really was outstanding, and it was the parenthesis in phase 2's own sentence
+
+Phase 2 reads: *"Migrate `com.vellum.workbench.ui` (dropping the redundant `Require-Bundle:
+com.humanfactor.emf.repository-clientkit`) … then roll the same conversion across `app` / `emf` / `dev`."* The
+platform half of that was done and documented at length. The **SDK half was not**: all four bundles still took
+the bnd-wrapped SDK by `Require-Bundle` *and* imported its packages, which is the exact asymmetry the ADR's
+Context opens by naming. It is gone now from all seven RCP bundles, each naming the SDK packages it uses: `ui`
++12, `app` +3, `emf` +4, `dev` +2, `samples.extlibrary` +1, `samples.extlibrary.tests` +2, `tests` +26.
+
+Three of those seven are outside phase 2's wording, which names only the four workbench bundles. They are inside
+its posture, and the lint made the choice for me: rule 4, written to make the invariant durable, failed on
+exactly those three the moment it existed. Leaving them would have meant a rule with three permanent exceptions
+on the day it shipped.
+
+### The resolve found two dependencies the lint cannot see, and this time the error did not look like one
+
+`com.vellum.workbench.tests` names 24 SDK packages in Java `import` statements. That was not enough. The Tycho
+compile failed with ten errors of the form:
+
+```
+Access restriction: The method 'DiagnosticBundle.entries()' is not API
+    (restriction on classpath entry '.../repository-clientkit-0.2.3.jar')
+Access restriction: The method 'RepositoryHttpClient.share(String, Project, LogMessage, String)' is not API
+    (restriction on classpath entry '.../repository-client-0.2.3.jar')
+```
+
+Both declaring types live in packages the source never imports — `com.humanfactor.emf.repository.clientkit.diag`
+and `.transport.http.client` — because both are reached through a method chain whose receiver type is named only
+by inference. That is the same lesson phases 2 and 3 of this ADR already paid for about the platform
+(`IProgressService` via a chain, `IAdaptable` via a supertype), and the ADR states it as a rule: *a resolve is
+the only complete check.* The rule held. What was new is the **disguise**.
+
+A missing platform `Import-Package` fails as `Unresolved requirement: Import-Package: …` — it names the package,
+and it is obviously a manifest problem. A missing *SDK* `Import-Package` does not, because the bnd-wrapped jar
+stays on the compile classpath either way; what changes is the access rules Tycho derives from the manifest. So
+it fails as an **access restriction attributed to a method**. The message contains a method signature and a jar
+path and never the word "package". Read cold it looks like the SDK encapsulating something, or a `x-internal`
+export — an argument about the SDK's API surface — rather than two lines missing from the manifest you just
+edited. Both the ADR and the lint's docstring now say so, because the next person to see it will be looking at
+the wrong module.
+
+### What was run, and what each run can say
+
+* `python3 repository-rcp/tools/check-split-packages.py` — **OK, 7 bundles**. Says the manifests satisfy the four
+  encoded rules. Says nothing about resolvability.
+* `xvfb-run -a mvn -B -ntp -Ptycho -f repository-rcp clean verify` — **BUILD SUCCESS, 93 tests / 0 failures / 0
+  errors / 0 skipped** (84 `com.vellum.workbench.tests`, 6 `samples.extlibrary.tests`, 3 `minimal.tests`). This
+  is the authoritative check: a full resolve of the pinned target, a compile of every bundle, two product builds
+  and the SWTBot tiers that `rcp-resolve.yml` skips in CI for want of a display.
+
+### What neither run can say
+
+Nothing here is a statement about the **runtime** behaviour of the two newly-named packages beyond what those 93
+tests drive. A resolve proves the manifests are satisfiable; the SWTBot run proves the bundles start and a
+workbench comes up. Neither enumerates the code paths that now cross the SDK seam by package import rather than
+by bundle, and a wiring that only some unexercised handler reaches would pass both.
+
+Also not covered: the headless reactor. The RCP tree is Tycho-only, so none of the 50 gate checks compile these
+manifests — `rcp-resolve.yml` is the only workflow that touches them, and its resolve stage skips the UI tests.
+The 93 above are a local result, not a CI one.
+
+### Rule 4 was falsified in both halves
+
+A rule stated as a pair has to be falsified as a pair, so both injections were run and the tree restored:
+
+| Injection | Expected red | Result |
+| --- | --- | --- |
+| Re-add `Require-Bundle: com.humanfactor.emf.repository-clientkit` to `ui` | first half | `✗ … Require-Bundle names the SDK bundle`, exit 1 |
+| Delete `com.humanfactor.emf.repository.clientkit.sync` from `ui`'s `Import-Package`, source untouched | second half | `✗ … source imports SDK package … but it is not in Import-Package`, exit 1 |
+
+Neither is a falsification-manifest row, and that is not a budget dodge: a row's `subject` is a Maven test in a
+`module`, and this guard is a Python script that no Maven test invokes. The manifest cannot address it. (The
+budget is separately at 89.81 of its 90 minutes, so a row would not have fitted either — but the reason it is
+here instead of there is the schema.)

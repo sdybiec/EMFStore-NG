@@ -6,7 +6,8 @@ deterministic assertions that run with no Eclipse target platform and no network
 common regressions fail in seconds with a readable message. It does NOT replace the Tycho
 resolve (only a resolve catches transitive-supertype and method-chain deps); it runs before it.
 
-Checks, per bundle (ui, app, emf, dev, tests):
+Checks, per bundle (the seven in BUNDLES below — do not restate the list here; it has been
+wrong once already):
   1. Header well-formedness  — Import-Package / Require-Bundle unfold cleanly, no empty tokens
      (a stray trailing comma or blank continuation line).
   2. Split-package invariant — the platform ships several org.eclipse.ui* packages (org.eclipse.ui,
@@ -20,6 +21,16 @@ Checks, per bundle (ui, app, emf, dev, tests):
      swt.finder covers org.eclipse.swtbot.swt.finder.widgets, and Require-Bundle: org.eclipse.ui
      covers the split packages). Catches a dropped direct import. Transitive/supertype deps are out
      of scope here — that is the Tycho resolve's job.
+  4. SDK consumption shape — no Require-Bundle names a com.humanfactor.emf.repository* bundle (the SDK
+     is bnd-wrapped and consumed BY PACKAGE), and every SDK package a bundle's source imports is in its
+     Import-Package. Checked as a pair: forbidding the Require-Bundle without requiring the imports
+     would just move the breakage to the resolve.
+
+Rule 4 has the same blind spot as rule 3, and a resolve has already found it twice: a package reached
+only through a method chain is in no `import` statement, so this pass cannot see it. Its symptom differs
+from rule 3's -- the bnd-wrapped jar stays on the compile classpath, so an unimported SDK package fails
+as `Access restriction: The method 'X.m(..)' is not API` rather than `Unresolved requirement`. That
+message names a method and never the word "package", which is why it is written down here.
 
 Exit non-zero on any violation. Intended to run in CI (see .github/workflows/rcp-resolve.yml)
 and to be runnable by hand: `python3 repository-rcp/tools/check-split-packages.py`.
@@ -55,6 +66,14 @@ BUNDLES = [
 ]
 
 IMPORT_RE = re.compile(r"^import\s+(?:static\s+)?((?:org\.eclipse|org\.osgi)\.[A-Za-z0-9_.]+)\s*;")
+
+# The Vellum SDK's OSGi bundles are named groupId.artifactId, so every one of them starts with this.
+# ADR 0010's Context names the asymmetry this guards: the SDK is meant to be consumed BY PACKAGE (it is
+# bnd-wrapped with generated manifests), and taking it by Require-Bundle is the half the ADR calls redundant.
+# Seven workbench bundles did exactly that until phase 2 was finished, which is why this rule exists:
+# nothing failed when they did, so nothing would notice the next bundle doing it again.
+SDK_BUNDLE_PREFIX = "com.humanfactor.emf.repository"
+SDK_IMPORT_RE = re.compile(r"^import\s+(?:static\s+)?(com\.humanfactor\.[A-Za-z0-9_.]+)\s*;")
 TYPE_TAIL_RE = re.compile(r"(\.[A-Z][A-Za-z0-9_]*)+$")
 
 
@@ -104,6 +123,25 @@ def source_packages(bundle_dir: str) -> set[str]:
                         continue
                     fqn = m.group(1)
                     pkg = TYPE_TAIL_RE.sub("", fqn)  # strip trailing .Type[.Nested] segments
+                    if pkg:
+                        pkgs.add(pkg)
+    return pkgs
+
+
+def sdk_packages(bundle_dir: str) -> set[str]:
+    """Distinct Vellum SDK packages imported by the bundle's Java sources."""
+    pkgs: set[str] = set()
+    src = os.path.join(bundle_dir, "src")
+    for root, _dirs, files in os.walk(src):
+        for name in files:
+            if not name.endswith(".java"):
+                continue
+            with open(os.path.join(root, name), encoding="utf-8") as fh:
+                for line in fh:
+                    m = SDK_IMPORT_RE.match(line.strip())
+                    if not m:
+                        continue
+                    pkg = TYPE_TAIL_RE.sub("", m.group(1))
                     if pkg:
                         pkgs.add(pkg)
     return pkgs
@@ -169,6 +207,23 @@ def check_bundle(bundle: str) -> list[str]:
                 f"by a Require-Bundle (a Tycho resolve may still surface transitive deps this lint "
                 f"cannot see)."
             )
+    # 4. The SDK is consumed BY PACKAGE. ADR 0010's posture is Import-Package-first, and its Context
+    #    names the workbench's one inconsistency: taking the bnd-wrapped SDK by Require-Bundle while also
+    #    importing its packages. Both halves are checked, because only the pair is a rule -- forbidding the
+    #    Require-Bundle without requiring the imports would just move the breakage to the resolve.
+    for req in sorted(r for r in require_set if r.startswith(SDK_BUNDLE_PREFIX)):
+        errs.append(
+            f"{bundle}: Require-Bundle names the SDK bundle '{req}'; the SDK is consumed by package "
+            f"(it is bnd-wrapped with a generated manifest), so import the packages it needs instead (ADR 0010)."
+        )
+
+    for pkg in sorted(sdk_packages(bundle_dir)):
+        if pkg not in import_set:
+            errs.append(
+                f"{bundle}: source imports SDK package '{pkg}' but it is not in Import-Package. With the "
+                f"SDK's Require-Bundle gone there is no fallback covering it (ADR 0010 phase 2)."
+            )
+
     return errs
 
 
