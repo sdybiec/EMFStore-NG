@@ -17488,3 +17488,85 @@ deliberately left to the ambient environment either way. Three options, for whoe
 leave it and write down why; or keep the override and have the runner **warn** when an ambient value shadows a
 declared one with a *different* value, which preserves the workflow and makes it visible. The third is the only one
 that loses nothing, and it is a feature rather than a fix, so it is recorded here rather than built.
+
+## 2026-10-07 — the torture tiers at `799122a`, and a calibration that had gone stale in a way a count cannot
+
+`mvn -B -ntp install -DskipTests` first — not optional, and the reason is in CLAUDE.md — then
+`mvn -pl repository-integration-tests -am test -Dvellum.torture=true`.
+
+**1300 tests / 0 failures / 0 errors / 38 skipped. BUILD SUCCESS, 15 min 11 s.**
+
+The install was a clean full build, and **18 modules** carry `target/classes` against the 12-module floor
+`SerialVersionUidPinnedTest` enforces — so the `it.build` scans read the whole reactor and both of their verdicts
+mean something. (The documented `-am` command on its own builds **14** modules, which is still exactly what
+CLAUDE.md says.)
+
+### The gate opened, and the skip count is still the only thing that says so
+
+| | tests | skipped |
+|---|---|---|
+| ordinary, at `826cd98` (one docs-only commit back) | 1300 | 56 |
+| with `-Dvellum.torture=true` | 1300 | **38** |
+
+56 − 38 = **18**, and there are exactly 18 `@EnabledIfSystemProperty(named = "vellum.torture")` methods in the
+tree. Every gated class ran clean:
+
+| class | tests | time |
+|---|---|---|
+| `TortureContentionTest` | 6 | 212.4 s |
+| `HttpTortureTest` | 4 | 176.7 s |
+| `TierATortureTest` | 10 | 51.6 s |
+| `PowerCutTortureTest` | 5 | 28.1 s |
+| `JdbcTortureTest` | 9 | 21.9 s |
+| `LostAnswerTortureTest` | 5 | 15.1 s |
+| `HessianTortureTest` | 5 | 3.7 s |
+| | **44, 0 skipped, 0 failures** | ~509 s of the 852 s class total |
+
+### The calibration, and why updating two numbers was not the fix
+
+CLAUDE.md said the module reports **1247 / 33** with the flag and 1247 / 51 without. Both halves are now wrong,
+and the interesting part is *how*: the **delta was always right** — 51 − 33 = 18, 56 − 38 = 18 — while the
+absolutes drifted with every test anyone added. The documented pair matched neither run, and a reader comparing
+1300 / 38 against 1247 / 33 would have had no way to tell whether the gate had opened or the numbers had simply
+moved.
+
+So the fix is not two fresher numbers, because those will go stale the same way. CLAUDE.md now **leads with the
+invariant** — the flag turns exactly 18 skips into runs, because 18 methods carry the annotation — states the
+absolutes as *a dated observation at `799122a`*, and tells a reader who finds them disagreeing to count the
+annotation and compare the delta rather than trust the file. **A calibration that cites a total is a calibration
+with an expiry date; one that cites a difference is not.**
+
+Four earlier entries in this ledger quote `1247 / 33`. They stay: each was accurate when written, this file is
+append-only, and the record of what the numbers were is the thing that makes the drift visible at all.
+
+### "How many torture classes" has four answers and I gave three of them
+
+Worth recording as a measurement error rather than a triviality, because I got it wrong twice in one session and
+in two different directions:
+
+* **7** — gated test classes. *This is the question.*
+* **18** — gated test methods.
+* **44** — tests living in those 7 classes; 26 of them are ungated and run in the ordinary sweep.
+* **11** — files in `it/torture/`: the 7 plus three `*TortureRunner`s and `TortureHarness`, which hold no tests.
+  This is what CLAUDE.md's "Eleven classes" counted, and what I "corrected" to earlier today.
+* **13** — surefire reports matching `torture|convergence`, because five `*ConvergenceTest` classes and
+  `TortureShrinkerTest` are **not gated**. This grep is what produced my first answer of eight and then eleven.
+
+I reported eight, then eleven, and neither was the number of gated classes. Each came from a different proxy and I
+never said which proxy I was using — which is the actual defect, not the arithmetic. **Counting the gate
+annotation is the only proxy that answers "what does the flag turn on"**, and CLAUDE.md now says so with all four
+numbers beside each other, so the next person does not have to rediscover which one they wanted.
+
+### What this run cannot say
+
+It is the integration module and its `-am` closure only: 14 modules, so nothing here covers the RCP tree, the
+transpiled engine, the web packages or the starter template. Those were covered by the 50-of-50 sweep recorded
+above, at `826cd98` — one docs-only commit earlier, which is as close to the same tree as two runs get without
+being the same run.
+
+Nothing here is a Windows result. The last Windows green in this ledger is `10a013e`, now roughly fifty commits
+back, and the torture tiers have never been run there at all.
+
+And a green torture run is a statement about convergence under contention, power cuts and lost answers on **this**
+machine's timing. The harness is seeded and the shrinker is self-tested, which is what makes a red reproducible;
+it is not what makes a green exhaustive.

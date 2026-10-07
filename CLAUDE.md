@@ -54,7 +54,7 @@ machine has it.
 
 ## The gated torture tiers
 
-Not part of `--all`, so the sweep never covers them. Eleven classes, about fifteen minutes:
+Not part of `--all`, so the sweep never covers them. **Seven** gated test classes, about fifteen minutes:
 
 ```
 mvn -B -ntp install -DskipTests          # first, and not optional — see below
@@ -72,9 +72,23 @@ It passes in a container where some earlier full build left `target/classes` beh
 which makes a red here easy to misread as a torture failure. It is not: no torture test runs before `it.build`
 fails. Check the module count against the reactor's before believing either verdict.
 
-The run is confirmed real by its skip count, not by its exit code: the flag turns 18 skips into runs, so the
-module reports **1247 tests / 33 skipped** where the ordinary sweep reports 1247 / 51. Equal skip counts mean
-the gate did not open.
+**The run is confirmed real by its skip count, not by its exit code.** The invariant is the *difference*: the
+flag turns exactly **18** skips into runs, because there are exactly 18 `@EnabledIfSystemProperty(named =
+"vellum.torture")` methods in the tree. Equal skip counts mean the gate did not open, whatever the totals are.
+
+Measured at `799122a`: **1300 tests / 38 skipped** with the flag, 1300 / 56 without. Treat those two as a dated
+observation and the 18 as the rule — the totals move whenever anyone adds a test, and this paragraph said
+`1247 / 33` vs `1247 / 51` for long enough that the documented pair matched neither run. If the absolutes
+disagree with what you see, count the annotation (`grep -rc '@EnabledIfSystemProperty(named = "vellum.torture"'
+repository-integration-tests/src/test`) and compare the delta instead of trusting the numbers here.
+
+**Count the gate annotation, not the class names.** "How many torture classes" has four plausible answers and
+only one of them is the question: **7** gated test classes, **18** gated methods, **44** tests living in those
+classes (26 of them ungated), and **11** files in `it/torture/` — the 7 plus three `*TortureRunner`s and
+`TortureHarness`, which hold no tests and are where this file's earlier "eleven classes" came from. A
+`torture|convergence` grep matches 13 surefire reports, because the five `*ConvergenceTest` classes and
+`TortureShrinkerTest` are **not gated** and run in the ordinary sweep too. Every one of those proxies has been
+reported as the answer at least once in this repository's history.
 
 ## Changing only documents
 
